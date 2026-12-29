@@ -334,3 +334,29 @@ fn save_reveals_the_first_bad_budget_and_keeps_drafts_and_tab_order() {
         }
     }
 }
+
+#[test]
+fn budget_editor_hint_matches_tab_order_and_stays_one_line() {
+    use crate::testutil::{focused_key, press};
+    let mut app = App::scene(household(), Route::Expenses);
+    app.set_expenses_view(super::View::Budgets);
+    let mut rt = crate::rune_app().init(move || app).headless_runtime(crate::shell::WINDOW_SIZE, rune::Env::new(false, 1.0));
+    rt.set_strict_keys(true);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.click("expenses/edit-budgets");
+    frames(&mut rt, 4);
+    let tree = rt.accessibility_json();
+    let expected = "Tab moves to the next field. Clear an amount to remove its target.";
+    assert!(!shows_text(&tree, "Tab moves to the next amount."), "stale hint still shown: {tree}");
+    assert!(shows_text(&tree, expected), "expected hint missing: {tree}");
+    let hint = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(expected) && !e.exiting).expect("hint element");
+    assert!(hint.rect[3] <= 18.0, "hint wrapped past one line at default size: {:?}", hint.rect);
+
+    let ids: Vec<_> = rt.state.expenses.budget_editor.as_ref().unwrap().rows.iter().map(|r| r.category).collect();
+    assert!(rt.state.expenses.budget_editor.as_ref().unwrap().rows[0].amount.edit.focused);
+    press(&mut rt, rune::Key::Tab);
+    assert_eq!(focused_key(&rt), Some(format!("expenses/budget-editor/often-{}-trigger", ids[0])));
+    press(&mut rt, rune::Key::Tab);
+    assert!(rt.state.expenses.budget_editor.as_ref().unwrap().rows[1].amount.edit.focused);
+}

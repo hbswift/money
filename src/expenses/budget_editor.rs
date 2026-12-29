@@ -171,7 +171,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let notes = col().w_full().gap(10.0).pt(10.0)
         .children(e.error.clone().map(|err| text(err).font(k.ty.small).color(k.c.danger.fg).role("alert")))
         .child(text("The comparison shows the monthly average or the full year, to match each target.").font(k.ty.small).color(k.c.text_muted).wrap())
-        .child(text("Tab moves to the next amount. Clear an amount to remove its target.").font(k.ty.small).color(k.c.text_muted).wrap());
+        .child(text("Tab moves to the next field. Clear an amount to remove its target.").font(k.ty.small).color(k.c.text_muted).wrap());
     let any = e.rows.iter().any(|r| !r.amount.edit.text.trim().is_empty());
     FormDialog::new("expenses/budget-editor", if e.first { "Set budgets" } else { "Edit budgets" })
         .in_book(s, k)
