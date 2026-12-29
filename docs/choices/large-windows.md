@@ -54,7 +54,8 @@ starts later, below; smaller windows have none of it):
   original layout, wider than it had ever been drawn, so it stops at the width lists always
   stopped at (1378) and toolbar, tabs, notices and page are centred on it. Long names and
   nine-digit amounts still fit their columns there, as they did in the large layout
-  (`Layout::roomy`); below 1280 points of page they are as they were. With the sidebar hidden
+  (`Layout::roomy`); below 1280 points of page other lists keep their original widths, while
+  Snapshots and the off-calendar month grid size to their contents at every width. With the sidebar hidden
   there, a screen's title follows the book's name when that reaches past the margin, as in any
   smaller window.
 - **Income's and Snapshots' lists grow with the window's height**, in both layouts, in whole
