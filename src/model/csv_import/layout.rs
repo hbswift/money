@@ -6,6 +6,8 @@ use std::fmt;
 use serde::Deserialize;
 use serde::Serialize;
 
+use super::classify::is_unambiguous_card_payment;
+use super::payee::is_amex_fixed_width;
 use super::reader::CsvRow;
 use super::reader::CsvTable;
 use crate::model::Date;
@@ -30,25 +32,11 @@ pub enum BuiltinLayout {
     AmexCredit,
 }
 
-const CHASE_CREDIT_HEADERS: &[&str] = &[
-    "transaction date",
-    "post date",
-    "description",
-    "category",
-    "type",
-    "amount",
-    "memo",
-];
+const CHASE_CREDIT_HEADERS: &[&str] =
+    &["transaction date", "post date", "description", "category", "type", "amount", "memo"];
 
-const CHASE_CHECKING_HEADERS: &[&str] = &[
-    "details",
-    "posting date",
-    "description",
-    "amount",
-    "type",
-    "balance",
-    "check or slip #",
-];
+const CHASE_CHECKING_HEADERS: &[&str] =
+    &["details", "posting date", "description", "amount", "type", "balance", "check or slip #"];
 
 const AMEX_CREDIT_HEADERS: &[&str] = &["date", "description", "amount"];
 
@@ -241,9 +229,11 @@ pub fn layout_signature(headers: &[String]) -> LayoutSignature {
     LayoutSignature(out)
 }
 
-/// Recognises built-in bank layouts from their headings, or returns an unfamiliar signature.
-pub fn detect_layout(headers: &[String]) -> DetectedLayout {
-    let norm: Vec<String> = headers.iter().map(|h| normalize_heading(h)).collect();
+/// Recognises built-in bank layouts from headings (plus row evidence for American Express, whose
+/// three-column `Date,Description,Amount` header is shared by many other banks), or returns an
+/// unfamiliar signature.
+pub fn detect_layout(table: &CsvTable) -> DetectedLayout {
+    let norm: Vec<String> = table.headers.iter().map(|h| normalize_heading(h)).collect();
     let refs: Vec<&str> = norm.iter().map(String::as_str).collect();
     if refs == CHASE_CREDIT_HEADERS {
         return DetectedLayout::Builtin(BuiltinLayout::ChaseCredit);
@@ -251,10 +241,24 @@ pub fn detect_layout(headers: &[String]) -> DetectedLayout {
     if refs == CHASE_CHECKING_HEADERS {
         return DetectedLayout::Builtin(BuiltinLayout::ChaseChecking);
     }
-    if refs == AMEX_CREDIT_HEADERS {
+    if refs == AMEX_CREDIT_HEADERS && has_amex_evidence(&table.rows) {
         return DetectedLayout::Builtin(BuiltinLayout::AmexCredit);
     }
-    DetectedLayout::Unfamiliar { signature: layout_signature(headers) }
+    DetectedLayout::Unfamiliar { signature: layout_signature(&table.headers) }
+}
+
+fn has_amex_evidence(rows: &[CsvRow]) -> bool {
+    rows.iter().any(|row| {
+        let Some(desc) = row.fields.get(1) else { return false };
+        if is_amex_fixed_width(desc) {
+            return true;
+        }
+        row.fields
+            .get(2)
+            .and_then(|amt| Money::parse(amt, "$").ok())
+            .is_some_and(Money::is_negative)
+            && is_unambiguous_card_payment(desc)
+    })
 }
 
 /// Parses a single calendar date under `order`, without checking against `today`.

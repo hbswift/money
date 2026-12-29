@@ -225,11 +225,12 @@ fn parse_builtin_row(
         }
     };
 
+    let (Some(date), Some(amount)) = (date, amount) else {
+        return Err(errors);
+    };
     if !errors.is_empty() {
         return Err(errors);
     }
-    let date = date.unwrap_or(today);
-    let amount = amount.unwrap_or(Money::ZERO);
     let statement_kind = match layout {
         BuiltinLayout::ChaseCredit => classify_chase_credit(&row.fields[4], amount),
         BuiltinLayout::ChaseChecking => classify_chase_checking(&row.fields[0], &row.fields[4], desc_raw),
@@ -276,11 +277,12 @@ fn parse_mapped_row(
 
     let amount = parse_mapped_amount(file, headers, row, &mapping.amount, currency_symbol, &mut errors);
 
+    let (Some(date), Some(amount)) = (date, amount) else {
+        return Err(errors);
+    };
     if !errors.is_empty() {
         return Err(errors);
     }
-    let date = date.unwrap_or(today);
-    let amount = amount.unwrap_or(Money::ZERO);
     let bank_category = mapping.category.and_then(|c| non_empty(&row.fields[c]));
     let statement_kind = classify_mapped(desc_raw);
     Ok(ParsedRow {

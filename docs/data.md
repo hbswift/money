@@ -268,7 +268,10 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     empty trailing field, money out negative, fixed-width 17/11/16 ACH descriptions before
     `WEB ID:`/`PPD ID:`), and **American Express** (`Date,Description,Amount`; charges positive,
     refunds and payments negative, fixed-width 20/20/2 merchant/city/state or free text,
-    possible missing final newline).
+    possible missing final newline; recognised as Amex only when rows also show a negative
+    `... PAYMENT - THANK YOU` line or a fixed-width 20/20/2 US-state description, so other
+    banks using `Date,Description,Amount` go through Match columns instead of being read with
+    the wrong sign).
   - *Unverified or unbuilt:* **Chase credit refunds** (`Type = Return` was not present in a
     real download, so any raw positive non-payment on Chase credit is treated as a refund);
     **pending rows** (none of the real downloads marked any, so not handled); **Capital One,

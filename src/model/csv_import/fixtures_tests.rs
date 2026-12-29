@@ -35,7 +35,7 @@ fn assert_row(
 fn parses_every_row_of_chase_credit_fixture() {
     let raw = include_str!("fixtures/chase_credit.csv");
     let table = read_csv(raw.as_bytes()).unwrap();
-    assert_eq!(detect_layout(&table.headers), DetectedLayout::Builtin(BuiltinLayout::ChaseCredit));
+    assert_eq!(detect_layout(&table), DetectedLayout::Builtin(BuiltinLayout::ChaseCredit));
 
     let res = parse_builtin("Chase4821_Activity20261031.CSV", &table, BuiltinLayout::ChaseCredit, "$", d(2026, 12, 29));
     assert!(res.errors.is_empty(), "unexpected errors: {:?}", res.errors);
@@ -60,7 +60,7 @@ fn parses_every_row_of_chase_credit_fixture() {
 fn parses_every_row_of_chase_checking_fixture_with_trailing_comma_and_identical_rows() {
     let raw = include_str!("fixtures/chase_checking.csv");
     let table = read_csv(raw.as_bytes()).unwrap();
-    assert_eq!(detect_layout(&table.headers), DetectedLayout::Builtin(BuiltinLayout::ChaseChecking));
+    assert_eq!(detect_layout(&table), DetectedLayout::Builtin(BuiltinLayout::ChaseChecking));
     // Every data row has 8 fields under 7 headings (empty trailing field from extra comma).
     assert_eq!(table.headers.len(), 7);
     assert!(table.rows.iter().all(|r| r.fields.len() == 8 && r.fields[7].is_empty()));
@@ -101,7 +101,7 @@ fn parses_every_row_of_amex_fixture_with_fixed_width_text_and_unterminated_last_
     let raw = include_str!("fixtures/amex_credit.csv");
     assert!(!raw.ends_with('\n'), "fixture must keep the unterminated last line quirk");
     let table = read_csv(raw.as_bytes()).unwrap();
-    assert_eq!(detect_layout(&table.headers), DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
+    assert_eq!(detect_layout(&table), DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
 
     let res = parse_builtin("activity.csv", &table, BuiltinLayout::AmexCredit, "$", d(2026, 12, 29));
     assert!(res.errors.is_empty(), "unexpected errors: {:?}", res.errors);
