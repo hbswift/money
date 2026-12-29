@@ -32,6 +32,8 @@ mod fixes_tests;
 #[cfg(test)]
 mod picker_tests;
 #[cfg(test)]
+mod review_r2_tests;
+#[cfg(test)]
 mod review_tests;
 #[cfg(test)]
 mod staged_account_tests;
@@ -103,13 +105,12 @@ pub struct Ui {
     pub account_menu: SelectState,
     /// Detail card category dropdown state.
     pub detail_cat_menu: SelectState,
-    /// Detail card chosen category before Apply / Save changes (scoped to `detail_cat_row`).
-    pub detail_cat_row: Option<ImportRowId>,
-    pub detail_cat: Option<CategoryId>,
+    /// Unapplied category pick in the open detail card (clears when the row changes).
+    pub detail_cat_pick: Option<(ImportRowId, CategoryId)>,
     /// Detail card Pays-debt dropdown state.
     pub detail_debt_menu: SelectState,
-    /// Detail card "Remember in {book}" checkbox state (keyed by merchant key).
-    pub remember_keys: HashSet<String>,
+    /// Unapplied "Remember in {book}" tick in the open detail card (clears when the row changes).
+    pub detail_remember: Option<ImportRowId>,
     /// Single-row tag input state (synced to `selected`).
     pub detail_tags_row: Option<ImportRowId>,
     pub detail_tags: crate::expenses::tag_input::TagsDraft,
@@ -165,10 +166,9 @@ impl Default for Ui {
             multi_selected: HashSet::new(),
             account_menu: SelectState::default(),
             detail_cat_menu: SelectState::default(),
-            detail_cat_row: None,
-            detail_cat: None,
+            detail_cat_pick: None,
             detail_debt_menu: SelectState::default(),
-            remember_keys: HashSet::new(),
+            detail_remember: None,
             detail_tags_row: None,
             detail_tags: Default::default(),
             bulk_cat_menu: SelectState::default(),
@@ -196,6 +196,25 @@ impl Default for Ui {
 }
 
 impl Ui {
+    /// Resets all review state (selection, category, tags, Remember, filters, menus, dialogs),
+    /// keeping only the posted-summary line and the monotonic read-request counter.
+    pub fn reset_review(&mut self) {
+        let last_post = self.last_post.take();
+        let last_post_unread = self.last_post_unread;
+        let next_read_id = self.next_read_id;
+        *self = Ui::default();
+        self.last_post = last_post;
+        self.last_post_unread = last_post_unread;
+        self.next_read_id = next_read_id;
+    }
+
+    /// Resets everything, including the posted-summary line (called when another book opens).
+    pub fn reset_all(&mut self) {
+        self.reset_review();
+        self.last_post = None;
+        self.last_post_unread = 0;
+    }
+
     /// Whether any CSV import modal dialog is open (menu commands wait for it).
     pub fn dialog_open(&self) -> bool {
         self.picker.is_some()
@@ -219,12 +238,36 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 /// Keeps `import.selected` pointing to a visible row after filters or files change.
 impl App {
+    /// The single place selection changes in the review: commits any typed tag text on the old
+    /// row, clears unapplied detail choices, updates the table selection, and syncs tags.
+    pub(crate) fn set_import_selection(&mut self, next: Option<ImportRowId>, open_detail: bool) {
+        if self.import.selected != next {
+            self.flush_typed_detail_tags();
+            self.import.detail_cat_pick = None;
+            self.import.detail_remember = None;
+            self.import.selected = next;
+        }
+        self.import.detail_open = open_detail && next.is_some();
+        if let Some(id) = next {
+            if self.import.table.selected_len() <= 1 {
+                self.import.table.select(copy::row_key(id));
+                self.import.multi_selected.clear();
+            }
+        } else {
+            self.import.multi_selected.clear();
+        }
+        self.sync_detail_tags();
+    }
+
+    /// Closes the detail panel (or collapses the expanded merchant group), committing typed tags.
+    pub fn close_import_detail(&mut self) {
+        self.flush_typed_detail_tags();
+        self.import.detail_open = false;
+    }
+
     pub fn sync_import_selection(&mut self) {
         let Some(draft) = self.data.import.draft.as_ref() else {
-            self.import.selected = None;
-            self.import.detail_open = false;
-            self.import.detail_cat_row = None;
-            self.import.detail_cat = None;
+            self.set_import_selection(None, false);
             return;
         };
         // Reset account filter when its last file was removed from the draft.
@@ -235,34 +278,17 @@ impl App {
         }
         let visible = draft.filtered_rows(&self.import.filter);
         let still_there = self.import.selected.is_some_and(|id| visible.iter().any(|r| r.id == id));
-        if !still_there {
+        let (target, open_detail) = if still_there {
+            (self.import.selected, self.import.detail_open)
+        } else {
             let pick = visible
                 .iter()
                 .find(|r| r.state.bucket() == crate::model::csv_import::RowBucket::ToReview)
                 .or_else(|| visible.first())
                 .map(|r| r.id);
-            self.import.selected = pick;
-            self.import.detail_open = pick.is_some();
-        }
-        if let Some(id) = self.import.selected {
-            if self.import.detail_cat_row != Some(id) {
-                self.import.detail_cat_row = Some(id);
-                self.import.detail_cat = self
-                    .data
-                    .import
-                    .draft
-                    .as_ref()
-                    .and_then(|d| d.row(id))
-                    .and_then(|r| copy::default_category_for_row(self, r));
-            }
-            if self.import.table.selected_len() <= 1 {
-                self.import.table.select(copy::row_key(id));
-            }
-        } else {
-            self.import.detail_cat_row = None;
-            self.import.detail_cat = None;
-        }
-        self.sync_detail_tags();
+            (pick, pick.is_some())
+        };
+        self.set_import_selection(target, open_detail);
     }
 
     /// Entry point from Go To: resumes an open draft or opens the CSV picker.

@@ -210,7 +210,7 @@ impl App {
             Step::Tags => self.clear_tag_filter(),
             Step::SpendingDrill => self.leave_drill(tx),
             Step::ImportMultiSelect => self.clear_import_multi_select(),
-            Step::ImportDetail => self.import.detail_open = false,
+            Step::ImportDetail => self.close_import_detail(),
             Step::ImportBucket => {
                 self.import.filter.bucket = None;
                 self.sync_import_selection();

@@ -94,7 +94,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(
                 buttons::build_danger(
                     buttons::row_danger("Remove").on_press(move |s: &mut App, _: &mut Tx| {
-                        s.import.remember_keys.remove(&crate::model::payees::key(&key));
+                        s.import.detail_remember = None;
                         s.run_import_step(ReviewAction::RemovePendingRule { key: key.clone() });
                     }),
                     k,

@@ -425,6 +425,24 @@ impl ReviewRow {
     pub fn allows_debt(&self, parsed: &ParsedRow, source_kind: SourceKind) -> bool {
         self.allows_tags(parsed, source_kind)
     }
+
+    /// True when this bill/refund row has a reversible choice (Add as refund on a deposit,
+    /// Add separately on a duplicate/already-imported row, or a transfer override) that Undo can
+    /// return to its original state.
+    pub fn has_undoable_choice(&self, parsed: &ParsedRow, source_kind: SourceKind) -> bool {
+        let refund_on_deposit = matches!(source_kind, SourceKind::Checking | SourceKind::Savings)
+            && parsed.amount.is_negative()
+            && matches!(
+                self.decision.action,
+                Some(UserOutcome::Bill { .. } | UserOutcome::AddSeparatelyAsBill)
+            );
+        refund_on_deposit
+            || matches!(self.decision.action, Some(UserOutcome::AddSeparatelyAsBill))
+            || !self.decision.dismissed_bills.is_empty()
+            || !self.decision.dismissed_income.is_empty()
+            || self.decision.allow_already_imported
+            || self.decision.allow_transfer_override
+    }
 }
 
 /// Read-only view of the book and saved CSV import metadata needed to evaluate a review.

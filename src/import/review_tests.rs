@@ -40,7 +40,7 @@ fn remember_rule_applies_only_to_next_import_and_untick_or_rules_remove_clears_i
     // East Pier Pharmacy (2 rows in view): ticking Remember + "Just this one" leaves the other row To review.
     let first_id = rt.state.import.selected.unwrap();
     let health = cat(&rt.state.data, "Health");
-    rt.update(move |s, _| s.import.detail_cat = Some(health));
+    rt.update(move |s, _| s.import.detail_cat_pick = Some((first_id, health)));
     rt.click("import/detail/remember");
     frames(&mut rt, 2);
     rt.click("import/detail/just-this-one");
@@ -49,9 +49,9 @@ fn remember_rule_applies_only_to_next_import_and_untick_or_rules_remove_clears_i
     assert_eq!(d.counts(None).to_review, 3, "pending rule must not categorize other rows in this import");
     assert_eq!(d.pending_rules.len(), 1);
 
-    // Simulate a restart (transient remember_keys cleared) and reselect the row: checkbox reflects draft's pending rule.
+    // Simulate a restart (transient detail_remember cleared) and reselect the row: checkbox reflects draft's pending rule.
     rt.update(move |s, _| {
-        s.import.remember_keys.clear();
+        s.import.detail_remember = None;
         s.select_import_row(first_id, true);
     });
     frames(&mut rt, 3);
@@ -72,7 +72,7 @@ fn remember_rule_applies_only_to_next_import_and_untick_or_rules_remove_clears_i
     rt.click(&format!("import/rules/remove-pending-{key}"));
     frames(&mut rt, 3);
     assert!(rt.state.import_draft().unwrap().pending_rules.is_empty());
-    assert!(!rt.state.import.remember_keys.contains(&key));
+    assert_eq!(rt.state.import.detail_remember, None);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn no_invented_default_category_and_picked_category_survives_debt_and_tags() {
     app.import.open = true;
     let id = find_desc(&app, "NEW LENDER 12");
     app.select_import_row(id, true);
-    assert_eq!(app.import.detail_cat, None, "must not invent a default category");
+    assert_eq!(app.import.detail_cat_pick, None, "must not invent a default category");
 
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
@@ -108,11 +108,11 @@ fn no_invented_default_category_and_picked_category_survives_debt_and_tags() {
 
     // Pick Insurance without applying yet, then set Pays debt -> category stays Insurance, selection stays on row.
     let ins = cat(&rt.state.data, "Insurance");
-    rt.update(move |s, _| s.import.detail_cat = Some(ins));
+    rt.update(move |s, _| s.import.detail_cat_pick = Some((id, ins)));
     rt.update(move |s, _| s.run_import_step(ReviewAction::SetDebt { row: id, debt: Some(debt) }));
     frames(&mut rt, 2);
     assert_eq!(rt.state.import.selected, Some(id));
-    assert_eq!(rt.state.import.detail_cat, Some(ins));
+    assert_eq!(rt.state.import.detail_cat_pick, Some((id, ins)));
 
     rt.click("import/detail/apply");
     frames(&mut rt, 2);
@@ -177,7 +177,7 @@ fn selection_advances_only_when_to_review_row_is_settled() {
     rt.update(move |s, _| s.select_import_row(lantern, true));
     frames(&mut rt, 2);
     let other = cat(&rt.state.data, "Other");
-    rt.update(move |s, _| s.import.detail_cat = Some(other));
+    rt.update(move |s, _| s.import.detail_cat_pick = Some((lantern, other)));
     rt.click("import/detail/apply");
     frames(&mut rt, 3);
     assert_eq!(rt.state.import.selected, Some(lantern), "editing Ready row must not jump away");
@@ -284,7 +284,7 @@ fn checking_deposit_can_be_added_as_refund() {
     assert_eq!(rt.state.import_draft().unwrap().row(id).unwrap().state.category(), None);
 
     let groceries = cat(&rt.state.data, "Groceries");
-    rt.update(move |s, _| s.import.detail_cat = Some(groceries));
+    rt.update(move |s, _| s.import.detail_cat_pick = Some((id, groceries)));
     frames(&mut rt, 2);
     rt.click("import/detail/apply");
     frames(&mut rt, 3);
