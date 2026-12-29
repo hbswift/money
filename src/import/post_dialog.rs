@@ -9,50 +9,13 @@ use rune::{Align, Cursor, El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
 use super::copy::{account_label, date_range_words};
-use crate::app::{App, Route};
+use crate::app::App;
 use crate::expenses::category_name;
 use crate::instant::switching;
 use crate::model::Money;
 use crate::model::book::plural;
-use crate::model::csv_import::{ImportReview, PostResult, ReadyKind, RowBucket, RowState, SkipReason};
-use crate::model::saved_links::LinkChange;
+use crate::model::csv_import::{ImportReview, ReadyKind, RowBucket, RowState, SkipReason};
 use crate::ui::{Banner, MoneyText, buttons, icons, theme};
-
-impl App {
-    /// Confirms posting from the Review and post dialog, passing the Saved vs grew link changes
-    /// shown to the user so confirming agrees to them.
-    pub fn confirm_post_import(&mut self, agreed_links: Vec<LinkChange>, tx: &mut Tx) {
-        let unread = self.data.import.draft.as_ref().map_or(0, |d| d.row_error_count());
-        match self.post_import_draft(&agreed_links) {
-            Ok(PostResult::Posted(_)) => {
-                self.import.post_dialog = None;
-                self.import.last_post_unread = unread;
-                self.route = Route::Expenses;
-                self.expenses.view = crate::expenses::View::Spending;
-                self.land_switch(tx);
-            }
-            Ok(PostResult::NeedsReview(_)) => {
-                // Book changed before posting: return to review showing the flagged rows.
-                self.import.post_dialog = None;
-                self.import.filter.account = None;
-                self.import.filter.bucket = Some(RowBucket::ToReview);
-                self.sync_import_selection();
-                self.land_switch(tx);
-            }
-            Ok(PostResult::NeedsLinkAgreement(_)) => {
-                // Saved vs grew changed while dialog was open: keep dialog open so the new lines are shown.
-                if let Some(d) = &mut self.import.post_dialog {
-                    d.error = Some("Saved vs grew entries changed. Review the updated note above and confirm again.".into());
-                }
-            }
-            Err(e) => {
-                if let Some(d) = &mut self.import.post_dialog {
-                    d.error = Some(e.to_string());
-                }
-            }
-        }
-    }
-}
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(dlg) = &s.import.post_dialog else { return };
@@ -217,6 +180,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     } else {
         "Save decisions".to_owned()
     };
+    let confirm_preview = preview.clone();
     let footer = row()
         .w_full()
         .gap(8.0)
@@ -243,7 +207,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             buttons::primary(post_label)
                 .disabled(!preview.can_post())
                 .on_press(switching(move |s: &mut App, tx: &mut Tx| {
-                    s.confirm_post_import(links.clone(), tx);
+                    s.confirm_post_import(confirm_preview.clone(), links.clone(), tx);
                 }))
                 .build(k)
                 .default_button()

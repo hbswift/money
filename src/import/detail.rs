@@ -13,8 +13,8 @@ use crate::app::App;
 use crate::expenses::category_name;
 use crate::model::CategoryId;
 use crate::model::csv_import::{
-    ImportReview, ImportRowId, ParsedRow, ReadyKind, ReviewAction, ReviewReason, ReviewRow,
-    RowBucket, RowState, SourceKind,
+    DebtDecision, ImportReview, ImportRowId, ParsedRow, ReadyKind, ReviewAction, ReviewReason,
+    ReviewRow, RowBucket, RowState, SourceKind,
 };
 use crate::ui::{buttons, icons, theme};
 
@@ -73,7 +73,10 @@ pub fn card(
         IconButton::new(&icons::CLOSE_SMALL)
             .variant(IconButtonVariant::GhostMuted)
             .label("Close details")
-            .on_press(|s: &mut App, _: &mut Tx| s.import.detail_open = false)
+            .on_press(|s: &mut App, _: &mut Tx| {
+                s.flush_typed_detail_tags();
+                s.import.detail_open = false;
+            })
             .build(k)
             .key("import/detail/close"),
     );
@@ -197,10 +200,14 @@ fn detail_fields(
         body = body.child(category_row(s, k, layer, draft, r).key("import/detail/cat-row"));
     }
     if r.state.bucket() != RowBucket::Skipped && !is_compare {
-        // Pays debt applies to checking/savings rows, or rows that already have / are suggested a debt.
+        // Pays debt applies to checking/savings rows, rows with a suggested debt, or any row
+        // carrying an explicit debt decision (even if deleted or archived, so it can be cleared).
+        let has_debt_decision = matches!(r.decision.debt, Some(DebtDecision::Set(_)));
         let show_debt = r.allows_debt(parsed, kind)
-            && !s.data.payable_debts().is_empty()
-            && (matches!(kind, SourceKind::Checking | SourceKind::Savings) || r.debt.is_some());
+            && (has_debt_decision
+                || (!s.data.payable_debts().is_empty()
+                    && (matches!(kind, SourceKind::Checking | SourceKind::Savings)
+                        || r.debt.is_some())));
         if show_debt {
             body = body.child(debt_row(s, k, layer, r).key("import/detail/debt-row"));
         }
@@ -222,12 +229,15 @@ fn category_row(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, r: 
         .filter(|c| !c.archived)
         .map(|c| SelectOption::new(c.id.0.to_string(), c.name.clone()))
         .collect();
-    let cur = chosen.map(|c| c.0.to_string()).unwrap_or_default();
+    let cur = chosen.map(|c| c.0.to_string());
+    let row_id = r.id;
     let cat_sel = Select::options("import/detail/category", &active_cats)
         .label("Category")
-        .current(Some(&cur))
+        .placeholder("Choose category")
+        .current(cur.as_deref())
         .open_state(&s.import.detail_cat_menu, |s: &mut App| &mut s.import.detail_cat_menu)
-        .on_choose(|s: &mut App, val: &str, _: &mut Tx| {
+        .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
+            s.import.detail_cat_row = Some(row_id);
             s.import.detail_cat = val.parse::<u64>().ok().map(CategoryId);
         })
         .build(&controls_kit, layer)
@@ -344,6 +354,14 @@ fn actions_bar(
             let label = if matches.is_empty() { "Confirm income" } else { "Add separately" };
             let btn = if matches.is_empty() { buttons::primary(label) } else { buttons::secondary(label) };
             bar.child(
+                buttons::secondary("Add as refund")
+                    .on_press(move |s: &mut App, _: &mut Tx| {
+                        s.run_import_step(ReviewAction::AddSkippedAsBill { row: id, category: None });
+                    })
+                    .build(&controls_kit)
+                    .key("import/detail/add-refund"),
+            )
+            .child(
                 btn.on_press(move |s: &mut App, _: &mut Tx| {
                     s.run_import_step(ReviewAction::ConfirmIncome { row: id });
                 })
@@ -470,7 +488,9 @@ fn remember_checked(s: &App, draft: &ImportReview, mkey: &str) -> bool {
 }
 
 fn chosen_category(s: &App, r: &ReviewRow) -> Option<CategoryId> {
-    if s.import.selected == Some(r.id) && s.import.detail_cat.is_some() {
+    if s.import.selected == Some(r.id) && s.import.detail_cat_row == Some(r.id) {
+        s.import.detail_cat
+    } else if s.import.selected == Some(r.id) && s.import.detail_cat.is_some() {
         s.import.detail_cat
     } else {
         default_category_for_row(s, r)

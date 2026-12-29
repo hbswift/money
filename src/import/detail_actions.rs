@@ -4,13 +4,12 @@
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Kit, Select, SelectOption};
 
-use super::copy::default_category_for_row;
 use crate::app::App;
 use crate::expenses::category_name;
 use crate::model::AccountId;
 use crate::model::csv_import::{
-    BillCandidate, ImportRowId, IncomeCandidate, ParsedRow, ReviewAction, ReviewRow, SkipReason,
-    SourceKind,
+    BillCandidate, DebtDecision, ImportRowId, IncomeCandidate, ParsedRow, ReviewAction, ReviewRow,
+    SkipReason, SourceKind,
 };
 use crate::ui::{MoneyText, buttons, theme};
 
@@ -112,7 +111,22 @@ pub fn debt_row(s: &App, k: &Kit, layer: &mut Vec<El>, r: &ReviewRow) -> El {
     for a in s.data.payable_debts() {
         opts.push(SelectOption::new(a.id.0.to_string(), a.name.clone()));
     }
-    let cur = r.debt.map(|d| d.account.0.to_string()).unwrap_or_default();
+    let invalid_debt = match r.decision.debt {
+        Some(DebtDecision::Set(aid)) if r.debt.is_none() => Some(aid),
+        _ => None,
+    };
+    if let Some(aid) = invalid_debt {
+        let label = match s.data.account(aid) {
+            Some(a) => format!("{} (unavailable)", a.name),
+            None => "Deleted account".to_owned(),
+        };
+        opts.push(SelectOption::new(aid.0.to_string(), label));
+    }
+    let cur = r
+        .debt
+        .map(|d| d.account.0.to_string())
+        .or_else(|| invalid_debt.map(|a| a.0.to_string()))
+        .unwrap_or_default();
     let controls_kit = theme::inset_controls(k);
     let sel = Select::options("import/detail/debt", &opts)
         .label("Pays debt")
@@ -151,15 +165,24 @@ pub fn skipped_actions(s: &App, k: &Kit, r: &ReviewRow, parsed: &ParsedRow, reas
                     .build(k)
                     .key("import/detail/show-pair"),
             );
+            if is_inflow {
+                bar = bar.child(
+                    buttons::section_action("Add as refund")
+                        .on_press(move |s: &mut App, _: &mut Tx| {
+                            s.run_import_step(ReviewAction::AddSkippedAsBill { row: id, category: None });
+                        })
+                        .build(k)
+                        .key("import/detail/add-transfer-refund"),
+                );
+            }
             let add_label = if is_inflow { "Add as income" } else { "Add as bill" };
-            let default_cat = default_category_for_row(s, r);
             bar.child(
                 buttons::section_action(add_label)
                     .on_press(move |s: &mut App, _: &mut Tx| {
                         let act = if is_inflow {
                             ReviewAction::AddSkippedAsIncome { row: id }
                         } else {
-                            ReviewAction::AddSkippedAsBill { row: id, category: default_cat }
+                            ReviewAction::AddSkippedAsBill { row: id, category: None }
                         };
                         s.run_import_step(act);
                     })

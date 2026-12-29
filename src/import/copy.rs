@@ -118,20 +118,15 @@ pub fn status_pill(k: &Kit, state: &RowState) -> El {
         .child(text(state.label()).font(k.ty.small_medium).color(text_color).single_line())
 }
 
-/// Default category preselected in the detail dropdown for a row.
-pub fn default_category_for_row(s: &App, r: &ReviewRow) -> Option<CategoryId> {
+/// Default category preselected in the detail dropdown for a row (`None` when there is no
+/// committed category and no suggestion hint — never invents a fallback category).
+pub fn default_category_for_row(_s: &App, r: &ReviewRow) -> Option<CategoryId> {
     if let Some(c) = r.state.category() {
         return Some(c);
     }
     match &r.state {
         RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: Some(c) }, .. } => Some(*c),
-        RowState::ToReview { reason: ReviewReason::ConflictingHistory { categories }, .. } => {
-            categories.first().copied()
-        }
-        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
-            candidates.first().map(|c| c.category)
-        }
-        _ => s.data.categories.iter().find(|c| !c.archived).map(|c| c.id),
+        _ => None,
     }
 }
 

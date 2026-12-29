@@ -178,13 +178,18 @@ impl ImportReview {
         self.sync_rows_from_files();
     }
 
-    /// Adds parsed files, collapsing same-account overlaps while keeping existing row ids and
-    /// user decisions intact, then recomputes.
-    pub fn add_files(
+    /// Removes `remove` files and adds `inputs` in one step, preserving row ids and user
+    /// decisions on rows shared between removed and added files, then recomputes.
+    pub fn replace_files(
         &mut self,
+        remove: &[ImportFileId],
         inputs: Vec<FileInput>,
         ctx: &ReviewContext<'_>,
     ) -> Vec<ImportFileId> {
+        let existing = self.index_existing_rows();
+        if !remove.is_empty() {
+            self.files.retain(|f| !remove.contains(&f.id));
+        }
         let mut added = Vec::with_capacity(inputs.len());
         for mut input in inputs {
             let is_card = ctx.source_kind(input.source_account) == SourceKind::CreditCard;
@@ -209,9 +214,19 @@ impl ImportReview {
             });
             added.push(id);
         }
-        self.sync_rows_from_files();
+        self.rebuild_rows_from_files(existing);
         self.recompute(ctx);
         added
+    }
+
+    /// Adds parsed files, collapsing same-account overlaps while keeping existing row ids and
+    /// user decisions intact, then recomputes.
+    pub fn add_files(
+        &mut self,
+        inputs: Vec<FileInput>,
+        ctx: &ReviewContext<'_>,
+    ) -> Vec<ImportFileId> {
+        self.replace_files(&[], inputs, ctx)
     }
 
     /// Removes one file, keeping rows still covered by remaining files of the same account and
@@ -220,12 +235,7 @@ impl ImportReview {
         if !self.files.iter().any(|f| f.id == file_id) {
             return false;
         }
-        // Map existing rows to their (RowIdentity, occurrence) BEFORE dropping `file_id`, so a
-        // row covered by another file of the same account keeps its id and user decisions.
-        let existing = self.index_existing_rows();
-        self.files.retain(|f| f.id != file_id);
-        self.rebuild_rows_from_files(existing);
-        self.recompute(ctx);
+        self.replace_files(&[file_id], Vec::new(), ctx);
         true
     }
 

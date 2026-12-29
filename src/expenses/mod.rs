@@ -366,6 +366,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     if s.data.bills.is_empty() {
         let empty = EmptyState::new("No bills yet", "Log each bill as you pay it \u{2014} date, category and amount \u{2014} to see what a year of utilities and everything else really costs.")
             .icon(&icons::EXPENSES)
+            .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
             .action("expenses/empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
             .build(k);
         let items: Vec<El> = crate::import::post_banner(s, k).into_iter().chain(crate::import::draft_strip(s, k)).chain([empty]).collect();

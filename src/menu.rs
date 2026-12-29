@@ -60,7 +60,9 @@ pub const COMMANDS: &[Command] = &[
     cmd("update-balances", "Update Balances…", Some("File"), 'u', update_balances),
     cmd("new-book", "New Book…", Some("File"), NO_KEY, |s, _| s.open_new_book()),
     cmd("import-book", "Import a Money File…", Some("File"), NO_KEY, |s, tx| s.open_import(tx)),
-    cmd("import-transactions", "Import Transactions…", Some("File"), NO_KEY, |s, _| s.open_csv_import(false)),
+    cmd("import-transactions", "Import Transactions…", Some("File"), NO_KEY, |s, _| {
+        s.open_csv_import(s.import.open && s.has_import_draft());
+    }),
     cmd("export-csv", "Export CSV…", Some("File"), NO_KEY, |s, _| s.open_csv_export(None)),
     cmd("manage-books", "Manage Books…", Some("File"), NO_KEY, |s, _| go(s, Route::Settings)),
     Command { shift: true, ..cmd("lock-now", "Lock Now", Some("File"), 'l', |s, _| s.lock_now()) },
@@ -158,7 +160,7 @@ fn go(s: &mut App, route: Route) {
 /// File › Add Bill…: Expenses, with the bill dialog open on its first field. These four are
 /// also buttons elsewhere: each lands its own switch (`crate::instant`).
 pub fn add_bill(s: &mut App, tx: &mut Tx) {
-    if s.route != Route::Expenses {
+    if s.route != Route::Expenses || s.import.open {
         s.navigate(Route::Expenses);
     }
     // A newer Money's book can't be changed (`books::guard`): its screen, no form.
