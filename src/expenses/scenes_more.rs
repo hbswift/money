@@ -109,7 +109,7 @@ pub const SCENES: &[Scene] = &[
         budget_scene(s);
         s.open_budget_editor();
         set_editor(s, &[("Gas", "0", false)]);
-        s.save_budgets();
+        s.save_budgets(&mut rune::Tx::default());
     }),
     ("expenses-budget-all-under", |s| {
         budget_scene(s);
@@ -171,7 +171,7 @@ pub const SCENES: &[Scene] = &[
         s.data.budgets.retain(|t| Some(t.category) == keep);
         s.open_budget_editor();
         set_editor(s, &[("Gas", "", false)]);
-        s.save_budgets();
+        s.save_budgets(&mut rune::Tx::default());
     }),
     ("expenses-budget-long", |s| {
         budget_scene(s);

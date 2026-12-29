@@ -116,6 +116,10 @@ Met while building the screens (each checked against Rune's source or a headless
   first, `rt.update(|_, tx| tx.scroll_center_in_instant("<feature>/page", key))`, use a taller
   runtime, or focus the control and press Space (`tx.focus(key, true)`).
 - **`TextInput`** has `.select_all_on_focus(..)` and `.autofocus()` (exposed on `AmountField`).
+- **A vertical list inside a scrolling dialog** needs a `col()` viewport. A plain `el()`
+  lays out a row and stretches its child to the viewport height, leaving no way to scroll
+  to later fields. Reveal the whole row inside the list, then the list inside the dialog
+  (see `expenses/budget_editor.rs`).
 - **Kit `Table` in a scrolling page** needs a parent with a set height (`.h(..)`), and every
   `TableState` its own `.key(..)` (`TableState::new().key("expenses/bills/table")`).
 - **A field still focused re-calls its `on_edit` lens** after Enter, blur or Esc, so a draft

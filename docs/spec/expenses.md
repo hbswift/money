@@ -55,7 +55,8 @@ yearly, carried forward until changed (never rolled over), shown for a month, th
 far, or a grid of months, against all the year's bills. Opening a row or grid cell brings
 the list heading and first matching bills into view on Spending. The blue ‹ Budgets link
 or Escape brings the same row or cell back into view and restores keyboard focus if
-opened from the keyboard.
+opened from the keyboard. In Edit budgets, Save keeps every draft if an amount is
+invalid. The first invalid amount gets focus, with the whole row and its error in view.
 **Recurring bills**: reminders that a bill is usually logged by now (one at a time, with
 Skip once, Use existing or Review, and Log bill opening the ordinary bill form
 prefilled). A duplicate brings the warning and Show reminder action into view above the

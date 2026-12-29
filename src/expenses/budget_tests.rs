@@ -277,3 +277,58 @@ fn long_categories_end_inside_their_budget_cells() {
         }
     }
 }
+
+#[test]
+fn save_reveals_the_first_bad_budget_and_keeps_drafts_and_tab_order() {
+    use crate::testutil::{press, type_text};
+    use crate::ui::theme::TextSize;
+    for (size, zoom) in [
+        (crate::shell::WINDOW_SIZE, TextSize::Default),
+        (crate::shell::MIN_WINDOW_SIZE, TextSize::Default),
+        ((1075.0, 700.0), TextSize::Largest),
+    ] {
+        let mut app = App::scene(household(), Route::Expenses);
+        app.text_size = zoom;
+        app.set_expenses_view(super::View::Budgets);
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.click("expenses/edit-budgets");
+        frames(&mut rt, 4);
+        let ids: Vec<_> = rt.state.expenses.budget_editor.as_ref().unwrap().rows.iter().map(|r| r.category).collect();
+        let field = |id| format!("expenses/budget-editor/amount-{id}");
+        let gas = category(&rt.state, "Gas");
+        let index = ids.iter().position(|c| *c == gas).unwrap();
+        let last = *ids.last().unwrap();
+        for (id, words) in [(gas, "0"), (last, "oops"), (ids[0], "123")] {
+            let key = field(id);
+            rt.update(move |_, tx| tx.focus(key, false));
+            frames(&mut rt, 2);
+            type_text(&mut rt, words);
+        }
+        for id in [gas, last] {
+            rt.click("expenses/budget-editor/submit");
+            frames(&mut rt, 24);
+            let editor = rt.state.expenses.budget_editor.as_ref().unwrap();
+            assert_eq!(editor.rows[0].amount.edit.text, "123");
+            assert_eq!(editor.rows.last().unwrap().amount.edit.text, "oops");
+            let bad = editor.rows.iter().find(|r| r.category == id).unwrap();
+            assert!(bad.amount.edit.focused, "{size:?}: {id}");
+            let all = rt.elements();
+            let error = all.iter().find(|e| e.text.as_ref() == bad.amount.error.as_ref() && e.text.is_some()).unwrap();
+            let input = all.iter().find(|e| e.key.as_ref() == Some(&field(id))).unwrap();
+            let row = all.iter().find(|e| e.key.as_ref() == Some(&format!("expenses/budget-editor/row-{id}"))).unwrap();
+            assert!((input.rect[0] - error.rect[0]).abs() <= 1.0, "input {:?}, error {:?}", input.rect, error.rect);
+            for e in [row, input, error] {
+                assert!(e.visible[3] >= e.rect[3] - 1.0, "{size:?}: {:?} visible {:?}", e.rect, e.visible);
+            }
+            type_text(&mut rt, "95");
+            if id == gas {
+                press(&mut rt, rune::Key::Tab);
+                assert_eq!(crate::testutil::focused_key(&rt), Some(format!("expenses/budget-editor/often-{gas}-trigger")));
+                press(&mut rt, rune::Key::Tab);
+                let next = rt.state.expenses.budget_editor.as_ref().unwrap().rows.iter().find(|r| r.amount.edit.focused);
+                assert_eq!(next.map(|r| r.category), Some(ids[index + 1]));
+            }
+        }
+    }
+}
