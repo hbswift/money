@@ -95,6 +95,8 @@ pub struct App {
     pub goto: crate::goto::Ui,
     /// The CSV export dialog (`crate::csv`).
     pub csv: crate::csv::Ui,
+    /// CSV import state (`crate::import`).
+    pub import: crate::import::Ui,
     pub projections: crate::projections::Ui,
     pub pay: crate::pay::Ui,
     pub retirement: crate::retirement::Ui,
@@ -153,6 +155,7 @@ impl App {
             cashflow: Default::default(),
             goto: Default::default(),
             csv: Default::default(),
+            import: Default::default(),
             projections: Default::default(),
             pay: Default::default(),
             retirement: Default::default(),
@@ -442,6 +445,7 @@ impl App {
                 self.cashflow.ahead_draft = None;
             }
             self.run_due_schedules();
+            self.recompute_import_draft();
         }
         moved
     }
