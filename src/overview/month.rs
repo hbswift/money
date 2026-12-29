@@ -155,6 +155,8 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
     if rule { col().w_full().child(r).child(row().w_full().pl(super::LABEL_INSET).child(theme::divider(k))) } else { r }
 }
 
+const TWO_COLUMNS: f32 = 700.0;
+
 /// The section, or nothing.
 pub fn view(s: &App, k: &Kit, page_w: f32) -> Option<El> {
     let signals = s.data.month_signals(s.today, s.projections.horizon);
@@ -166,12 +168,12 @@ pub fn view(s: &App, k: &Kit, page_w: f32) -> Option<El> {
         .child(text(s.today.month_long()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(format!("through {} {}", s.today.month_short(), s.today.day())).font(k.ty.small).color(k.c.text_muted).pb(2.0));
     let n = lines.len();
-    let body = if page_w < super::TWO_LISTS || n == 1 {
+    let body = if page_w < TWO_COLUMNS || n == 1 {
         let mut c = col().w_full();
         for (i, l) in lines.into_iter().enumerate() {
             c = c.child(build_line(s, k, l, i + 1 < n));
         }
-        if n == 1 && page_w >= super::TWO_LISTS { row().w_full().gap(super::LIST_GAP).child(c.grow(1.0).w(0.0)).child(el().grow(1.0).w(0.0)) } else { c }
+        if n == 1 && page_w >= TWO_COLUMNS { row().w_full().gap(super::LIST_GAP).child(c.grow(1.0).w(0.0)).child(el().grow(1.0).w(0.0)) } else { c }
     } else {
         let split = if n == 2 { 1 } else { 2 };
         let (mut left, mut right) = (col().grow(1.0).w(0.0), col().grow(1.0).w(0.0));
