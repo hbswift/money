@@ -382,3 +382,43 @@ fn restoring_skipped_row_brings_back_choice_made_before_skip() {
     rev.step(ReviewAction::Restore { row: id }, &ctx).unwrap();
     assert_eq!(rev.row(id).unwrap().state.category(), Some(other));
 }
+
+#[test]
+fn merchant_group_sums_multiple_transfers_counting_pairs_once() {
+    let today = d(2026, 11, 20);
+    let data = Data::new_file();
+    let chk = SourceAccountId(1);
+    let card = SourceAccountId(2);
+    let accounts = vec![
+        SourceAccount { id: chk, name: "Checking".into(), kind: SourceKind::Checking, last_four: None, layout: None },
+        SourceAccount { id: card, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layout: None },
+    ];
+    let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
+    let rev = ImportReview::new(
+        vec![
+            FileInput {
+                name: "chk.csv".into(),
+                source_account: chk,
+                rows: vec![
+                    parsed(2, d(2026, 11, 5), "Card payment", 84000, StatementKind::CardPayment),
+                    parsed(3, d(2026, 11, 15), "Card payment", 50000, StatementKind::CardPayment),
+                ],
+                errors: vec![],
+            },
+            FileInput {
+                name: "card.csv".into(),
+                source_account: card,
+                rows: vec![
+                    parsed(2, d(2026, 11, 5), "Card payment", -84000, StatementKind::CardPayment),
+                    parsed(3, d(2026, 11, 15), "Card payment", -50000, StatementKind::CardPayment),
+                ],
+                errors: vec![],
+            },
+        ],
+        &ctx,
+    );
+    let groups = rev.merchant_groups(&super::ReviewFilter::default());
+    let g = groups.iter().find(|g| g.key == "card payment").expect("transfer group");
+    assert_eq!(g.rows.len(), 4);
+    assert_eq!(g.total, cents(134000), "two paired transfers must sum each pair once");
+}

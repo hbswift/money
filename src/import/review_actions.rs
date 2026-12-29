@@ -1,14 +1,14 @@
 //! `impl App` review-screen interaction handlers (selection, stepping, jumping to next to
 //! review, filter clearing, and multi-row bulk queries).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rune::Tx;
 
 use super::copy::{default_category_for_row, parse_row_key, row_key};
 use crate::app::App;
 use crate::model::book::plural;
-use crate::model::csv_import::{ImportRowId, ReviewAction, RowBucket, SourceKind};
+use crate::model::csv_import::{ImportRowId, ReviewAction, ReviewRow, RowBucket, SourceAccountId, SourceKind};
 use crate::model::tags::tag_key;
 
 impl App {
@@ -168,15 +168,15 @@ impl App {
             .into_iter()
             .map(|r| r.id)
             .collect();
-        let mut out: Vec<ImportRowId> = self
-            .import
-            .table
-            .selected()
-            .filter_map(parse_row_key)
-            .filter(|id| visible.contains(id))
-            .collect();
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for id in self.import.table.selected().filter_map(parse_row_key) {
+            if visible.contains(&id) && seen.insert(id) {
+                out.push(id);
+            }
+        }
         for &id in &self.import.multi_selected {
-            if visible.contains(&id) && !out.contains(&id) {
+            if visible.contains(&id) && seen.insert(id) {
                 out.push(id);
             }
         }
@@ -186,12 +186,25 @@ impl App {
     /// Subset of currently selected rows that allow tags (purchases & refunds; never income).
     pub fn eligible_bulk_tag_rows(&self) -> Vec<ImportRowId> {
         let Some(draft) = self.data.import.draft.as_ref() else { return Vec::new() };
-        self.selected_import_rows()
+        let selected = self.selected_import_rows();
+        if selected.is_empty() {
+            return Vec::new();
+        }
+        let by_id: HashMap<ImportRowId, &ReviewRow> =
+            draft.rows.iter().map(|r| (r.id, r)).collect();
+        let acct_kinds: HashMap<SourceAccountId, SourceKind> = self
+            .data
+            .import
+            .source_accounts
+            .iter()
+            .map(|a| (a.id, a.kind))
+            .collect();
+        selected
             .into_iter()
-            .filter(|&id| {
-                let Some(r) = draft.row(id) else { return false };
+            .filter(|id| {
+                let Some(r) = by_id.get(id) else { return false };
                 let Some(p) = draft.parsed(r) else { return false };
-                let kind = self.data.source_account(r.source_account).map_or(SourceKind::CreditCard, |a| a.kind);
+                let kind = acct_kinds.get(&r.source_account).copied().unwrap_or(SourceKind::CreditCard);
                 r.allows_tags(p, kind)
             })
             .collect()
@@ -200,10 +213,15 @@ impl App {
     /// Distinct tags currently present across the eligible selected rows.
     pub fn bulk_common_tags(&self, eligible: &[ImportRowId]) -> Vec<String> {
         let Some(draft) = self.data.import.draft.as_ref() else { return Vec::new() };
+        if eligible.is_empty() {
+            return Vec::new();
+        }
+        let by_id: HashMap<ImportRowId, &ReviewRow> =
+            draft.rows.iter().map(|r| (r.id, r)).collect();
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        for &id in eligible {
-            let Some(r) = draft.row(id) else { continue };
+        for id in eligible {
+            let Some(r) = by_id.get(id) else { continue };
             for t in &r.decision.tags {
                 if seen.insert(tag_key(t)) {
                     out.push(t.clone());

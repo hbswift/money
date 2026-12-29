@@ -57,8 +57,8 @@ pub fn worked_book() -> (Data, [SourceAccountId; 4], BillId) {
     let checking = data.add_source_account("Checking", SourceKind::Checking, Some("0526".into()), Some(cap_one_layout.clone()));
     let savings = data.add_source_account("Savings", SourceKind::Savings, Some("0874".into()), Some(cap_one_layout));
 
-    data.upsert_merchant_rule("lantern mkt", "Lantern Market", groceries);
-    data.upsert_merchant_rule("cloud storage monthly", "Cloud Storage", subscriptions);
+    data.upsert_merchant_rule("lantern market", "Lantern Market", groceries);
+    data.upsert_merchant_rule("cloud storage", "Cloud Storage", subscriptions);
     data.import.handled.push(HandledRow::new(
         RowIdentity {
             source_account: chase,

@@ -76,6 +76,10 @@ pub struct ImportReview {
     pub next_row_id: u64,
     #[serde(skip)]
     pub overlapping_rows_collapsed: usize,
+    /// Monotonic counter incremented whenever this draft is recomputed, so virtualized lists
+    /// invalidate even when the row count stays the same.
+    #[serde(skip)]
+    pub revision: u64,
 }
 
 impl PartialEq for ImportReview {
@@ -100,6 +104,7 @@ impl ImportReview {
             next_file_id: 1,
             next_row_id: 1,
             overlapping_rows_collapsed: 0,
+            revision: 0,
         };
         review.add_files(inputs, ctx);
         review
@@ -342,6 +347,7 @@ impl ImportReview {
     /// Re-evaluates every row against `ctx`, keeping valid user decisions and returning
     /// invalidated ones to `ToReview { reason, changed: Some(..) }`.
     pub fn recompute(&mut self, ctx: &ReviewContext<'_>) {
+        self.revision = self.revision.wrapping_add(1);
         self.ensure_hydrated();
         let handled_index = HandledIndex::build(ctx.handled);
 

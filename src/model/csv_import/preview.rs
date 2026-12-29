@@ -1,6 +1,7 @@
 //! Queries on [`ImportReview`]: filters, stat-bar counts, merchant groups, and posting preview.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use super::review::ImportReview;
 use super::state::ReadyKind;
@@ -168,6 +169,9 @@ impl ImportReview {
             group: MerchantGroup,
             active_sum: Money,
             all_sum: Money,
+            all_transfers: bool,
+            transfer_sum: Money,
+            seen_transfers: HashSet<ImportRowId>,
         }
 
         let mut by_key: HashMap<(bool, String), Accum> = HashMap::new();
@@ -193,11 +197,24 @@ impl ImportReview {
                     },
                     active_sum: Money::ZERO,
                     all_sum: Money::ZERO,
+                    all_transfers: true,
+                    transfer_sum: Money::ZERO,
+                    seen_transfers: HashSet::new(),
                 }
             });
             acc.group.rows.push(row.id);
             let signed = if row.is_income_row() { -parsed.amount } else { parsed.amount };
             acc.all_sum += signed;
+            if let RowState::Skipped(SkipReason::Transfer { counterpart, .. }) = row.state {
+                if acc.seen_transfers.insert(row.id) {
+                    acc.transfer_sum += parsed.amount.abs();
+                    if let Some(peer) = counterpart {
+                        acc.seen_transfers.insert(peer);
+                    }
+                }
+            } else {
+                acc.all_transfers = false;
+            }
             match row.state.bucket() {
                 RowBucket::Ready => {
                     acc.group.ready += 1;
@@ -221,8 +238,13 @@ impl ImportReview {
             .into_iter()
             .filter_map(|k| {
                 let mut acc = by_key.remove(&k)?;
-                acc.group.total =
-                    if acc.group.skipped == acc.group.rows.len() { acc.all_sum } else { acc.active_sum };
+                acc.group.total = if acc.all_transfers && !acc.group.rows.is_empty() {
+                    acc.transfer_sum
+                } else if acc.group.skipped == acc.group.rows.len() {
+                    acc.all_sum
+                } else {
+                    acc.active_sum
+                };
                 Some(acc.group)
             })
             .collect();

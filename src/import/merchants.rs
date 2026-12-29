@@ -97,6 +97,8 @@ fn virtual_merchants(
     let count = list.len();
     let kit = k.clone();
     let version = (
+        draft.revision,
+        s.data_revision,
         draft.rows.len(),
         s.import.filter.account,
         s.import.filter.bucket,
@@ -275,11 +277,7 @@ fn group_header(
     };
 
     let sym = s.symbol();
-    let display_total = if is_transfer {
-        draft.parsed(first).map_or(g.total.abs(), |p| p.amount.abs())
-    } else {
-        g.total
-    };
+    let display_total = g.total;
     let total_el = if is_income {
         text(format!("+{}", display_total.format(sym)))
             .font(theme::tabular(k.ty.ui_medium))

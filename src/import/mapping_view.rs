@@ -205,7 +205,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .items_center()
             .child(icon(&icons::LOCK, 14.0).color(k.c.icon_muted).a11y_hidden())
             .child(
-                text(format!("Money will remember these columns for {book} on this Mac."))
+                text(format!("Money will remember these columns in {book}."))
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .wrap()

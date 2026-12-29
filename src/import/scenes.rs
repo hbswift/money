@@ -306,6 +306,86 @@ pub const SCENES: &[Scene] = &[
         app.sync_import_selection();
         *s = app;
     }),
+    ("import-picker-change-columns", |s| {
+        use crate::model::csv_import::{AmountColumns, AmountSign, ColumnMapping, DateOrder, layout_signature};
+        let (mut data, ..) = worked_book();
+        let sig = layout_signature(&[
+            "Posted".into(), "Purchased".into(), "Narrative".into(), "Merchant".into(), "Change".into(),
+        ]);
+        data.add_source_account(
+            "Juniper card",
+            SourceKind::CreditCard,
+            Some("3349".into()),
+            Some(AccountLayout::Mapped {
+                signature: sig,
+                mapping: ColumnMapping {
+                    date: 1,
+                    description: 3,
+                    amount: AmountColumns::Signed { column: 4, sign: AmountSign::NegativeIsOut },
+                    date_order: DateOrder::MonthDayYear,
+                    category: None,
+                },
+            }),
+        );
+        let mut app = App::scene(data, Route::Expenses);
+        app.open_csv_import(false);
+        if let Some(p) = &mut app.import.picker {
+            let id = stage_bytes(p, "Juniper3349.csv", JUNIPER_CSV, &app.data, app.today);
+            p.selected = Some(id);
+        }
+        *s = app;
+    }),
+    ("import-picker-confirm", |s| {
+        let (data, ..) = worked_book();
+        let mut app = App::scene(data, Route::Expenses);
+        app.open_csv_import(false);
+        if let Some(p) = &mut app.import.picker {
+            let amex = include_bytes!("../model/csv_import/fixtures/amex_credit.csv");
+            let id = stage_bytes(p, "activity.csv", amex, &app.data, app.today);
+            p.selected = Some(id);
+        }
+        *s = app;
+    }),
+    ("import-overlap", |s| {
+        let (mut data, accts, _) = worked_book();
+        let mut inputs = worked_inputs(accts);
+        let mut second = inputs[0].clone();
+        second.name = "Chase4821_Overlap.csv".into();
+        second.rows.truncate(3);
+        inputs.push(second);
+        data.start_or_add_import_draft(inputs, day(11, 20));
+        let mut app = App::scene(data, Route::Expenses);
+        app.import.open = true;
+        app.sync_import_selection();
+        *s = app;
+    }),
+    ("import-add-refund", |s| {
+        let (mut data, accts, _) = worked_book();
+        data.start_or_add_import_draft(
+            vec![crate::model::csv_import::FileInput {
+                name: "360Checking0526.csv".into(),
+                source_account: accts[2],
+                rows: vec![crate::model::csv_import::ParsedRow {
+                    line: 2,
+                    date: day(11, 14),
+                    payee: "Harbor Supply".into(),
+                    original_description: "HARBOR SUPPLY REFUND".into(),
+                    amount: Money::from_cents(-2850),
+                    bank_category: None,
+                    statement_kind: crate::model::csv_import::StatementKind::Deposit,
+                }],
+                errors: vec![],
+            }],
+            day(11, 20),
+        );
+        let mut app = App::scene(data, Route::Expenses);
+        app.import.open = true;
+        app.sync_import_selection();
+        *s = app;
+    }),
+    ("import-spending-empty", |s| {
+        *s = App::scene(crate::model::Data::new_file(), Route::Expenses);
+    }),
 ];
 
 fn find_desc(app: &App, desc: &str) -> Option<crate::model::csv_import::ImportRowId> {
