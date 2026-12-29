@@ -221,12 +221,45 @@ fn classifies_chase_credit_refunds_and_amex_payment_variants() {
         "Date,Description,Amount\n",
         "05/14/2026,ONLINE PAYMENT - THANK YOU,-250.00\n",
         "05/13/2026,AUTOPAY PAYMENT - THANK YOU,-125.00\n",
+        "05/12/2026,ONLINE PAYMENT,-80.00\n",
     );
     let amex_table = read_csv(amex.as_bytes()).unwrap();
     let amex_res = parse_builtin("amex.csv", &amex_table, BuiltinLayout::AmexCredit, "$", d(2026, 12, 29));
     assert!(amex_res.errors.is_empty());
     assert_eq!(amex_res.rows[0].statement_kind, StatementKind::CardPayment);
     assert_eq!(amex_res.rows[1].statement_kind, StatementKind::CardPayment);
+    assert_eq!(amex_res.rows[2].statement_kind, StatementKind::CardPayment);
+}
+
+#[test]
+fn mapped_layout_only_marks_unambiguous_card_payments() {
+    let csv = concat!(
+        "Date,Description,Amount\n",
+        "2026-05-14,ONLINE PAYMENT 5512 TO GLASSWATER UTIL,-41.08\n",
+        "2026-05-13,MOBILE PAYMENT TO WATER CO,-28.50\n",
+        "2026-05-12,AUTOPAY PAYMENT RENT,-1600.00\n",
+        "2026-05-11,MOBILE PAYMENT - THANK YOU,200.00\n",
+        "2026-05-10,Payment to Chase card ending in 4821,-86.14\n",
+        "2026-05-09,AMERICAN EXPRESS ACH PMT M0001,-157.92\n",
+    );
+    let table = read_csv(csv.as_bytes()).unwrap();
+    let mapping = ColumnMapping {
+        date: 0,
+        description: 1,
+        amount: AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut },
+        date_order: DateOrder::YearMonthDay,
+        category: None,
+    };
+    let res = parse_mapped("checking.csv", &table, &mapping, "$", d(2026, 12, 29)).unwrap();
+    assert!(res.errors.is_empty());
+    // Generic "ONLINE/MOBILE/AUTOPAY PAYMENT ..." on a mapped checking file must stay Unknown.
+    assert_eq!(res.rows[0].statement_kind, StatementKind::Unknown);
+    assert_eq!(res.rows[1].statement_kind, StatementKind::Unknown);
+    assert_eq!(res.rows[2].statement_kind, StatementKind::Unknown);
+    // Unambiguous card payment lines still classify as CardPayment.
+    assert_eq!(res.rows[3].statement_kind, StatementKind::CardPayment);
+    assert_eq!(res.rows[4].statement_kind, StatementKind::CardPayment);
+    assert_eq!(res.rows[5].statement_kind, StatementKind::CardPayment);
 }
 
 #[test]

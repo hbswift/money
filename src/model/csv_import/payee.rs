@@ -82,6 +82,19 @@ fn is_mm_dd(s: &str) -> bool {
         && b[4].is_ascii_digit()
 }
 
+/// True when `raw` matches Amex's 42-character fixed-width layout: 20 merchant, 20 city, and
+/// a 2-letter US state/territory code at columns 40..42.
+pub(crate) fn is_amex_fixed_width(raw: &str) -> bool {
+    let chars: Vec<char> = raw.chars().collect();
+    if chars.len() != 42 {
+        return false;
+    }
+    let merchant: String = chars[..20].iter().collect();
+    let city: String = chars[20..40].iter().collect();
+    let state: String = chars[40..42].iter().collect();
+    !merchant.trim().is_empty() && !city.trim().is_empty() && is_us_state(&state)
+}
+
 /// Amex descriptions are usually 42 fixed-width characters: 20 merchant, 20 city, 2 state (with
 /// no space guaranteed between columns). Some rows are free text, occasionally ending with two
 /// spaces and a 2-letter US state code.

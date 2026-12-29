@@ -81,11 +81,9 @@ pub(crate) fn classify_amex(desc_raw: &str, amount: Money) -> StatementKind {
 /// Classifies a row from an unfamiliar mapped layout using only unambiguous description evidence.
 pub(crate) fn classify_mapped(desc_raw: &str) -> StatementKind {
     let desc = collapsed_upper(desc_raw);
-    if is_amex_payment(&desc)
+    if is_thank_you_payment(&desc)
         || desc.starts_with("PAYMENT TO CHASE CARD ENDING IN")
         || desc.contains("AMERICAN EXPRESS ACH PMT")
-        || desc == "PAYMENT THANK YOU"
-        || desc.starts_with("PAYMENT THANK YOU-")
     {
         return StatementKind::CardPayment;
     }
@@ -95,10 +93,22 @@ pub(crate) fn classify_mapped(desc_raw: &str) -> StatementKind {
     StatementKind::Unknown
 }
 
-fn is_amex_payment(desc_upper: &str) -> bool {
+/// True for payment descriptions that unambiguously identify a card payment on any layout
+/// (used both for mapped-layout classification and for Amex row evidence during layout detection).
+pub(crate) fn is_unambiguous_card_payment(desc_raw: &str) -> bool {
+    is_thank_you_payment(&collapsed_upper(desc_raw))
+}
+
+fn is_thank_you_payment(desc_upper: &str) -> bool {
     desc_upper.ends_with("PAYMENT - THANK YOU")
         || desc_upper.ends_with("PAYMENT-THANK YOU")
         || desc_upper.ends_with("PAYMENT THANK YOU")
+        || desc_upper == "PAYMENT THANK YOU"
+        || desc_upper.starts_with("PAYMENT THANK YOU-")
+}
+
+fn is_amex_payment(desc_upper: &str) -> bool {
+    is_thank_you_payment(desc_upper)
         || desc_upper.starts_with("MOBILE PAYMENT")
         || desc_upper.starts_with("ONLINE PAYMENT")
         || desc_upper.starts_with("AUTOPAY PAYMENT")

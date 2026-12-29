@@ -8,29 +8,48 @@ use super::{
 #[test]
 fn recognises_the_three_builtin_layouts_and_treats_others_as_unfamiliar() {
     let chase_cc = read_csv(include_bytes!("fixtures/chase_credit.csv")).unwrap();
-    assert_eq!(detect_layout(&chase_cc.headers), DetectedLayout::Builtin(BuiltinLayout::ChaseCredit));
+    assert_eq!(detect_layout(&chase_cc), DetectedLayout::Builtin(BuiltinLayout::ChaseCredit));
     assert_eq!(BuiltinLayout::ChaseCredit.name(), "Chase credit card");
     assert_eq!(BuiltinLayout::ChaseCredit.source_kind(), SourceKind::CreditCard);
 
     let chase_chk = read_csv(include_bytes!("fixtures/chase_checking.csv")).unwrap();
-    assert_eq!(detect_layout(&chase_chk.headers), DetectedLayout::Builtin(BuiltinLayout::ChaseChecking));
+    assert_eq!(detect_layout(&chase_chk), DetectedLayout::Builtin(BuiltinLayout::ChaseChecking));
     assert_eq!(BuiltinLayout::ChaseChecking.name(), "Chase checking");
     assert_eq!(BuiltinLayout::ChaseChecking.source_kind(), SourceKind::Checking);
 
     let amex = read_csv(include_bytes!("fixtures/amex_credit.csv")).unwrap();
-    assert_eq!(detect_layout(&amex.headers), DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
+    assert_eq!(detect_layout(&amex), DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
     assert_eq!(BuiltinLayout::AmexCredit.name(), "American Express");
     assert_eq!(BuiltinLayout::AmexCredit.source_kind(), SourceKind::CreditCard);
 
-    // Case and extra whitespace in headings still match.
-    let messy: Vec<String> = ["  DATE ", "description", " Amount\t"].into_iter().map(str::to_owned).collect();
+    // Case and extra whitespace in headings still match when Amex row evidence is present.
+    let messy = read_csv(b"  DATE ,description, Amount\t\n04/11/2026,MOBILE PAYMENT - THANK YOU,-120.00\n").unwrap();
     assert_eq!(detect_layout(&messy), DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
 
-    // Capital One and Juniper are unfamiliar (need Match columns).
-    let cap_one: Vec<String> = ["Transaction Date", "Posted Date", "Card No.", "Description", "Category", "Debit", "Credit"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    // A single fixed-width 20/20/2 US-state row is also enough Amex evidence.
+    let fixed_only = read_csv(b"Date,Description,Amount\n04/11/2026,PINE & ROW          EAST FENWICK        NY,42.15\n").unwrap();
+    assert_eq!(detect_layout(&fixed_only), DetectedLayout::Builtin(BuiltinLayout::AmexCredit));
+
+    // Another bank using Date,Description,Amount (with money out negative) must NOT be misread as Amex.
+    let other_bank = read_csv(
+        b"Date,Description,Amount\n04/11/2026,CORNER COFFEE,-5.50\n04/12/2026,ONLINE PAYMENT 5512 TO GLASSWATER UTIL,-41.08\n",
+    )
+    .unwrap();
+    assert_eq!(
+        detect_layout(&other_bank),
+        DetectedLayout::Unfamiliar { signature: layout_signature(&other_bank.headers) }
+    );
+    let suggested = suggest_mapping(&other_bank, "$").to_mapping().unwrap();
+    assert_eq!(suggested.amount, AmountColumns::Signed { column: 2, sign: AmountSign::NegativeIsOut });
+
+    // A positive Amex-like payment or a header-only Date,Description,Amount file is not Amex either.
+    let wrong_sign = read_csv(b"Date,Description,Amount\n04/11/2026,MOBILE PAYMENT - THANK YOU,120.00\n").unwrap();
+    assert!(matches!(detect_layout(&wrong_sign), DetectedLayout::Unfamiliar { .. }));
+    let header_only = read_csv(b"Date,Description,Amount\n").unwrap();
+    assert!(matches!(detect_layout(&header_only), DetectedLayout::Unfamiliar { .. }));
+
+    // Capital One is unfamiliar (needs Match columns).
+    let cap_one = read_csv(b"Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n").unwrap();
     assert!(matches!(detect_layout(&cap_one), DetectedLayout::Unfamiliar { .. }));
 }
 
