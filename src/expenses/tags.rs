@@ -37,7 +37,7 @@ pub const MENU_W: f32 = 80.0;
 /// book has no tags.
 pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window) -> Option<El> {
     let ui = &s.expenses;
-    if !s.data.bills.iter().any(|b| !b.tags.is_empty()) {
+    if !*ui.caches.any_tags.get_or_compute(s.data_revision, || s.data.bills.iter().any(|b| !b.tags.is_empty())) {
         return None;
     }
     // What the control says is chosen: nothing ("Tags"), the one tag as its chip, or how

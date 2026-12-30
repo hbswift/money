@@ -87,3 +87,33 @@ fn the_grid_uses_the_same_buckets() {
     assert_eq!(grid.total, cents(6_473_862));
     assert_eq!(grid.months[0], cents(18_712));
 }
+
+#[test]
+fn spending_bundle_matches_individual_queries() {
+    let d = household();
+    let choices = [
+        Choice::Year(2026),
+        Choice::Year(2025),
+        Choice::Last12,
+        Choice::Last12Full,
+        Choice::Dates(Period { from: date(2026, 9, 1), to: today() }),
+        Choice::Dates(Period { from: date(2024, 1, 1), to: date(2024, 3, 31) }),
+    ];
+    for choice in choices {
+        for scope in [Scope::All, Scope::Utilities] {
+            let b = d.spending_bundle(choice, today(), scope);
+            let w = d.window(choice, today());
+            assert_eq!(b.window, w, "{choice:?} {scope:?}");
+            assert_eq!(b.first_bill, d.first_bill_date());
+            assert_eq!(b.count, d.bills_in(w.full, scope).count());
+            assert_eq!(b.has_bills, d.has_bills(w.full, scope));
+            assert_eq!(b.figure_all, d.figure_in(&w, Scope::All));
+            assert_eq!(b.figure_util, d.figure_in(&w, Scope::Utilities));
+            assert_eq!(b.avg_scope, d.average_in(&w, today(), scope));
+            assert_eq!(b.avg_util, d.average_in(&w, today(), Scope::Utilities));
+            assert_eq!(b.tracked_since, d.tracked_since(&w));
+            assert_eq!(b.months, d.months_in(&w, scope));
+            assert_eq!((b.categories, b.categories_has_last), d.categories_in(&w, scope));
+        }
+    }
+}

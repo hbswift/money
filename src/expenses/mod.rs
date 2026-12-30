@@ -202,6 +202,7 @@ pub struct Ui {
     pub payee_search: rune::TextEdit,
     /// The ranking's table (its sort: Spent, high to low first).
     pub payees: TableState,
+    pub(crate) caches: summary::Caches,
 }
 
 impl Default for Ui {
@@ -262,6 +263,7 @@ impl Default for Ui {
             payee: None,
             payee_search: Default::default(),
             payees,
+            caches: Default::default(),
         }
     }
 }
@@ -313,18 +315,23 @@ fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
 
 fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) -> Screen {
     let ui = &s.expenses;
+    let choice = ui.choice(s.today);
     // Under a tag filter every figure, chart, table and the list are computed from the bills
     // it lets through (`Data::tagged`); the period and the scope then apply as always.
     let tagged = ui.tags.is_active().then(|| s.data.tagged(&ui.tags));
     let d = tagged.as_ref().unwrap_or(&s.data);
     period::dates_dialog(s, d, k, layer);
     let layout = crate::ui::Layout::new(s, cx);
-    let w = d.window(ui.choice(s.today), s.today);
+    let bundle = ui.caches.bundle.get_or_compute(
+        (s.data_revision, s.today, choice, ui.scope, ui.tags.clone()),
+        || d.spending_bundle(choice, s.today, ui.scope),
+    );
+    let w = &bundle.window;
     let manage = buttons::secondary("Categories").icon(&icons::SLIDERS)
         .on_press(|s: &mut App, _: &mut Tx| s.open_categories())
         .build(k)
         .key("expenses/manage-categories");
-    let count = d.bills_in(w.full, ui.scope).count();
+    let count = bundle.count;
     let noun = if ui.scope == Scope::Utilities { "utility bill" } else { "bill" };
     let within = w.in_words();
     let subtitle = if ui.tags.is_active() {
@@ -339,15 +346,12 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         header = header.context(period::picker(s, k, layer));
     }
     let header = header.action(manage).action(add).fixed_row(view_row(s, k, scope));
-    // A budget's month (or a Cash flow month) opened in a book with no bills at all still
-    // keeps its chip and its way back over the empty dates (B1 workflow 5).
     if s.data.bills.is_empty()
         && let Some(drill) = &ui.drill
     {
-        let w = s.data.window(ui.choice(s.today), s.today);
         let mut sections = vec![bills::budget_line(s, &s.data, k, drill, &[])];
         sections.extend(crate::import::draft_strip(s, k));
-        sections.push(period::no_bills(s, k, &w));
+        sections.push(period::no_bills(s, k, w));
         return header.over(crate::ui::page_gapped(k, layout, "expenses", 16.0, sections));
     }
     if s.data.bills.is_empty() {
@@ -365,36 +369,32 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     let page_w = layout.width;
     let compact = page_w < 682.0;
     let mut sections = Vec::new();
-    // What a bill's edit or delete did to a reminder ("… is open again") is said where it
-    // was done (a skip, with its Undo, stays on Recurring bills).
     if let Some(st) = s.expenses.status.as_ref().filter(|st| !st.skipped) {
         sections.push(recurring::status_line(k, st));
     }
     sections.extend(crate::import::post_banner(s, k));
     sections.extend(bills::outside_line(s, k));
-    // A tag applies to the whole page. Keep the active filter and a way
-    // to clear it above all the affected figures, even on empty periods.
-    let has = d.has_bills(w.full, ui.scope);
+    let has = bundle.has_bills;
     if !has {
         sections.extend(crate::import::draft_strip(s, k));
     }
     if (ui.tags.is_active() || !has)
-        && let Some(menu) = tags::menu(s, k, layer, &w)
+        && let Some(menu) = tags::menu(s, k, layer, w)
     {
         sections.push(row().w_full().gap(8.0).items_center().child(menu)
             .child(rune::text(subtitle.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().wrap()));
     }
     if ui.flow.on {
         if has {
-            sections.push(flow::section(s, d, k, &w, layout));
-            sections.push(bills::lower(s, d, k, layer, &w, page_w, layout));
+            sections.push(flow::section(s, d, k, w, layout));
+            sections.push(bills::lower(s, d, k, layer, &bundle, page_w, layout));
         } else {
             sections.push(flow::header(s, k));
             if !w.choice.is_calendar() && !ui.tags.is_active() {
                 if let Some(drill) = &ui.drill { sections.push(bills::budget_line(s, d, k, drill, &[])); }
-                sections.push(period::no_bills(s, k, &w));
+                sections.push(period::no_bills(s, k, w));
             } else if ui.tags.is_active() {
-                sections.push(tags::nothing_tagged(s, k, &w));
+                sections.push(tags::nothing_tagged(s, k, w));
             } else {
                 sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
             }
@@ -403,26 +403,25 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         return header.over(if layout.wide() { layout.page(k, "expenses", layout.gap(), sections) } else { crate::ui::page_gapped(k, layout, "expenses", gap, sections) });
     }
     if !w.choice.is_calendar() && !has && !ui.tags.is_active() {
-        // A drill into dates with no bill keeps its chip and its way back (B1 workflow 5).
         if let Some(drill) = &ui.drill {
             sections.push(bills::budget_line(s, d, k, drill, &[]));
         }
-        sections.push(period::no_bills(s, k, &w));
+        sections.push(period::no_bills(s, k, w));
         return header.over(crate::ui::page_gapped(k, layout, "expenses", 16.0, sections));
     }
     if !w.choice.is_calendar() && has {
-        sections.push(period::date_line(s, d, k, layer, &w, compact));
+        sections.push(period::date_line(s, d, k, layer, w, compact));
     }
-    sections.push(summary::strip(s, d, k, &w, layout).description(subtitle));
+    sections.push(summary::strip(s, k, &bundle, layout).description(subtitle));
     if has {
         let room = if layout.wide() { (page_w * 0.415).round() }
             else if page_w >= 833.0 { (page_w - 32.0) * 1.42 / 2.42 } else { page_w };
         let side_by_side = !layout.wide() && page_w >= 833.0;
-        let monthly = summary::monthly(s, d, k, &w, room, layout.size(145.0, 330.0), side_by_side);
-        let yoy = tables::year_over_year(s, d, k, layer, &w, layout);
+        let monthly = summary::monthly(s, d, k, &bundle, room, layout.size(145.0, 330.0), side_by_side);
+        let yoy = tables::year_over_year(s, d, k, layer, &bundle, layout);
         if layout.wide() {
             let charts = rune::col().key("expenses/charts").gap(layout.gap()).child(monthly.w_full()).child(yoy.w_full());
-            let list = bills::lower(s, d, k, layer, &w, page_w - room - layout.gap(), layout);
+            let list = bills::lower(s, d, k, layer, &bundle, page_w - room - layout.gap(), layout);
             sections.push(layout.columns(charts, room, list));
             return header.over(layout.page(k, "expenses", layout.gap(), sections));
         }
@@ -432,9 +431,9 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         } else {
             rune::col().key("expenses/charts").w_full().gap(24.0).child(monthly.w_full()).child(yoy.w_full())
         });
-        sections.push(bills::lower(s, d, k, layer, &w, page_w, layout));
+        sections.push(bills::lower(s, d, k, layer, &bundle, page_w, layout));
     } else if ui.tags.is_active() {
-        sections.push(tags::nothing_tagged(s, k, &w));
+        sections.push(tags::nothing_tagged(s, k, w));
     } else {
         sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
     }

@@ -54,6 +54,7 @@ pub mod grouping;
 pub mod month;
 pub mod inflation;
 pub mod spending;
+mod spending_bundle;
 pub mod tags;
 pub mod tax_tables;
 pub mod tiers;

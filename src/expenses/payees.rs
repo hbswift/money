@@ -46,11 +46,6 @@ pub fn ranking(s: &App, d: &Data, w: &Window) -> Payees {
     r
 }
 
-/// The bills of one payee (its exact key) in the list, newest first.
-pub fn drill_ids(d: &Data, ids: Vec<BillId>, key: &str) -> Vec<BillId> {
-    ids.into_iter().filter(|id| d.bill(*id).is_some_and(|b| payees::key(&b.payee) == key)).collect()
-}
-
 /// The payee search ("Find a payee").
 pub fn search(s: &App, k: &Kit) -> El {
     let search = TextInput::new(&s.expenses.payee_search).width(Some(super::bills::SEARCH_WIDTH)).height(32.0).label("Find a payee")

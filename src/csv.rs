@@ -27,7 +27,7 @@ pub enum Origin {
 }
 
 /// The list's restrictions an export from Expenses keeps.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Filters {
     pub scope: Scope,
     pub tags: TagFilter,
@@ -69,6 +69,14 @@ pub struct Dialog {
     pub error: Option<(String, String)>,
 }
 
+/// Cached date bounds per dataset for Export CSV's period picker.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PeriodDates {
+    pub first: Option<Date>,
+    pub last: Option<Date>,
+    pub max_by_year: std::collections::BTreeMap<i32, Date>,
+}
+
 /// CSV's state: the dialog, and what the last export came to.
 #[derive(Default)]
 pub struct Ui {
@@ -78,6 +86,8 @@ pub struct Ui {
     /// A write under way: the book it was started in (`books.epoch`) and whether it is
     /// snapshots. An answer for another book, or none under way, is only logged.
     pub writing: Option<(u64, bool)>,
+    pub(crate) dates_cache: rune::Selector<PeriodDates>,
+    pub(crate) bills_preview_cache: rune::Selector<crate::model::csv::BillsPreviewSummary>,
 }
 
 /// Why a CSV wasn't written.
@@ -168,6 +178,28 @@ impl App {
         }
         self.csv.done = None;
         self.csv.dialog = Some(d);
+    }
+
+    /// Cached single-pass preview summary for Export CSV's Bills dialog.
+    pub(crate) fn csv_bills_preview(&self, d: &Dialog) -> std::rc::Rc<crate::model::csv::BillsPreviewSummary> {
+        let span = csv_span(self, d);
+        let f = &d.filters;
+        self.csv.bills_preview_cache.get_or_compute(
+            (self.data_revision, span, f.clone()),
+            || {
+                crate::model::csv::bills_preview_summary(&self.data, span, f.scope, f.category, &f.search, |b| {
+                    if (f.linked && b.debt.is_none()) || !f.tags.matches(b) {
+                        return false;
+                    }
+                    if f.payee.is_none() && f.payee_search.is_empty() {
+                        return true;
+                    }
+                    let key = crate::model::payees::key(&b.payee);
+                    let label = if key.is_empty() { "no payee" } else { &key };
+                    f.payee.as_ref().is_none_or(|p| *p == key) && label.contains(&f.payee_search)
+                })
+            },
+        )
     }
 
     /// The bills the dialog exports, newest first.

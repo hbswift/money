@@ -8,9 +8,19 @@
 
 use std::collections::HashMap;
 
-use super::expenses::{Bill, Period, Scope};
-use super::periods::{self, Bucket, Choice};
-use super::{BillId, CategoryId, Data, Date, Money};
+use super::expenses::Bill;
+use super::expenses::Period;
+use super::expenses::Scope;
+use super::periods;
+use super::periods::Bucket;
+use super::periods::Choice;
+use super::BillId;
+use super::CategoryId;
+use super::Data;
+use super::Date;
+use super::Money;
+
+pub use super::spending_bundle::SpendingBundle;
 
 /// What a period is compared over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,27 +260,50 @@ impl Data {
         self.matching_bill_rows(p, scope, category, search, |_| true).into_iter().map(|b| b.id).collect()
     }
 
+    /// Bills matching `p`, `scope`, `category`, `search`, and `keep`, returned as `(BillId, index)`
+    /// newest first so virtual tables can index `Data::bills` directly in O(1).
+    pub fn matching_bill_indices(
+        &self,
+        p: Period,
+        scope: Scope,
+        category: Option<CategoryId>,
+        search: &str,
+        keep: impl Fn(&Bill) -> bool,
+    ) -> Vec<(BillId, usize)> {
+        let query = search.trim().to_lowercase();
+        let symbol = if query.is_empty() { String::new() } else { self.symbol().to_lowercase() };
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_set());
+        let mut rows: Vec<(Date, BillId, usize)> = self
+            .bills
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| {
+                p.contains(b.date)
+                    && utilities.as_ref().is_none_or(|u| u.contains(&b.category))
+                    && category.is_none_or(|c| b.category == c)
+                    && keep(b)
+                    && (query.is_empty()
+                        || b.payee.to_lowercase().contains(&query)
+                        || b.note.to_lowercase().contains(&query)
+                        || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
+                        || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
+                        || b.amount.format_plain().contains(&query)
+                        || b.amount.format(&symbol).contains(&query)
+                        || b.date.short().to_lowercase().contains(&query))
+            })
+            .map(|(i, b)| (b.date, b.id, i))
+            .collect();
+        rows.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+        rows.into_iter().map(|(_, id, i)| (id, i)).collect()
+    }
+
     /// Keep the matching bills borrowed so a preview or export can use them directly.
     /// Apply any extra restrictions before sorting the rows.
     pub fn matching_bill_rows(&self, p: Period, scope: Scope, category: Option<CategoryId>, search: &str, keep: impl Fn(&Bill) -> bool) -> Vec<&Bill> {
-        let query = search.trim().to_lowercase();
-        let symbol = self.symbol().to_lowercase();
-        let matches = |b: &&Bill| {
-            query.is_empty()
-                || b.payee.to_lowercase().contains(&query)
-                || b.note.to_lowercase().contains(&query)
-                || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
-                || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
-                || b.amount.format_plain().contains(&query)
-                || b.amount.format(&symbol).contains(&query)
-                || b.date.short().to_lowercase().contains(&query)
-        };
-        let mut bills: Vec<&Bill> = self.bills_in(p, scope)
-            .filter(|b| category.is_none_or(|c| b.category == c) && keep(b))
-            .filter(matches)
-            .collect();
-        bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
-        bills
+        self.matching_bill_indices(p, scope, category, search, keep)
+            .into_iter()
+            .map(|(_, i)| &self.bills[i])
+            .collect()
     }
 
     fn utility_set(&self) -> Vec<CategoryId> {

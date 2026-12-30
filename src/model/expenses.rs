@@ -74,7 +74,7 @@ pub struct BillInput {
 }
 
 /// Which bills count: every bill, or only those in utility categories.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Scope {
     #[default]
     All,
@@ -82,7 +82,7 @@ pub enum Scope {
 }
 
 /// An inclusive span of dates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Period {
     pub from: Date,
     pub to: Date,
