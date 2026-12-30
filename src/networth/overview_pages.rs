@@ -90,9 +90,9 @@ pub(super) fn account_lead(k: &Kit, cat: AccountCategory, name: &str, place: &st
 
 fn pill_badge(k: &Kit, label: &str) -> El {
     row()
-        .px(7.0)
-        .py(2.0)
-        .radius(6.0)
+        .px(8.0)
+        .py(4.0)
+        .radius(k.radius.sm)
         .fill(theme::group(k))
         .child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
 }
@@ -118,7 +118,7 @@ fn tier_entry_row(k: &Kit, sym: &str, e: &TierEntry, is_debt: bool, narrow: bool
     let mut r = row()
         .key(key)
         .w_full()
-        .h(34.0)
+        .h(32.0)
         .px(if narrow { 8.0 } else { 12.0 })
         .gap(if narrow { 8.0 } else { 12.0 })
         .items_center()
@@ -139,7 +139,7 @@ fn tier_section_rows(k: &Kit, sym: &str, entries: &[TierEntry], is_debt: bool, n
         }
         return c;
     }
-    let row_h = 34.0;
+    let row_h = 32.0;
     let items: Rc<Vec<TierEntry>> = Rc::new(entries.to_vec());
     let (keys, kit, sym_rc) = (items.clone(), k.clone(), Rc::new(sym.to_owned()));
     let rows = col()
@@ -216,16 +216,15 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, 
     } else {
         "Debts"
     };
-    let op_style = theme::body(if compact { 18.0 } else { 22.0 }, 400.0, 26.0);
-    let term_style = theme::body(if compact { 19.0 } else { 24.0 }, 620.0, 28.0);
-    let result_style = theme::body(if compact { 22.0 } else { 28.0 }, 660.0, 32.0);
-    let op = |sym: &str| text(sym.to_owned()).font(op_style).color(k.c.text_muted).pt(18.0);
+    let term_style = if compact { theme::SECTION_TITLE } else { theme::PAGE_TITLE };
+    let result_style = if compact { theme::display(20.0) } else { theme::TILE_FIGURE };
+    let op = |sym: &str| text(sym.to_owned()).font(term_style).color(k.c.text_muted);
 
     let eq = row()
         .key("networth/overview/equation")
         .w_full()
-        .gap(if compact { 14.0 } else { 24.0 })
-        .items_start()
+        .gap(if compact { 12.0 } else { 24.0 })
+        .items_end()
         .flex_wrap()
         .child(
             col().gap(4.0)
@@ -273,7 +272,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, 
 
     table = table.child(group_bar("Assets", "Asset class", tr.assets, false));
     if tr.asset_entries.is_empty() {
-        table = table.child(row().w_full().h(34.0).px(12.0).items_center().child(text("No assets counted").font(k.ty.ui).color(k.c.text_muted)));
+        table = table.child(row().w_full().h(32.0).px(12.0).items_center().child(text("No assets counted").font(k.ty.ui).color(k.c.text_muted)));
     } else {
         table = table.child(tier_section_rows(k, sym, &tr.asset_entries, false, narrow, amt_w));
     }
@@ -281,7 +280,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, 
     let debt_sub = if net_credit { "Credit added" } else { "Amounts owed" };
     table = table.child(group_bar("Debts", debt_sub, tr.debts, true).mt(4.0));
     if tr.debt_entries.is_empty() {
-        table = table.child(row().w_full().h(34.0).px(12.0).items_center().child(text("No debts counted").font(k.ty.ui).color(k.c.text_muted)));
+        table = table.child(row().w_full().h(32.0).px(12.0).items_center().child(text("No debts counted").font(k.ty.ui).color(k.c.text_muted)));
     } else {
         table = table.child(tier_section_rows(k, sym, &tr.debt_entries, true, narrow, amt_w));
     }
@@ -307,16 +306,16 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, 
         body = body.child(w);
     }
     body = body
-        .child(col().w_full().gap(10.0).child(eq).child(text(statement).font(k.ty.ui).color(k.c.text_muted).wrap()))
+        .child(col().w_full().gap(8.0).child(eq).child(text(statement).font(k.ty.ui).color(k.c.text_muted).wrap()))
         .child(table);
     if !aside.is_empty() {
         body = body.child(
             row()
                 .key("networth/overview/tier-footnote")
                 .w_full()
-                .gap(7.0)
+                .gap(8.0)
                 .items_start()
-                .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+                .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(aside).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
         );
     }

@@ -55,8 +55,8 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
             crate::ui::describe_row(lead_inner
                 .grow(1.45)
                 .key(format!("networth/overview/review-edit-{aid}"))
-                .radius(6.0)
-                .py(if lay.compact { 1.0 } else { 3.0 })
+                .radius(k.radius.sm)
+                .py(if lay.compact { 0.0 } else { 4.0 })
                 .hover_fill(k.c.hover)
                 .cursor(Cursor::Pointer)
                 .role("button")
@@ -84,7 +84,7 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
         .w_full()
         .h(lay.row_h)
         .px(lay.pad_x)
-        .py(if lay.compact { 1.0 } else { 4.0 })
+        .py(if lay.compact { 0.0 } else { 4.0 })
         .gap(lay.gap)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -120,11 +120,11 @@ pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut
         compact,
         show_class,
         ro,
-        row_h: if compact { 29.0 } else { 38.0 },
+        row_h: if compact { 32.0 } else { 40.0 },
         bal_w: if !show_class { 94.0 } else if compact { 96.0 } else { 132.0 },
         btn_w: if !show_class { 76.0 } else { 80.0 },
-        pad_x: if !show_class { 6.0 } else if compact { 8.0 } else { 10.0 },
-        gap: if !show_class { 6.0 } else if compact { 7.0 } else { 10.0 },
+        pad_x: if compact { 8.0 } else { 12.0 },
+        gap: if show_class { 8.0 } else { 4.0 },
     };
     let info = info_tip(
         k,
@@ -142,17 +142,17 @@ pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut
     };
     let lead = col()
         .w_full()
-        .gap(if compact { 2.0 } else { 4.0 })
+        .gap(4.0)
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .items_center()
                 .flex_wrap()
                 .child(
                     row()
                         .grow(1.0)
-                        .gap(7.0)
+                        .gap(8.0)
                         .items_center()
                         .child(text("Where accounts count").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
                         .child(info),
@@ -169,7 +169,7 @@ pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut
         }
         let mut grp = row()
             .w_full()
-            .h(if compact { 25.0 } else { 32.0 })
+            .h(if compact { 24.0 } else { 32.0 })
             .px(lay.pad_x)
             .gap(lay.gap)
             .radius(8.0)
@@ -185,7 +185,7 @@ pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut
         if !lay.ro {
             grp = grp.child(el().w(lay.btn_w));
         }
-        table = table.child(if is_debt { grp.mt(if compact { 3.0 } else { 6.0 }) } else { grp });
+        table = table.child(if is_debt { grp.mt(if compact { 4.0 } else { 8.0 }) } else { grp });
 
         if rows.len() <= VIRTUAL_THRESHOLD {
             for r in &rows {

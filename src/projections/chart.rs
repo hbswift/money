@@ -74,14 +74,14 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
     let title = if s.todays_money() { format!("{scenario} net worth in {end_year}  \u{b7}  Today\u{2019}s money") } else { format!("{scenario} net worth in {end_year}") };
     let end = p.end().net_worth;
     let start = format!("Starting from {} on {}", p.start().net_worth.format_whole(sym), snapshot.short());
-    let stat_width = if width >= 645.0 { width - 347.0 } else { width };
-    let stat = col().min_w(0.0).gap(1.0)
-        .child(text(title.clone()).font(theme::body(14.0, 515.0, 19.0)).color(k.c.text_muted)
+    let stat_width = if width >= 645.0 { width - 330.0 - 16.0 } else { width };
+    let stat = col().min_w(0.0).gap(4.0)
+        .child(text(title.clone()).font(theme::CARD_LABEL).color(k.c.text_muted)
             .role("heading").single_line().truncate().help_when_truncated(title))
-        .child(headline(k, end, sym, stat_width, layout.size(38.0, 56.0)));
-    let start_el = text(start).font(theme::body(12.5, 465.0, 18.0)).color(k.c.text_muted).wrap().max_w(330.0);
+        .child(headline(k, end, sym, stat_width, layout.size(theme::HEADLINE.size, 56.0)));
+    let start_el = text(start).font(k.ty.small).color(k.c.text_muted).wrap().max_w(330.0);
     let head = if width >= 645.0 {
-        row().w_full().gap(17.0).items_end().child(stat.w(0.0).grow(1.0)).child(start_el.pb(6.0))
+        row().w_full().gap(16.0).items_end().child(stat.w(0.0).grow(1.0)).child(start_el.pb(4.0))
     } else {
         col().w_full().gap(4.0).items_start().child(stat.w_full()).child(start_el)
     };
@@ -90,7 +90,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
     let words = super::inflation::sentence(s, nominal_end, end, compact);
     let switch = super::inflation::control(s, k, layer, "projections/todays-money");
     let note = if compact {
-        col().w_full().gap(6.0).child(switch).child(text(words).font(theme::body(12.0, 450.0, 17.0)).color(k.c.text_muted).wrap())
+        col().w_full().gap(4.0).child(switch).child(text(words).font(k.ty.small).color(k.c.text_muted).wrap())
     } else {
         row().w_full().gap(16.0).items_center().child(switch)
             .child(text(words).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0).align(rune::Align::End))
@@ -174,7 +174,7 @@ pub(super) fn horizon(s: &App, k: &Kit) -> El {
         .child(nudge(&icons::MINUS, "One year less", "projections/horizon-less", -1, years > 1))
         .child(readout)
         .child(nudge(&icons::PLUS, "One year more", "projections/horizon-more", 1, years < MAX_HORIZON_YEARS));
-    col().items_end().gap(5.0).child(presets).child(stepper)
+    col().items_end().gap(4.0).child(presets).child(stepper)
 }
 
 /// A nudge when the projection's starting balances are three months old or more.
@@ -183,9 +183,9 @@ fn stale(s: &App, k: &Kit, snapshot: Date) -> Option<El> {
     (age >= 3).then(|| {
         row()
             .key("projections/stale")
-            .gap(6.0)
+            .gap(4.0)
             .items_center()
-            .child(icon(&icons::WARNING, 14.0).color(k.c.warning.fg))
+            .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
             .child(
                 text(format!("Those balances are {age} months old. Update them on Net worth for a truer starting point."))
                     .font(k.ty.caption())

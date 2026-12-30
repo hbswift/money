@@ -297,12 +297,12 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(&theme::segments(k))
         .key("projections/invest/compounding");
     let labelled = |label: &str, control: El, under: String| {
-        col().w_full().gap(5.0).child(KitField::new().label(label.to_owned()).control(control).build(k)).child(caption(k, under))
+        col().w_full().gap(4.0).child(KitField::new().label(label.to_owned()).control(control).build(k)).child(caption(k, under))
     };
     let mut c = col()
         .w_full()
-        .gap(14.0)
-        .child(col().w_full().gap(5.0)
+        .gap(12.0)
+        .child(col().w_full().gap(4.0)
             .child(typed(s, k, Input::Start, ("Starting amount", "0"), 150.0, (Some(s.symbol()), None)))
             .child(caption(k, "Already invested today. It grows for the whole term.".into())))
         .child(typed(s, k, Input::Amount, ("Amount", "1,500"), 150.0, (Some(s.symbol()), None)))
@@ -311,7 +311,7 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(
             row()
                 .w_full()
-                .gap(14.0)
+                .gap(12.0)
                 .items_start()
                 .child(typed(s, k, Input::Rate, ("Annual rate", "10"), 130.0, (None, Some("%"))))
                 .child(typed(s, k, Input::Years, ("For", "20"), 130.0, (None, Some("years")))),
@@ -344,7 +344,7 @@ fn example(s: &App, k: &Kit) -> El {
         eg.amount.format_whole(sym),
         eg.outcome().value.format_whole(sym)
     );
-    card(k).key("projections/invest/example").padding(28.0).gap(8.0).items_center().child(
+    card(k).key("projections/invest/example").padding(24.0).gap(8.0).items_center().child(
         col()
             .max_w(420.0)
             .gap(8.0)
@@ -372,7 +372,6 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let figure = |m: Money, words: String, key: &str| {
         col()
             .key(key.to_owned())
-            .gap(1.0)
             .label(format!("{}, {words}", m.format(sym)))
             .child(MoneyText::new(m, sym).whole().compact_if_huge().style(tabular(k.ty.ui_medium)).align_start().build(k))
             .child(text(words).font(k.ty.small).color(k.c.text_muted).single_line())
@@ -395,7 +394,7 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         )
         .child(
             row()
-                .gap(28.0)
+                .gap(24.0)
                 .pt(4.0)
                 .flex_wrap()
                 .child(figure(o.paid_in, paid_words(p, o.deposits, sym), "projections/invest/paid-in"))
@@ -443,8 +442,8 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     ) };
     card(k)
         .key("projections/invest/result")
-        .padding(20.0)
-        .gap(14.0)
+        .padding(16.0)
+        .gap(12.0)
         .child(head)
         .child(chart)
         .child(text(said).font(k.ty.ui).color(k.c.text_muted).wrap().key("projections/invest/stated"))
@@ -466,8 +465,8 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, page_w: f32) -> El {
     let form = inputs(s, k, layer);
     let result = answer(s, k, layer);
     if page_w >= 820.0 {
-        row().key("projections/invest").w_full().gap(14.0).items_start().child(form.w(330.0)).child(result.grow(1.0).w(0.0).min_w(0.0))
+        row().key("projections/invest").w_full().gap(12.0).items_start().child(form.w(330.0)).child(result.grow(1.0).w(0.0).min_w(0.0))
     } else {
-        col().key("projections/invest").w_full().gap(14.0).child(form).child(result)
+        col().key("projections/invest").w_full().gap(12.0).child(form).child(result)
     }
 }

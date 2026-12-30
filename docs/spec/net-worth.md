@@ -109,6 +109,10 @@ a refresh that priced nothing makes no snapshot, and neither does one that moved
 balance (it repriced only accounts with no balance yet: the banner says so), unless the day
 already has one. The button rests for a minute. The default comparison is still the snapshot before.
 
+The result banner pairs the outcome with a mark. A tick means the refresh succeeded,
+a warning flags partial results, a cross marks failure and an information symbol marks
+a stopped refresh. The text identifies the affected holdings.
+
 **Saved vs grew** (B4). A tab of Net worth: for two snapshots (adjacent by default, in either
 order), each account's net paid in, its growth and costs (the change less what was paid in)
 and the change to net worth, with totals. What was paid in between two adjacent snapshots

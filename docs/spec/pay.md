@@ -15,7 +15,10 @@ clears the link cleanly. One or more
 people, each with a salary, how often they are paid (weekly, every two weeks, twice a month,
 monthly), and the taxes and deductions of their payslip as their own lines: a percentage or
 an amount per payday, coming off before tax (lowers taxable pay), as a tax (on taxable pay)
-or after tax. **Income tax can be worked out instead of typed**, opt-in per person: the
+or after tax. The payslip uses blue names for editable lines. Calculated income tax
+uses ordinary text with the table year and filing details.
+
+**Income tax can be worked out instead of typed**, opt-in per person: the
 person form has an optional filing status (single, married filing jointly, married filing
 separately, head of household) and an optional state, both chosen from lists. With a filing
 status the payslip gains "Federal income tax" (taxable pay less the standard deduction for

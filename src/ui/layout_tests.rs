@@ -240,7 +240,7 @@ fn long_names_stay_in_their_columns_in_a_large_window() {
 #[test]
 fn a_long_account_name_sends_retirements_tax_choices_below() {
     // Where each tier begins, and the list is at its narrowest.
-    for size in [(1850.0, 900.0), (2030.0, 1100.0)] {
+    for size in [(1850.0, 900.0), (2032.0, 1100.0)] {
         for long in [false, true] {
             let mut app = App::scene(crate::model::demo_more::retiring(), Route::Retirement);
             let id = app.data.accounts.iter().find(|a| a.name == "Brokerage").map(|a| a.id).unwrap_or_else(|| panic!("Brokerage"));
@@ -344,7 +344,7 @@ fn a_long_quantity_keeps_clear_of_the_accounts_count() {
 #[test]
 fn a_couples_other_income_reads_in_full() {
     let words = "from when you are 67, for life \u{b7} taxed as income";
-    for (size, text) in [((1850.0, 900.0), TextSize::Default), ((1920.0, 900.0), TextSize::Default), ((2030.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
+    for (size, text) in [((1850.0, 900.0), TextSize::Default), ((1920.0, 900.0), TextSize::Default), ((2032.0, 1100.0), TextSize::Default), ((2316.0, 1417.0), TextSize::Largest)] {
         let rt = window("retirement-couple", size, text);
         let id = rt.state.data.retire.incomes[0].id;
         let row = rect(&rt, &format!("retirement/income-{id}"));

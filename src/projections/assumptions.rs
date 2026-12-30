@@ -27,7 +27,7 @@ fn end_width(layout: Layout) -> f32 {
 /// An account's row: the extra height of a large window goes inside it, around its content,
 /// so a debt's second line stays clear of the rule below.
 fn row_height(layout: Layout) -> f32 {
-    if layout.wide() { layout.size(super::ROW_HEIGHT, 58.0).max(50.0) } else { super::ROW_HEIGHT }
+    if layout.wide() { layout.size(super::ROW_HEIGHT, 56.0).max(48.0) } else { super::ROW_HEIGHT }
 }
 
 pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], layout: Layout) -> El {
@@ -35,7 +35,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], 
     let projection = projections.iter().find(|p| p.scenario == scenario.id);
     let head = row()
         .w_full()
-        .gap(9.0).min_h(32.0)
+        .gap(8.0).min_h(32.0)
         .items_center()
         .flex_wrap()
         .child(text("Assumptions").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
@@ -52,7 +52,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], 
         .color(k.c.text_muted)
         .wrap();
     col().key("projections/assumptions").min_w(0.0)
-        .child(head).child(table(s, k, scenario, projection, layout)).child(editing.mt(14.0))
+        .child(head).child(table(s, k, scenario, projection, layout)).child(editing.mt(12.0))
 }
 
 pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (key, label): (&'static str, &str)) -> El {
@@ -77,8 +77,8 @@ pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (
         .on_choose(|s: &mut App, id: &str, tx: &mut Tx| {
             if let Ok(n) = id.parse() { s.select_scenario(crate::model::ScenarioId(n)); }
             s.land_switch(tx);
-        }).build(k, layer).h(28.0).px(11.0).gap(7.0).max_w(202.0).radius(14.0)
-        .fill(theme::card_fill(k)).border(1.0, k.c.border_weak).shadow(1.0, 4.0, k.c.black.alpha(0.09))
+        }).build(k, layer).h(32.0).px(12.0).gap(8.0).max_w(202.0).radius(k.radius.md)
+        .fill(k.c.bg_button_neutral).border(1.0, k.c.border_base)
 }
 
 /// The edited scenario's actions: Rename, Duplicate, Delete (not the last one).
@@ -125,9 +125,9 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: Layout
         let start = s.data.latest_snapshot().map_or(s.today, |snap| snap.date);
         let end_year = start.add_months(s.projections.horizon as i32 * 12).year();
         let head = row()
-            .w_full().h(37.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .w_full().h(32.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .gap(GAP)
-            .pb(7.0)
+            .pb(8.0)
             .items_end()
             .child(heading(k, title).grow(1.0).shrink().min_w(0.0))
             .child(heading(k, rate).w(RATE_W).align(Align::End))
@@ -148,8 +148,8 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: Layout
                     .key(format!("projections/place-{half}-{}", g.key()))
                     .w_full()
                     .gap(GAP)
-                    .pt(10.0)
-                    .pb(2.0)
+                    .pt(8.0)
+                    .pb(4.0)
                     .items_center()
                     .label(format!("{}, {} in {}", g.title(), whole_words(kind == AccountKind::Liability, end, s.symbol()), years_word(s.projections.horizon)))
                     .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
@@ -176,7 +176,7 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: Layout
         .wrap()
         .key("projections/held")
     });
-    col().w_full().gap(18.0).children(group(AccountKind::Asset)).children(group(AccountKind::Liability)).children(note)
+    col().w_full().gap(16.0).children(group(AccountKind::Asset)).children(group(AccountKind::Liability)).children(note)
 }
 
 fn heading(k: &Kit, words: &str) -> El {
@@ -201,9 +201,9 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
     } else {
         text("Default").font(k.ty.small).color(k.c.text_muted).key(format!("projections/default-{}", a.id))
     };
-    let name = row().grow(1.0).w(0.0).min_w(0.0).gap(7.0).items_center()
+    let name = row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_center()
         .label(format!("{}, {} now", a.name, whole_words(a.is_liability(), now, sym)))
-        .child(badges::account(k, a.category, &a.name).disc(24.0))
+        .child(badges::account(k, a.category, &a.name).glyph(16.0))
         .child(text(a.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate()
             .help_when_truncated(a.name.clone()).grow(1.0).min_w(0.0).shrink())
         .child(status.group_opacity(0.0, 1.0));
@@ -251,7 +251,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
     let mut input = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(format!("{} {what}", a.name))
-        .width(Some(width)).height(28.0).caret_color(theme::blue(k))
+        .width(Some(width)).height(32.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))
         .invalid(draft.is_some_and(|d| d.error.is_some()))
         .replace_ranges(if field == Field::Monthly { crate::ui::grouping::commas(&edit.text) } else { Vec::new() })

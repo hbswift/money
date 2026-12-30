@@ -14,8 +14,8 @@ use crate::ui::theme::{SECTION_TITLE, tabular};
 use crate::ui::{MoneyText, card, icons, series_color, theme};
 
 const NAME_W: f32 = 150.0;
-const PAD: f32 = 20.0;
-const GAP: f32 = 10.0;
+const PAD: f32 = crate::ui::SECTION_PAD;
+const GAP: f32 = 8.0;
 /// The least a column can be for compact figures (`$1.21M`) to stay apart.
 const FIGURE_W: f32 = 46.0;
 
@@ -50,16 +50,16 @@ pub(super) fn target(s: &App) -> Option<Money> {
 
 pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El {
     let Some(sc) = s.edited_scenario() else { return el() };
-    let Some((index, selected)) = projections.iter().enumerate().find(|(_, p)| p.scenario == sc.id) else { return el() };
+    let Some(selected) = projections.iter().find(|p| p.scenario == sc.id) else { return el() };
     let by_year = s.projections.by_year;
     let title = if by_year { "Year by year" } else { "Milestones" };
     let label = if by_year { "Milestones" } else { "Year by year" };
     let toggle = row().key("projections/by-year").items_center().gap(4.0)
         .role("button").label(label).focusable(true).press_on_return()
-        .cursor(rune::Cursor::Pointer).radius(6.0).hover_fill(k.c.hover)
+        .cursor(rune::Cursor::Pointer).radius(k.radius.sm).hover_fill(k.c.hover)
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.projections.by_year = !s.projections.by_year))
         .child(text(label).font(k.ty.ui_medium).color(k.c.text_accent))
-        .child(icon(if by_year { &icons::CHEVRON_LEFT } else { &icons::CHEVRON_RIGHT }, 13.0).color(k.c.text_accent));
+        .child(icon(if by_year { &icons::CHEVRON_LEFT } else { &icons::CHEVRON_RIGHT }, 12.0).color(k.c.text_accent));
     let head = row().w_full().h(32.0).items_center().child(text(title).font(SECTION_TITLE)
         .color(k.c.text_base).role("heading").grow(1.0)).child(k.focus_ring(toggle, 2.0, 2.0));
     let mut body = col().key("projections/milestone-overview").min_w(0.0).child(head);
@@ -70,12 +70,12 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
     if selected.years() > 1 { years.push(selected.years().min(5)); }
     let labels = years.iter().map(|y| {
         let year = start.add_months(12 * *y as i32).year();
-        text(year.to_string()).font(k.ty.small).color(k.c.text_muted).w(96.0).align(Align::End)
+        text(year.to_string()).font(k.ty.small_medium).color(k.c.text_muted).w(96.0).align(Align::End)
     });
-    let line = || row().w_full().px(6.0).gap(8.0);
-    body = body.child(line().h(37.0).pb(7.0).items_end()
+    let line = || row().w_full().px(4.0).gap(8.0);
+    body = body.child(line().h(32.0).pb(8.0).items_end()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(text("Scenario").font(k.ty.small).color(k.c.text_muted).grow(1.0)).children(labels));
+        .child(text("Scenario").font(k.ty.small_medium).color(k.c.text_muted).grow(1.0)).children(labels));
     for (i, (scenario, p)) in s.data.scenarios.iter().zip(projections).enumerate() {
         let id = scenario.id;
         let active = id == sc.id;
@@ -112,31 +112,27 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
         // B5: "Future dollars" in a dollar book, "Future amounts" in any other.
         let units = if s.todays_money() { "Today\u{2019}s money" } else if s.symbol().contains('$') { "Future dollars" } else { "Future amounts" };
         let time = format!("{}  \u{b7}  {units}", sc.name);
-        let color = series_color(k, index);
-        let lead = row().size(34.0, 34.0).radius(17.0).center().fill(color.alpha(0.14))
-            .child(icon(&icons::PROJECTIONS, 19.0).color(if index == 1 { theme::amber(k) } else { color }));
         let named = match hit {
             Some(_) => format!("{} first reaches {}, {units}", sc.name, label),
             None => format!("{}, {label}, {units}", sc.name),
         };
         let goal = amount;
-        body = body.child(k.focus_ring(row().key("projections/crossing").w_full().mt(14.0).padding(14.0).min_h(66.0)
-            .items_center().gap(12.0).radius(14.0).fill(theme::tint(k))
+        body = body.child(k.focus_ring(row().key("projections/crossing").w_full().mt(12.0).padding(12.0).min_h(64.0)
+            .items_center().gap(12.0).radius(k.radius.lg).fill(theme::tint(k))
             .role("button").label(named).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.open_quick_goal(goal)))
-            .child(lead)
-            .child(col().grow(1.0).w(0.0).min_w(0.0).gap(3.0)
+            .child(col().grow(1.0).w(0.0).min_w(0.0).gap(4.0)
                 .child(text(label).font(k.ty.ui_medium).color(k.c.text_base).wrap())
                 .child(text(time).font(k.ty.small).color(k.c.text_muted).wrap()))
-            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)), 2.0, 2.0));
+            .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)), 2.0, 2.0));
     }
     body
 }
 
 fn annual(s: &App, k: &Kit, p: &Projection, start: Date, name: &str) -> El {
-    let mut table = col().w_full().pt(7.0)
+    let mut table = col().w_full().pt(8.0)
         .child(text(name.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).wrap());
-    let line = || row().w_full().gap(5.0).min_h(32.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+    let line = || row().w_full().gap(4.0).min_h(32.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
     let title = |l| text(l).font(k.ty.small).color(k.c.text_muted);
     table = table.child(line().child(title("Year").w(40.0)).children(["Assets", "Liabilities", "Net worth"].map(|l|
         title(l).align(Align::End).w(0.0).grow(1.0)
@@ -150,7 +146,7 @@ fn annual(s: &App, k: &Kit, p: &Projection, start: Date, name: &str) -> El {
         };
         let year = start.add_months(y as i32 * 12).year();
         table = table.child(line().key(format!("projections/annual-{y}"))
-            .child(text(year.to_string()).font(k.ty.small).color(k.c.text_muted).w(40.0))
+            .child(text(year.to_string()).font(k.ty.small_medium).color(k.c.text_muted).w(40.0))
             .child(value(t.assets, false)).child(value(t.liabilities, true)).child(value(t.net_worth, false)));
     }
     table
@@ -203,10 +199,10 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
     let header = row()
         .w_full()
         .px(PAD)
-        .pb(6.0)
-        .gap(10.0)
+        .pb(4.0)
+        .gap(GAP)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(text("Scenario").font(k.ty.small).color(k.c.text_muted).w(name_width))
+        .child(text("Scenario").font(k.ty.small_medium).color(k.c.text_muted).w(name_width))
         .children(columns);
     // `owed`: the liabilities' line, where a total below zero is a credit and not a loss.
     let figure = |m: Money, style: TextStyle, muted: bool, owed: bool| {
@@ -224,12 +220,12 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
             .items_center()
             .child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i)))
             .child(text(sc.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
-        let top = row().w_full().h(30.0).gap(10.0).items_center().child(name).children(at.iter().map(|t| figure(t.net_worth, k.ty.ui_medium, false, false)));
+        let top = row().w_full().h(32.0).gap(GAP).items_center().child(name).children(at.iter().map(|t| figure(t.net_worth, k.ty.ui_medium, false, false)));
         let sub = |label: &str, pick: fn(&Totals) -> Money, owed: bool| {
             row()
                 .w_full()
-                .h(22.0)
-                .gap(10.0)
+                .h(24.0)
+                .gap(GAP)
                 .items_center()
                 .child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted).w(name_width).pl(16.0))
                 .children(at.iter().map(|t| figure(pick(t), k.ty.small, true, owed)))
@@ -238,7 +234,7 @@ pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width
             .key(format!("projections/milestone-scenario-{}", sc.id))
             .w_full()
             .px(PAD)
-            .py(6.0)
+            .py(4.0)
             .child(top)
             .child(sub("Assets", |t| t.assets, false))
             .child(sub("Liabilities", |t| t.liabilities, true));

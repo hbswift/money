@@ -83,13 +83,13 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
     let history = d.balance_history(a.id);
     let Some((on, balance)) = history.last().copied() else {
         let none = col()
-            .gap(6.0)
+            .gap(4.0)
             .child(text("No balance recorded yet").font(CARD_LABEL).color(k.c.text_base))
             .child(text("Record it with Update balances; this page then shows how it moves.").font(k.ty.ui).color(k.c.text_muted).wrap())
             .children(super::credit::rows(s, k, a));
-        return card(k).key("networth/account/summary").px(24.0).py(18.0).child(none);
+        return card(k).key("networth/account/summary").px(24.0).py(16.0).child(none);
     };
-    let mut line = row().w_full().gap(8.0).items_center().flex_wrap().min_h(22.0);
+    let mut line = row().w_full().gap(8.0).items_center().flex_wrap().min_h(20.0);
     match history.len().checked_sub(2).and_then(|i| history.get(i)) {
         Some((before, was)) => {
             let mut change = ChangeText::new(balance - *was, was.change_ratio(balance), sym).cents();
@@ -104,25 +104,25 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
     let label = if a.is_liability() { format!("Owed on {}", on.short()) } else { format!("Balance on {}", on.short()) };
     let stacked = width < 618.0;
     let left_w = if stacked { width } else { (width * 0.31).clamp(242.0, 366.0) };
-    let gap = if width < 825.0 { 24.0 } else { 46.0 };
+    let gap = if width < 825.0 { 24.0 } else { 48.0 };
     let credit = a.is_liability() && balance.cents() < 0;
     let said = if credit { crate::ui::owed_words(balance, sym) } else { balance.format(sym) };
     let short = if credit { format!("{} credit", balance.abs().format_compact(sym)) } else { balance.format_compact(sym) };
-    let mut left = col().w(left_w).pt(3.0)
-        .child(text(label.clone()).font(theme::body(14.0, 500.0, 19.0)).color(k.c.text_muted))
-        .child(headline_label(k, Some(balance), &said, &short, left_w, 41.0)
-            .key("networth/account/balance").label(format!("{label}: {said}")).mt(8.0))
-        .child(line.mt(4.0).mb(20.0))
+    let mut left = col().w(left_w)
+        .child(text(label.clone()).font(theme::CARD_LABEL).color(k.c.text_muted))
+        .child(headline_label(k, Some(balance), &said, &short, left_w, theme::HEADLINE.size)
+            .key("networth/account/balance").label(format!("{label}: {said}")).mt(4.0))
+        .child(line.mt(4.0).mb(16.0))
         .children(super::credit::rows(s, k, a));
     let al = d.allocation(a.id);
     if al.holdings > 0 {
         let n = al.holdings;
         let part = |key: &str, label: &str, what: &str, amount: Money| {
-            row().key(key.to_owned()).w_full().h(37.0).gap(12.0).items_center()
+            row().key(key.to_owned()).w_full().h(36.0).gap(12.0).items_center()
                 .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
                 .label(format!("{what}: {}", amount.format(sym)))
                 .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
-                .child(MoneyText::new(amount, sym).compact_if_huge().style(theme::body(14.5, 620.0, 19.0))
+                .child(MoneyText::new(amount, sym).compact_if_huge().style(theme::CARD_LABEL)
                     .build(k).shrink().truncate().min_w(0.0))
         };
         left = left.child(part("networth/account/in-holdings", "Holdings", &format!("In {n} holding{}", if n == 1 { "" } else { "s" }), al.allocated));
@@ -134,11 +134,11 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
     }
     let right = chart(s, k, a, &history, !stacked && width - left_w - gap < 430.0);
     let layout = if stacked {
-        col().gap(14.0).child(left).child(right.w_full())
+        col().gap(12.0).child(left).child(right.w_full())
     } else {
         row().gap(gap).items_start().child(left).child(right.min_w(0.0).grow(1.0).w(0.0))
     };
-    layout.key("networth/account/summary").w_full().mt(3.0).pb(16.0)
+    layout.key("networth/account/summary").w_full().pb(16.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
 }
 
@@ -172,5 +172,5 @@ fn chart(s: &App, k: &Kit, a: &Account, all: &[(crate::model::Date, Money)], nar
         .hovered(s.networth.account_hover)
         .on_hover(|s: &mut App, i| s.networth.account_hover = i)
         .build(k);
-    col().gap(9.0).child(head).child(plot)
+    col().gap(8.0).child(head).child(plot)
 }

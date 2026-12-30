@@ -74,27 +74,28 @@ impl App {
 /// A radio row of the popover.
 fn radio(k: &Kit, key: &str, on: bool, label: &str, trailing: El, pick: fn(&mut App)) -> El {
     let dot = if on {
-        el().size(18.0, 18.0).radius(9.0).fill(k.c.bg_accent).center().child(el().size(7.0, 7.0).radius(3.5).fill(k.c.white))
+        el().size(16.0, 16.0).radius(8.0).fill(k.c.bg_accent).center().child(el().size(6.0, 6.0).radius(3.0).fill(k.c.white))
     } else {
-        el().size(18.0, 18.0).radius(9.0).border(1.0, k.c.border_strong).fill(k.c.bg_base)
+        el().size(16.0, 16.0).radius(8.0).border(1.5, k.c.border_strong)
     };
-    row().key(key.to_owned()).w_full().min_h(34.0).gap(10.0).items_center()
+    let choice = row().key(key.to_owned()).w_full().min_h(36.0).gap(8.0).items_center().radius(k.radius.sm).hover_fill(k.c.hover)
         .role("radio").a11y_selected(on).label(label.to_owned()).focusable(true).cursor(rune::Cursor::Pointer)
         .on_press(move |s: &mut App, _: &mut Tx| pick(s))
         .child(dot)
         .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_base).grow(1.0).w(0.0))
-        .child(trailing)
+        .child(trailing);
+    k.focus_ring(choice, 2.0, 1.0)
 }
 
 /// The rate button and, while open, its popover (38).
 fn rate_button(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let bp = s.data.inflation_bp();
     let words = rate_words(bp);
-    let button = row().key("projections/inflation-rate").gap(5.0).items_center().px(4.0).h(26.0).radius(6.0)
+    let button = row().key("projections/inflation-rate").gap(4.0).items_center().px(4.0).h(24.0).radius(k.radius.sm)
         .role("button").label(format!("Inflation rate, {words}")).focusable(true).press_on_return()
         .cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
         .on_press(|s: &mut App, _: &mut Tx| if s.projections.rate.is_some() { s.projections.rate = None } else { s.open_inflation_rate() })
-        .child(text(words).font(theme::body(13.0, 500.0, 18.0)).color(k.c.text_accent))
+        .child(text(words).font(k.ty.ui_medium).color(k.c.text_accent))
         .child(icon(&icons::CHEVRON_DOWN, 12.0).color(k.c.text_accent));
     let button = k.focus_ring(button, 2.0, 2.0);
     let Some(r) = &s.projections.rate else { return button };
@@ -107,7 +108,7 @@ fn rate_button(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_change(|s: &mut App, _: &mut Tx| if let Some(r) = &mut s.projections.rate { r.error = None; })
         .on_submit(|s: &mut App, _: &mut Tx| s.apply_inflation_rate())
         .build(k).key("projections/inflation-custom");
-    let mut body = col().w(270.0).gap(14.0)
+    let mut body = col().w(270.0).gap(12.0)
         .child(text("Inflation").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(col().w_full().gap(4.0).role("radiogroup").label("Inflation assumption")
             .child(radio(k, "projections/inflation-follow", r.follow, "Use Retirement\u{2019}s rate", text(format!("{retire}%")).font(theme::tabular(k.ty.ui)).color(k.c.text_base), |s| {
@@ -143,7 +144,7 @@ pub fn control(s: &App, k: &Kit, layer: &mut Vec<El>, key: &str) -> El {
         .on_toggle(|s: &mut App| { let on = !s.todays_money(); s.set_todays_money(on); })
         .build(k).key(key.to_owned())
         .append_control_description("Show future values in today\u{2019}s purchasing power. Your payments and growth rates stay as entered.");
-    let mut r = row().gap(9.0).min_h(24.0).items_center()
+    let mut r = row().gap(8.0).min_h(24.0).items_center()
         .child(switch)
         .child(text("Today\u{2019}s money").font(k.ty.ui_medium).color(k.c.text_base).a11y_hidden()
             .cursor(rune::Cursor::Pointer).on_press(|s: &mut App, _: &mut Tx| { let on = !s.todays_money(); s.set_todays_money(on); }));

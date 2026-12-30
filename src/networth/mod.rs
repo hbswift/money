@@ -275,8 +275,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if d.accounts.is_empty() {
         let empty = EmptyState::new(
             "No accounts yet",
-            "Add your bank accounts, investments, property and debts. Then record their balances to \
-             see your net worth and how it changes.",
+            "Add an account and its balance to start tracking your net worth.",
         )
         .icon(&icons::NET_WORTH)
         .action("networth/empty-add", "Add account", |s: &mut App, _: &mut Tx| s.open_add_account())
@@ -306,10 +305,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             None => rune::col(),
         },
         Tab::Accounts => {
-            let head = row().key("networth/accounts-head").w_full().min_h(28.0).gap(6.0).items_center().justify_end().flex_wrap()
+            let head = row().key("networth/accounts-head").w_full().min_h(28.0).gap(4.0).items_center().justify_end().flex_wrap()
                 .child(row().grow(1.0).child(rune::text("Accounts").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
                 .children(table::pickers(s, k, layer, fit));
-            rune::col().w_full().gap(10.0).child(head).child(table::view(s, k, fit))
+            rune::col().w_full().gap(8.0).child(head).child(table::view(s, k, fit))
         }
         Tab::Snapshots => history::view(s, cx, k, crate::ui::Layout { width: table_width, ..layout }),
         Tab::Saved => {
@@ -318,7 +317,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                     .child(row().grow(1.0).child(rune::text("Saved vs grew").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
                     .child(c)
             });
-            rune::col().w_full().gap(10.0).children(head).child(saved::view(s, k, width < 682.0, layout))
+            rune::col().w_full().gap(8.0).children(head).child(saved::view(s, k, width < 682.0, layout))
         }
         Tab::Holdings => portfolio::view(s, k, layer, width < 682.0, layout),
     };
@@ -326,7 +325,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     if beside && let Some(summary) = top_summary.take() {
         ledger = layout.columns(summary, summary::column(layout), ledger);
     }
-    let gap = if layout.wide() { layout.gap() } else if s.networth.tab == Tab::Overview && width < 760.0 { 8.0 } else if s.networth.tab == Tab::Overview { 14.0 } else { crate::ui::theme::SECTION_GAP };
+    let gap = if layout.wide() { layout.gap() } else if s.networth.tab == Tab::Overview && width < 760.0 { 8.0 } else if s.networth.tab == Tab::Overview { 16.0 } else { crate::ui::theme::SECTION_GAP };
     header.fixed_row(view_row(s, k)).over(layout.page(k, "networth", gap, banner.into_iter().chain(top_summary).chain([ledger])))
 }
 
@@ -367,9 +366,9 @@ fn unrecorded(s: &App, k: &Kit) -> El {
         crate::ui::describe_row(row()
             .key(format!("networth/account-{}", a.id))
             .w_full()
-            .px(20.0)
+            .px(16.0)
             .h(36.0)
-            .gap(6.0)
+            .gap(4.0)
             .items_center()
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .hover_fill(k.c.hover)
@@ -387,7 +386,7 @@ fn unrecorded(s: &App, k: &Kit) -> El {
     crate::ui::card(k)
         .key("networth/accounts")
         .clip_rounded(k.radius.lg)
-        .child(rune::text("Accounts").font(crate::ui::theme::CARD_LABEL).color(k.c.text_base).px(20.0).py(12.0))
+        .child(rune::text("Accounts").font(crate::ui::theme::CARD_LABEL).color(k.c.text_base).px(16.0).py(12.0))
         .children(rows)
 }
 

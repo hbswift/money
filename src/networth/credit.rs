@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::expenses::budgets::meter;
 use crate::model::credit::Utilization;
 use crate::model::{Account, AccountCategory, Date, Money};
-use crate::ui::theme::{SECTION_TITLE, body, display};
+use crate::ui::theme::{self, SECTION_TITLE, display};
 use crate::ui::{AmountDraft, AmountField, Layout, MoneyText, loss, percent};
 
 /// All active cards together, from the latest snapshot (`on`). `None` when none has a limit.
@@ -22,10 +22,10 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
     let label = |words: &str| text(words.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line();
     let figure = |key: &str, words: &str, amount: Option<Money>| {
         let shown = match amount {
-            Some(m) => MoneyText::new(m, sym).compact_if_huge().style(body(18.0, 620.0, 22.0)).align_start().build(k),
-            None => text("\u{2014}").font(body(18.0, 620.0, 22.0)).color(k.c.text_muted),
+            Some(m) => MoneyText::new(m, sym).compact_if_huge().style(SECTION_TITLE).align_start().build(k),
+            None => text("\u{2014}").font(SECTION_TITLE).color(k.c.text_muted),
         };
-        col().key(format!("networth/overview/credit/{key}")).gap(2.0)
+        col().key(format!("networth/overview/credit/{key}")).gap(4.0)
             .label(format!("{words}: {}", amount.map_or("unavailable".to_owned(), |m| m.format(sym))))
             .child(label(words)).child(shown)
     };
@@ -41,30 +41,30 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
             });
             let said = format!("Total utilization: {}", percentage(u));
             total.label(part.iter().fold(said, |said, (_, full)| format!("{said} {full}")))
-                .child(row().w_full().flex_wrap().gaps(2.0, 7.0).items_center()
+                .child(row().w_full().flex_wrap().gaps(4.0, 8.0).items_center()
                     .child(label("Total utilization").grow(1.0))
                     .child(share(k, u))
                     .children(part.map(|(shown, full)| label(&shown).label(full))))
                 .child(meter(k, s, u.used, u.limit, 8.0).a11y_hidden())
         }
-        None => total.gap(2.0).label("Total utilization: unavailable")
+        None => total.gap(4.0).label("Total utilization: unavailable")
             .child(label("Total utilization"))
-            .child(text("Unavailable").font(body(18.0, 620.0, 22.0)).color(k.c.text_muted).single_line()),
+            .child(text("Unavailable").font(SECTION_TITLE).color(k.c.text_muted).single_line()),
     };
     let rule = || el().w(1.0).h(40.0).fill(k.c.border_weak).a11y_hidden();
     // The large layout's left column, and a page narrowed by the sidebar, have room for two of
     // the three across.
     let figures = if layout.wide() || layout.width < 580.0 {
         col().w_full().gap(16.0)
-            .child(row().w_full().gap(23.0).items_center().child(used).child(rule()).child(limit))
+            .child(row().w_full().gap(24.0).items_center().child(used).child(rule()).child(limit))
             .child(total.w_full())
     } else {
-        row().w_full().gap(23.0).items_center()
+        row().w_full().gap(24.0).items_center()
             .child(used).child(rule()).child(limit).child(rule())
             .child(total.grow(1.0).w(0.0).min_w(0.0))
     };
     Some(col().key("networth/overview/credit").w_full().gap(12.0)
-        .child(row().w_full().flex_wrap().gaps(2.0, 12.0).items_center().justify_between()
+        .child(row().w_full().flex_wrap().gaps(4.0, 12.0).items_center().justify_between()
             .child(text("Credit cards").font(SECTION_TITLE).color(k.c.text_base).role("heading").single_line())
             .child(text(format!("Latest snapshot \u{b7} {}", on.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
         .child(figures))
@@ -79,13 +79,13 @@ pub fn rows(s: &App, k: &Kit, a: &Account) -> Option<El> {
         .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
         .child(value);
     let used = s.data.utilization(a).map(|u| {
-        col().key("networth/account/utilization").w_full().gap(9.0)
+        col().key("networth/account/utilization").w_full().gap(8.0)
             .label(format!("Utilization: {}", percentage(u)))
             .child(line("Utilization", share(k, u)))
             .child(meter(k, s, u.used, u.limit, 8.0).a11y_hidden())
     });
-    let amount = MoneyText::new(limit, sym).compact_if_huge().style(body(14.5, 620.0, 19.0)).build(k);
-    Some(col().w_full().gap(9.0).pt(11.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+    let amount = MoneyText::new(limit, sym).compact_if_huge().style(theme::CARD_LABEL).build(k);
+    Some(col().w_full().gap(8.0).pt(12.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
         .children(used)
         .child(line("Credit limit", amount).key("networth/account/credit-limit").label(format!("Credit limit: {}", limit.format(sym)))))
 }
@@ -99,7 +99,7 @@ fn percentage(u: Utilization) -> String {
 
 /// The percentage itself, in the loss colour over the limit, as its bar is.
 fn share(k: &Kit, u: Utilization) -> El {
-    text(percentage(u)).font(display(22.0)).color(if u.is_over() { loss(k) } else { k.c.text_base }).single_line()
+    text(percentage(u)).font(display(20.0)).color(if u.is_over() { loss(k) } else { k.c.text_base }).single_line()
 }
 
 /// The "Credit limit" field, for a credit card's form. `prefix` is the dialog's key.

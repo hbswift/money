@@ -8,6 +8,8 @@ add, rename, duplicate and delete them and edit any account's assumptions per sc
 horizon (1–40 years): a chart draws every scenario's net worth as its own line, and a table gives
 each scenario's projected net worth at milestone years, with assets and liabilities.
 The scenario summary highlights the row whose assumptions are open for editing.
+If a prerequisite is missing, one message in the page body offers the relevant next
+step, Add account, Update balances or Add default scenarios. The view tabs stay available.
 
 **A regular investment.** Projections' second view (in Projections' fixed view row), apart from the
 scenarios so the same money isn't counted twice: a starting amount (optional, already

@@ -328,7 +328,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key("pay/raises/usual")
             .build(k, |s: &mut App| &mut raise_form(s).usual);
         let mut years = col().w_full().gap(8.0).child(text("A year with a raise of its own").font(k.ty.ui_medium).color(k.c.text_base));
-        let mut line = row().w_full().gap(10.0).flex_wrap().items_start();
+        let mut line = row().w_full().gap(8.0).flex_wrap().items_start();
         for (year, d) in &f.years {
             let year = *year;
             let field = LabeledInput::new(d, format!("{year}, %"))

@@ -3,7 +3,7 @@
 //! asset accounts that count, with how many are chosen and their total.
 
 use rune::{Align, El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, Kit, Placement, Popover};
+use rune_kit::{Button, ButtonVariant, Checkbox, Field, Kit, Placement, Popover};
 
 use crate::app::App;
 use crate::model::goals::{GoalErrors, GoalInput};
@@ -84,31 +84,34 @@ fn form(s: &mut App) -> &mut GoalForm {
 /// The month field: its trigger and, while open, the popover.
 fn month_field(s: &App, k: &Kit, layer: &mut Vec<El>, f: &GoalForm) -> El {
     let words = f.by.and_then(|(y, m)| crate::model::Date::new(y, m, 1)).map_or("No date".to_owned(), |d| d.month_year());
-    let trigger = row().key("projections/goal/month").w_full().h(36.0).px(12.0).gap(8.0).items_center().radius(9.0)
-        .border(1.0, k.c.border_base).fill(k.c.bg_base).role("button").focusable(true).press_on_return()
+    let height = k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).height;
+    let trigger = row().key("projections/goal/month").w_full().h(height).px(12.0).gap(8.0).items_center().radius(k.radius.md)
+        .border(1.0, k.c.border_base).fill(k.c.bg_base).hover_fill(k.c.hover).role("button").focusable(true).press_on_return()
         .label(format!("Target month, {words}")).cursor(rune::Cursor::Pointer)
         .on_press(|s: &mut App, _: &mut Tx| {
             let seed = s.data.latest_snapshot().map(|x| (x.date.year(), x.date.month())).unwrap_or((s.today.year(), s.today.month()));
             let f = form(s);
             f.month = if f.month.is_some() { None } else { Some(f.by.unwrap_or(seed)) };
         })
-        .child(icon(&icons::CALENDAR, 14.0).color(k.c.icon_muted))
+        .child(icon(&icons::CALENDAR, 16.0).color(k.c.icon_muted))
         .child(text(words).font(theme::tabular(k.ty.ui)).color(if f.by.is_some() { k.c.text_base } else { k.c.text_muted }).grow(1.0))
         .child(icon(&icons::CHEVRON_DOWN, 12.0).color(k.c.icon_muted));
     let trigger = k.focus_ring(trigger, 2.0, 2.0);
     let Some((year, month)) = f.month else { return trigger };
     let (first, last) = s.data.goal_months().map_or((s.today.year(), s.today.year() + 40), |(a, b)| (a.year(), b.year()));
-    let mut grid = col().w_full().gap(6.0).role("radiogroup").label("Month");
+    let mut grid = col().w_full().gap(4.0).role("radiogroup").label("Month");
     for r in 0..3u32 {
-        let mut line = row().w_full().gap(6.0);
+        let mut line = row().w_full().gap(4.0);
         for c in 0..4u32 {
             let m = r * 4 + c + 1;
             let on = m == month;
-            line = line.child(row().key(format!("projections/goal/month-{m}")).grow(1.0).w(0.0).h(28.0).center().radius(7.0)
+            let month = crate::model::Date::new(2000, m, 1).map_or("", |d| d.month_short());
+            let cell = row().key(format!("projections/goal/month-{m}")).grow(1.0).w(0.0).h(28.0).center().radius(k.radius.md)
                 .fill(if on { k.c.bg_accent } else { theme::tint(k) }).role("radio").a11y_selected(on).focusable(true).press_on_return()
-                .label(crate::model::Date::new(2000, m, 1).map_or("", |d| d.month_short())).cursor(rune::Cursor::Pointer)
+                .label(month).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
                 .on_press(move |s: &mut App, _: &mut Tx| if let Some((y, _)) = form(s).month { form(s).month = Some((y, m)); })
-                .child(text(crate::model::Date::new(2000, m, 1).map_or("", |d| d.month_short())).font(k.ty.small_medium).color(if on { k.c.white } else { k.c.text_base })));
+                .child(text(month).font(k.ty.small_medium).color(if on { k.c.white } else { k.c.text_base }));
+            line = line.child(k.focus_ring(cell, 2.0, 1.0));
         }
         grid = grid.child(line);
     }
@@ -123,11 +126,11 @@ fn month_field(s: &App, k: &Kit, layer: &mut Vec<El>, f: &GoalForm) -> El {
         .child(step(&icons::CHEVRON_LEFT, "projections/goal/year-less", "One year earlier", -1, year > first))
         .child(text(year.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).w(52.0).align(Align::Center))
         .child(step(&icons::CHEVRON_RIGHT, "projections/goal/year-more", "One year later", 1, year < last));
-    let body = col().w(232.0).gap(10.0)
+    let body = col().w(232.0).gap(8.0)
         .child(text("Month").font(k.ty.small).color(k.c.text_muted))
         .child(grid)
         .child(years)
-        .child(row().w_full().gap(8.0).pt(2.0).items_center()
+        .child(row().w_full().gap(8.0).pt(4.0).items_center()
             .child(Button::new("Clear month").variant(ButtonVariant::Neutral).on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.by = None; f.month = None; f.errors.month = None; }).build(k).key("projections/goal/clear-month"))
             .child(el().grow(1.0))
             .child(Button::new("Done").variant(ButtonVariant::Contrast).on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.by = f.month.take(); f.errors.month = None; }).build(k).key("projections/goal/month-done")));
@@ -153,7 +156,8 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
         unchecked_border: Some(k.c.icon_muted),
         ..rune_kit::CheckboxColors::kit(k)
     });
-    let inset = 14.0;
+    const ROW_HEIGHT: f32 = 32.0;
+    let inset = 12.0;
     let mut list = col().w_full();
     let n = ids.len();
     for (i, id) in ids.iter().copied().enumerate() {
@@ -175,9 +179,9 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
             if let Some(p) = f.accounts.iter().position(|x| *x == id) { f.accounts.remove(p); } else { f.accounts.push(id); }
             f.errors.accounts = None;
         }).build(&checks).key(format!("projections/goal/account-{id}"));
-        let mut line = row().w_full().h(36.0).px(inset).gap(12.0).items_center()
+        let mut line = row().w_full().h(ROW_HEIGHT).px(inset).gap(12.0).items_center()
             .child(check)
-            .child(a.map_or_else(|| el().w(15.0), |a| crate::ui::badges::account(k, a.category, &a.name).glyph(15.0)))
+            .child(a.map_or_else(|| el().w(16.0), |a| crate::ui::badges::account(k, a.category, &a.name).glyph(16.0)))
             .child(text(name).font(k.ty.ui).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0))
             .child(match balance {
                 Some(b) => MoneyText::new(b, sym).style(theme::tabular(k.ty.ui)).build(k),
@@ -187,8 +191,8 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
         if on { line = line.fill(theme::selected(k)); }
         list = list.child(theme::row_rule(k, line, i + 1 == n));
     }
-    let shown = n.min(5) as f32 * 36.0;
-    let boxed = el().w_full().h(shown + 2.0).radius(12.0).border(1.0, k.c.border_weak).clip_rounded(12.0)
+    let shown = n.min(5) as f32 * ROW_HEIGHT;
+    let boxed = el().w_full().h(shown + 2.0).radius(k.radius.lg).border(1.0, k.c.border_weak).clip_rounded(k.radius.lg)
         .scroll(rune::ScrollSpec::default()).child(list.role("group").label("Count these accounts"));
     // What the rows show: an account that is gone or now a debt counts for nothing here.
     let picked: Vec<Option<Money>> = f.accounts.iter().filter(|id| s.data.account(**id).is_some_and(|a| !a.is_liability())).map(|id| snapshot.and_then(|x| x.balance(*id))).collect();
@@ -199,7 +203,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
         (false, None) => "Balance not recorded".to_owned(),
     };
     let snap = snapshot.map_or(String::new(), |x| format!("{} {} snapshot", x.date.month_short(), x.date.day()));
-    let mut c = col().w_full().gap(8.0)
+    let mut c = col().w_full().gap(4.0)
         .child(row().w_full().items_center()
             .child(text("Count these accounts").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
             .child(text(snap).font(k.ty.small).color(k.c.text_muted)))
@@ -221,19 +225,18 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .build(k, |s: &mut App| &mut form(s).name);
         let amount = AmountField::new(&f.target, sym).label("Target amount").placeholder("0.00").key("projections/goal/target").select_all_on_focus()
             .build(k, |s: &mut App| &mut form(s).target);
-        let label = row().gap(4.0).child(text("Target month").font(k.ty.ui_medium).color(k.c.text_base)).child(text("(optional)").font(k.ty.ui).color(k.c.text_muted));
-        let mut month = col().w_full().gap(6.0).child(label).child(month_field(s, k, layer, f));
-        if let Some(e) = &f.errors.month { month = month.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap()); }
+        let month = Field::new().label("Target month (optional)").control(month_field(s, k, layer, f))
+            .error_opt(f.errors.month.as_deref()).build(k);
         let fixed = match s.data.currency().map(|c| c.code) {
             None | Some("USD") => "Targets stay fixed in dollars.".to_owned(),
             Some(code) => format!("Targets stay fixed in {code}."),
         };
         let note = row().w_full().gap(8.0).items_start()
-            .child(icon(&icons::INFO, 13.5).color(k.c.icon_muted).mt(2.0))
-            .child(text(format!("{fixed} A balance can appear in more than one goal, so Money never adds your goals together.")).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0));
+            .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
+            .child(text(format!("{fixed} Goals can share accounts, so Money never adds their balances together.")).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0));
         let mut d = FormDialog::new("projections/goal", title).in_book(s, k).width(467.0).open(true)
             .field(name)
-            .field(row().w_full().gap(15.0).items_start().child(col().grow(1.0).w(0.0).child(amount)).child(month.grow(1.0).w(0.0)))
+            .field(row().w_full().gap(16.0).items_start().child(col().grow(1.0).w(0.0).child(amount)).child(month.grow(1.0).w(0.0)))
             .field(accounts(s, k, f))
             .field(note)
             .submit(if f.editing.is_some() { "Save changes" } else { "Save goal" }, |s: &mut App, _: &mut Tx| s.save_goal_form())

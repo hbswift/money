@@ -194,22 +194,22 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build_with_change(k, layer, |s: &mut App| &mut form(s).date, |s| {
             if let Some(f) = &mut s.networth.update { f.follow_date(&s.data); }
         });
-    let note = TextInput::new(&f.note.edit).disabled(crate::ui::edits::locked()).label("Note").placeholder("Add a note to this snapshot").height(33.0)
+    let note = TextInput::new(&f.note.edit).disabled(crate::ui::edits::locked()).label("Note").placeholder("Add a note to this snapshot").height(32.0)
         .width(None).on_edit(|s: &mut App| &mut form(s).note.edit).build(k).key("networth/update/note");
-    let top = row().key("networth/update/top").w_full().gap(11.0).items_start().child(date)
+    let top = row().key("networth/update/top").w_full().gap(12.0).items_start().child(date)
         .child(col().w(0.0).grow(1.0).min_w(0.0).child(note));
     let replaced = f.date.date().and_then(|on| d.snapshot_replaced(f.editing, on));
     let stamp = before.map(|b| if f.date.date().is_some_and(|d| d.year() == b.date.year()) {
         format!("{} {}", b.date.month_short(), b.date.day())
     } else { b.date.short() }).unwrap_or_else(|| "Previous".to_owned());
     let heading = |label: &str| text(label.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).align(Align::End).single_line();
-    let headers = row().w_full().gap(12.0).px(13.0).h(31.0).items_center()
+    let headers = row().w_full().gap(GAP).px(PAD).h(32.0).items_center()
         .child(heading("Account").align(Align::Start).grow(1.0))
-        .child(heading(&stamp).w(113.0).pr(11.0))
+        .child(heading(&stamp).w(112.0).pr(12.0))
         .child(heading("New balance").w(FIELD).pr(8.0))
-        .child(heading("Change").w(102.0));
+        .child(heading("Change").w(CHANGE_WIDTH));
     let mut list = col().key("networth/update/lines").w_full()
-        .fill(theme::card_fill(k)).radius(14.0).border(1.0, k.c.border_weak).pb(7.0).child(headers);
+        .fill(theme::card_fill(k)).radius(k.radius.lg).border(1.0, k.c.border_weak).pb(8.0).child(headers);
     let first_error = f.first_invalid(d);
     let mut first = true;
     for kind in [AccountKind::Asset, AccountKind::Liability] {
@@ -220,8 +220,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         }
         let debt = kind == AccountKind::Liability;
         let title = if debt { "Liabilities" } else { "Assets" };
-        let mut group = row().w_full().h(25.0).px(13.0).gap(8.0).fill(theme::group(k)).items_center()
-            .child(text(title).font(theme::body(12.5, 620.0, 17.0)).color(k.c.text_base));
+        let mut group = row().w_full().h(24.0).px(PAD).gap(8.0).fill(theme::group(k)).items_center()
+            .child(text(title).font(k.ty.small_medium).color(k.c.text_base));
         if debt {
             group = group.child(text("Amounts owed").font(k.ty.small).color(k.c.text_muted));
         }
@@ -244,15 +244,15 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .key(format!("networth/update/place-{half}-{}", g.key()))
                     .w_full()
                     .gap(12.0)
-                    .pt(8.0).pl(13.0).pr(132.0)
-                    .pb(3.0)
+                    .pt(8.0).pl(PAD).pr(PAD + CHANGE_WIDTH + GAP)
+                    .pb(4.0)
                     .items_center()
                     .label(format!("{}, {}", g.title(), if kind == AccountKind::Liability { crate::ui::owed_words(typed, sym) } else { typed.format(sym) }))
                     .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
                     .child({
                         let total = MoneyText::new(typed, sym).muted().style(tabular(k.ty.ui));
                         // A place whose debts are in credit reads as a credit, not a loss.
-                        if kind == AccountKind::Liability { total.owed() } else { total }.build(k).w(FIELD).pr(9.0)
+                        if kind == AccountKind::Liability { total.owed() } else { total }.build(k).w(FIELD).pr(8.0)
                     }),
             );
             for l in lines.iter().filter(of_group) {
@@ -302,7 +302,10 @@ fn replace_warning(k: &Kit, on: Date) -> El {
         )
 }
 
-const FIELD: f32 = 127.0;
+const FIELD: f32 = 128.0;
+const CHANGE_WIDTH: f32 = 104.0;
+const GAP: f32 = 12.0;
+const PAD: f32 = 12.0;
 
 fn line_row(s: &App, k: &Kit, before: Option<&Snapshot>, l: &BalanceLine, first: bool) -> El {
     let Some(a) = s.data.account(l.account) else { return col() };
@@ -315,18 +318,17 @@ fn line_row(s: &App, k: &Kit, before: Option<&Snapshot>, l: &BalanceLine, first:
         .label(a.name.clone())
         .placeholder("Not recorded")
         .key(format!("networth/update/amount-{id}"))
-        .select_all_on_focus().column(FIELD, 26.0);
+        .select_all_on_focus().column(FIELD, 28.0);
     if first { field = field.autofocus(); }
     let mut look = k.clone();
     let changed = value.is_some() && value != old;
     if !l.amount.edit.focused {
-        look.c.bg_base = if changed { theme::selected(k) } else { theme::pair(k, "#f6f8fb", "#303f55") };
+        look.c.bg_base = if changed { theme::selected(k) } else { theme::group(k) };
     }
-    look.ty.ui_compact = theme::body(13.2, if changed { 580.0 } else { 490.0 }, 17.0);
+    if changed { look.ty.ui_compact = k.ty.ui_medium.lh(k.ty.ui_compact.line_height); }
     look.elevation = look.elevation.with_input([rune::Shadow {
-        spread: 0.85, color: if changed { k.c.bg_accent.alpha(0.38) } else { k.c.border_base }, ..Default::default()
+        spread: 1.0, color: if changed { k.c.bg_accent.alpha(0.38) } else { k.c.border_base }, ..Default::default()
     }]);
-    look.metrics.field = Some(rune_kit::FieldMetrics { radius: 6.0, ..rune_kit::FieldMetrics::kit(k) });
     let input = field.build(&look, move |s: &mut App| line(s, id))
         .focus_ring(2.0, 1.0, k.c.bg_accent.alpha(0.4));
     let dash = || text("—").font(k.ty.ui).color(k.c.text_faint).align(Align::End);
@@ -339,32 +341,30 @@ fn line_row(s: &App, k: &Kit, before: Option<&Snapshot>, l: &BalanceLine, first:
         if a.is_liability() { change.good_when_down() } else { change }.build(k)
     });
     let name = if a.archived { format!("{} · archived", a.name) } else { a.name.clone() };
-    let gap = 12.0;
-    let change_width = 102.0;
-    let fields = row().w_full().gap(gap).items_center()
-        .child(row().w(0.0).grow(1.0).min_w(0.0).items_center().gap(9.0)
+    let fields = row().w_full().gap(GAP).items_center()
+        .child(row().w(0.0).grow(1.0).min_w(0.0).items_center().gap(8.0)
             .child(badges::account(k, a.category, &a.name).glyph(16.0))
             .child(text(name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0).help(name)))
-        .child(previous.w(113.0).pr(11.0).truncate())
+        .child(previous.w(112.0).pr(12.0).truncate())
         .child(input.w(FIELD))
-        .child(change.w(change_width).truncate());
+        .child(change.w(CHANGE_WIDTH).truncate());
     let error = l.amount.error.as_ref().map(|e| {
         text(e.clone()).font(k.ty.small_medium).color(k.c.danger.fg).align(Align::End)
-            .w(FIELD).mr(change_width + gap).wrap().role("alert")
+            .w(FIELD).mr(CHANGE_WIDTH + GAP).wrap().role("alert")
     });
-    col().key(format!("networth/update/line-{id}")).w_full().px(13.0).py(4.2).gap(4.0).items_end()
+    col().key(format!("networth/update/line-{id}")).w_full().px(PAD).py(4.0).gap(4.0).items_end()
         .child(fields).children(error)
 }
 
 fn preview(s: &App, k: &Kit, f: &UpdateBalances, before: Option<&Snapshot>) -> El {
     let sym = s.symbol();
-    let mut panel = col().key("networth/update/preview").role("status").gap(1.0)
+    let mut panel = col().key("networth/update/preview").role("status")
         .child(text("New net worth").font(k.ty.small).color(k.c.text_muted));
     let Some(totals) = f.preview(&s.data) else {
         return panel.child(text("—").font(theme::display(20.0)).color(k.c.text_muted).label("Enter valid balances"));
     };
     let now = totals.net_worth;
-    let mut figures = row().w_full().gap(9.0).items_center()
+    let mut figures = row().w_full().gap(8.0).items_center()
         .child(MoneyText::new(now, sym).whole().compact_if_huge().style(theme::display(20.0)).align_start().build(k)
             .help(now.format(sym)).shrink().truncate());
     let mut label = format!("New net worth {}", now.format(sym));

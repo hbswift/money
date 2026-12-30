@@ -26,7 +26,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let acct_row = row()
         .w_full()
         .items_center()
-        .pb(10.0)
+        .pb(8.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(text(ed.account_name.clone()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).w(0.0).single_line().truncate())
         .child(text(ed.category.label()).font(k.ty.ui).color(k.c.text_muted).single_line());
@@ -46,11 +46,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         s.networth.overview_tip == Some(OverviewTip::Choices),
         |s: &mut App, open| s.networth.overview_tip = open.then_some(OverviewTip::Choices),
     );
-    let radio_head = row().w_full().gap(6.0).items_center().child(text(radio_title).font(k.ty.ui_medium).color(k.c.text_base)).child(info);
+    let radio_head = row().w_full().gap(4.0).items_center().child(text(radio_title).font(k.ty.ui_medium).color(k.c.text_base)).child(info);
     let mut radios = col()
         .key("networth/choices/tiers")
         .w_full()
-        .gap(6.0)
+        .gap(4.0)
         .role("radiogroup")
         .label(radio_title)
         .on_key(|s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
@@ -89,9 +89,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .w_full()
             .min_h(28.0)
             .px(4.0)
-            .py(3.0)
-            .gap(10.0)
-            .radius(6.0)
+            .py(4.0)
+            .gap(8.0)
+            .radius(k.radius.sm)
             .items_center()
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
@@ -110,7 +110,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .children(is_default.then(|| text("Default").font(k.ty.small).color(k.c.text_muted)));
         radios = radios.child(k.focus_ring(item, 2.0, 1.0));
     }
-    let tier_block = col().w_full().gap(6.0).child(radio_head).child(radios);
+    let tier_block = col().w_full().gap(4.0).child(radio_head).child(radios);
 
     let mut form = FormDialog::new("networth/choices", "Net worth choices")
         .width(455.0)
@@ -160,7 +160,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .build(k)
             .key("networth/choices/split-switch");
         let split_col = col()
-            .gap(6.0)
+            .gap(4.0)
             .child(text("Split by class").font(k.ty.ui_medium).color(k.c.text_base))
             .child(
                 row()
@@ -172,7 +172,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             );
         let top_class_row = row()
             .w_full()
-            .gap(18.0)
+            .gap(16.0)
             .pt(12.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .items_start()
@@ -245,7 +245,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                             .child(
                                 row()
                                     .grow(1.0)
-                                    .gap(6.0)
+                                    .gap(4.0)
                                     .items_center()
                                     .child(text(cls.label()).font(k.ty.ui_medium).color(k.c.text_base))
                                     .child(text(format!("\u{b7}  {}", format_bps(pct))).font(tabular(k.ty.ui)).color(k.c.text_muted)),
@@ -256,10 +256,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                         col()
                             .key("networth/choices/split-preview")
                             .w_full()
-                            .gap(6.0)
+                            .gap(4.0)
                             .px(12.0)
-                            .py(10.0)
-                            .radius(10.0)
+                            .py(8.0)
+                            .radius(k.radius.md)
                             .fill(theme::tint(k))
                             .child(preview_row(ed.primary_class, sp.primary_bps(), p_amt))
                             .child(preview_row(sc, sp.share_bps, s_amt)),
@@ -310,8 +310,8 @@ fn impact_box(k: &Kit, key: &str, msg: String) -> El {
         .key(key.to_owned())
         .w_full()
         .px(12.0)
-        .py(10.0)
-        .radius(10.0)
+        .py(8.0)
+        .radius(k.radius.md)
         .fill(theme::tint(k))
         .role("status")
         .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))

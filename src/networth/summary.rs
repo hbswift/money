@@ -31,7 +31,7 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     let Some((from, to)) = picked(s) else { return col() };
     let (Some(to_snap), from_snap) = (d.snapshot(to), from.and_then(|f| d.snapshot(f))) else { return col() };
     let now = to_snap.totals(&d.accounts);
-    let mut change = row().w_full().gap(7.0).items_center().flex_wrap().min_h(21.0);
+    let mut change = row().w_full().gap(8.0).items_center().flex_wrap().min_h(20.0);
     if let Some(first) = from_snap {
         let old = first.totals(&d.accounts).net_worth;
         change = change
@@ -44,15 +44,15 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     let beside = layout.wide() && s.networth.tab != super::Tab::Overview;
     let stacked = width < 555.0 || beside;
     let left_w = if layout.wide() { column(layout) } else if stacked { width } else { (width * 0.28).clamp(234.0, 320.0) };
-    let gap = if layout.wide() { layout.gap() } else if width < 795.0 { 22.0 } else { 46.0 };
+    let gap = if layout.wide() { layout.gap() } else if width < 795.0 { 24.0 } else { 48.0 };
+    let divider_gap = 16.0;
     let part = |title: &str, value: Money, debt: bool, key: &str| {
         let full = if debt { crate::ui::owed_words_whole(value, sym) } else { value.format_whole(sym) };
-        let amount = MoneyText::new(value, sym).whole().compact_if_huge().align_start().style(theme::body(layout.size(16.0, 24.0), 620.0, layout.size(22.0, 32.0)));
+        let amount = MoneyText::new(value, sym).whole().compact_if_huge().align_start().style(theme::display(layout.size(16.0, 24.0)));
         let amount = if debt { amount.owed() } else { amount };
         let weight = if debt { 1.25 } else { 1.0 };
-        // Leave room for the 1pt separator and its 22pt trailing margin.
-        let column = (left_w - 23.0) * weight / 2.25;
-        col().key(key.to_owned()).gap(2.0).grow(weight).w(0.0).min_w(0.0)
+        let column = (left_w - 1.0 - 2.0 * divider_gap) * weight / 2.25;
+        col().key(key.to_owned()).gap(4.0).grow(weight).w(0.0).min_w(0.0)
             .child(text(title.to_owned()).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted))
             .child(amount.column(k, column).help(full))
     };
@@ -64,17 +64,13 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     } else {
         format!("Net worth on {}", to_snap.date.short())
     };
-    let heading_row = if total_button {
-        row().gap(5.0).items_center()
-            .child(text(heading_text.clone()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
-            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint).a11y_hidden())
-    } else {
-        row().child(text(heading_text.clone()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted))
-    };
-    let figure = headline(k, now.net_worth, sym, left_w, layout.size(41.0, 68.0))
+    let heading_row = row().gap(4.0).items_center()
+        .child(text(heading_text).font(theme::CARD_LABEL).color(k.c.text_muted))
+        .children(total_button.then(|| icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden()));
+    let figure = headline(k, now.net_worth, sym, left_w, layout.size(theme::HEADLINE.size, 64.0))
         .color(if now.net_worth.is_negative_whole() { theme::loss(k) } else { k.c.text_base })
         .key("networth/headline")
-        .mt(layout.size(3.0, 10.0));
+        .mt(if layout.wide() { 8.0 } else { 4.0 });
     let top_head = if let Some(rep) = latest_overview {
         let debt_line = rep.debt_summary(sym);
         let membership = rep.tier_membership_summary(Tier::Total);
@@ -87,9 +83,9 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
             col()
                 .key("networth/overview/total")
                 .w_full()
-                .radius(10.0)
-                .px(6.0).mx(-6.0)
-                .py(3.0).my(-3.0)
+                .radius(k.radius.md)
+                .px(4.0).mx(-4.0)
+                .py(4.0).my(-4.0)
                 .hover_fill(k.c.hover)
                 .cursor(Cursor::Pointer)
                 .role("button")
@@ -110,23 +106,19 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     } else {
         col().w_full().child(heading_row).child(figure)
     };
-    let mut left = col().w(left_w)
+    let left = col().w(left_w)
         .child(top_head)
-        .child(change.mt(1.0))
-        .child(row().w_full().items_center().mt(layout.size(11.0, 32.0))
+        .child(change)
+        .child(row().w_full().gap(divider_gap).items_center().mt(if layout.wide() { layout.gap() } else { 12.0 })
             .child(part("Assets", now.assets, false, "networth/headline-assets"))
-            .child(rune::el().w(1.0).h(39.0).fill(k.c.border_weak).mr(22.0).a11y_hidden())
+            .child(rune::el().w(1.0).h(40.0).fill(k.c.border_weak).a11y_hidden())
             .child(part("Liabilities", now.liabilities, true, "networth/headline-liabilities")));
-    if total_button {
-        left = left.child(text("All assets less all debts").font(k.ty.small).color(k.c.text_muted).mt(8.0));
-    }
     let narrow = if beside { left_w < 409.0 } else { !stacked && width - left_w - gap < 409.0 };
     let height = layout.size(88.0, if beside { 335.0 } else { 242.0 });
     let right = if layout.wide() && d.snapshots.len() == 1 {
-        col().w_full().gap(2.0).child(chart_head(s, k, false))
-            .child(text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted).wrap())
+        text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted).wrap()
     } else {
-        col().min_w(0.0).gap(6.0).child(chart_head(s, k, narrow))
+        col().min_w(0.0).gap(4.0).children((d.snapshots.len() > 1).then(|| chart_head(s, k, narrow)))
             .child(chart(s, k, from, to, narrow, height))
     };
     let block = if layout.wide() && d.snapshots.len() == 1 {
@@ -139,7 +131,7 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     } else {
         row().gap(gap).items_start().child(left).child(right.grow(1.0).w(0.0))
     };
-    let mut block = block.key("networth/summary").w_full().mt(-5.0).mb(2.0);
+    let mut block = block.key("networth/summary").w_full();
     if let Some(last) = d.latest_snapshot() {
         let n = d.snapshots.len();
         block = block.description(format!("Latest balances as of {} · {n} snapshot{}", last.date.short(), if n == 1 { "" } else { "s" }));
@@ -151,19 +143,17 @@ const FIRST_CHART: &str = "The chart starts with your second snapshot.";
 
 fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
     let snaps = &s.data.snapshots;
-    let mut head = row().w_full().gap(8.0).items_center().justify_end().min_h(27.0);
+    let mut head = row().w_full().gap(8.0).items_center().justify_end().min_h(32.0);
     if !narrow && let (Some(first), Some(last)) = (snaps.first(), snaps.last()) {
-        let title = if first.id == last.id { "1 snapshot".to_owned() } else { plot::period(first.date, last.date) };
+        let title = plot::period(first.date, last.date);
         head = head.child(text(title).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0).single_line().truncate());
     }
-    if snaps.len() < 2 { return head; }
-    let mut kit = theme::segments(k);
-    if let Some(m) = &mut kit.metrics.segmented { m.height = 27.0; m.padding_x = 8.0; }
-    let toggle = SegmentedControl::new(&["Net worth", "Assets & liabilities"], Some(usize::from(s.networth.breakdown)))
+    let labels = ["Net worth", "Assets & liabilities"];
+    let toggle = SegmentedControl::new(&labels, Some(usize::from(s.networth.breakdown)))
         .label("Chart lines")
-        .width(Some(207.0))
+        .width(Some(theme::segments_width(k, &labels)))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.networth.breakdown = i == 1)
-        .build(&kit)
+        .build(&theme::segments(k))
         .key("networth/chart-lines");
     head.child(toggle)
 }

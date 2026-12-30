@@ -132,11 +132,11 @@ pub const SCENES: &[Scene] = &[
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     lists::income_dialog(s, k, layer);
     let layout = crate::ui::Layout::new(s, cx);
-    let mut bar = TopBar::new("Retirement").subtitle("Plan estimate");
+    let mut bar = TopBar::new("Retirement");
     if s.data.accounts.iter().all(|a| a.is_liability()) {
         let empty = EmptyState::new(
             "No accounts to retire on",
-            "The test starts from this book's accounts: what is in them now, and how the scenario you pick grows them. Add your accounts and record their balances on Net worth, then come back.",
+            "Add a savings or investment account and its balance to see how long your money could last.",
         )
         .icon(&icons::RETIRE)
         .action("retirement/start", "Add account", crate::menu::add_account)
@@ -160,16 +160,16 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let form = inputs::card(s, k, layer);
     let wide = width >= 793.0;
     let plan_w = layout.size(274.0, 396.0);
-    let body_w = if wide { width - plan_w - 31.0 } else { width };
+    let body_w = if wide { width - plan_w - 32.0 } else { width };
     let result = result::build(s, k, answer.as_ref(), body_w, !wide, layout);
     let top = if wide {
-        row().key("retirement/top").w_full().gap(31.0).items_start()
+        row().key("retirement/top").w_full().gap(32.0).items_start()
             .child(form.w(plan_w)).child(result.grow(1.0).w(0.0).min_w(0.0))
     } else {
-        col().key("retirement/top").w_full().gap(17.0).child(result).child(form.w_full())
+        col().key("retirement/top").w_full().gap(16.0).child(result).child(form.w_full())
     };
-    let info = row().w_full().gap(6.0).items_start()
-        .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(1.0))
+    let info = row().w_full().gap(4.0).items_start()
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
         .child(text("For planning only. This estimate uses the growth, tax and spending assumptions you enter.")
             .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
     let result = col().w_full().gap(12.0).child(top).child(info);

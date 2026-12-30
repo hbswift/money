@@ -41,7 +41,7 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
         k,
     )
     .key("networth/snapshot-delete");
-    let trailing = row().gap(6.0).items_center().child(edit).child(delete);
+    let trailing = row().gap(8.0).items_center().child(edit).child(delete);
     let sym = s.symbol().to_owned();
     let n = history.len();
     // Newest first: row i is history[n - 1 - i].
@@ -104,7 +104,7 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
         .gap(8.0)
         .child(col().key("networth/snapshots").w_full().h(height).min_h(0.0).clip_rounded(k.radius.md).child(table.grow(1.0).min_h(0.0)))
         .child(
-            text("Select a snapshot to edit or delete it; double-click or press Return to edit.")
+            text("Select a snapshot to edit or delete it. Double-click or press Return to edit.")
                 .font(k.ty.small)
                 .color(k.c.text_muted),
         );

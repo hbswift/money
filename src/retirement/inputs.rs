@@ -232,9 +232,9 @@ fn arrows(k: &Kit, input: Input, name: &str) -> El {
         let (glyph, action) = if up { (&icons::CHEVRON_UP, "Increase") } else { (&icons::CHEVRON_DOWN, "Decrease") };
         row().key(format!("{}/{}", input.key(), if up { "up" } else { "down" }))
             .role("button").label(format!("{action} {name}")).preserve_focus_on_press(true)
-            .cursor(Cursor::Pointer).size(20.0, 15.0).items_center().justify_center().radius(4.0)
+            .cursor(Cursor::Pointer).size(24.0, 16.0).items_center().justify_center().radius(4.0)
             .hover_fill(k.c.hover).on_press(move |s: &mut App, _: &mut Tx| step(s, input, up))
-            .child(icon(glyph, 14.0).color(k.c.icon_muted).mt(if up { 4.0 } else { -4.0 }))
+            .child(icon(glyph, 12.0).color(k.c.icon_muted).mt(if up { 4.0 } else { -4.0 }))
     };
     col().child(arrow(true)).child(arrow(false))
 }
@@ -243,7 +243,7 @@ fn arrows(k: &Kit, input: Input, name: &str) -> El {
 /// technology gets the same error as the one displayed below the input.
 fn labeled(k: &Kit, name: &str, control: El, error: Option<String>) -> El {
     let mut label = k.clone();
-    label.ty.ui_medium = theme::body(12.6, 460.0, 16.0);
+    label.ty.ui_medium = k.ty.small_medium;
     label.c.text_base = k.c.text_muted;
     Field::new().label(name.to_owned()).control(control).error_opt(error).build(&label)
 }
@@ -259,10 +259,11 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
         }
     };
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line();
+    let style = tabular(theme::CARD_LABEL);
     let mut field = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(label.to_owned()).placeholder(placeholder.to_owned())
         .width(None).height(32.0).caret_color(theme::blue(k))
-        .text_style(tabular(theme::body(14.0, 530.0, 18.0)))
+        .text_style(style)
         .replace_ranges(if input == Input::Spend { crate::ui::grouping::commas(&edit.text) } else { Vec::new() })
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
@@ -277,8 +278,8 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     let mut look = k.clone();
     if matches!(input, Input::RetireAge(_)) { look.c.text_base = k.c.text_accent; }
     field = match input {
-        Input::Spend => field.leading(crate::ui::symbol_before(k, s.symbol(), &edit.text, k.ty.ui).single_line().pl(2.0)),
-        Input::Growth => field.trailing(affix("% per year").pr(3.0)),
+        Input::Spend => field.leading(crate::ui::symbol_before(k, s.symbol(), &edit.text, style).single_line().pl(4.0)),
+        Input::Growth => field.trailing(affix("% per year").pr(4.0)),
         Input::Age(_) | Input::RetireAge(_) | Input::EndAge => field
             .description("Use the up and down arrows to change the age by one year.")
             .trailing(arrows(k, input, label))
@@ -287,7 +288,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
                 step(s, input, ev.key == Key::Up);
                 true
             }),
-        _ => field.trailing(affix("%").pr(3.0)),
+        _ => field.trailing(affix("%").pr(4.0)),
     };
     labeled(k, label, field.build(&look).key(input.key()), draft.and_then(|c| c.error.clone()))
         .on_key_preview(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
@@ -305,20 +306,20 @@ fn pair(a: El, b: El) -> El {
 }
 
 fn group(k: &Kit, title: &str) -> El {
-    col().w_full().gap(15.0).mt(2.0)
+    col().w_full().gap(16.0)
         .child(el().w_full().h(1.0).fill(k.c.border_base))
-        .child(text(title.to_owned()).font(theme::body(14.0, 610.0, 19.0)).color(k.c.text_base).role("heading"))
+        .child(text(title.to_owned()).font(theme::CARD_LABEL).color(k.c.text_base).role("heading"))
 }
 
 fn heading(s: &App, k: &Kit) -> El {
-    let mut head = row().w_full().gap(5.0).items_center()
+    let mut head = row().w_full().gap(4.0).items_center()
         .child(text("Your plan").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0));
     if !s.retirement_preview().people.is_empty() {
         let remove = s.retirement_preview().people.len() > 1;
         let key = if remove { "retirement/remove-partner" } else { "retirement/add-partner" };
         let words = if remove { "Remove partner" } else { "Add partner" };
         let button = row().key(key).role("button").label(words).press_on_return().focusable(true)
-            .cursor(Cursor::Pointer).radius(5.0).hover_fill(k.c.hover)
+            .cursor(Cursor::Pointer).radius(k.radius.sm).hover_fill(k.c.hover)
             .child(text(words).font(k.ty.ui_medium).color(k.c.text_accent).single_line())
             .on_press(move |s: &mut App, _: &mut Tx| s.set_retirement(|r| {
                 if remove {
@@ -356,10 +357,10 @@ fn scenario(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
 pub fn card(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let mut look = theme::inset_controls(k);
-    look.ty.ui_compact = theme::body(14.0, 530.0, 18.0);
+    look.ty.ui_compact = theme::CARD_LABEL;
     let field = |input, name, hint| typed(s, &look, input, name, hint);
-    let mut c = theme::inset_panel(k).key("retirement/inputs").gap(15.0)
-        .child(heading(s, k).mb(1.0))
+    let mut c = theme::inset_panel(k).key("retirement/inputs").gap(16.0)
+        .child(heading(s, k))
         .child(pair(field(Input::Age(0), "Your age", "42"), field(Input::RetireAge(0), "Retire at", "65")));
     if s.retirement_preview().people.len() > 1 {
         c = c.child(pair(field(Input::Age(1), "Partner’s age", "40"), field(Input::RetireAge(1), "Retires at", "60")));

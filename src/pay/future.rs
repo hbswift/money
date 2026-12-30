@@ -50,7 +50,7 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
     let salary = p.salary_on(s.today).map(|x| x.annual).unwrap_or_default();
     let paid = p.bonuses_in(year, salary);
     let wide = width >= 620.0;
-    let mut head = row().w_full().py(6.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
+    let mut head = row().w_full().py(4.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
         text("Bonus").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).min_w(0.0),
     );
     if wide {
@@ -59,7 +59,7 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
     head = head.child(head_cell(k, &format!("{year}, before"), W)).child(head_cell(k, "after", W));
     // Once any bonus's words don't fit beside its name, every row has them under it (but in the
     // smaller windows).
-    let room = crate::ui::section_body_width(width) - 2.0 * (W + 12.0) - if wide { 92.0 } else { 0.0 } - 6.0;
+    let room = crate::ui::section_body_width(width) - 2.0 * (W + 12.0) - if wide { 92.0 } else { 0.0 } - 4.0;
     let measure = |t: &str| crate::ui::layout::text_width(t, k.ty.ui);
     let under = layout.roomy()
         && p.bonuses.iter().any(|b| measure(&b.name) + measure(&format!("\u{b7} {}", bonus_words(b, sym))) > room);
@@ -84,14 +84,14 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
             .help("Edit bonus")
             .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_bonus(id));
         r = if under {
-            r.min_h(32.0).py(6.0).child(crate::ui::layout::words_under(k, name, bonus_words(b, sym)))
+            r.min_h(32.0).py(4.0).child(crate::ui::layout::words_under(k, name, bonus_words(b, sym)))
         } else {
             r.h(32.0).child(
                 row()
                     .grow(1.0)
                     .w(0.0)
                     .min_w(0.0)
-                    .gap(6.0)
+                    .gap(4.0)
                     .child(name.shrink().min_w(0.0))
                     .child(text(format!("\u{b7} {}", bonus_words(b, sym))).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink_by(4.0).min_w(0.0)),
             )
@@ -131,7 +131,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout
             cols.iter_mut().zip(&needs).for_each(|(c, n)| *c = (n + spare).min(W));
         }
     }
-    let mut head = row().w_full().py(6.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
+    let mut head = row().w_full().py(4.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
         text("Year").font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).min_w(48.0),
     );
     if raise {
@@ -147,7 +147,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout
         let mut r = row()
             .key(format!("pay/year-{}", y.year))
             .w_full()
-            .h(31.0)
+            .h(32.0)
             .gap(12.0)
             .items_center()
             .label(format!("{}: salary {}, take-home {}", y.year, y.salary.format(sym), y.total().format(sym)))
@@ -188,7 +188,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout
         }
         notes = notes.child(text(tables).font(k.ty.small).color(k.c.text_muted).wrap().key("pay/years/tables"));
     }
-    let body = col().w_full().gap(10.0).child(col().w_full().child(head).children(lines)).child(notes);
+    let body = col().w_full().gap(8.0).child(col().w_full().child(head).children(lines)).child(notes);
     section(k, "pay/years", "The coming years", Some(edit), body)
 }
 

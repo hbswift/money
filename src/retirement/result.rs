@@ -12,7 +12,7 @@ use crate::ui::{SECTION_PAD, buttons, card, headline, headline_label, icons, the
 
 pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narrow: bool, layout: crate::ui::Layout) -> El {
     let Some(a) = answer else {
-        return col().key("retirement/ask").w_full().gap(9.0).pt(12.0)
+        return col().key("retirement/ask").w_full().gap(8.0).pt(12.0)
             .child(text("Tell it three things").font(theme::display(24.0)).color(k.c.text_base).role("heading"))
             .child(text("Enter your age, when you want to retire and what you expect to spend each month in today’s money. You’ll see how long your savings could last and the earliest age you could retire.")
                 .font(k.ty.ui).color(k.c.text_muted).wrap());
@@ -25,7 +25,7 @@ pub(super) fn build(s: &App, k: &Kit, answer: Option<&Answer>, width: f32, narro
     body = body.child(status(s, k, a, narrow))
         .child(figures(s, k, a, width, layout).mt(theme::SECTION_GAP));
     if !a.asked.rows.is_empty() {
-        body = body.child(timeline::build(s, k, &a.asked, width, layout.size(208.0, 380.0)).mt(10.0));
+        body = body.child(timeline::build(s, k, &a.asked, width, layout.size(208.0, 380.0)).mt(8.0));
     }
     body.child(shortcuts(s, k, width).mt(theme::TILE_GAP)).child(rule(s, k, a).mt(theme::TILE_GAP))
 }
@@ -66,7 +66,7 @@ fn status(s: &App, k: &Kit, a: &Answer, narrow: bool) -> El {
     let ink = if ok { theme::gain(k) } else { k.c.warning.fg };
     let badge = if ok {
         row().size(16.0, 16.0).radius(8.0).fill(ink).items_center().justify_center()
-            .child(icon(&icons::CHECK, 14.0).color(k.c.bg_base))
+            .child(icon(&icons::CHECK, 12.0).color(k.c.bg_base))
     } else {
         icon(&icons::WARNING, 16.0).color(ink)
     };
@@ -75,9 +75,9 @@ fn status(s: &App, k: &Kit, a: &Answer, narrow: bool) -> El {
             .grow(1.0).shrink().min_w(0.0).wrap())
         .children(narrow.then(|| buttons::link(k, "retirement/edit-plan", "Edit plan".into(),
             |_: &mut App, tx| jump(tx, "retirement/in/age-0"))));
-    col().w_full().gap(7.0).child(head)
+    col().w_full().gap(8.0).child(head)
         .child(text(heading).key("retirement/outcome").role("heading")
-            .font(theme::display(28.0)).color(k.c.text_base).wrap())
+            .font(theme::TILE_FIGURE).color(k.c.text_base).wrap())
         .child(earliest(s, k, a))
 }
 
@@ -134,14 +134,14 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32, layout: crate::ui::Layout) 
     let figure = |key: &str, title: String, m: Money, label: String| {
         col().key(key.to_owned()).gap(4.0).label(label)
             .child(text(title).font(k.ty.ui).color(k.c.text_muted).wrap())
-            .child(headline(k, m, sym, (width - 80.0) / 2.0, layout.size(23.0, 35.0)))
+            .child(headline(k, m, sym, (width - 80.0) / 2.0, layout.size(24.0, 36.0)))
     };
     let first = figure("retirement/at-retirement", format!("At retirement in {retire_year}"), plan.at_retirement,
         format!("saved by {retire_year}, in today's money: {}", plan.at_retirement.format(sym)));
-    let mut out = row().w_full().gap(if width >= 500.0 { 32.0 } else { 18.0 }).items_center().child(first);
+    let mut out = row().w_full().gap(if width >= 500.0 { 32.0 } else { 16.0 }).items_center().child(first);
     if plan.tested() {
         let title = if s.retirement_preview().people.len() == 1 { format!("Remaining at age {end}") } else { "Remaining at plan end".to_string() };
-        out = out.child(el().w(1.0).h(50.0).fill(k.c.border_base))
+        out = out.child(el().w(1.0).h(48.0).fill(k.c.border_base))
             .child(figure("retirement/left", title, plan.left(), format!("left at {end}: {}", plan.left().format(sym))));
     }
     out
@@ -151,14 +151,14 @@ fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
     let sym = s.symbol();
     let w = (width - theme::TILE_GAP) * 0.5;
     let tile = |key: &'static str, title: &'static str, amount: Option<Money>, value: String, compact: String, note: String, target: &'static str| {
-        let top = row().w_full().gap(5.0).items_center()
-            .child(text(title).font(theme::body(14.0, 610.0, 19.0)).color(k.c.text_base))
-            .child(icon(&icons::CHEVRON_RIGHT, 14.0).color(k.c.icon_muted));
+        let top = row().w_full().gap(4.0).items_center()
+            .child(text(title).font(theme::CARD_LABEL).color(k.c.text_base).grow(1.0))
+            .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted));
         let body = card(k).key(key).w(w).padding(SECTION_PAD).role("link").label(format!("{title}, {value}, {note}"))
-            .focusable(true).press_on_return().hover_fill(theme::tint(k)).cursor(Cursor::Pointer)
+            .focusable(true).press_on_return().hover_fill(theme::tint(k)).hover_border(k.c.border_strong).cursor(Cursor::Pointer)
             .on_press(move |_: &mut App, tx: &mut Tx| jump(tx, target)).child(top)
-            .child(headline_label(k, amount, &value, &compact, crate::ui::section_body_width(w), 22.0).mt(7.0))
-            .child(text(note.clone()).font(k.ty.ui).color(k.c.text_muted).mt(3.0)
+            .child(headline_label(k, amount, &value, &compact, crate::ui::section_body_width(w), 24.0).mt(8.0))
+            .child(text(note.clone()).font(k.ty.ui).color(k.c.text_muted).mt(4.0)
                 .min_w(0.0).single_line().truncate().help_when_truncated(note));
         k.focus_ring(body, 2.0, 2.0)
     };
@@ -197,13 +197,11 @@ fn rule(s: &App, k: &Kit, a: &Answer) -> El {
         let difference = if gap.abs().cents() < 100 { gap.abs().format(sym) } else { gap.abs().format_whole(sym) };
         format!("Your projected savings {at} are {difference} {direction} that amount.")
     };
-    let badge = row().size(32.0, 32.0).radius(16.0).fill(theme::blue(k).alpha(0.10)).items_center().justify_center()
-        .child(icon(&icons::BARS, 17.0).color(theme::blue(k)));
-    let words = col().grow(1.0).w(0.0).min_w(0.0).gap(1.0)
+    let words = col().grow(1.0).w(0.0).min_w(0.0).gap(4.0)
         .child(text(format!("The 4% rule suggests {}.", fp.needs.format_whole(sym)))
-            .font(theme::body(12.8, 600.0, 17.0)).color(k.c.text_base).wrap())
-        .child(text(message).font(theme::body(12.4, 445.0, 17.0)).color(k.c.text_muted).wrap());
+            .font(k.ty.ui_medium).color(k.c.text_base).wrap())
+        .child(text(message).font(k.ty.small).color(k.c.text_muted).wrap());
     let how = buttons::link(k, "retirement/how", "How it works".to_owned(), |_: &mut App, tx| jump(tx, "retirement/assumptions"));
-    row().key("retirement/four-percent").w_full().min_h(62.0).px(SECTION_PAD).py(12.0)
-        .items_center().gap(12.0).radius(k.radius.lg).fill(theme::tint(k)).child(badge).child(words).child(how)
+    row().key("retirement/four-percent").w_full().min_h(64.0).px(SECTION_PAD).py(12.0)
+        .items_center().gap(12.0).radius(k.radius.lg).fill(theme::tint(k)).child(words).child(how)
 }

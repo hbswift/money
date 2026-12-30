@@ -29,7 +29,7 @@ mod decimal_tests;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rune::{El, Tx, col, icon, text};
+use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Field, Kit, Select, SelectAppearance, SelectOption, SelectState};
 
 pub use source::Source;
@@ -38,7 +38,7 @@ use crate::app::App;
 use crate::books::lock::clock_words;
 use crate::model::currency::{CURRENCIES, Currency};
 use crate::model::prices::{Answer, QuoteError, Report, Service, Undo};
-use crate::ui::{FormDialog, buttons, icons};
+use crate::ui::{Banner, FormDialog, buttons, icons};
 
 /// How long the button rests after a refresh, in seconds.
 pub const REST: u64 = 60;
@@ -340,11 +340,11 @@ pub fn summary(s: &App, r: &Report) -> (String, Vec<String>, bool) {
 /// The strip above Net worth while a refresh runs and after it: what happened, Stop, Undo.
 pub fn banner(s: &App, k: &Kit) -> Option<El> {
     let small = |label: &str| buttons::section_action(label.to_owned());
-    let (glyph, ink, words, notes, actions): (&'static rune::Icon, rune::Color, String, Vec<String>, Vec<El>) = match &s.prices.state {
+    let (banner, glyph, ink, words, notes, actions) = match &s.prices.state {
         State::Idle | State::AskCurrency { .. } => return None,
         State::Running { asked, .. } => {
             let stop = small("Stop").on_press(|s: &mut App, _: &mut Tx| s.stop_refresh()).build(k).key("prices/banner/stop");
-            (&icons::REFRESH, k.c.text_muted, format!("Asking for {asked} price{}\u{2026}", if *asked == 1 { "" } else { "s" }), Vec::new(), vec![stop])
+            (Banner::Info, &icons::REFRESH, k.c.text_muted, format!("Asking for {asked} price{}\u{2026}", if *asked == 1 { "" } else { "s" }), Vec::new(), vec![stop])
         }
         State::Done(r) => {
             let (headline, notes, good) = summary(s, r);
@@ -353,17 +353,25 @@ pub fn banner(s: &App, k: &Kit) -> Option<El> {
                 actions.push(small("Undo").on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| s.undo_refresh())).build(k).key("prices/banner/undo"));
             }
             actions.push(small("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.dismiss_prices()).build(k).key("prices/banner/dismiss"));
-            let (glyph, ink) = if good && notes.is_empty() { (&icons::OK_CIRCLE, crate::ui::gain(k)) } else { (&icons::WARNING, k.c.warning.fg) };
-            (glyph, ink, headline, notes, actions)
+            let (banner, glyph, ink) = if r.sole_failure() == Some(&QuoteError::Stopped) {
+                (Banner::Info, &icons::INFO, k.c.icon_muted)
+            } else if !good {
+                (Banner::Error, &icons::X_CIRCLE, k.c.danger.fg)
+            } else if r.failed.is_empty() && r.other_currency.is_empty() {
+                (Banner::Info, &icons::OK_CIRCLE, crate::ui::gain(k))
+            } else {
+                (Banner::Warning, &icons::WARNING, k.c.warning.fg)
+            };
+            (banner, glyph, ink, headline, notes, actions)
         }
     };
-    let mut lines = col().grow(1.0).w(0.0).min_w(0.0).gap(3.0).child(text(words).font(k.ty.ui_medium).color(k.c.text_base).wrap());
+    let mut lines = col().grow(1.0).w(0.0).min_w(0.0).gap(4.0).child(text(words).font(k.ty.ui_medium).color(k.c.text_base).wrap());
     for n in notes {
         lines = lines.child(text(n).font(k.ty.ui).color(k.c.text_muted).wrap());
     }
     Some(
-        crate::ui::Banner::Info.row(k, false).key("prices/banner").items_start()
-            .child(icon(glyph, 16.0).color(ink).mt(2.0))
+        banner.row(k, false).key("prices/banner").items_start()
+            .child(row().h(k.ty.ui.line_height).items_center().child(icon(glyph, 16.0).color(ink)))
             .child(lines)
             .children(actions),
     )

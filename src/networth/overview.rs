@@ -54,7 +54,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
 
     let picked_to = super::table::picked(s).map(|(_, to)| to);
     let is_latest = picked_to.is_none_or(|to| to == report.snapshot_id);
-    let mut sections = col().key("networth/overview").w_full().gap(if compact { 5.0 } else { 9.0 });
+    let mut sections = col().key("networth/overview").w_full().gap(if compact { 4.0 } else { 8.0 });
 
     // Missing active balances warning first, then archived recorded balance notice.
     if let Some(w) = missing_notice(s, k, report, compact) {
@@ -115,7 +115,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
         if s.data.snapshots.len() == 1 {
             figures = figures.children(summary.take());
         }
-        let policy = col().key("networth/overview/policy").gap(6.0)
+        let policy = col().key("networth/overview/policy").gap(4.0)
             .child(text(debt_line).font(k.ty.ui).color(k.c.text_base).wrap())
             .child(text(report.customized_label()).font(k.ty.small).color(k.c.text_muted));
         let left = figures.child(tiers).child(policy)
@@ -139,7 +139,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, re
 
     sections = sections.child(theme::divider(k));
     if let Some(band) = credit {
-        sections = sections.child(band.py(if compact { 5.0 } else { 6.0 })).child(theme::divider(k));
+        sections = sections.child(band.py(4.0)).child(theme::divider(k));
     }
 
     // Asset class breakdown (or empty state when no positive assets).
@@ -186,7 +186,7 @@ fn archived_notice(s: &App, k: &Kit, report: &OverviewReport, compact: bool) -> 
     };
     Some(
         crate::ui::Banner::Info.row(k, compact).key("networth/overview/archived-notice")
-            .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
+            .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
             .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0)),
     )
 }
@@ -204,7 +204,8 @@ fn tier_strip(
     let width = if layout.wide() { super::summary::column(layout) } else { layout.width };
     let stacked = layout.wide() || width < 500.0;
     let compact = layout.width < 760.0;
-    let col_w = if stacked { width } else { ((width - 42.0) / 3.0).max(120.0) };
+    let gap = if compact { 8.0 } else { 16.0 };
+    let col_w = if stacked { width } else { (width - 4.0 * gap - 2.0) / 3.0 };
     let fig_size = if compact { 24.0 } else { layout.size(28.0, 44.0) };
 
     let tile = |tier: Tier, key: &str| {
@@ -224,10 +225,9 @@ fn tier_strip(
         );
         let mut btn = col()
             .key(key.to_owned())
-            .gap(if compact { 2.0 } else { layout.size(3.0, 8.0) })
-            .radius(10.0)
-            .px(6.0)
-            .py(if compact { 2.0 } else { 4.0 })
+            .gap(if layout.wide() { 8.0 } else { 4.0 })
+            .radius(k.radius.md)
+            .py(4.0)
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
             .role("button")
@@ -242,13 +242,13 @@ fn tier_strip(
             }))
             .child(
                 row()
-                    .gap(5.0)
+                    .gap(4.0)
                     .items_center()
                     .child(text(tier.title()).font(if layout.wide() { theme::SECTION_TITLE } else { k.ty.ui_medium }).color(k.c.text_base).single_line().truncate())
-                    .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint).a11y_hidden()),
+                    .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden()),
             )
             .child(
-                headline(k, tr.net, sym, (col_w - 12.0).max(80.0), fig_size)
+                headline(k, tr.net, sym, col_w, fig_size)
                     .color(if neg { theme::loss(k) } else { k.c.text_base }),
             )
             .child(text(explain).font(if layout.wide() { k.ty.ui } else { k.ty.small }).color(k.c.text_muted).single_line().truncate());
@@ -285,11 +285,11 @@ fn tier_strip(
                 .gap(8.0)
                 .items_center()
                 .flex_wrap()
-                .py(2.0)
+                .py(4.0)
                 .child(
                     row()
                         .grow(1.0)
-                        .gap(6.0)
+                        .gap(4.0)
                         .items_center()
                         .child(text("Latest snapshot").font(k.ty.ui_medium).color(k.c.text_base).single_line())
                         .child(text(report.date.short()).font(k.ty.ui).color(k.c.text_muted).single_line())
@@ -302,17 +302,17 @@ fn tier_strip(
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .gap(if compact { 2.0 } else { 4.0 })
-                .py(if compact { 2.0 } else { 4.0 })
+                .gap(4.0)
+                .py(4.0)
                 .child(
                     row()
-                        .gap(6.0)
+                        .gap(4.0)
                         .items_center()
                         .child(text("Latest snapshot").font(k.ty.ui_medium).color(k.c.text_base).single_line())
                         .child(info),
                 )
                 .child(text(report.date.short()).font(k.ty.ui).color(k.c.text_muted).single_line())
-                .child(row().w_full().justify_end().mt(if compact { 2.0 } else { 4.0 }).child(review))
+                .child(row().w_full().child(review))
         }
     };
 
@@ -320,7 +320,7 @@ fn tier_strip(
         return col()
             .key("networth/overview/tiers")
             .w_full()
-            .gap(layout.size(6.0, 27.0))
+            .gap(if layout.wide() { 24.0 } else { 8.0 })
             .child(tile(Tier::Liquid, "networth/overview/liquid"))
             .child(theme::divider(k))
             .child(tile(Tier::Investable, "networth/overview/investable"))
@@ -332,7 +332,7 @@ fn tier_strip(
     row()
         .key("networth/overview/tiers")
         .w_full()
-        .gap(14.0)
+        .gap(gap)
         .items_center()
         .child(tile(Tier::Liquid, "networth/overview/liquid"))
         .child(vsep())
