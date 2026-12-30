@@ -37,10 +37,10 @@ pub fn file_preview(
     let mut box_el = col()
         .key("import/picker/preview")
         .w_full()
-        .px(14.0)
+        .px(12.0)
         .py(12.0)
         .gap(8.0)
-        .radius(13.0)
+        .radius(12.0)
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak);
 
@@ -154,7 +154,7 @@ pub fn file_preview(
                             .shrink()
                             .min_w(0.0),
                     )
-                    .child(icon(&icons::ARROW_RIGHT, 13.0).color(k.c.icon_muted).a11y_hidden())
+                    .child(icon(&icons::ARROW_RIGHT, 16.0).color(k.c.icon_muted).a11y_hidden())
                     .child(
                         text(format!("{kind_word} \u{b7} {}", sample.date.short()))
                             .font(k.ty.small)
@@ -167,7 +167,7 @@ pub fn file_preview(
             box_el = box_el.child(
                 text("No readable transaction rows in this file.")
                     .font(k.ty.small)
-                    .color(theme::amber(k)),
+                    .color(k.c.warning.fg),
             );
         }
         if parsed.error_rows > 0 {
@@ -180,7 +180,7 @@ pub fn file_preview(
                 Banner::Warning
                     .row(k, true)
                     .key("import/picker/row-errors")
-                    .child(icon(&icons::WARNING, 15.0).color(k.c.warning.fg))
+                    .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
                     .child(
                         text(format!("{} couldn\u{2019}t be read. {first}", plural(parsed.error_rows, "row")))
                             .font(k.ty.small)
@@ -267,7 +267,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
 
     let needs_confirm = f.needs_account_confirmation();
     let label = if needs_confirm {
-        text("Confirm account").font(k.ty.small_medium).color(theme::amber(k)).w(PREVIEW_LABEL_W)
+        text("Confirm account").font(k.ty.small_medium).color(k.c.warning.fg).w(PREVIEW_LABEL_W)
     } else {
         text("Account").font(k.ty.small).color(k.c.text_muted).w(PREVIEW_LABEL_W)
     };
@@ -300,7 +300,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
             row()
                 .key("import/picker/acct-row")
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .items_center()
                 .child(label)
                 .child(acct_val),
@@ -343,7 +343,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
             })
             .build(&controls_kit)
             .key(format!("import/picker/new-name-{id}"));
-        let mut name_col = col().grow(1.0).w(0.0).min_w(0.0).gap(3.0).child(name_input);
+        let mut name_col = col().grow(1.0).w(0.0).min_w(0.0).gap(4.0).child(name_input);
         if let Some(err) = &sa.name.error {
             name_col = name_col.child(text(err.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert"));
         }
@@ -387,7 +387,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                 row()
                     .key("import/picker/name-row")
                     .w_full()
-                    .gap(10.0)
+                    .gap(8.0)
                     .items_center()
                     .child(text("Account name").font(k.ty.small).color(k.c.text_muted).w(PREVIEW_LABEL_W))
                     .child(name_col),
@@ -396,7 +396,7 @@ fn account_controls(s: &App, k: &Kit, layer: &mut Vec<El>, picker: &PickerState,
                 row()
                     .key("import/picker/kind-row")
                     .w_full()
-                    .gap(10.0)
+                    .gap(8.0)
                     .items_center()
                     .child(text("Account kind").font(k.ty.small).color(k.c.text_muted).w(PREVIEW_LABEL_W))
                     .child(kind_select),

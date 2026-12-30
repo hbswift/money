@@ -56,7 +56,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         format!("{} \u{b7} {}", plural(included, "file"), plural(total_rows, "row"))
     };
 
-    let mut footer_lead = row().gap(10.0).items_center();
+    let mut footer_lead = row().gap(8.0).items_center();
     footer_lead = footer_lead.child(
         buttons::section_add("Add files")
             .disabled(picker.is_reading())
@@ -100,11 +100,11 @@ fn empty_drop_zone(k: &Kit, reading: bool) -> El {
     col()
         .key("import/picker/drop-zone")
         .w_full()
-        .py(28.0)
-        .px(20.0)
-        .gap(10.0)
+        .py(24.0)
+        .px(16.0)
+        .gap(8.0)
         .items_center()
-        .radius(14.0)
+        .radius(12.0)
         .fill(theme::tint(k))
         .border(1.0, k.c.border_base)
         .child(icon(&icons::IMPORT, 24.0).color(k.c.text_accent))
@@ -152,18 +152,18 @@ fn file_row(s: &App, k: &Kit, picker: &PickerState, f: &StagedFile, active: bool
     let status_el = if f.file_error.is_some() {
         text("Can\u{2019}t read").font(k.ty.small_medium).color(k.c.danger.fg).single_line()
     } else if f.needs_account_choice() {
-        text("Choose account").font(k.ty.small_medium).color(theme::amber(k)).single_line()
+        text("Choose account").font(k.ty.small_medium).color(k.c.warning.fg).single_line()
     } else if picker.needs_mapping(f) && f.pending_mapping.is_none() {
-        text("New format").font(k.ty.small_medium).color(theme::amber(k)).single_line()
+        text("New format").font(k.ty.small_medium).color(k.c.warning.fg).single_line()
     } else if f.needs_account_confirmation() {
-        text("Confirm account").font(k.ty.small_medium).color(theme::amber(k)).single_line()
+        text("Confirm account").font(k.ty.small_medium).color(k.c.warning.fg).single_line()
     } else {
         let rows = plural(f.row_count(), "row");
         let errs = f.error_count();
         if errs > 0 {
             text(format!("{rows} \u{b7} {}", plural(errs, "error")))
                 .font(k.ty.small_medium)
-                .color(theme::amber(k))
+                .color(k.c.warning.fg)
                 .single_line()
         } else {
             text(rows).font(theme::tabular(k.ty.small_medium)).color(k.c.text_base).single_line()
@@ -191,9 +191,9 @@ fn file_row(s: &App, k: &Kit, picker: &PickerState, f: &StagedFile, active: bool
         .grow(1.0)
         .w(0.0)
         .min_w(0.0)
-        .gap(10.0)
+        .gap(8.0)
         .py(8.0)
-        .px(6.0)
+        .px(4.0)
         .items_center()
         .radius(8.0)
         .cursor(Cursor::Pointer)
@@ -206,28 +206,27 @@ fn file_row(s: &App, k: &Kit, picker: &PickerState, f: &StagedFile, active: bool
                 p.selected = Some(id);
             }
         })
-        .child(icon(kind_icon, 18.0).color(k.c.text_accent).a11y_hidden())
+        .child(icon(kind_icon, 16.0).color(k.c.text_accent).a11y_hidden())
         .child(
             col()
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .gap(1.0)
                 .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(f.file_name.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
         )
         .child(status_el)
-        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted).a11y_hidden());
+        .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden());
 
     let line = row()
         .w_full()
         .min_h(52.0)
         .px(8.0)
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
-        .radius(if active { 10.0 } else { 0.0 })
+        .radius(if active { 8.0 } else { 0.0 })
         .child(check)
         .child(k.focus_ring(crate::ui::describe_row(pick_btn), 2.0, 1.0));
-    let line = if active { line.fill(theme::selected(k)) } else { line.hover_fill(k.c.hover) };
+    let line = if active { line.fill(theme::selected(k)) } else { line.hover_fill(k.c.hover).press_fill(k.c.pressed) };
     if active { line } else { theme::row_rule(k, line, last) }
 }

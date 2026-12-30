@@ -155,7 +155,7 @@ fn virtual_merchants(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(if compact { 8.0 } else { 10.0 })
+        .gap(if compact { 8.0 } else { 12.0 })
         .child(scroll);
     if let Some(g) = selected_group {
         root = root.child(expanded_panel(s, k, layer, draft, &g, layout));
@@ -169,8 +169,8 @@ fn other_heading(k: &Kit) -> El {
         .font(theme::SECTION_TITLE)
         .color(k.c.text_base)
         .role("heading")
-        .mt(18.0)
-        .mb(6.0)
+        .mt(16.0)
+        .mb(4.0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -197,7 +197,7 @@ fn group_card(
         .key(key)
         .w_full()
         .my(4.0)
-        .radius(14.0)
+        .radius(12.0)
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak)
         .child(head)
@@ -222,7 +222,7 @@ fn expanded_panel(
     col()
         .key("import/merchants/expanded-panel")
         .w_full()
-        .radius(14.0)
+        .radius(12.0)
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak)
         .pt(8.0)
@@ -279,7 +279,7 @@ fn group_header(
             }
             _ => "Choose category",
         };
-        (&icons::ALERT_CIRCLE, theme::amber(k), label.to_owned())
+        (&icons::ALERT_CIRCLE, k.c.warning.fg, label.to_owned())
     } else {
         let mut cats: Vec<String> = rows
             .iter()
@@ -317,11 +317,11 @@ fn group_header(
         .px(12.0)
         .gap(12.0)
         .items_center()
-        .radius(if open { 14.0 } else { 8.0 })
+        .radius(if open { 12.0 } else { 8.0 })
         .cursor(Cursor::Pointer)
         .focusable(true)
         .press_on_return()
-        .hover_fill(k.c.hover)
+        .hover_fill(k.c.hover).press_fill(k.c.pressed)
         .role("button")
         .expanded(open)
         .label(format!("{}, {subtext}, {status_text}", g.payee))
@@ -334,27 +334,26 @@ fn group_header(
                 s.select_import_row(target_id, true);
             }
         })
-        .child(icon(chev, 14.0).color(k.c.icon_muted).a11y_hidden())
-        .child(row_badge(s, k, draft, first).disc(36.0))
+        .child(icon(chev, 12.0).color(k.c.icon_muted).a11y_hidden())
+        .child(row_badge(s, k, draft, first).disc(32.0))
         .child(
             col()
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .gap(1.0)
                 .child(text(g.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(subtext).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
         )
         .child(
             row()
                 .w(status_w)
-                .gap(5.0)
+                .gap(4.0)
                 .items_center()
-                .child(icon(status_glyph, 14.5).color(status_color).a11y_hidden())
+                .child(icon(status_glyph, 16.0).color(status_color).a11y_hidden())
                 .child(
                     text(status_text)
                         .font(k.ty.ui)
-                        .color(if ask { theme::amber(k) } else if all_skipped { k.c.text_muted } else { k.c.text_base })
+                        .color(if ask { k.c.warning.fg } else if all_skipped { k.c.text_muted } else { k.c.text_base })
                         .single_line()
                         .truncate(),
                 ),
@@ -411,9 +410,9 @@ fn expanded_body(
             .min_h(32.0)
             .px(8.0)
             .py(4.0)
-            .gap(10.0)
+            .gap(8.0)
             .items_center()
-            .radius(6.0)
+            .radius(8.0)
             .cursor(Cursor::Pointer)
             .focusable(true)
             .press_on_return()
@@ -442,12 +441,12 @@ fn expanded_body(
             );
         }
         line = line.child(display_amt);
-        let line = if is_active { line.fill(theme::selected(k)) } else { line.hover_fill(k.c.hover) };
+        let line = if is_active { line.fill(theme::selected(k)) } else { line.hover_fill(k.c.hover).press_fill(k.c.pressed) };
         Some(k.focus_ring(crate::ui::describe_row(line), 2.0, 1.0))
     });
 
-    let pad_l = if width < 680.0 { 14.0 } else { 36.0 };
-    let rows_list = col().w_full().gap(2.0).children(lines);
+    let pad_l = if width < 680.0 { 16.0 } else { 32.0 };
+    let rows_list = col().w_full().gap(4.0).children(lines);
     let rows_el = match rows_max_h {
         Some(h) => k.scroll_bar(rows_list.max_h(h).scroll(ScrollSpec::default())),
         None => rows_list,
@@ -455,9 +454,9 @@ fn expanded_body(
     col()
         .w_full()
         .pl(pad_l)
-        .pr(15.0)
-        .pb(if fields_max_h.is_some() { 10.0 } else { 14.0 })
-        .gap(10.0)
+        .pr(16.0)
+        .pb(if fields_max_h.is_some() { 8.0 } else { 12.0 })
+        .gap(8.0)
         .child(rows_el)
         .child(super::detail::detail_body(s, k, layer, draft, active, active_parsed, fields_max_h))
 }

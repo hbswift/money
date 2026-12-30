@@ -435,7 +435,7 @@ fn selected_row_stays_in_view_at_860x560_and_when_list_height_changes() {
         let sel = rt.state.import.selected.expect("selected row");
         let tbl = rect_of(rt, "import/transactions/table");
         let row = rect_of(rt, &super::copy::row_key(sel));
-        let body_top = tbl[1] + 33.0;
+        let body_top = tbl[1] + 32.0;
         let body_bot = tbl[1] + tbl[3];
         assert!(
             row[1] >= body_top - 1.0 && row[1] + row[3] <= body_bot + 1.0,

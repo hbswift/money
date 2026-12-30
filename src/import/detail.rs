@@ -37,11 +37,11 @@ pub fn card(
     let id = r.id;
     let payee = draft.display_payee(r);
     let acct = account_label(s, r.source_account);
-    let badge = row_badge(s, k, draft, r).disc(if compact { 30.0 } else { 36.0 });
+    let badge = row_badge(s, k, draft, r).disc(32.0);
 
     let mut head = row()
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .child(badge)
         .child(
@@ -49,7 +49,6 @@ pub fn card(
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .gap(1.0)
                 .child(text(payee.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(
                     text(format!("{} \u{b7} {acct}", parsed.display_description()))
@@ -93,10 +92,10 @@ pub fn card(
     col()
         .key("import/detail")
         .w_full()
-        .px(if compact { 14.0 } else { 16.0 })
-        .py(if compact { 10.0 } else { 14.0 })
-        .gap(if compact { 8.0 } else { 10.0 })
-        .radius(14.0)
+        .px(if compact { 12.0 } else { 16.0 })
+        .py(if compact { 8.0 } else { 12.0 })
+        .gap(if compact { 8.0 } else { 12.0 })
+        .radius(12.0)
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak)
         .child(head)
@@ -123,7 +122,7 @@ pub fn detail_body(
     col()
         .key("import/detail/body")
         .w_full()
-        .gap(if fields_max_h.is_some() { 8.0 } else { 10.0 })
+        .gap(if fields_max_h.is_some() { 8.0 } else { 12.0 })
         .child(fields)
         .child(actions_bar(s, k, draft, r, parsed, matching.len(), true).key("import/detail/actions"))
 }
@@ -268,7 +267,7 @@ fn category_row(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, r: 
 
     row()
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .child(text("Category").font(k.ty.small).color(k.c.text_muted).w(DETAIL_LABEL_W))
         .child(
@@ -303,7 +302,7 @@ fn actions_bar(
                 .gap(8.0)
                 .items_center()
                 .flex_wrap()
-                .child(text("Same bill?").font(k.ty.ui_medium).color(theme::amber(k)))
+                .child(text("Same bill?").font(k.ty.ui_medium).color(k.c.warning.fg))
                 .child(el().grow(1.0));
             if in_merchant_group {
                 bar = bar.child(

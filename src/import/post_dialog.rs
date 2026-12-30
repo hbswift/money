@@ -57,7 +57,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut body = col()
         .w_full()
         .gap(4.0)
-        .child(text(summary).font(k.ty.ui).color(k.c.text_muted).wrap().mb(6.0))
+        .child(text(summary).font(k.ty.ui).color(k.c.text_muted).wrap().mb(4.0))
         .child(disclosure_rows(
             s,
             k,
@@ -94,11 +94,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             row()
                 .w_full()
                 .py(12.0)
-                .gap(10.0)
+                .gap(8.0)
                 .items_center()
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-                .child(text("Change in spending").font(theme::body(17.0, 580.0, 22.0)).color(k.c.text_base).grow(1.0))
-                .child(MoneyText::new(preview.spending_added, sym).style(theme::body(17.0, 620.0, 22.0)).build(k)),
+                .child(text("Change in spending").font(theme::SECTION_TITLE).color(k.c.text_base).grow(1.0))
+                .child(MoneyText::new(preview.spending_added, sym).style(theme::SECTION_TITLE).build(k)),
         )
         .child(disclosure_income(
             s,
@@ -139,7 +139,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .row(k, true)
                 .key("import/post/scheduled")
                 .mt(8.0)
-                .child(icon(&icons::CALENDAR, 15.0).color(k.c.text_accent))
+                .child(icon(&icons::CALENDAR, 16.0).color(k.c.text_accent))
                 .child(text(scheduled_notes.join(" ")).font(k.ty.small).color(k.c.text_base).wrap().grow(1.0).w(0.0)),
         );
     }
@@ -153,7 +153,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .key("import/post/links")
                 .mt(8.0)
                 .items_start()
-                .child(icon(&icons::WARNING, 15.0).color(k.c.warning.fg).mt(2.0))
+                .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
                 .child(
                     col()
                         .grow(1.0)
@@ -172,7 +172,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         text("Balance snapshots stay unchanged.")
             .font(k.ty.small)
             .color(k.c.text_muted)
-            .mt(10.0),
+            .mt(8.0),
     );
 
     let post_label = if preview.entries > 0 {
@@ -252,8 +252,8 @@ fn disclosure_rows(
         Some(
             row()
                 .w_full()
-                .py(6.0)
-                .pl(18.0)
+                .py(4.0)
+                .pl(16.0)
                 .gap(8.0)
                 .items_center()
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -302,8 +302,8 @@ fn disclosure_income(
         Some(
             row()
                 .w_full()
-                .py(6.0)
-                .pl(18.0)
+                .py(4.0)
+                .pl(16.0)
                 .gap(8.0)
                 .items_center()
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -346,8 +346,8 @@ fn disclosure_skipped(
     let list = rows.iter().map(|r| {
         row()
             .w_full()
-            .py(6.0)
-            .pl(18.0)
+            .py(4.0)
+            .pl(16.0)
             .gap(8.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -383,8 +383,8 @@ fn disclosure_rules(
     let list = rules.iter().map(|r| {
         row()
             .w_full()
-            .py(6.0)
-            .pl(18.0)
+            .py(4.0)
+            .pl(16.0)
             .gap(8.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -422,7 +422,7 @@ fn disclosure_head(
     if !expandable {
         return row()
             .w_full()
-            .py(10.0)
+            .py(8.0)
             .gap(8.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -433,13 +433,13 @@ fn disclosure_head(
     let btn = row()
         .key(key.to_owned())
         .w_full()
-        .py(10.0)
-        .gap(6.0)
+        .py(8.0)
+        .gap(4.0)
         .items_center()
         .cursor(Cursor::Pointer)
         .focusable(true)
         .press_on_return()
-        .hover_fill(k.c.hover)
+        .hover_fill(k.c.hover).press_fill(k.c.pressed)
         .role("button")
         .expanded(open)
         .label(label.clone())

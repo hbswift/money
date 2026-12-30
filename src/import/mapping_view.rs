@@ -50,12 +50,12 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .items_center()
         .child(
             row()
-                .size(36.0, 36.0)
+                .size(32.0, 32.0)
                 .center()
-                .radius(18.0)
-                .fill(k.c.text_accent.alpha(0.115))
+                .radius(16.0)
+                .fill(k.c.info.bg)
                 .a11y_hidden()
-                .child(icon(&icons::FILE, 18.0).color(k.c.text_accent)),
+                .child(icon(&icons::FILE, 16.0).color(k.c.text_accent)),
         )
         .child(
             col()
@@ -81,7 +81,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         row()
             .w_full()
             .min_h(28.0)
-            .gap(10.0)
+            .gap(8.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(text("In Money").font(k.ty.small).color(k.c.text_muted).w(MAP_LABEL_W))
@@ -153,7 +153,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         body = body.child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .items_center()
                 .flex_wrap()
                 .child(text("Money leaving this account").font(k.ty.small).color(k.c.text_muted).w(MAP_LABEL_W))
@@ -190,7 +190,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             row()
                 .key("import/mapping/date-order-row")
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .items_center()
                 .child(text("Date order").font(k.ty.ui_medium).color(k.c.text_base).w(MAP_LABEL_W))
                 .child(order_sel.ml(-8.0)),
@@ -207,9 +207,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     body = body.child(preview_box(s, k, picker, file, table, &built_mapping)).child(
         row()
             .w_full()
-            .gap(6.0)
+            .gap(4.0)
             .items_center()
-            .child(icon(&icons::LOCK, 14.0).color(k.c.icon_muted).a11y_hidden())
+            .child(icon(&icons::LOCK, 16.0).color(k.c.icon_muted).a11y_hidden())
             .child(
                 text(remember_note)
                     .font(k.ty.small)
@@ -256,7 +256,7 @@ fn map_select_row(
     let line = row()
         .w_full()
         .min_h(38.0)
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .child(text(label.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).w(MAP_LABEL_W))
         .child(sel.ml(-8.0).grow(1.0).w(0.0).min_w(0.0))
@@ -284,14 +284,14 @@ fn preview_box(
     let mut box_el = col()
         .key("import/mapping/preview")
         .w_full()
-        .px(14.0)
+        .px(12.0)
         .py(12.0)
-        .gap(6.0)
-        .radius(13.0)
+        .gap(4.0)
+        .radius(12.0)
         .fill(theme::tint(k))
         .border(1.0, k.c.border_weak);
     match mapping {
-        Err(why) => box_el = box_el.child(text(why.clone()).font(k.ty.small).color(theme::amber(k)).wrap()),
+        Err(why) => box_el = box_el.child(text(why.clone()).font(k.ty.small).color(k.c.warning.fg).wrap()),
         Ok(m) => {
             box_el = box_el.child(text(format!("Preview in {}", s.book_name())).font(k.ty.small_medium).color(k.c.text_base));
             let is_deposit_acct = matches!(file_source_kind(s, picker, file), SourceKind::Checking | SourceKind::Savings);
