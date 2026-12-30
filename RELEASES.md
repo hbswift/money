@@ -8,6 +8,13 @@ One heading per version, newest first, and one line per bullet:
     ## 0.2.0
     - Compare two balance dates side by side.
 
+## 0.3.1
+- Overview puts net worth first and groups spending, utilities and the ten-year projection in one row. Select any figure to see the details.
+- Headings, buttons and amounts line up across screens. Keyboard focus and selected rows are easier to see in light and dark mode.
+- When you import transactions, each filter shows its count. An underline marks the active filter.
+- Cash flow shows the dates covered by the totals, even when the months span several pages.
+- Bills and income use the same amount field. Typing a currency symbol keeps the digits in place.
+
 ## 0.3.0
 - Import bank and card transactions from CSV files. Choose Import CSV on Expenses, or drop the files in, and go through them before anything is added.
 - Chase cards, Chase checking and American Express files are recognized. For any other bank, you match the columns once and your book remembers them.
