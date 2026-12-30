@@ -231,10 +231,11 @@ What the owner decided, when, and what it replaced. Change none of it without as
   its file is left alone. Levels named in earlier entries, here and in [choices](choices/), are
   the old count.
 
-- **Rune is pinned to `60692252b953`** (the owner's call, 23 December 2026: "the very latest
-  commit"; it was `8aed060e62bc`). By then Rune had replaced wgpu, winit, parley, taffy,
-  AccessKit and rfd with crates of its own, so nothing is patched any more. Money looks and
-  behaves as it did; what the move needed is in [Rune](rune.md). The next bump is asked for again.
+- **Rune is pinned to `1e8b886a0770`** (the owner's call, 30 December 2026: the latest commit; it
+  was `60692252b953`, and `8aed060e62bc` before the 23 December 2026 move when Rune replaced wgpu,
+  winit, parley, taffy, AccessKit and rfd with crates of its own so nothing is patched any more).
+  The `rune-runtime-paint` debug-assertion override is gone now that upstream fixed virtual-list
+  slot ordering. What the moves needed is in [Rune](rune.md). The next bump is asked for again.
 
 - **The version starts again at 0.1.0, and there are no build numbers** (the owner's call,
   23 December 2026). It was 0.2.0 with a count of commits beside it: "Version 0.2.0 (317)".

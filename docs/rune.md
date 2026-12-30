@@ -69,19 +69,29 @@ Rules from Rune that apply to this app:
   print "Blocking waiting for file lock" briefly. That's expected; separate `CARGO_TARGET_DIR`s
   keep the builds themselves apart.
 
+Met moving to `1e8b886a0770` (December 2026):
+
+- **Two virtual lists on one page no longer trip `rune-runtime-paint`'s debug assertion**
+  (upstream #12350 sorts `virtual_list_nodes` by slot order in `fill_fits`), so `Cargo.toml` no
+  longer turns debug assertions off for that crate.
+- **Single-line non-secure fields join pasted lines with a space** (upstream #13442,
+  `crates/rune-edit/src/replace.rs`): leading and trailing line breaks are dropped and interior
+  runs become one ASCII space. Single-line secure fields still strip line breaks without inserting
+  spaces.
+- **Plain-text edits and undo/redo clear `TextEdit::is_pristine()`** (upstream #13626).
+- **`TextInput::clear(true)` hides its clear button while the field is empty**
+  (`crates/rune-kit-core/src/controls/text_input/input.rs`).
+
 Met moving to `60692252b953` (December 2026):
 
-- **Text inside a labelled button is not in the accessibility tree** (upstream #11121; it used
-  to be, unless the label already said it). A row that is one button has to say its figures
-  itself: `ui::describe_row` puts what it draws in its description.
+- **Text inside a labelled button is not in the accessibility tree by default** (upstream #11121;
+  it used to be, unless the label already said it). A row that is one button has to say its
+  figures itself: `ui::describe_row` puts what it draws in its description. (`1e8b886a0770` also
+  adds opt-in `Cx::labelled_buttons_keep_text(true)`.)
 - **`rune::prefs` takes Rune's own JSON values, not serde types.** `ViewPrefs` goes through
   `serde_json` text, so `prefs.json` has the shape it always had.
 - **`rt.accessibility_json()` is a `rune::rune_json::Value`**: indexed like serde's, but
   `.get(..)` takes a key only (`.index(i)` for a place in an array).
-- **Two virtual lists on one page trip a debug assertion in `rune-runtime-paint`** ("clean span
-  own mismatch"): `fill_fits` records the lists in tree order and `clamp_u32` needs slot order, so
-  one is skipped. `Cargo.toml` turns that crate's debug assertions off in dev and test builds,
-  its check of reused paint included. Try without at the next bump.
 - **Unoptimised tests are short of stack.** A test's own frame keeps a place for every
   `Runtime` it makes (some 150 KB each) and its thread has 2 MB: one that makes more than about
   six uses `testutil::boxed_runtime`. The app makes one runtime.
@@ -109,7 +119,7 @@ Met while building the screens (each checked against Rune's source or a headless
 - **Button icons:** `Button::icon(&icons::X)` (or `ui::buttons::section_add`), never
   `.leading(rune::icon(..).color(fixed))`: a fixed colour vanishes on a primary (contrast)
   button in one theme. For a custom leading element use `.leading_with(|ink| …color(ink))`.
-- **`Button::size(ControlSize)` is deprecated**; use `.control_size(ControlSize::Small)`.
+- **`Button::size(ButtonSize)` is deprecated**; use `.control_size(ControlSize::Small)`.
 - **`rune::Key` has no `Space`:** Space is `Key::Text(" ".into())`.
 - **Shortcut keys in tests** are `KeyEvent { key: Key::Command('n'), mods: Mods::CMD }`.
 - **Headless `rt.click` misses elements below the fold** (the test window is 1180×760). Scroll
@@ -296,8 +306,9 @@ Met making switching instant and grouping amounts as typed (December 2026):
   `on_change` rewrites the text as part of the edit that caused it (one undo step with it,
   the caret mapped, `is_pristine` kept). `TextEdit::history_len()` gives the undo and redo
   counts (a paste, a drop and SetValue push one step; undo moves one to redo; at the cap the
-  count stays). A `TextEdit` has no public content revision: to check that a remembered
-  text is one edit behind, undo a clone and compare (`ui::grouping::draw`).
+  count stays). `TextEdit` exposes `content_revision()` and `history_group_id()`;
+  `ui::grouping::draw` currently still checks that a remembered text is one edit behind by undoing
+  a clone and comparing.
 - **Telling motion apart in tests:** `rt.elements()` gives each element's drawn `rect`, its
   layout `target`, `opacity`, colours and `exiting`; compare a frame with the same window
   after `rt.settle_all()` (`instant_tests.rs`). A kit `Table`'s virtual rows below the window
