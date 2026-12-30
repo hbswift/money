@@ -8,6 +8,13 @@ One heading per version, newest first, and one line per bullet:
     ## 0.2.0
     - Compare two balance dates side by side.
 
+## 0.3.2
+- Money is quicker when you have years of records. Moving between screens takes about a third less time.
+- Changes to a book save in about half the time, and going through a large CSV import responds much faster.
+- Trackpad scrolling keeps pace with your display, including 120 Hz screens.
+- When you open a list of choices, the current one is highlighted.
+- Undo and Redo in the Edit menu are grayed out when there is nothing to undo or redo.
+
 ## 0.3.1
 - Overview puts net worth first and groups spending, utilities and the ten-year projection in one row. Select any figure to see the details.
 - Headings, buttons and amounts line up across screens. Keyboard focus and selected rows are easier to see in light and dark mode.
