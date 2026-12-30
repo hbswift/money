@@ -266,7 +266,7 @@ pub fn segments(k: &Kit) -> Kit {
     control
 }
 
-pub const fn body(size: f32, weight: f32, height: f32) -> TextStyle {
+const fn body(size: f32, weight: f32, height: f32) -> TextStyle {
     TextStyle::new(size, weight).lh(height).tracking(-0.012 * size).features("'cv01' 1")
 }
 

@@ -1,8 +1,10 @@
 # Shared widgets
 
 Use the shared controls in `src/ui/` and extend them when another screen needs the same pattern.
-The `widgets` scene shows the components together. See [Spacing and borders](#spacing-and-borders)
-for the measurements and [Navigation and feedback](#navigation-and-feedback) for control choices.
+The `widgets` scene shows components and pointer, focus and disabled states together.
+See the [design audit](choices/design-system.md) for the reasoning, [spacing](#spacing-and-borders),
+[type and icons](#type-and-icons) and [colour and elevation](#colour-and-elevation) for the tokens,
+and [navigation and feedback](#navigation-and-feedback) for control choices.
 
 | Need | Use |
 | --- | --- |
@@ -16,7 +18,7 @@ for the measurements and [Navigation and feedback](#navigation-and-feedback) for
 | A row that is one button | `ui::describe_row(row)`, last, once the row has its label and children: its figures are in its accessible description (Rune leaves the text inside a labelled button out of the tree) |
 | Nothing to show yet | `EmptyState::new(title, message).icon(..).action(key, label, handler)` (`.press_on_return()` opts its primary button into Return activation outside dialogs) |
 | A form | `FormDialog::new(key, title).open(..).field(..).submit(label, handler).on_cancel(handler).build(k, layer)` — Enter submits, Esc/scrim cancel, Tab follows field order, first field focused on open; buttons keyed `{key}/submit`, `{key}/cancel`; `.description(..)`, `.error(..)`, `.width(..)`, `.footer_leading(el)` for a button at the footer's leading edge, `.secondary("Add another", handler)` for a second action that keeps the form open (Command-Enter runs it from any field or button, and both buttons print their key: ↩, ⌘↩), `.saved(Some(line))` for the green line naming what it just saved, `.cancel_label("Done")` once such a form has saved something |
-| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. The grey symbol goes while the text has one of its own, the digits staying where they were; an amount field of your own does the same with `ui::symbol_before` as its `.leading(..)`. **Draws its thousands grouped as it is typed** (`ui::grouping`: the text itself never holds a comma of Money's; one the person types turns the drawing off). `AmountDraft::new(Some(m))` is prefilled `1234.50` / `-50.00` (drawn `1,234.50`), `::grouped` signed as the screens write amounts (`−50.00`, no comma), `::with_text(..)` for any text, `.set_text(..)` to replace it (focus kept, caret at the end). A grouped number pasted into it loses its commas (it reads the same). `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
+| Typing an amount | `AmountDraft` in your `Ui`; `AmountField::new(&draft, sym).label(..).help(..).key(..).build(k, lens)`; on submit `draft.validate(sym, allow_negative) -> Option<Money>`. The grey symbol goes while the text has one of its own, the digits staying where they were; an amount field of your own does the same with `ui::symbol_before` as its `.leading(..)`. **Draws its thousands grouped as it is typed** (`ui::grouping`: the text itself never holds a comma of Money's; one the person types turns the drawing off). `AmountDraft::new(Some(m))` is prefilled `1234.50` / `-50.00` (drawn `1,234.50`), `::grouped` signed as the screens write amounts (`−50.00`, no comma), `::with_text(..)` for any text, `.set_text(..)` to replace it (focus kept, caret at the end). A grouped number pasted into it loses its commas (it reads the same). `.select_all_on_focus()` (Tab or autofocus selects a prefilled value), `.autofocus()` (focused when its dialog opens), `.centered()` (the prominent amount in a bill or income sheet), `.bare()` (just the input, for lists that lay out their own labels; show `draft.error` yourself), `.placeholder(..)` |
 | An amount or quantity in a field of your own | build the input with `.replace_ranges(ui::grouping::commas(&edit.text))` from the same `TextEdit` it shows; keep a `ui::grouping::Prior` beside that `TextEdit` and make `grouping::draw(&mut edit, &mut prior)` the one call wherever its text is set and in its `on_change` (`grouping::edit(text)` builds both, `grouping::set_text` replaces the text): it draws the grouping and takes a pasted grouping's commas out; prefill it without commas (`Money::format_plain`, or `format(..)` with its commas taken out) and measure what it draws with `model::grouping::drawn` (the bill and income amounts, the what-if salary, Projections' monthly cells and the investment amount, Retirement's spending do this) |
 | Typing text | `TextDraft` in your `Ui`; `LabeledInput::new(&draft, label).key(..).build(k, lens)`; on submit `draft.require(message)`. `.number()` for a quantity (a holding's shares): drawn grouped as typed like an amount |
 | Picking a date | `DateDraft::new(app.today)` in your `Ui`; `DateInput::new(&draft).label(..).build(k, layer, lens)`; `draft.validate() -> Option<Date>` (kit `DateField`, YYYY-MM-DD with a calendar) |
@@ -26,10 +28,10 @@ for the measurements and [Navigation and feedback](#navigation-and-feedback) for
 | Growing lists (bills, snapshots) | kit `Table` (see `crates/rune-kit/examples/table.rs`); render amount cells as `Cell::el(MoneyText…build(k).w_full())` |
 | A tag | `ui::chip::chip(k, label)`: a small neutral pill, the same wherever a tag is named. `Chip::new(label).max_width(..)` (a long name ends in an ellipsis), `.shrink_to(min)` (gives way in a crowded table cell, never to a stub), `.on_remove(key, handler)` (an "x": a named button, not a Tab stop). Unkeyed root: key the ones you list |
 | An explanation kept off the page | `ui::info::info_tip(k, layer, key, "About …", words, open, set)`: a small blue "i" button (named, its whole text as its accessible description) that opens a note beside it; Space/Return open it, Escape closes it. Settings keeps one open id in `settings::Ui::info` (`settings::info`) |
-| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral pill for a section heading's or a row's actions), `back(k, destination, go)` (blue return link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red pill with red border for destructive row/section/form actions), `build_danger_solid` (solid red pill with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. **No button or link in the window ends in "…"** (the owner's call, 21 December 2026: `Edit`, `Delete`, `Update balances`), whether or not it opens a dialog; the Mac menu bar's items and rows of a menu or list ("Choose dates…", "New book…") do when they ask for more, and so do words for work under way ("Importing…"); `app_tests::every_scene_renders_in_both_themes` checks every scene's buttons |
+| Buttons | `ui::buttons::primary` (the screen's main action, last in the header), `secondary` (other header actions, before it), `section_add` ("New …" in a section, with a plus), `section_action` / `row_edit` (small neutral button for a section heading's or a row's actions), `back(k, destination, go)` (blue return link with chevron), `row_danger` / `section_danger` / `form_danger` + `build_danger` (tinted red button with red border for destructive row/section/form actions), `build_danger_solid` (solid red button with white ink for acting destructive or overwriting buttons: `ConfirmDialog`, `FormDialog::danger_submit`). Icons with the kit's `.icon(&icons::X)`. **No button or link in the window ends in "…"** (the owner's call, 21 December 2026: `Edit`, `Delete`, `Update balances`), whether or not it opens a dialog; the Mac menu bar's items and rows of a menu or list ("Choose dates…", "New book…") do when they ask for more, and so do words for work under way ("Importing…"); `app_tests::every_scene_renders_in_both_themes` checks every scene's buttons |
 | A long list that takes a tall window's height | `layout.rows(cx, [page, list, last thing under it], head, row height, least)` (Income, Snapshots) |
 | How wide a section is | `ui::section_body_width(card_width)` inside a card, `ui::page_width(window_width, sidebar_width)` for a single-column page |
-| Icons | `ui::icons::*` (16-point line icons; add new ones there) |
+| Icons | `ui::icons::*` (shared outlines and compact control glyphs) |
 | Colours | `ui::gain(k)`, `ui::loss(k)`, `k.c.*`; `ui::theme::card_fill(k)` for custom cards, `theme::tint(k)` for total rows and footers; text styles `theme::HEADLINE`, `TILE_FIGURE`, `CARD_LABEL`, `TOOLBAR_TITLE` |
 
 `lens` is a closure from `&mut App` to the draft, written inline:
@@ -40,23 +42,99 @@ a late event can't panic.
 
 ### Spacing and borders
 
-Read measurements in Rune points after text zoom. Start with the page edge, then line up
-the heading, the first label in each row and the start of the next group.
+Use **4, 8, 12, 16, 24, 32 and 48** Rune points for space. Zero means flush.
+Measure in layout points after zoom. Keep toolbar, view row, notices and content on the
+same leading and trailing edges. The sidebar can move those edges together.
 
-| Surface | Spacing | Edge |
+| Points | Use |
+| ---: | --- |
+| 4 | Caption to value, label to chevron, menu inset, segmented indicator inset |
+| 8 | Closely related controls, table cell inset, space under the fixed view row |
+| 12 | Regular button sides, sidebar icon to label, section heading to body |
+| 16 | Card and inset panel padding, space between peer cards, scrollable space above page content |
+| 24 | Section gap, Settings group sides, welcome card padding |
+| 32 | Page gutters, space between sections on expansive pages, compact empty state above and below |
+| 48 | Full empty state above and below, figure to chart where space permits |
+
+`PAGE_PAD` is 32. The fixed 8 below the tabs and scrolling 16 above the page make one
+`SECTION_GAP` of 24. Use `Layout::gap()` for sections that expand, `TILE_GAP` for peers,
+`SECTION_PAD` inside a section. Settings and Backups use `GROUP_TOP` of 16 and
+`GROUP_PAD` of 24, with 12 and 16 for compact groups. Keep the same insets on totals.
+Use `theme::inset_panel` with `theme::inset_controls` for related inputs.
+
+Use `theme::row_rule` for a one-point line painted inside a row, skipping the final line
+unless a total follows. Use `theme::divider` for a line occupying its own point.
+Keep columns for missing values and disclosure arrows. Align labels to the leading edge
+and amounts to the trailing edge. A `form_row` has at least 48 points and grows to put
+its error below its field. A `Banner` has 16 horizontal and 12 vertical padding, or 12 and
+8 in compact layouts. `Banner::error_alert` adds the warning glyph and alert role.
+
+`scripts/guardrails` checks literal gaps, margins and padding in app code. When choosing
+space by width, pick a step. Reserve continuous sizing for content such as chart bounds.
+Type metrics, strokes, hit areas, icon geometry and Rune's internal control measurements
+have separate constraints. Keep the pinned kit's text-input measurements in width estimates.
+
+### Type and icons
+
+Use the kit's UI face. Each role specifies **size / line height** in points and weight.
+Keep sentence case, including table headers. Set money columns and numeric inputs in
+tabular figures with `theme::tabular`. Keep the sign, unit and value together.
+
+| Role | Size / line | Weight | Source |
+| --- | --- | --- | --- |
+| Caption, chart label, help | 12 / 16 | 450 | `k.ty.small` |
+| Table heading, compact action, segment label | 12 / 16 | 550 | `k.ty.small_medium` |
+| UI text, lists, controls | 13 / 20 | 450 or 550 | `k.ty.ui`, `ui_medium` |
+| Form text, navigation, summary label | 14 / 20 | 450 or 550 | `k.ty.body`, `CARD_LABEL` |
+| Section heading, book name | 16 / 20 | 650 | `SECTION_TITLE` |
+| Dialog title | 18 / 24 | 650 | `DIALOG_TITLE` |
+| Toolbar title, compact figure | 20 / 24 | 650 | `TOOLBAR_TITLE` |
+| Welcome heading | 24 / 28 | 650 | `PAGE_TITLE` |
+| Summary figure | 28 / 32 | 650 | `TILE_FIGURE`, tabular `FIGURE` |
+| Main figure | 40 / 48 | 650 | `HEADLINE` |
+| Overview net worth | 48 / 56 | 650 | `display(48.0)` |
+
+The compact single-line UI role uses 13 / 16. The kit controls its own segment line box.
+Display styles use tighter tracking and round line height to a four-point step.
+Fit very long figures to their column before showing optional graphics. Large windows
+can grow the Overview total to 72 and summary figures to 40 using `Layout::size`.
+
+Draw icons in `ui::icons` with `currentColor`, round joins and round caps. Use a 1.75-unit
+stroke on the 24-unit outline grid. Small controls such as the plus have a dedicated
+16-unit drawing for legibility. Render chevrons and small actions at 12, row and button
+icons at 16, sidebar icons at 20 and empty-state symbols at 24. Preserve the full button
+target around the glyph. Use a plus for creation, a chevron for navigation and a tick
+for a committed selection. Give icon-only controls a name and hide decorative copies.
+
+### Colour and elevation
+
+Use roles in `theme::kit`. Keep the blue-slate dark palette throughout, including dialogs.
+Book colour identifies a book and its charts. Reserve green, red and amber for meaning.
+Pair status with words, signed amounts or an icon. A decrease in debt or spending is good.
+
+| Role | Light | Dark |
 | --- | --- | --- |
-| Toolbar, tabs, fixed notices and page | `PAGE_PAD` gives 31 on either side. Below the tabs, 6 fixed and 14 scrolling make one 20-point section gap. | Use `Layout` for the common width limit and `ui::strip` around fixed notices. |
-| Sections and summary tiles | `SECTION_PAD` gives 16 inside. Use `TILE_GAP` (16) between peers and `layout.gap()` (20 to 36) between sections on expanding pages. | `card(k)` supplies the fill, 16-point corners, one weak outline and the shadow. |
-| Settings and Backups groups | `GROUP_PAD` gives 24 on each side and `GROUP_TOP` gives 18 above the heading. Compact Backups uses 16 and 12. | Inset the rules to the labels. A tinted footer can extend across the card. |
-| Pay and Retirement inputs | `theme::inset_panel` gives 20 inside. Pair it with `theme::inset_controls`. | The recessed fill groups the controls without a second outline. |
-| Bill and income dialogs | `form_group` gives 16 on each side. `form_row` gives each field at least 49 in height and places its error below it. | Use one flat outline for the group. Let the dialog cast the shadow. |
-| Status, warning and error banners | `Banner::row` uses 16 across and 10 vertically, or 12 and 8 in dialogs and compact layouts. `Banner::error_alert(k, words)` builds the compact error banner with warning icon, `role="alert"` and label (callers key the root). | Keep the one-point outline and rounded corners for all severities. |
+| Sidebar / page | `#edf2f8` / `#fefefe` | `#16202f` / `#1d2635` |
+| Card / dialog | `#ffffff` / `#ffffff` | `#263244` / `#2d3b50` |
+| Inset / selection | `#f6f8fb` / `#e9f2ff` | `#273448` / `#204469` |
+| Text / supporting / faint | `#161920` / `#566377` / `#606e82` | `#f5f8ff` / `#b9c6d9` / `#a9b8ce` |
+| Link / solid primary / focus | `#075bc8` / `#054abf` / `#0964d6` | `#7abfff` / `#064bbf` / `#559fff` |
+| Gain / loss / warning | `#047553` / `#b12b2b` / `#975300` | `#55d9a2` / `#ff9993` / `#ffb352` |
 
-Use `theme::row_rule` between rows of a simple list. Leave the final edge clear unless a total
-or footer follows. Use `theme::divider` when a separator occupies its own point of space.
-A painted border leaves the full layout width available. Give headings, values and totals
-the same column widths and padding, including space for an absent chevron. Keep empty cells
-in place when a value is unavailable.
+- **Buttons** use 24, 32, 40 and 48 point heights. Standard fields use 28 or 32 points.
+  Use a 4-point radius on small actions,
+  8 on regular actions and segments, 12 on cards and 16 on dialogs. Reserve full rounding
+  for tags, circular markers and switches. Tags are 20 high or 24 when removable.
+- **Resting surfaces** have no cast shadow. Use one weak outline on cards, a base outline
+  on neutral buttons and a strong outline on fields. Rule ink is `#29364f` or `#c9defd`
+  at 12%, 17% and 28% respectively.
+- **Floating surfaces** use a shadow with x, y and blur of 0, 4 and 16 at 12% light or
+  36% dark. Dialogs use 0, 8 and 32 at 18% or 44%. Shadow ink is `#172945` or `#030c1b`.
+- **Pointer and keyboard** use 7% hover and 12% press tints, with 8% and 16% darkening
+  for blue primary buttons. Keep the two-point focus ring independent of selection.
+  A selected segment has a solid indicator and a one-point outline. Keep disabled actions
+  visible in place and suppress activation. Destructive entry actions use a red tint.
+  The final destructive or overwriting action uses solid red with white type.
 
 ### Navigation and feedback
 
@@ -64,7 +142,7 @@ in place when a value is unavailable.
   hit area. `TopBar::back` aligns the chevron with the page. Use `buttons::BACK_EDGE` for a
   return link that starts an inline row and `buttons::BACK_END` for one that ends it.
 - Build every segmented control with `theme::segments(k)`. Tabs and form choices share the
-  same label style and raised selection. Only view navigation uses `as_tabs`. Keep
+  same label style and outlined selection. Only view navigation uses `as_tabs`. Keep
   `on_pick_now` so the result of choosing a segment appears immediately.
 - Use a plus for creating an entry. A review action opens an existing item or match.
   Give a selected row a persistent `theme::selected` fill and keep keyboard focus visible.
