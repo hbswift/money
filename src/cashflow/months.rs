@@ -342,7 +342,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let rate = if n.qualifies() { " The rate counts logged bills only." } else { "" };
         dialog = dialog.field(text(format!("{words}{rate}")).font(k.ty.small).color(k.c.text_muted).wrap().role("status").key(format!("cashflow/month/note-{}", n.debt)));
     }
-    dialog.field(links.mt(16.0))
+    dialog.field(links)
         // The month waits behind the form and comes back when it closes.
         .secondary("Add income", |s: &mut App, tx: &mut Tx| s.open_receipt_form(tx))
         .submit("Done", |s: &mut App, _: &mut Tx| s.cashflow.month = None)
@@ -419,7 +419,7 @@ pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut dialog = FormDialog::new("cashflow/dates", "Choose dates").in_book(s, k).width(456.0).open(true)
         .field(fields);
     if let Some(preview) = preview {
-        dialog = dialog.field(preview.mt(16.0));
+        dialog = dialog.field(preview);
     }
     dialog.submit_enabled(ok)
         .submit("Show cash flow", |s: &mut App, _: &mut Tx| {
