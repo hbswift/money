@@ -20,7 +20,7 @@ pub(super) struct CachedPlanes {
     pub grid: Shape,
     pub under: Shape,
     pub lines: Shape,
-    pub crossing: Option<Shape>,
+    pub crossing: Shape,
 }
 
 pub(super) struct CachedBands {
