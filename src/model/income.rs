@@ -16,7 +16,7 @@
 //! 52,527.61 ÷ 112,130.98 = 46.845…%, so 46.8%. November 1–20: one receipt $2,842.81 less 17
 //! bills $4,733.20 is −$1,890.39, −66.497…%, so −66.5%.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -207,6 +207,55 @@ impl Data {
         f
     }
 
+    /// The cash flow for every month bucket of `period` (oldest first) and the period's total,
+    /// computed in a single pass over receipts and bills.
+    pub fn monthly_flows(&self, period: Period) -> (Vec<(Period, Flow)>, Flow) {
+        let mut total = Flow::default();
+        if period.to < period.from {
+            return (Vec::new(), total);
+        }
+        let mut rows: Vec<(Period, Flow)> =
+            super::periods::buckets(period).into_iter().map(|b| (b.period(), Flow::default())).collect();
+        let Some((first_p, _)) = rows.first() else { return (rows, total) };
+        let (y0, m0, n) = (first_p.from.year(), first_p.from.month() as i32, rows.len());
+        let idx = |d: Date| -> Option<usize> {
+            let i = (d.year() - y0) * 12 + (d.month() as i32 - m0);
+            usize::try_from(i).ok().filter(|&k| k < n)
+        };
+        for r in &self.receipts {
+            if !period.contains(r.date) {
+                continue;
+            }
+            total.income += r.amount;
+            total.receipts += 1;
+            if let Some(i) = idx(r.date) {
+                rows[i].1.income += r.amount;
+                rows[i].1.receipts += 1;
+            }
+        }
+        for b in &self.bills {
+            if !period.contains(b.date) {
+                continue;
+            }
+            total.spent += b.amount;
+            total.bills += 1;
+            if b.debt.is_some() {
+                total.linked += b.amount;
+                total.linked_bills += 1;
+            }
+            if let Some(i) = idx(b.date) {
+                let f = &mut rows[i].1;
+                f.spent += b.amount;
+                f.bills += 1;
+                if b.debt.is_some() {
+                    f.linked += b.amount;
+                    f.linked_bills += 1;
+                }
+            }
+        }
+        (rows, total)
+    }
+
     /// Receipts in `period`, newest first (same day: latest entered first).
     pub fn receipts_in(&self, period: Period) -> Vec<&Receipt> {
         let mut v: Vec<&Receipt> = self.receipts.iter().filter(|r| period.contains(r.date)).collect();
@@ -217,18 +266,19 @@ impl Data {
     /// The two most recent distinct source / amount / note combinations, newest first (Use a
     /// recent entry).
     pub fn recent_receipts(&self) -> Vec<&Receipt> {
-        let mut v: Vec<&Receipt> = self.receipts.iter().collect();
-        v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
-        let mut out: Vec<&Receipt> = Vec::new();
-        for r in v {
-            if !out.iter().any(|o| o.source_label() == r.source_label() && o.amount == r.amount && o.note == r.note) {
-                out.push(r);
-            }
-            if out.len() == 2 {
-                break;
-            }
+        let newer = |a: &&Receipt, b: &&Receipt| a.date.cmp(&b.date).then(a.id.cmp(&b.id));
+        let Some(first) = self.receipts.iter().max_by(newer) else {
+            return Vec::new();
+        };
+        let second = self
+            .receipts
+            .iter()
+            .filter(|r| r.source_label() != first.source_label() || r.amount != first.amount || r.note != first.note)
+            .max_by(newer);
+        match second {
+            Some(s) => vec![first, s],
+            None => vec![first],
         }
-        out
     }
 
     /// Another receipt (not `except`) with the same source, amount and date.
@@ -302,28 +352,56 @@ impl Data {
     /// starts with what is typed, the most recent first, six at most; none for nothing typed,
     /// nor once what is typed is a source exactly.
     pub fn source_suggestions(&self, typed: &str) -> Vec<String> {
-        let key = super::payees::key(typed);
-        if key.is_empty() {
-            return Vec::new();
-        }
-        let all = self.receipt_sources();
-        if all.iter().any(|s| super::payees::key(s) == key) {
-            return Vec::new();
-        }
-        all.into_iter().filter(|s| super::payees::key(s).starts_with(&key)).take(6).collect()
+        let sources = self.receipt_sources_keyed();
+        source_suggestions_from(&sources, typed)
     }
 
     /// One spelling per source, most recent first. Later entries win ties on a date.
     pub fn receipt_sources(&self) -> Vec<String> {
-        let mut v: Vec<&Receipt> = self.receipts.iter().collect();
-        v.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
-        let mut seen = HashSet::new();
-        v.into_iter()
-            .map(|r| r.source.trim())
-            .filter(|s| !s.is_empty() && seen.insert(super::payees::key(s)))
-            .map(str::to_owned)
-            .collect()
+        self.receipt_sources_keyed().into_iter().map(|(_, s)| s).collect()
     }
+
+    /// `(normalized_key, display_spelling)` per source, most recent first.
+    pub fn receipt_sources_keyed(&self) -> Vec<(String, String)> {
+        let mut newest: HashMap<String, (Date, ReceiptId, &str)> = HashMap::new();
+        for r in &self.receipts {
+            let trimmed = r.source.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let k = super::payees::key(trimmed);
+            match newest.get_mut(&k) {
+                Some(entry) => {
+                    if (r.date, r.id) > (entry.0, entry.1) {
+                        *entry = (r.date, r.id, trimmed);
+                    }
+                }
+                None => {
+                    newest.insert(k, (r.date, r.id, trimmed));
+                }
+            }
+        }
+        let mut list: Vec<(Date, ReceiptId, String, String)> = newest
+            .into_iter()
+            .map(|(k, (d, id, s))| (d, id, k, s.to_owned()))
+            .collect();
+        list.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+        list.into_iter().map(|(_, _, k, s)| (k, s)).collect()
+    }
+}
+
+/// Filters pre-keyed `(normalized_key, display)` receipt sources for `typed`.
+pub fn source_suggestions_from(sources: &[(String, String)], typed: &str) -> Vec<String> {
+    let key = super::payees::key(typed);
+    if key.is_empty() || sources.iter().any(|(k, _)| k == &key) {
+        return Vec::new();
+    }
+    sources
+        .iter()
+        .filter(|(k, _)| k.starts_with(&key))
+        .take(6)
+        .map(|(_, s)| s.clone())
+        .collect()
 }
 
 #[cfg(test)]

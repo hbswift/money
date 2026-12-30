@@ -181,6 +181,45 @@ pub enum ForecastError {
     Overflow,
 }
 
+impl Forecast {
+    /// Applies a monthly `spending` figure to a forecast computed with `spending = None`,
+    /// updating each month's kept figure and the annual summary without re-expanding schedules.
+    pub fn with_spending(&self, spending: Option<Money>) -> Result<Forecast, ForecastError> {
+        let mut out = self.clone();
+        out.spending = spending;
+        let Some(s) = spending else {
+            for m in &mut out.months {
+                m.kept = None;
+            }
+            out.total_spending = None;
+            out.total_kept = None;
+            out.monthly_kept = None;
+            out.months_short = None;
+            out.single_short_month = None;
+            return Ok(out);
+        };
+        let sc = i128::from(s.cents());
+        let mut short_count = 0usize;
+        let mut single_short = None;
+        for m in &mut out.months {
+            let k = checked_money(i128::from(m.income.cents()) - sc).ok_or(ForecastError::Overflow)?;
+            if k.is_negative() {
+                short_count += 1;
+                single_short = if short_count == 1 { Some(m.month) } else { None };
+            }
+            m.kept = Some(k);
+        }
+        let ts_i128 = sc * 12;
+        let tk_i128 = i128::from(out.total_income.cents()) - ts_i128;
+        out.total_spending = Some(checked_money(ts_i128).ok_or(ForecastError::Overflow)?);
+        out.total_kept = Some(checked_money(tk_i128).ok_or(ForecastError::Overflow)?);
+        out.monthly_kept = Some(round_div_half_away(tk_i128, 12).ok_or(ForecastError::Overflow)?);
+        out.months_short = Some(short_count);
+        out.single_short_month = single_short;
+        Ok(out)
+    }
+}
+
 impl Data {
     /// Computes the trailing 12-full-months spending history before `today`'s month.
     pub fn spending_history(&self, today: Date) -> SpendingHistory {
@@ -269,21 +308,74 @@ impl Data {
         let range = Period { from: first_month, to: last_month.last_of_month() };
 
         let dup_ids = self.duplicate_schedule_ids();
-        let all_upcoming = self.upcoming_payments(today, range.from, range.to);
+        let (y0, m0) = (first_month.year(), first_month.month() as i32);
+        let month_idx = |d: Date| -> Option<usize> {
+            let i = (d.year() - y0) * 12 + (d.month() as i32 - m0);
+            usize::try_from(i).ok().filter(|&k| k < 12)
+        };
+
+        let mut month_occs: [Vec<Occurrence>; 12] = std::array::from_fn(|_| Vec::new());
+        for o in self.upcoming_payments(today, range.from, range.to) {
+            if let Some(i) = month_idx(o.date) {
+                month_occs[i].push(o);
+            }
+        }
+        let mut month_moved: [Vec<MovedOutRef>; 12] = std::array::from_fn(|_| Vec::new());
+        let mut month_endings: [Vec<EndingInMonth>; 12] = std::array::from_fn(|_| Vec::new());
+        let mut month_starts: [Date; 12] = [first_month; 12];
+        for (offset, slot) in month_starts.iter_mut().enumerate() {
+            *slot = first_month.checked_shift_months(offset as i64, 1, false).ok_or(ForecastError::OutOfSupportedRange)?;
+        }
+        for sc in &self.income_schedules {
+            if !sc.is_valid() || dup_ids.contains(&sc.id) {
+                continue;
+            }
+            if let Some(end) = sc.end_date
+                && let Some(i) = month_idx(end)
+            {
+                month_endings[i].push(EndingInMonth {
+                    schedule: sc.id,
+                    source: sc.source.clone(),
+                    end_date: end,
+                });
+            }
+            for ex in &sc.exceptions {
+                let Some(i) = month_idx(ex.nominal) else { continue };
+                let eff = ex.effective_date();
+                let m_start = month_starts[i];
+                let m_end = m_start.last_of_month();
+                if eff > today
+                    && (eff < m_start || eff > m_end)
+                    && sc.end_date.is_none_or(|e| eff <= e)
+                    && !sc.is_consumed_early(ex.nominal)
+                    && !sc.has_pending(ex.nominal)
+                {
+                    month_moved[i].push(MovedOutRef {
+                        schedule: sc.id,
+                        source: sc.source.clone(),
+                        nominal: ex.nominal,
+                        moved_to: eff,
+                        skipped: ex.skipped,
+                    });
+                }
+            }
+        }
+        for list in &mut month_moved {
+            if list.len() > 1 {
+                list.sort_by(|a, b| a.nominal.cmp(&b.nominal).then(a.schedule.cmp(&b.schedule)));
+            }
+        }
+
         let mut months = Vec::with_capacity(12);
         let mut total_income_i128: i128 = 0;
         let mut total_payments: usize = 0;
         let mut has_horizon_activity = false;
 
-        for offset in 0..12 {
-            let m_start = first_month.checked_shift_months(offset, 1, false).ok_or(ForecastError::OutOfSupportedRange)?;
-            let m_end = m_start.last_of_month();
-            let occs: Vec<Occurrence> = all_upcoming
-                .iter()
-                .filter(|o| o.date >= m_start && o.date <= m_end)
-                .cloned()
-                .collect();
-            let moved_out = self.moved_out_of(today, m_start, m_end);
+        for ((m_start, occs), (moved_out, endings)) in month_starts
+            .into_iter()
+            .zip(month_occs)
+            .zip(month_moved.into_iter().zip(month_endings))
+        {
             if !occs.is_empty() || !moved_out.is_empty() {
                 has_horizon_activity = true;
             }
@@ -306,25 +398,6 @@ impl Data {
             total_income_i128 += m_income;
             total_payments += payments;
 
-            let kept = match spending {
-                Some(s) => Some(checked_money(m_income - i128::from(s.cents())).ok_or(ForecastError::Overflow)?),
-                None => None,
-            };
-
-            let endings: Vec<EndingInMonth> = self
-                .income_schedules
-                .iter()
-                .filter(|sc| sc.is_valid() && !dup_ids.contains(&sc.id))
-                .filter_map(|sc| {
-                    let end = sc.end_date?;
-                    (end >= m_start && end <= m_end).then(|| EndingInMonth {
-                        schedule: sc.id,
-                        source: sc.source.clone(),
-                        end_date: end,
-                    })
-                })
-                .collect();
-
             months.push(ForecastMonth {
                 month: m_start,
                 payments,
@@ -333,30 +406,12 @@ impl Data {
                 moved_out,
                 endings,
                 income,
-                kept,
+                kept: None,
                 occurrences: occs,
             });
         }
 
         let total_income = checked_money(total_income_i128).ok_or(ForecastError::Overflow)?;
-        let (total_spending, total_kept, monthly_kept, months_short, single_short_month) = match spending {
-            Some(s) => {
-                let ts_i128 = i128::from(s.cents()) * 12;
-                let ts = checked_money(ts_i128).ok_or(ForecastError::Overflow)?;
-                let tk_i128 = total_income_i128 - ts_i128;
-                let tk = checked_money(tk_i128).ok_or(ForecastError::Overflow)?;
-                let mk = round_div_half_away(tk_i128, 12).ok_or(ForecastError::Overflow)?;
-                let short_months: Vec<Date> = months
-                    .iter()
-                    .filter(|m| m.kept.is_some_and(Money::is_negative))
-                    .map(|m| m.month)
-                    .collect();
-                let single = (short_months.len() == 1).then(|| short_months[0]);
-                (Some(ts), Some(tk), Some(mk), Some(short_months.len()), single)
-            }
-            None => (None, None, None, None, None),
-        };
-
         let has_schedules = !self.income_schedules.is_empty();
         let (next_after_horizon, last_before_horizon) = if has_schedules && !has_horizon_activity {
             let after = range.to.checked_add_days(1).and_then(|start| {
@@ -383,22 +438,23 @@ impl Data {
             (None, None)
         };
 
-        Ok(Forecast {
+        let base = Forecast {
             range,
             months,
             total_payments,
             total_income,
-            spending,
-            total_spending,
-            total_kept,
-            monthly_kept,
-            months_short,
-            single_short_month,
+            spending: None,
+            total_spending: None,
+            total_kept: None,
+            monthly_kept: None,
+            months_short: None,
+            single_short_month: None,
             has_schedules,
             has_horizon_activity,
             next_after_horizon,
             last_before_horizon,
-        })
+        };
+        if spending.is_some() { base.with_spending(spending) } else { Ok(base) }
     }
 }
 

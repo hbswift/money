@@ -197,6 +197,10 @@ pub struct Ui {
     pub ahead_page: usize,
     /// Last drilled month in Next 12 months (for restoring focus on return).
     pub ahead_focus_month: Option<Date>,
+    /// Cached keyed receipt sources (`(key, display)`), newest first.
+    pub(crate) sources_cache: rune::Selector<Vec<(String, String)>>,
+    /// Cached `(SpendingHistory, base Forecast with spending=None)` for Next 12 months.
+    pub(crate) ahead_cache: rune::Selector<(crate::model::forecast::SpendingHistory, Result<crate::model::forecast::Forecast, crate::model::forecast::ForecastError>)>,
 }
 
 /// The Income list's temporary dates, and what they set aside.

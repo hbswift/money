@@ -22,29 +22,30 @@ use super::{CategoryId, Date, Money};
 
 /// The grouping key of a payee: trimmed, inner space collapsed, case folded ("" for none).
 pub fn key(payee: &str) -> String {
-    fold(&payee.split_whitespace().collect::<Vec<_>>().join(" "))
-}
-
-/// Unicode case folding as far as lowercasing differs from it (B9 grouping 1): `Straße` and
-/// `STRASSE` are one payee, as are a final and a medial sigma.
-fn fold(s: &str) -> String {
-    let lower = s.to_lowercase();
-    if lower.is_ascii() {
-        return lower;
-    }
-    let mut out = String::with_capacity(lower.len());
-    for c in lower.chars() {
-        match c {
-            '\u{df}' | '\u{1e9e}' => out.push_str("ss"),
-            '\u{3c2}' => out.push('\u{3c3}'),
-            '\u{17f}' => out.push('s'),
-            '\u{fb00}' => out.push_str("ff"),
-            '\u{fb01}' => out.push_str("fi"),
-            '\u{fb02}' => out.push_str("fl"),
-            '\u{fb03}' => out.push_str("ffi"),
-            '\u{fb04}' => out.push_str("ffl"),
-            '\u{fb05}' | '\u{fb06}' => out.push_str("st"),
-            c => out.push(c),
+    let mut out = String::with_capacity(payee.len());
+    for word in payee.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        if word.is_ascii() {
+            for b in word.bytes() {
+                out.push(b.to_ascii_lowercase() as char);
+            }
+        } else {
+            for c in word.chars().flat_map(char::to_lowercase) {
+                match c {
+                    '\u{df}' | '\u{1e9e}' => out.push_str("ss"),
+                    '\u{3c2}' => out.push('\u{3c3}'),
+                    '\u{17f}' => out.push('s'),
+                    '\u{fb00}' => out.push_str("ff"),
+                    '\u{fb01}' => out.push_str("fi"),
+                    '\u{fb02}' => out.push_str("fl"),
+                    '\u{fb03}' => out.push_str("ffi"),
+                    '\u{fb04}' => out.push_str("ffl"),
+                    '\u{fb05}' | '\u{fb06}' => out.push_str("st"),
+                    c => out.push(c),
+                }
+            }
         }
     }
     out
@@ -64,7 +65,14 @@ pub fn label(tidy_name: &str, key: &str, unnamed_too: bool) -> String {
 
 /// The tidy spelling of a payee (trimmed, inner space collapsed).
 pub fn tidy(payee: &str) -> String {
-    payee.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(payee.len());
+    for word in payee.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
 }
 
 /// One payee's line.

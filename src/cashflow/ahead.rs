@@ -120,9 +120,12 @@ fn ensure_draft(s: &mut App) -> &mut AmountDraft {
 }
 
 pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, compact: bool) -> Vec<El> {
-    let hist = s.data.spending_history(s.today);
-    let spending = s.ahead_effective_spending(&hist);
-    let mut out = vec![spending_bar(s, k, layer, &hist, spending, compact)];
+    let cached = s.cashflow.ahead_cache.get_or_compute((s.data_revision, s.today), || {
+        (s.data.spending_history(s.today), s.data.forecast_next_12_months(s.today, None))
+    });
+    let hist = &cached.0;
+    let spending = s.ahead_effective_spending(hist);
+    let mut out = vec![spending_bar(s, k, layer, hist, spending, compact)];
 
     if hist.has_loan_gap {
         let gap_window = hist.window;
@@ -158,25 +161,19 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, co
         );
     }
 
-    let forecast = match s.data.forecast_next_12_months(s.today, spending) {
+    let forecast = match cached.1.as_ref().map_err(|&e| e).and_then(|base| base.with_spending(spending)) {
         Ok(f) => f,
         Err(ForecastError::OutOfSupportedRange) => {
             out.push(
                 EmptyState::new("There aren\u{2019}t 12 full months left in the supported date range.", "")
-                    .icon(&icons::CALENDAR)
-                    .short()
-                    .build(k)
-                    .key("cashflow/ahead/out-of-range"),
+                    .icon(&icons::CALENDAR).short().build(k).key("cashflow/ahead/out-of-range"),
             );
             return out;
         }
         Err(ForecastError::Overflow) => {
             out.push(
                 EmptyState::new("This total is too large to show.", "Check your scheduled amounts or monthly spending.")
-                    .icon(&icons::WARNING)
-                    .short()
-                    .build(k)
-                    .key("cashflow/ahead/overflow"),
+                    .icon(&icons::WARNING).short().build(k).key("cashflow/ahead/overflow"),
             );
             return out;
         }

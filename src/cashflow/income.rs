@@ -27,9 +27,18 @@ pub(super) fn badge(k: &Kit, ink: rune::Color, label: &str) -> El {
         .child(text(initial).font(k.ty.small_medium).color(ink))
 }
 
+/// Cached `(normalized_key, display_spelling)` per receipt source, most recent first.
+pub(super) fn cached_sources(s: &App) -> std::rc::Rc<Vec<(String, String)>> {
+    s.cashflow.sources_cache.get_or_compute(s.data_revision, || s.data.receipt_sources_keyed())
+}
+
 /// Stable first-use order of all source keys across receipts and schedules.
 pub(super) fn source_order(s: &App) -> Vec<String> {
-    let mut order: Vec<String> = s.data.receipt_sources().into_iter().rev().map(|x| payees::key(&x)).collect();
+    source_order_from(s, &cached_sources(s))
+}
+
+fn source_order_from(s: &App, sources: &[(String, String)]) -> Vec<String> {
+    let mut order: Vec<String> = sources.iter().rev().map(|(k, _)| k.clone()).collect();
     for sc in &s.data.income_schedules {
         let key = payees::key(&sc.source);
         if !key.is_empty() && !order.contains(&key) {
@@ -158,11 +167,14 @@ fn receipts_table(s: &App, k: &Kit, shown: &[&Receipt], order: &[String], compac
         header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
     }
     list = list.child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 20.0 } else { 24.0 })));
-    let ids: std::rc::Rc<Vec<crate::model::ReceiptId>> = std::rc::Rc::new(shown.iter().map(|r| r.id).collect());
-    let (keys, kit, order) = (ids.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
-    let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(ids.len(), row_h,
-        move |_: &App, i| keys.get(i).map_or_else(|| format!("cashflow/receipt-row-{i}"), |id| format!("cashflow/receipt-{id}")).into(),
-        move |s: &App, i| match ids.get(i).and_then(|id| s.data.receipt(*id)) {
+    let pos: std::collections::HashMap<crate::model::ReceiptId, usize> =
+        s.data.receipts.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
+    let indices: std::rc::Rc<Vec<usize>> =
+        std::rc::Rc::new(shown.iter().filter_map(|r| pos.get(&r.id).copied()).collect());
+    let (keys, kit, order) = (indices.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
+    let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(indices.len(), row_h,
+        move |s: &App, i| keys.get(i).and_then(|&j| s.data.receipts.get(j)).map_or_else(|| format!("cashflow/receipt-row-{i}"), |r| format!("cashflow/receipt-{}", r.id)).into(),
+        move |s: &App, i| match indices.get(i).and_then(|&j| s.data.receipts.get(j)) {
             Some(r) => receipt_row(s, &kit, &order, r, compact),
             None => el().h(row_h),
         });
@@ -243,11 +255,11 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
     if s.cashflow.oldest_first {
         shown.sort_by(|a, b| a.date.cmp(&b.date).then(b.id.cmp(&a.id)));
     }
-    let names = s.data.receipt_sources();
-    let order = source_order(s);
+    let keyed_sources = cached_sources(s);
+    let order = source_order_from(s, &keyed_sources);
     let mut sources: Vec<SelectOption> = vec![SelectOption::new("all", "All sources")];
-    for src in &names {
-        sources.push(SelectOption::new(format!("src:{}", payees::key(src)), src.clone()));
+    for (src_key, src) in keyed_sources.iter() {
+        sources.push(SelectOption::new(format!("src:{src_key}"), src.clone()));
     }
     let current = key.as_ref().map_or_else(|| "all".into(), |k| format!("src:{k}"));
     let mut quiet = k.clone();
@@ -273,7 +285,7 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
         if !compact {
             header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
         }
-        let words = match key.as_ref().and_then(|k| names.iter().find(|x| payees::key(x) == *k)) {
+        let words = match key.as_ref().and_then(|k| keyed_sources.iter().find(|(sk, _)| sk == k).map(|(_, n)| n)) {
             Some(name) => format!("No income from {name} in this period"),
             None => "No income from this source in this period".to_owned(),
         };
