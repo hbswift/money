@@ -332,8 +332,11 @@ fn bill_card(s: &App, k: &Kit, id: BillId, chosen: bool, pick: bool) -> El {
             .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
         .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base));
     if pick {
-        card = card.role("radio").a11y_selected(chosen).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
+        card = card.role("radio").a11y_selected(chosen).focusable(true).cursor(rune::Cursor::Pointer)
             .on_press(move |s: &mut App, _: &mut Tx| if let Some(m) = &mut s.expenses.matching { m.chosen = Some(id); m.error = None; });
+        if !chosen {
+            card = card.hover_fill(k.c.hover).press_fill(k.c.pressed);
+        }
         // Inside the list's scroll: the ring is drawn within the card.
         card = k.focus_ring(card, 2.0, -2.0);
     }
