@@ -76,9 +76,11 @@ Met moving to `1e8b886a0770` (December 2026):
   longer turns debug assertions off for that crate.
 - **Single-line non-secure fields join pasted lines with a space** (upstream #13442,
   `crates/rune-edit/src/replace.rs`): leading and trailing line breaks are dropped, and an interior
-  run becomes one space unless a space is already beside it. So several lines pasted into an amount
-  are refused, not run together. Secure fields still strip line breaks and add no space.
-- **Plain-text edits and undo/redo clear `TextEdit::is_pristine()`** (upstream #13626).
+  run becomes one space unless a space is already beside it. So two lines of digits pasted into an
+  amount are refused, not run together. Secure fields still strip line breaks and add no space.
+- **Plain-text edits and undo/redo clear `TextEdit::is_pristine()`** (upstream #13626). In Update
+  balances a note that was edited and put back now counts as a hand edit and stays when the date
+  changes, as the amounts already did (`networth::update::untouched`).
 - **`TextInput::clear_button()` shows nothing while the field is empty**
   (`crates/rune-kit-core/src/controls/text_input/input.rs`).
 - **A field's clear button takes its size from the theme's `icon_button`** (upstream #12396), 32
