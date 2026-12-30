@@ -24,7 +24,8 @@ pub fn shown(s: &App, f: &ReceiptForm) -> Vec<String> {
     if f.source_closed || !f.source.edit.focused {
         return Vec::new();
     }
-    s.data.source_suggestions(&f.source.edit.text)
+    let sources = super::income::cached_sources(s);
+    crate::model::income::source_suggestions_from(&sources, &f.source.edit.text)
 }
 
 /// Takes suggestion `i`: the field holds it, the caret at its end, the focus kept.

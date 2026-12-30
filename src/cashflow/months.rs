@@ -9,7 +9,7 @@ use crate::expenses::period::DatesForm;
 use crate::model::expenses::Period;
 use crate::model::income::{Flow, rate_words};
 use crate::model::loans::Gap;
-use crate::model::periods::{Choice, buckets};
+use crate::model::periods::Choice;
 
 use crate::model::{Date, Money};
 use crate::ui::{DateDraft, DateInput, EmptyState, FormDialog, MoneyText, icons, theme};
@@ -24,14 +24,20 @@ pub struct MonthRow {
 /// The months of the period through today, newest first.
 pub fn rows(s: &App) -> Vec<MonthRow> {
     let span = s.cashflow_span();
-    if span.to < span.from {
-        return Vec::new();
-    }
     let gaps = s.data.loan_gaps(span, s.today);
-    let mut v: Vec<MonthRow> = buckets(span).into_iter().map(|b| {
-        let p = b.period();
-        MonthRow { span: p, flow: s.data.flow(p), gaps: gaps.iter().copied().filter(|g| g.month == p.from.first_of_month()).collect() }
-    }).collect();
+    let (monthly, _) = s.data.monthly_flows(span);
+    rows_from(monthly, &gaps)
+}
+
+fn rows_from(monthly: Vec<(Period, Flow)>, gaps: &[Gap]) -> Vec<MonthRow> {
+    let mut v: Vec<MonthRow> = monthly
+        .into_iter()
+        .map(|(span, flow)| MonthRow {
+            span,
+            flow,
+            gaps: gaps.iter().copied().filter(|g| g.month == span.from.first_of_month()).collect(),
+        })
+        .collect();
     v.reverse();
     v
 }
@@ -55,9 +61,9 @@ pub fn page(s: &App, k: &Kit, layout: crate::ui::Layout, compact: bool) -> Vec<E
     if span.from > s.today {
         return vec![future(k)];
     }
-    let months = rows(s);
-    let total = s.data.flow(span);
+    let (monthly, total) = s.data.monthly_flows(span);
     let gaps = s.data.loan_gaps(span, s.today);
+    let months = rows_from(monthly, &gaps);
     let unlinked = s.data.unlinked_loans(s.today);
     let unsure = s.data.loan_notes(span, s.today).iter().any(crate::model::loans::Note::qualifies);
     if total.receipts == 0 && total.bills == 0 {

@@ -54,3 +54,22 @@ fn a_month_with_neither_receipt_nor_bill_shows_no_spent_figure() {
     let refunded = Flow { spent: Money::ZERO, bills: 2, ..Flow::default() };
     assert_eq!(refunded.spent_shown(), Some(Money::ZERO), "bills that net to zero are $0.00");
 }
+
+#[test]
+fn monthly_flows_matches_per_bucket_and_total_flow() {
+    let d = crate::model::household::household();
+    let span = Period {
+        from: Date::new(2025, 11, 15).unwrap(),
+        to: Date::new(2026, 11, 20).unwrap(),
+    };
+    let (monthly, total) = d.monthly_flows(span);
+    assert_eq!(total, d.flow(span));
+    let expected: Vec<(Period, Flow)> = crate::model::periods::buckets(span)
+        .into_iter()
+        .map(|b| {
+            let p = b.period();
+            (p, d.flow(p))
+        })
+        .collect();
+    assert_eq!(monthly, expected);
+}

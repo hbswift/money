@@ -22,8 +22,48 @@
 //!   or reminder linked to it at all; Money can't tell whether its payment is among the
 //!   bills, so the rate is "logged bills only" (never a gap).
 
+use std::collections::HashMap;
+use std::collections::HashSet;
+
 use super::expenses::Period;
 use super::{Account, AccountCategory, AccountId, Data, Date, Money};
+
+/// Pre-indexed debt-linked bills built in a single pass over `Data::bills`.
+struct LinkedBills {
+    first_pos_month: HashMap<AccountId, Date>,
+    paid_months: HashSet<(AccountId, Date)>,
+    paid_in_period: HashSet<(AccountId, Date)>,
+}
+
+impl LinkedBills {
+    fn build(bills: &[super::Bill], period: Period, today: Date) -> Self {
+        let mut first_pos_month: HashMap<AccountId, Date> = HashMap::new();
+        let mut paid_months: HashSet<(AccountId, Date)> = HashSet::new();
+        let mut paid_in_period: HashSet<(AccountId, Date)> = HashSet::new();
+        for b in bills {
+            let Some(debt) = b.debt else { continue };
+            if b.amount <= Money::ZERO {
+                continue;
+            }
+            let m = b.date.first_of_month();
+            first_pos_month
+                .entry(debt)
+                .and_modify(|e| {
+                    if m < *e {
+                        *e = m;
+                    }
+                })
+                .or_insert(m);
+            if b.date <= today {
+                paid_months.insert((debt, m));
+                if period.contains(b.date) {
+                    paid_in_period.insert((debt, m));
+                }
+            }
+        }
+        Self { first_pos_month, paid_months, paid_in_period }
+    }
+}
 
 /// A debt with a month that is missing its payment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +132,11 @@ impl Data {
 
     /// The latest recorded balance of `debt` dated on or before `on`.
     fn balance_at(&self, debt: AccountId, on: Date) -> Option<Money> {
-        self.snapshots.iter().rev().filter(|s| s.date <= on).find_map(|s| s.balances.iter().find(|b| b.account == debt).map(|b| b.amount))
+        let end = self.snapshots.partition_point(|s| s.date <= on);
+        self.snapshots[..end]
+            .iter()
+            .rev()
+            .find_map(|s| s.balances.iter().find(|b| b.account == debt).map(|b| b.amount))
     }
 
     /// Whether `debt` is still owed at the end of the month starting `month` (no balance
@@ -134,6 +178,7 @@ impl Data {
         if end < period.from {
             return Vec::new();
         }
+        let linked = LinkedBills::build(&self.bills, period, today);
         let mut out = Vec::new();
         let months: Vec<Date> = {
             let mut v = Vec::new();
@@ -146,24 +191,24 @@ impl Data {
         };
         for a in self.payable_debts() {
             let reminders: Vec<&super::reminders::Reminder> = self.reminders.iter().filter(|r| r.debt == Some(a.id)).collect();
-            let linked = self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO);
-            if reminders.is_empty() && !linked {
+            let first_bill_month = linked.first_pos_month.get(&a.id).copied();
+            if reminders.is_empty() && first_bill_month.is_none() {
                 continue;
             }
             // Nothing is said before the loan's first schedule or linked bill.
             let start = reminders.iter().map(|r| r.anchor.first_of_month())
-                .chain(self.bills.iter().filter(|b| b.debt == Some(a.id) && b.amount > Money::ZERO).map(|b| b.date.first_of_month()))
+                .chain(first_bill_month)
                 .min()
                 .unwrap_or(today);
             for &m in &months {
                 if m < start || !self.owing(a.id, m) {
                     continue;
                 }
-                let paid = self.paid_in(a.id, m, today);
+                let paid = linked.paid_months.contains(&(a.id, m));
                 let why = if paid {
                     // This month's payment (on or before today) inside the chosen dates; a
                     // payment in another month is no answer for this one.
-                    let inside = self.bills.iter().any(|b| b.debt == Some(a.id) && b.amount > Money::ZERO && b.date.first_of_month() == m && b.date <= today && period.contains(b.date));
+                    let inside = linked.paid_in_period.contains(&(a.id, m));
                     let clipped = period.from > m || period.to < m.last_of_month();
                     (clipped && !inside).then_some(Unsure::Outside)
                 } else if reminders.is_empty() {
@@ -205,6 +250,7 @@ impl Data {
         if end < period.from {
             return Vec::new();
         }
+        let linked = LinkedBills::build(&self.bills, period, today);
         let mut gaps: Vec<Gap> = Vec::new();
         for a in self.payable_debts() {
             let reminders: Vec<&super::reminders::Reminder> = self.reminders.iter().filter(|r| r.debt == Some(a.id)).collect();
@@ -222,7 +268,7 @@ impl Data {
                         if due >= period.from
                             && !self.answered_for_another(r, i, a.id)
                             && self.excused(r, i, month, today).is_none()
-                            && !self.paid_in(a.id, month, today)
+                            && !linked.paid_months.contains(&(a.id, month))
                             && self.owing(a.id, month)
                             && !gaps.iter().any(|g| g.debt == a.id && g.month == month)
                         {
@@ -231,11 +277,11 @@ impl Data {
                         i += 1;
                     }
                 }
-            } else if let Some(first) = self.bills.iter().filter(|b| b.debt == Some(a.id) && b.amount > Money::ZERO).map(|b| b.date.first_of_month()).min() {
+            } else if let Some(first) = linked.first_pos_month.get(&a.id).copied() {
                 // No schedule: each completed month after the first linked one.
                 let mut m = first.add_months(1).max(period.from.first_of_month());
                 while m.last_of_month() < today && m <= end {
-                    if !self.paid_in(a.id, m, today) && self.owing(a.id, m) {
+                    if !linked.paid_months.contains(&(a.id, m)) && self.owing(a.id, m) {
                         gaps.push(Gap { debt: a.id, month: m });
                     }
                     m = m.add_months(1);
@@ -250,11 +296,22 @@ impl Data {
     /// Mortgages and loans with no bill or reminder linked to them at all, and a balance owed
     /// recorded (B2: without linked history or a reminder, only a balance says it is owed).
     pub fn unlinked_loans(&self, today: Date) -> Vec<AccountId> {
+        let mut has_link: HashSet<AccountId> = HashSet::new();
+        for b in &self.bills {
+            if let Some(id) = b.debt {
+                has_link.insert(id);
+            }
+        }
+        for r in &self.reminders {
+            if let Some(id) = r.debt {
+                has_link.insert(id);
+            }
+        }
         self.payable_debts()
             .into_iter()
             .filter(|a| matches!(a.category, AccountCategory::Mortgage | AccountCategory::Loan))
+            .filter(|a| !has_link.contains(&a.id))
             .filter(|a| self.balance_at(a.id, today.last_of_month()).is_some_and(|b| b > Money::ZERO))
-            .filter(|a| !self.bills.iter().any(|b| b.debt == Some(a.id)) && !self.reminders.iter().any(|r| r.debt == Some(a.id)))
             .map(|a| a.id)
             .collect()
     }
