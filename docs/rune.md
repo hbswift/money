@@ -84,6 +84,8 @@ Met moving to `1e8b886a0770` (December 2026):
 - **A field's clear button takes its size from the theme's `icon_button`** (upstream #12396), 32
   points in ours and no taller than the field; it was 28 whatever the theme said. In the two
   searches of Expenses the ✕ sits 2 points further left, and its hover fills the field's end.
+- **A kit `Select` opened with the pointer highlights its chosen row** (upstream #12952), as one
+  opened from the keyboard did.
 - **On a Mac, Edit's Undo and Redo grey out** when the focused field has nothing to undo or redo,
   and always in a password field (`crates/rune-host/src/app/menu/undo.rs`); they never did.
 
