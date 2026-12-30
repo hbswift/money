@@ -47,18 +47,18 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
                 (buttons::section_add("Log bill"), format!("Log {} bill", r.payee))
             };
             let button = small(action, "overview/month/reminder-action", Box::new(move |s, tx| s.log_reminder_bill(id, occurrence, tx)));
-            Line { key: "overview/month/reminder".into(), mark: crate::ui::badges::bill(k, &category, &r.payee).disc(30.0), title: r.payee.clone(), under: "Usually logged by now".into(), end: End::Button(button), said, open: None, then: None }
+            Line { key: "overview/month/reminder".into(), mark: crate::ui::badges::bill(k, &category, &r.payee).disc(super::MARK), title: r.payee.clone(), under: "Usually logged by now".into(), end: End::Button(button), said, open: None, then: None }
         }
         Signal::Reminders(n) => {
             let button = { let _looking = crate::ui::edits::looking(); buttons::secondary("View reminders") }.control_size(rune_kit::ControlSize::Small).on_press(crate::instant::switching(open_reminders)).build(k).key("overview/month/reminders-action");
-            Line { key: "overview/month/reminders".into(), mark: Mark(&icons::CALENDAR, theme::book_ink(k, s.book_color())).disc(30.0), title: format!("{n} reminders to review"), under: "Usually logged by now".into(), end: End::Button(button), said: format!("{n} reminders to review"), open: None, then: None }
+            Line { key: "overview/month/reminders".into(), mark: Mark(&icons::CALENDAR, k.c.icon_muted).disc(super::MARK), title: format!("{n} reminders to review"), under: "Usually logged by now".into(), end: End::Button(button), said: format!("{n} reminders to review"), open: None, then: None }
         }
         Signal::Budget { category, spent, limit } => {
             let name = crate::expenses::category_name(d, category);
             let over = spent - limit;
             let said = format!("{name} budget, {} over", over.format(sym));
             let open: Action = Box::new(move |s, tx| open_budget(s, category, tx));
-            Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(30.0), title: format!("{name} budget"), under: format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), end: End::Value(format!("{} over", over.format(sym)), crate::ui::loss(k)), said, open: None, then: Some(open) }
+            Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(super::MARK), title: format!("{name} budget"), under: format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), end: End::Value(format!("{} over", over.format(sym)), crate::ui::loss(k)), said, open: None, then: Some(open) }
         }
         Signal::Cash { flow, logged_only } => {
             let kept = flow.kept()?;
@@ -89,7 +89,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
         Signal::Goal { id, balance, target, tenths, as_of } => {
             let g = d.goal(id)?;
             let first = g.accounts.first().and_then(|a| d.account(*a));
-            let mark = first.map_or_else(|| Mark(&icons::BOOK_STAR, theme::book_ink(k, s.book_color())).disc(30.0), |a| crate::ui::badges::account(k, a.category, &a.name).disc(30.0));
+            let mark = first.map_or_else(|| Mark(&icons::BOOK_STAR, k.c.icon_muted).disc(super::MARK), |a| crate::ui::badges::account(k, a.category, &a.name).disc(super::MARK));
             let open: Action = Box::new(move |s, _| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; s.projections.goals.open = Some(id); });
             Line { key: "overview/month/goal".into(), mark, title: g.name.clone(), under: format!("As of {} {}  \u{b7}  {} of {}", as_of.month_short(), as_of.day(), balance.format_whole(sym), target.format_whole(sym)), end: End::Meter(tenths), said: format!("{}, {} of {}", g.name, balance.format(sym), target.format_whole(sym)), open: None, then: Some(open) }
         }
@@ -97,7 +97,7 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
 }
 
 fn cash_mark(k: &Kit) -> El {
-    Mark(&icons::COINS, theme::teal(k)).disc(30.0)
+    Mark(&icons::COINS, k.c.icon_muted).disc(super::MARK)
 }
 
 fn open_reminders(s: &mut App, _: &mut Tx) {
@@ -127,21 +127,21 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
     let chevron = pressable && !matches!(l.end, End::Button(_));
     let end = match l.end {
         End::Button(b) => b,
-        End::Value(v, ink) => text(v).font(theme::tabular(theme::body(13.3, 550.0, 18.0))).color(ink).single_line(),
-        End::Meter(t) => row().gap(10.0).items_center()
+        End::Value(v, ink) => text(v).font(theme::tabular(k.ty.ui_medium)).color(ink).single_line(),
+        End::Meter(t) => row().gap(8.0).items_center()
             .child(crate::projections::goals::meter(s, k, t, Some(60.0), 6.0))
-            .child(text(crate::projections::goals::percent_words(t)).font(theme::tabular(theme::body(13.3, 550.0, 18.0))).color(k.c.text_base)),
+            .child(text(crate::projections::goals::percent_words(t)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)),
     };
-    let mut r = row().key(l.key).w_full().min_h(48.0).gap(super::LABEL_INSET - 30.0).items_center()
+    let mut r = row().key(l.key).w_full().min_h(48.0).gap(super::MARK_GAP).items_center()
         .child(l.mark)
-        .child(col().grow(1.0).w(0.0).min_w(0.0).gap(1.0)
+        .child(col().grow(1.0).w(0.0).min_w(0.0)
             .child(text(l.title).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
             .child(text(l.under).font(k.ty.small).color(k.c.text_muted).wrap()))
         .child(end);
     if pressable {
-        r = r.role("button").label(l.said).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover);
+        r = r.role("button").label(l.said).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).radius(k.radius.md).hover_fill(k.c.hover).press_fill(k.c.pressed);
         if chevron {
-            r = r.child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted));
+            r = r.child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted));
         }
         if let Some(f) = l.open {
             r = r.on_press(crate::instant::switching(f));
@@ -152,7 +152,7 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
         r = r.label(l.said);
     }
     let r = if pressable { k.focus_ring(crate::ui::describe_row(r), 2.0, 2.0) } else { r };
-    if rule { col().w_full().child(r).child(row().w_full().pl(super::LABEL_INSET).child(theme::divider(k))) } else { r }
+    if rule { col().w_full().child(r).child(row().w_full().pl(super::MARK + super::MARK_GAP).child(theme::divider(k))) } else { r }
 }
 
 const TWO_COLUMNS: f32 = 700.0;
@@ -164,9 +164,9 @@ pub fn view(s: &App, k: &Kit, page_w: f32) -> Option<El> {
     if lines.is_empty() {
         return None;
     }
-    let head = row().gap(12.0).items_end()
+    let head = row().gap(8.0).items_center()
         .child(text(s.today.month_long()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
-        .child(text(format!("through {} {}", s.today.month_short(), s.today.day())).font(k.ty.small).color(k.c.text_muted).pb(2.0));
+        .child(text(format!("through {} {}", s.today.month_short(), s.today.day())).font(k.ty.small).color(k.c.text_muted));
     let n = lines.len();
     let body = if page_w < TWO_COLUMNS || n == 1 {
         let mut c = col().w_full();
@@ -182,5 +182,5 @@ pub fn view(s: &App, k: &Kit, page_w: f32) -> Option<El> {
         }
         row().w_full().gap(super::LIST_GAP).items_start().child(left).child(right)
     };
-    Some(col().key("overview/month").w_full().gap(5.0).child(head).child(body))
+    Some(col().key("overview/month").w_full().gap(8.0).child(head).child(body))
 }
