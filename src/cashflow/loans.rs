@@ -253,7 +253,7 @@ fn bill_row(s: &App, k: &Kit, id: BillId, on: bool) -> El {
     // Inside the list's scroll: the ring is drawn within the card.
     let card = row().key(format!("cashflow/link/bill-{id}")).w_full().gap(8.0).items_center().py(12.0).px(12.0).radius(12.0)
         .fill(if on { theme::selected(k) } else { theme::tint(k) })
-        .role("radio").a11y_selected(on).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
+        .role("radio").a11y_selected(on).focusable(true).cursor(rune::Cursor::Pointer)
         .label(format!("{}, {}, {}, {}", b.payee, cat, b.date.short(), b.amount.format(s.symbol())))
         .on_press(move |s: &mut App, _: &mut Tx| if let Some(l) = &mut s.cashflow.link { l.chosen = Some(id); l.error = None; })
         .child(badges::bill(k, &cat, &b.payee).disc(32.0))
@@ -261,6 +261,7 @@ fn bill_row(s: &App, k: &Kit, id: BillId, on: bool) -> El {
             .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
             .child(text(format!("{cat}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
         .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base));
+    let card = if on { card } else { card.hover_fill(k.c.hover).press_fill(k.c.pressed) };
     k.focus_ring(card, 2.0, -2.0)
 }
 

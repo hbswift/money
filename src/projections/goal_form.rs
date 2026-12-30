@@ -86,7 +86,7 @@ fn month_field(s: &App, k: &Kit, layer: &mut Vec<El>, f: &GoalForm) -> El {
     let words = f.by.and_then(|(y, m)| crate::model::Date::new(y, m, 1)).map_or("No date".to_owned(), |d| d.month_year());
     let height = k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).height;
     let trigger = row().key("projections/goal/month").w_full().h(height).px(12.0).gap(8.0).items_center().radius(k.radius.md)
-        .border(1.0, k.c.border_base).fill(k.c.bg_base).hover_fill(k.c.hover).role("button").focusable(true).press_on_return()
+        .border(1.0, k.c.border_base).fill(k.c.bg_base).hover(k.c.hover).press(k.c.pressed).role("button").focusable(true).press_on_return()
         .label(format!("Target month, {words}")).cursor(rune::Cursor::Pointer)
         .on_press(|s: &mut App, _: &mut Tx| {
             let seed = s.data.latest_snapshot().map(|x| (x.date.year(), x.date.month())).unwrap_or((s.today.year(), s.today.month()));
@@ -108,9 +108,14 @@ fn month_field(s: &App, k: &Kit, layer: &mut Vec<El>, f: &GoalForm) -> El {
             let month = crate::model::Date::new(2000, m, 1).map_or("", |d| d.month_short());
             let cell = row().key(format!("projections/goal/month-{m}")).grow(1.0).w(0.0).h(28.0).center().radius(k.radius.md)
                 .fill(if on { k.c.bg_accent } else { theme::tint(k) }).role("radio").a11y_selected(on).focusable(true).press_on_return()
-                .label(month).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+                .label(month).cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut App, _: &mut Tx| if let Some((y, _)) = form(s).month { form(s).month = Some((y, m)); })
                 .child(text(month).font(k.ty.small_medium).color(if on { k.c.white } else { k.c.text_base }));
+            let cell = if on {
+                cell.hover(k.c.contrast_hover).press(k.c.contrast_pressed)
+            } else {
+                cell.hover(k.c.hover).press(k.c.pressed)
+            };
             line = line.child(k.focus_ring(cell, 2.0, 1.0));
         }
         grid = grid.child(line);

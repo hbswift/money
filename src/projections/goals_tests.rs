@@ -26,6 +26,31 @@ fn goal_rows_follow_the_headings_even_with_a_missing_balance() {
 }
 
 #[test]
+fn the_selected_month_stays_readable_under_the_pointer() {
+    for dark in [false, true] {
+        let mut app = App::scene(household(), Route::Projections);
+        app.projections.view = super::View::Goals;
+        app.open_goal_form(None);
+        let mut rt = crate::testutil::runtime_with(app, dark);
+        rt.frame(0.0);
+        rt.click("projections/goal/month");
+        frames(&mut rt, 30);
+        let key = "projections/goal/month-2";
+        let (x, y) = rt.find(key).unwrap();
+        rt.pointer_move(x, y);
+        rt.click(key);
+        frames(&mut rt, 30);
+        let all = rt.elements();
+        let i = all.iter().position(|e| e.key.as_deref() == Some(key)).unwrap();
+        assert!(all[i].hover > 0.9);
+        let fill = all[i].effective_fill.unwrap();
+        let label = all.iter().find(|e| e.parent == Some(i)).unwrap().text_color.unwrap();
+        assert!(fill.a > 0.99);
+        assert!((label.luminance() + 0.05) / (fill.luminance() + 0.05) >= 4.5);
+    }
+}
+
+#[test]
 fn a_goal_added_in_the_form_is_saved_shown_and_deleted() {
     let dir = TempDir::new("goals-flow");
     let mut app = App::new(household(), Some(crate::testutil::store(&dir.0)), crate::model::demo::today());
