@@ -17,7 +17,7 @@ side in turn on a quiet host). The old column is the same code on Rune `60692252
 | Export CSV toggle notes (4,800 / 19,200 bills) | 4.9 / 5.1 ms | 6.9 ms | 3.3 / 3.5 ms |
 | Cash flow's Income with 600 receipts | 9.5 ms | 10.6 ms | 11.5 ms |
 
-Export CSV's toggle is the one that got slower. The extra 1.5 ms is all in the one frame that adds or
+Export CSV's toggle is the one that got slower. The extra 1.6 ms or so is all in the one frame that adds or
 takes away the preview's Note column; the press and the frames after it cost what they did. It is
 Rune's own work, whatever the number of bills, and is left alone.
 
