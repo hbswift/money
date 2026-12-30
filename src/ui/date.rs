@@ -175,7 +175,7 @@ impl<'a> DateInput<'a> {
                 let face = row().absolute(0.0, 0.0).size(150.0, 32.0).items_center().gap(8.0)
                     .fill(super::theme::card_fill(k)).a11y_hidden();
                 control = control.child(if boxed {
-                    face.px(8.0).radius(k.radius.md).border(1.0, k.c.border_weak).child(calendar).child(short)
+                    face.px(8.0).radius(k.radius.md).child(calendar).child(short)
                         .child(icon(&super::icons::CHEVRON_DOWN, 12.0).color(k.c.icon_muted))
                 } else {
                     face.justify_end().child(short).child(calendar)

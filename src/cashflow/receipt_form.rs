@@ -311,7 +311,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         .child(form_row(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_deref(), true));
     let mut d = FormDialog::new("cashflow/receipt", if editing { "Edit income" } else { "Add income" })
         .in_book(s, k).width(462.0).open(true)
-        .field(top).field(details.mb(if from_schedule { 4.0 } else { 8.0 }));
+        .field(top).field(details);
     if from_schedule {
         d = d.field(
             row().key("cashflow/receipt/origin").w_full().gap(8.0).items_center()
