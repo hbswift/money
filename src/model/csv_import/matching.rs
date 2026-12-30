@@ -5,16 +5,25 @@
 //! receives all unclaimed candidates in its window ranked best-first (name similarity, then
 //! nearest date); one-bill-per-row exclusivity is enforced by the person's choices (`locked_*`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::collections::HashSet;
 
+use super::index::collapse_whitespace_cow;
 use super::parse::ParsedRow;
-use super::state::{BillCandidate, IncomeCandidate, IncomeCandidateKey, ReviewContext, ReviewRow};
-use super::types::{
-    HandledOutcome, IdentityRef, ImportFile, ImportRowId, RowIdentity, SourceAccountId,
-    collapse_whitespace,
-};
+use super::state::BillCandidate;
+use super::state::IncomeCandidate;
+use super::state::IncomeCandidateKey;
+use super::state::ReviewContext;
+use super::state::ReviewRow;
+use super::types::ImportFile;
+use super::types::ImportRowId;
+use crate::model::Bill;
+use crate::model::BillId;
+use crate::model::Date;
+use crate::model::Money;
+use crate::model::ReceiptId;
+use crate::model::payees;
 use crate::model::schedules::ScheduledOrigin;
-use crate::model::{Bill, BillId, Date, Money, ReceiptId, payees};
 
 /// Maximum date difference in calendar days for transfers, bill duplicates, and deposits.
 pub const MATCH_WINDOW_DAYS: i64 = 5;
@@ -35,11 +44,11 @@ pub(crate) fn match_bill_duplicates(
     eligible_rows: &[usize],
     ctx: &ReviewContext<'_>,
     locked_bills: &HashSet<BillId>,
+    excluded: &HashSet<BillId>,
 ) -> HashMap<ImportRowId, Vec<BillCandidate>> {
     if eligible_rows.is_empty() || ctx.data.bills.is_empty() {
         return HashMap::new();
     }
-    let excluded = excluded_imported_bills(files, ctx);
     let mut bills_by_amount: HashMap<Money, Vec<&Bill>> = HashMap::new();
     for bill in &ctx.data.bills {
         if excluded.contains(&bill.id) || locked_bills.contains(&bill.id) {
@@ -104,6 +113,8 @@ pub(crate) fn match_deposit_candidates(
     deposit_rows: &[usize],
     ctx: &ReviewContext<'_>,
     locked_income: &HashSet<IncomeCandidateKey>,
+    excluded_receipts: &HashSet<ReceiptId>,
+    excluded_schedules: &HashSet<ScheduledOrigin>,
 ) -> HashMap<ImportRowId, Vec<IncomeCandidate>> {
     if deposit_rows.is_empty() {
         return HashMap::new();
@@ -115,11 +126,12 @@ pub(crate) fn match_deposit_candidates(
         return HashMap::new();
     };
     let all_candidates = collect_income_candidates(
-        files,
         ctx,
         min_date.add_days(-MATCH_WINDOW_DAYS),
         max_date.add_days(MATCH_WINDOW_DAYS),
         locked_income,
+        excluded_receipts,
+        excluded_schedules,
     );
     if all_candidates.is_empty() {
         return HashMap::new();
@@ -186,13 +198,13 @@ fn income_kind_tiebreak(c: &IncomeCandidate) -> u64 {
 /// Collects every receipt, held schedule match, and upcoming/unsettled scheduled payment in
 /// `[from, to]`, excluding imported receipts unless missing from a covering file of that account.
 pub(crate) fn collect_income_candidates(
-    files: &[ImportFile],
     ctx: &ReviewContext<'_>,
     from: Date,
     to: Date,
     locked_income: &HashSet<IncomeCandidateKey>,
+    excluded_receipts: &HashSet<ReceiptId>,
+    excluded_schedules: &HashSet<ScheduledOrigin>,
 ) -> Vec<IncomeCandidate> {
-    let (excluded_receipts, excluded_schedules) = excluded_imported_income(files, ctx);
     let mut out = Vec::new();
 
     for r in &ctx.data.receipts {
@@ -312,121 +324,6 @@ pub(crate) fn collect_income_candidates(
     out
 }
 
-pub(crate) fn excluded_imported_bills(
-    files: &[ImportFile],
-    ctx: &ReviewContext<'_>,
-) -> HashSet<BillId> {
-    let coverage = file_coverage(files);
-    let mut by_identity: HashMap<IdentityRef<'_>, Vec<(Date, BillId)>> = HashMap::new();
-    for h in ctx.handled {
-        match h.outcome {
-            HandledOutcome::Bill(bid) | HandledOutcome::ExistingBill(bid) => {
-                by_identity.entry(h.identity_ref()).or_default().push((h.handled_on, bid));
-            }
-            _ => {}
-        }
-    }
-    excluded_from_coverage(&coverage, by_identity)
-}
-
-/// Returns `(excluded_receipts, excluded_schedules)` under the coverage rule, counting handled
-/// receipts and scheduled slots of one identity together, and also excluding any receipt whose
-/// `scheduled_origin` belongs to an excluded scheduled slot.
-pub(crate) fn excluded_imported_income(
-    files: &[ImportFile],
-    ctx: &ReviewContext<'_>,
-) -> (HashSet<ReceiptId>, HashSet<ScheduledOrigin>) {
-    let coverage = file_coverage(files);
-    let mut by_id: HashMap<IdentityRef<'_>, Vec<(Date, IncomeCandidateKey)>> = HashMap::new();
-    for h in ctx.handled {
-        let key = match h.outcome {
-            HandledOutcome::Receipt(rid) | HandledOutcome::ExistingReceipt(rid) => {
-                IncomeCandidateKey::Receipt(rid)
-            }
-            HandledOutcome::ScheduledIncome { schedule, nominal } => {
-                IncomeCandidateKey::Schedule { schedule, nominal }
-            }
-            _ => continue,
-        };
-        by_id.entry(h.identity_ref()).or_default().push((h.handled_on, key));
-    }
-    let mut receipts = HashSet::new();
-    let mut schedules = HashSet::new();
-    for key in excluded_from_coverage(&coverage, by_id) {
-        match key {
-            IncomeCandidateKey::Receipt(rid) => { receipts.insert(rid); }
-            IncomeCandidateKey::Schedule { schedule, nominal } => {
-                schedules.insert(ScheduledOrigin { schedule, nominal });
-            }
-        }
-    }
-    if !schedules.is_empty() {
-        for r in &ctx.data.receipts {
-            if r.scheduled_origin.is_some_and(|o| schedules.contains(&o)) {
-                receipts.insert(r.id);
-            }
-        }
-    }
-    (receipts, schedules)
-}
-
-fn excluded_from_coverage<Id: Copy + Ord + std::hash::Hash>(
-    coverage: &[FileCoverage],
-    by_identity: HashMap<IdentityRef<'_>, Vec<(Date, Id)>>,
-) -> HashSet<Id> {
-    let mut excluded = HashSet::new();
-    for (id, mut list) in by_identity {
-        list.sort_unstable();
-        match max_present_in_covering_files(coverage, id) {
-            None => excluded.extend(list.into_iter().map(|(_, rid)| rid)),
-            Some(present) => excluded.extend(list.into_iter().take(present).map(|(_, rid)| rid)),
-        }
-    }
-    excluded
-}
-
-struct FileCoverage {
-    account: SourceAccountId,
-    min_date: Date,
-    max_date: Date,
-    counts: HashMap<RowIdentity, usize>,
-}
-
-fn file_coverage(files: &[ImportFile]) -> Vec<FileCoverage> {
-    files
-        .iter()
-        .filter_map(|f| {
-            let min_date = f.rows.iter().map(|r| r.date).min()?;
-            let max_date = f.rows.iter().map(|r| r.date).max()?;
-            let mut counts: HashMap<RowIdentity, usize> = HashMap::new();
-            for r in &f.rows {
-                *counts.entry(RowIdentity::from_parsed(f.source_account, r)).or_insert(0) += 1;
-            }
-            Some(FileCoverage { account: f.source_account, min_date, max_date, counts })
-        })
-        .collect()
-}
-
-fn max_present_in_covering_files(coverage: &[FileCoverage], id: IdentityRef<'_>) -> Option<usize> {
-    let (account, date, amount, desc) = id;
-    let mut covered = false;
-    let mut max_present = 0usize;
-    let mut owned: Option<RowIdentity> = None;
-    for fc in coverage {
-        if fc.account == account && fc.min_date <= date && date <= fc.max_date {
-            covered = true;
-            let key = owned.get_or_insert_with(|| RowIdentity {
-                source_account: account,
-                date,
-                amount,
-                description: desc.to_owned(),
-            });
-            max_present = max_present.max(fc.counts.get(key).copied().unwrap_or(0));
-        }
-    }
-    covered.then_some(max_present)
-}
-
 pub(crate) fn canonical_row_cmp(
     files: &[ImportFile],
     a: &ReviewRow,
@@ -438,8 +335,8 @@ pub(crate) fn canonical_row_cmp(
         .cmp(&pb.map(|p| p.date))
         .then_with(|| a.source_account.cmp(&b.source_account))
         .then_with(|| {
-            let da = pa.map(|p| collapse_whitespace(&p.original_description));
-            let db = pb.map(|p| collapse_whitespace(&p.original_description));
+            let da = pa.map(|p| collapse_whitespace_cow(&p.original_description));
+            let db = pb.map(|p| collapse_whitespace_cow(&p.original_description));
             da.cmp(&db)
         })
         .then_with(|| a.occurrence.cmp(&b.occurrence))

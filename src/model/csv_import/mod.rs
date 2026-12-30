@@ -24,6 +24,7 @@ pub mod book;
 pub mod categories;
 pub mod classify;
 pub mod filename;
+mod index;
 pub mod layout;
 pub mod matching;
 pub mod parse;

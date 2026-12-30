@@ -130,13 +130,19 @@ pub fn to_bytes(data: &Data) -> std::io::Result<Vec<u8>> {
     if data.is_newer() {
         return Err(std::io::Error::other("this book was saved by a newer Money, so this one writes nothing to it"));
     }
-    let mut json = if data.version == VERSION && data.level == LEVEL {
-        serde_json::to_vec_pretty(data)
+    let est = 4096
+        + data.bills.len() * 190
+        + data.snapshots.len() * 512
+        + data.import.handled.len() * 250
+        + data.import.draft.as_ref().map_or(0, |d| d.rows.len() * 420);
+    let mut json = Vec::with_capacity(est);
+    if data.version == VERSION && data.level == LEVEL {
+        serde_json::to_writer_pretty(&mut json, data)
     } else {
         let mut stamped = data.clone();
         stamped.version = VERSION;
         stamped.level = LEVEL;
-        serde_json::to_vec_pretty(&stamped)
+        serde_json::to_writer_pretty(&mut json, &stamped)
     }
     .map_err(std::io::Error::other)?;
     json.push(b'\n');
@@ -163,9 +169,14 @@ pub fn verify(tmp: &Path, data: &Data, lock: Option<&Lock>) -> std::io::Result<(
 pub(super) fn verify_bytes(back: &[u8], data: &Data, lock: Option<&Lock>) -> std::io::Result<()> {
     let access = lock.map_or(Access::None, Access::Key);
     let (read, _) = parse_with(back, access).map_err(|e| std::io::Error::other(format!("the file Money wrote couldn't be read back ({})", e.detail())))?;
+    if data.version == VERSION && data.level == LEVEL && read == *data {
+        return Ok(());
+    }
     let mut expected = data.clone();
+    expected.version = VERSION;
+    expected.level = expected.level.max(LEVEL);
     expected.normalize();
-    if to_bytes(&read)? != to_bytes(&expected)? {
+    if read != expected && to_bytes(&read)? != to_bytes(&expected)? {
         return Err(std::io::Error::other("the file Money wrote didn't read back the same as the book"));
     }
     Ok(())

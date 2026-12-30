@@ -16,7 +16,16 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::categories::CategoryIndex;
+use super::categories::CategorySuggestion;
 use super::classify::StatementKind;
+use super::index::HandledIndex;
+use super::index::collapse_whitespace_cow;
+use super::index::excluded_imported_bills;
+use super::index::excluded_imported_income;
+use super::index::file_coverage;
+use super::index::index_existing_rows;
+use super::index::rebuild_rows_from_files;
+use super::index::sync_rows_from_files as sync_rows_indexed;
 use super::layout::SourceKind;
 use super::matching::match_bill_duplicates;
 use super::matching::match_deposit_candidates;
@@ -32,13 +41,11 @@ use super::state::IncomeCandidateKey;
 use super::state::InvalidationReason;
 use super::state::ReviewContext;
 use super::state::ReviewRow;
-use super::state::RowDecision;
 use super::state::RowState;
 use super::state::SkipReason;
 use super::state::UserOutcome;
 use super::transfers::match_transfers;
 use super::types::FileRowError;
-use super::types::HandledIndex;
 use super::types::ImportFile;
 use super::types::ImportFileId;
 use super::types::ImportRowId;
@@ -46,6 +53,8 @@ use super::types::MerchantRule;
 use super::types::RowIdentity;
 use super::types::SourceAccountId;
 use crate::model::BillId;
+use crate::model::Date;
+use crate::model::Money;
 use crate::model::payees;
 
 /// Input file passed to [`ImportReview::new`] or [`ImportReview::add_files`].
@@ -188,7 +197,7 @@ impl ImportReview {
         inputs: Vec<FileInput>,
         ctx: &ReviewContext<'_>,
     ) -> Vec<ImportFileId> {
-        let existing = self.index_existing_rows();
+        let existing = index_existing_rows(&self.files, &mut self.rows);
         if !remove.is_empty() {
             self.files.retain(|f| !remove.contains(&f.id));
         }
@@ -216,7 +225,8 @@ impl ImportReview {
             });
             added.push(id);
         }
-        self.rebuild_rows_from_files(existing);
+        self.overlapping_rows_collapsed =
+            rebuild_rows_from_files(&self.files, &mut self.rows, &mut self.next_row_id, existing);
         self.recompute(ctx);
         added
     }
@@ -231,92 +241,9 @@ impl ImportReview {
         self.replace_files(&[], inputs, ctx)
     }
 
-    fn index_existing_rows(&mut self) -> HashMap<(RowIdentity, usize), ReviewRow> {
-        let mut key_by_slot: HashMap<(ImportFileId, usize), (RowIdentity, usize)> = HashMap::new();
-        for file in &self.files {
-            let mut per_file_counts: HashMap<RowIdentity, usize> = HashMap::new();
-            for (row_index, parsed) in file.rows.iter().enumerate() {
-                let identity = RowIdentity::from_parsed(file.source_account, parsed);
-                let occ = per_file_counts.entry(identity.clone()).or_insert(0);
-                key_by_slot.insert((file.id, row_index), (identity, *occ));
-                *occ += 1;
-            }
-        }
-        let mut by_key = HashMap::with_capacity(self.rows.len());
-        for row in self.rows.drain(..) {
-            if let Some(key) = key_by_slot.get(&(row.file, row.row_index)) {
-                by_key.entry(key.clone()).or_insert(row);
-            }
-        }
-        by_key
-    }
-
     fn sync_rows_from_files(&mut self) {
-        let existing = self.index_existing_rows();
-        self.rebuild_rows_from_files(existing);
-    }
-
-    fn rebuild_rows_from_files(
-        &mut self,
-        mut existing_by_key: HashMap<(RowIdentity, usize), ReviewRow>,
-    ) {
-        let mut target: HashMap<(RowIdentity, usize), (ImportFileId, usize, usize, bool)> =
-            HashMap::new();
-        let mut order: Vec<(RowIdentity, usize)> = Vec::new();
-        let mut total_file_rows = 0usize;
-
-        for (file_idx, file) in self.files.iter().enumerate() {
-            let mut per_file_counts: HashMap<RowIdentity, usize> = HashMap::new();
-            for (row_index, parsed) in file.rows.iter().enumerate() {
-                total_file_rows += 1;
-                let identity = RowIdentity::from_parsed(file.source_account, parsed);
-                let occ = per_file_counts.entry(identity.clone()).or_insert(0);
-                let key = (identity, *occ);
-                *occ += 1;
-                let has_cat = parsed.bank_category.is_some();
-
-                match target.get_mut(&key) {
-                    Some(slot) => {
-                        if !slot.3 && has_cat {
-                            *slot = (file.id, file_idx, row_index, true);
-                        }
-                    }
-                    None => {
-                        order.push(key.clone());
-                        target.insert(key, (file.id, file_idx, row_index, has_cat));
-                    }
-                }
-            }
-        }
-
-        for key in order {
-            let Some((file_id, file_idx, row_index, _)) = target.remove(&key) else { continue };
-            let (identity, occurrence) = key;
-            let source_account = identity.source_account;
-            if let Some(mut old) = existing_by_key.remove(&(identity, occurrence)) {
-                old.file = file_id;
-                old.file_idx = file_idx;
-                old.row_index = row_index;
-                old.source_account = source_account;
-                old.occurrence = occurrence;
-                self.rows.push(old);
-            } else {
-                let id = ImportRowId(self.next_row_id.max(1));
-                self.next_row_id = id.0.saturating_add(1);
-                self.rows.push(ReviewRow {
-                    id,
-                    file: file_id,
-                    row_index,
-                    decision: RowDecision::default(),
-                    file_idx,
-                    source_account,
-                    occurrence,
-                    state: RowState::default(),
-                    debt: None,
-                });
-            }
-        }
-        self.overlapping_rows_collapsed = total_file_rows.saturating_sub(self.rows.len());
+        self.overlapping_rows_collapsed =
+            sync_rows_indexed(&self.files, &mut self.rows, &mut self.next_row_id);
     }
 
     fn ensure_hydrated(&mut self) {
@@ -336,38 +263,59 @@ impl ImportReview {
     pub fn recompute(&mut self, ctx: &ReviewContext<'_>) {
         self.revision = self.revision.wrapping_add(1);
         self.ensure_hydrated();
-        let handled_index = HandledIndex::build(ctx.handled);
+        let handled_index = (!ctx.handled.is_empty()).then(|| {
+            let wanted: HashSet<(SourceAccountId, Date, Money)> = self
+                .rows
+                .iter()
+                .filter_map(|r| self.parsed(r).map(|p| (r.source_account, p.date, p.amount)))
+                .collect();
+            HandledIndex::build_for(ctx.handled, &wanted)
+        });
 
         let mut settled: HashMap<ImportRowId, RowState> = HashMap::new();
         let mut prior_invalidation: HashMap<ImportRowId, InvalidationReason> = HashMap::new();
         let mut transfer_eligible: HashSet<ImportRowId> = HashSet::new();
+        let mut has_existing_decision = false;
 
         // 1. Handled before, then 2. Zero amount.
         for row in &self.rows {
             let Some(parsed) = self.parsed(row) else { continue };
-            let Some(identity) = self.row_identity(row) else { continue };
-            if let Some(h) = handled_index.nth(&identity, row.occurrence)
+            if let Some(ref hi) = handled_index
                 && !row.decision.allow_already_imported
             {
-                match row.decision.action {
-                    None | Some(UserOutcome::Skip) => {
-                        settled.insert(
-                            row.id,
-                            RowState::Skipped(SkipReason::AlreadyImported {
-                                handled_on: h.handled_on,
-                                previous_outcome: h.outcome.clone(),
-                            }),
-                        );
-                        continue;
-                    }
-                    Some(_) => {
-                        prior_invalidation.insert(row.id, InvalidationReason::RowNowAlreadyImported);
+                let desc = collapse_whitespace_cow(&parsed.original_description);
+                if let Some(h) = hi.nth_ref(row.source_account, parsed.date, parsed.amount, &desc, row.occurrence) {
+                    match row.decision.action {
+                        None | Some(UserOutcome::Skip) => {
+                            settled.insert(
+                                row.id,
+                                RowState::Skipped(SkipReason::AlreadyImported {
+                                    handled_on: h.handled_on,
+                                    previous_outcome: h.outcome.clone(),
+                                }),
+                            );
+                            continue;
+                        }
+                        Some(_) => {
+                            prior_invalidation.insert(row.id, InvalidationReason::RowNowAlreadyImported);
+                        }
                     }
                 }
             }
             if parsed.amount.is_zero() {
                 settled.insert(row.id, RowState::Skipped(SkipReason::ZeroAmount));
                 continue;
+            }
+            if matches!(
+                row.decision.action,
+                Some(
+                    UserOutcome::Skip
+                        | UserOutcome::UseExistingBill(_)
+                        | UserOutcome::UseExistingReceipt(_)
+                        | UserOutcome::UseScheduledIncome { .. }
+                )
+            ) {
+                has_existing_decision = true;
             }
             if !row.decision.allow_transfer_override
                 && row.decision.action.is_none()
@@ -405,17 +353,29 @@ impl ImportReview {
             }
         }
 
+        let coverage = (!ctx.handled.is_empty()).then(|| file_coverage(&self.files));
+        let cov_slice = coverage.as_deref().unwrap_or(&[]);
+        let mut excluded_bills_cache: Option<HashSet<BillId>> = None;
+        let mut excluded_income_cache: Option<(HashSet<crate::model::ReceiptId>, HashSet<crate::model::schedules::ScheduledOrigin>)> = None;
+
         let mut locked_bills: HashSet<BillId> = HashSet::new();
         let mut locked_income: HashSet<IncomeCandidateKey> = HashSet::new();
-        validate_existing_decisions(
-            &self.files,
-            &self.rows,
-            ctx,
-            &mut locked_bills,
-            &mut locked_income,
-            &mut settled,
-            &mut prior_invalidation,
-        );
+        if has_existing_decision {
+            let eb = excluded_bills_cache.get_or_insert_with(|| excluded_imported_bills(cov_slice, ctx));
+            let (er, es) = excluded_income_cache.get_or_insert_with(|| excluded_imported_income(cov_slice, ctx));
+            validate_existing_decisions(
+                &self.files,
+                &self.rows,
+                ctx,
+                eb,
+                er,
+                es,
+                &mut locked_bills,
+                &mut locked_income,
+                &mut settled,
+                &mut prior_invalidation,
+            );
+        }
 
         let mut bill_dup_eligible = Vec::new();
         let mut deposit_eligible = Vec::new();
@@ -432,25 +392,25 @@ impl ImportReview {
         }
 
         // 4. Possible duplicates of bills, and 5. Deposit matches.
-        let mut bill_dups = match_bill_duplicates(
-            &self.files,
-            &self.rows,
-            &bill_dup_eligible,
-            ctx,
-            &locked_bills,
-        );
-        let mut deposit_matches = match_deposit_candidates(
-            &self.files,
-            &self.rows,
-            &deposit_eligible,
-            ctx,
-            &locked_income,
-        );
+        let mut bill_dups = if bill_dup_eligible.is_empty() || ctx.data.bills.is_empty() {
+            HashMap::new()
+        } else {
+            let eb = excluded_bills_cache.get_or_insert_with(|| excluded_imported_bills(cov_slice, ctx));
+            match_bill_duplicates(&self.files, &self.rows, &bill_dup_eligible, ctx, &locked_bills, eb)
+        };
+        let mut deposit_matches = if deposit_eligible.is_empty() {
+            HashMap::new()
+        } else {
+            let (er, es) = excluded_income_cache.get_or_insert_with(|| excluded_imported_income(cov_slice, ctx));
+            match_deposit_candidates(&self.files, &self.rows, &deposit_eligible, ctx, &locked_income, er, es)
+        };
 
         // 6. Category & debt suggestions + final state assembly.
         // Pending rules apply to future imports only, never to other rows in this review.
         let cat_index = CategoryIndex::build(ctx.data, ctx.rules);
         let book = BookLookup::build(ctx);
+        let mut merchant_keys: HashMap<&str, String> = HashMap::new();
+        let mut bank_cats: HashMap<&str, CategorySuggestion> = HashMap::new();
 
         for row in &mut self.rows {
             if let Some(st) = settled.remove(&row.id) {
@@ -468,8 +428,9 @@ impl ImportReview {
                 row.debt = None;
             } else {
                 let dup_candidates = bill_dups.remove(&row.id).unwrap_or_default();
-                let (state, debt) =
-                    resolve_bill_state(row, parsed, changed, dup_candidates, &cat_index, &book);
+                let (state, debt) = resolve_bill_state(
+                    row, parsed, changed, dup_candidates, &cat_index, &book, &mut merchant_keys, &mut bank_cats,
+                );
                 row.state = state;
                 row.debt = debt;
             }

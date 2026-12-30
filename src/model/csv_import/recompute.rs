@@ -10,8 +10,6 @@ use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::canonical_row_cmp;
 use super::matching::collect_income_candidates;
-use super::matching::excluded_imported_bills;
-use super::matching::excluded_imported_income;
 use super::matching::row_parsed;
 use super::parse::ParsedRow;
 use super::state::BillCandidate;
@@ -35,24 +33,47 @@ use crate::model::CategoryId;
 use crate::model::Date;
 use crate::model::IncomeScheduleId;
 use crate::model::income::Receipt;
+use crate::model::payees;
 use crate::model::schedules::ScheduledOrigin;
 
 /// Validates user `Skip` and `UseExisting*` decisions in canonical order, locking claimed bills
 /// and income entries so no two rows can claim the same existing record.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn validate_existing_decisions(
     files: &[ImportFile],
     rows: &[ReviewRow],
     ctx: &ReviewContext<'_>,
+    excluded_bills: &HashSet<BillId>,
+    excluded_receipts: &HashSet<crate::model::ReceiptId>,
+    excluded_schedules: &HashSet<ScheduledOrigin>,
     locked_bills: &mut HashSet<BillId>,
     locked_income: &mut HashSet<IncomeCandidateKey>,
     settled: &mut HashMap<ImportRowId, RowState>,
     prior_invalidation: &mut HashMap<ImportRowId, InvalidationReason>,
 ) {
-    let mut indices: Vec<usize> = (0..rows.len()).collect();
-    indices.sort_by(|&a, &b| canonical_row_cmp(files, &rows[a], &rows[b]));
+    let mut indices: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            matches!(
+                r.decision.action,
+                Some(
+                    UserOutcome::Skip
+                        | UserOutcome::UseExistingBill(_)
+                        | UserOutcome::UseExistingReceipt(_)
+                        | UserOutcome::UseScheduledIncome { .. }
+                )
+            )
+            .then_some(i)
+        })
+        .collect();
+    if indices.is_empty() {
+        return;
+    }
+    if indices.len() > 1 {
+        indices.sort_by(|&a, &b| canonical_row_cmp(files, &rows[a], &rows[b]));
+    }
 
-    let excluded_bills = excluded_imported_bills(files, ctx);
-    let (excluded_receipts, excluded_schedules) = excluded_imported_income(files, ctx);
     let receipt_by_origin: HashMap<ScheduledOrigin, &Receipt> = ctx
         .data
         .receipts
@@ -127,15 +148,14 @@ pub(crate) fn validate_existing_decisions(
             &row.decision.action
         {
             validate_scheduled_income(
-                files,
                 row,
                 parsed,
                 *schedule,
                 *nominal,
                 *held,
                 &receipt_by_origin,
-                &excluded_receipts,
-                &excluded_schedules,
+                excluded_receipts,
+                excluded_schedules,
                 ctx,
                 locked_income,
                 settled,
@@ -147,7 +167,6 @@ pub(crate) fn validate_existing_decisions(
 
 #[allow(clippy::too_many_arguments)]
 fn validate_scheduled_income(
-    files: &[ImportFile],
     row: &ReviewRow,
     parsed: &ParsedRow,
     schedule: IncomeScheduleId,
@@ -172,11 +191,12 @@ fn validate_scheduled_income(
         // Held match must STILL be waiting in Cash flow; if Cash flow answered it meanwhile
         // (KeepOne, SkipOnce, or RecordBoth), return the row to To review.
         let cands = collect_income_candidates(
-            files,
             ctx,
             parsed.date.add_days(-MATCH_WINDOW_DAYS),
             parsed.date.add_days(MATCH_WINDOW_DAYS),
             locked_income,
+            excluded_receipts,
+            excluded_schedules,
         );
         let held_cand = cands.into_iter().find_map(|c| match c {
             IncomeCandidate::HeldScheduleMatch { schedule: s, nominal: n, date, source, amount }
@@ -235,11 +255,12 @@ fn validate_scheduled_income(
         return;
     }
     let cands = collect_income_candidates(
-        files,
         ctx,
         parsed.date.add_days(-MATCH_WINDOW_DAYS),
         parsed.date.add_days(MATCH_WINDOW_DAYS),
         locked_income,
+        excluded_receipts,
+        excluded_schedules,
     );
     let matches_slot = cands.iter().any(|c| {
         matches!(
@@ -288,21 +309,38 @@ impl BookLookup {
     }
 }
 
-pub(crate) fn resolve_bill_state(
+pub(crate) fn resolve_bill_state<'a>(
     row: &ReviewRow,
-    parsed: &ParsedRow,
+    parsed: &'a ParsedRow,
     changed: Option<InvalidationReason>,
     dup_candidates: Vec<BillCandidate>,
     cat_index: &CategoryIndex<'_>,
     book: &BookLookup,
+    merchant_keys: &mut HashMap<&'a str, String>,
+    bank_cats: &mut HashMap<&'a str, CategorySuggestion>,
 ) -> (RowState, Option<DebtLink>) {
     let is_refund = parsed.amount.is_negative();
-    let merchant_key = row.merchant_key(parsed);
-    let suggestion = cat_index.suggest(
-        &merchant_key,
-        parsed.bank_category.as_deref(),
-        parsed.statement_kind,
-    );
+    let merchant_key = merchant_keys
+        .entry(parsed.payee.as_str())
+        .or_insert_with(|| payees::key(parsed.payee.as_str()))
+        .as_str();
+    let suggestion = match parsed.bank_category.as_deref() {
+        Some(raw) => {
+            let direct = cat_index.suggest(merchant_key, None, parsed.statement_kind);
+            if matches!(direct, CategorySuggestion::None { hint: None })
+                && parsed.statement_kind != StatementKind::Check
+                && !super::categories::is_payment_service(merchant_key)
+            {
+                bank_cats
+                    .entry(raw)
+                    .or_insert_with(|| cat_index.map_bank_category_cached(raw))
+                    .clone()
+            } else {
+                direct
+            }
+        }
+        None => cat_index.suggest(merchant_key, None, parsed.statement_kind),
+    };
     let is_unclear_transfer =
         parsed.statement_kind == StatementKind::Transfer && !row.decision.allow_transfer_override;
 
