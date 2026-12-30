@@ -4,11 +4,12 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fmt;
 
+use super::index::excluded_imported_bills;
+use super::index::excluded_imported_income;
+use super::index::file_coverage;
 use super::layout::SourceKind;
 use super::matching::MATCH_WINDOW_DAYS;
 use super::matching::collect_income_candidates;
-use super::matching::excluded_imported_bills;
-use super::matching::excluded_imported_income;
 use super::parse::ParsedRow;
 use super::preview::ReviewFilter;
 use super::review::ImportReview;
@@ -247,7 +248,7 @@ impl ImportReview {
         };
         if b.amount != parsed.amount
             || b.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS
-            || excluded_imported_bills(&self.files, ctx).contains(&bill)
+            || excluded_imported_bills(&file_coverage(&self.files), ctx).contains(&bill)
         {
             return Err(ReviewError::BillNotMatching(bill));
         }
@@ -281,7 +282,7 @@ impl ImportReview {
         };
         if rec.amount != -parsed.amount
             || rec.date.days_until(parsed.date).abs() > MATCH_WINDOW_DAYS
-            || excluded_imported_income(&self.files, ctx).0.contains(&receipt)
+            || excluded_imported_income(&file_coverage(&self.files), ctx).0.contains(&receipt)
         {
             return Err(ReviewError::ReceiptNotMatching(receipt));
         }
@@ -329,7 +330,8 @@ impl ImportReview {
         let income_amt = -parsed.amount;
         let row_date = parsed.date;
         let origin = ScheduledOrigin { schedule, nominal };
-        let (excluded_receipts, excluded_schedules) = excluded_imported_income(&self.files, ctx);
+        let coverage = file_coverage(&self.files);
+        let (excluded_receipts, excluded_schedules) = excluded_imported_income(&coverage, ctx);
         if excluded_schedules.contains(&origin) {
             return Err(ReviewError::ScheduleNotMatching);
         }
@@ -340,11 +342,12 @@ impl ImportReview {
                 && rec.date.days_until(row_date).abs() <= MATCH_WINDOW_DAYS
         });
         let cands = collect_income_candidates(
-            &self.files,
             ctx,
             row_date.add_days(-MATCH_WINDOW_DAYS),
             row_date.add_days(MATCH_WINDOW_DAYS),
             &HashSet::new(),
+            &excluded_receipts,
+            &excluded_schedules,
         );
         let is_held = cands.iter().any(|c| {
             matches!(c, IncomeCandidate::HeldScheduleMatch { schedule: s, nominal: n, amount, .. } if *s == schedule && *n == nominal && *amount == income_amt)

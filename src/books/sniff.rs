@@ -8,9 +8,10 @@
 //! fields it doesn't know without looking inside them.
 
 use serde::Deserialize;
-use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use super::crypt::MARKER;
+use crate::model::{Data, LEVEL, VERSION};
 
 /// The sections a file needs one of to be damaged rather than not Money's, when it has no
 /// version.
@@ -135,6 +136,218 @@ pub fn top(bytes: &[u8]) -> Result<Option<Top>, serde_json::Error> {
         serde_json::from_slice::<Top>(bytes).map(Some)
     } else {
         serde_json::from_slice::<Checked>(bytes).map(|_| None)
+    }
+}
+
+/// Fast single-pass deserialize for valid, current-format, unencrypted books.
+///
+/// Observes top-level keys during the single `serde_ignored` pass into [`Data`] so normal books
+/// skip the second full JSON walk in [`top`]. Returns `None` on anything unusual (non-object,
+/// encrypted envelope, older/newer version or level, missing section, unknown field, or parse
+/// error) so the caller falls back to [`top`] + `plain` with identical error classification.
+pub(super) fn deserialize_current(bytes: &[u8]) -> Option<Data> {
+    let first = bytes.iter().find(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'));
+    if first != Some(&b'{') {
+        return None;
+    }
+    let mut reader = serde_json::Deserializer::from_slice(bytes);
+    let mut stats = TopStats::default();
+    let mut ignored = false;
+    let mut data: Data = serde_ignored::deserialize(
+        TopSniff { inner: &mut reader, stats: &mut stats },
+        |_| ignored = true,
+    )
+    .ok()?;
+    if reader.end().is_err()
+        || ignored
+        || stats.envelope
+        || !stats.saw_version
+        || data.version != VERSION
+        || data.level > LEVEL
+        || !stats.money
+        || (stats.saw_level && stats.sections < MONEY_KEYS.len())
+    {
+        return None;
+    }
+    data.version = VERSION;
+    data.level = data.level.max(LEVEL);
+    data.normalize();
+    Some(data)
+}
+
+#[derive(Default)]
+struct TopStats {
+    envelope: bool,
+    saw_version: bool,
+    saw_level: bool,
+    money: bool,
+    sections: usize,
+}
+
+impl TopStats {
+    fn observe(&mut self, key: &str) {
+        if key == "version" {
+            self.saw_version = true;
+        } else if key == "level" {
+            self.saw_level = true;
+        } else if key == MARKER {
+            self.envelope = true;
+        } else if MONEY_KEYS.contains(&key) {
+            self.money = true;
+            self.sections += 1;
+        }
+    }
+}
+
+struct TopSniff<'a, D> {
+    inner: D,
+    stats: &'a mut TopStats,
+}
+
+impl<'de, 'a, D: Deserializer<'de>> Deserializer<'de> for TopSniff<'a, D> {
+    type Error = D::Error;
+
+    fn deserialize_struct<V: Visitor<'de>>(
+        self,
+        name: &'static str,
+        fields: &'static [&'static str],
+        visitor: V,
+    ) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_struct(name, fields, TopVisitor { inner: visitor, stats: self.stats })
+    }
+
+    fn deserialize_map<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_map(TopVisitor { inner: visitor, stats: self.stats })
+    }
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_any(TopVisitor { inner: visitor, stats: self.stats })
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf option unit unit_struct newtype_struct seq tuple
+        tuple_struct enum identifier ignored_any
+    }
+}
+
+struct TopVisitor<'a, V> {
+    inner: V,
+    stats: &'a mut TopStats,
+}
+
+impl<'de, 'a, V: Visitor<'de>> Visitor<'de> for TopVisitor<'a, V> {
+    type Value = V::Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.expecting(f)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+        self.inner.visit_map(TopMapAccess { inner: map, stats: self.stats })
+    }
+}
+
+struct TopMapAccess<'a, A> {
+    inner: A,
+    stats: &'a mut TopStats,
+}
+
+impl<'de, 'a, A: MapAccess<'de>> MapAccess<'de> for TopMapAccess<'a, A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K: DeserializeSeed<'de>>(&mut self, seed: K) -> Result<Option<K::Value>, Self::Error> {
+        self.inner.next_key_seed(TopKeySeed { inner: seed, stats: self.stats })
+    }
+
+    fn next_value_seed<V: DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, Self::Error> {
+        self.inner.next_value_seed(seed)
+    }
+}
+
+struct TopKeySeed<'a, K> {
+    inner: K,
+    stats: &'a mut TopStats,
+}
+
+impl<'de, 'a, K: DeserializeSeed<'de>> DeserializeSeed<'de> for TopKeySeed<'a, K> {
+    type Value = K::Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        self.inner.deserialize(KeyObserver { inner: deserializer, stats: self.stats })
+    }
+}
+
+struct KeyObserver<'a, D> {
+    inner: D,
+    stats: &'a mut TopStats,
+}
+
+impl<'de, 'a, D: Deserializer<'de>> Deserializer<'de> for KeyObserver<'a, D> {
+    type Error = D::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_any(KeyVisitor { inner: visitor, stats: self.stats })
+    }
+
+    fn deserialize_identifier<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_identifier(KeyVisitor { inner: visitor, stats: self.stats })
+    }
+
+    fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_str(KeyVisitor { inner: visitor, stats: self.stats })
+    }
+
+    fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        self.inner.deserialize_string(KeyVisitor { inner: visitor, stats: self.stats })
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char
+        bytes byte_buf option unit unit_struct newtype_struct seq tuple
+        tuple_struct map struct enum ignored_any
+    }
+}
+
+struct KeyVisitor<'a, V> {
+    inner: V,
+    stats: &'a mut TopStats,
+}
+
+impl<'de, 'a, V: Visitor<'de>> Visitor<'de> for KeyVisitor<'a, V> {
+    type Value = V::Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.inner.expecting(f)
+    }
+
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+        self.stats.observe(v);
+        self.inner.visit_str(v)
+    }
+
+    fn visit_borrowed_str<E: serde::de::Error>(self, v: &'de str) -> Result<Self::Value, E> {
+        self.stats.observe(v);
+        self.inner.visit_borrowed_str(v)
+    }
+
+    fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+        self.stats.observe(&v);
+        self.inner.visit_string(v)
+    }
+
+    fn visit_bytes<E: serde::de::Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+        if let Ok(s) = std::str::from_utf8(v) {
+            self.stats.observe(s);
+        }
+        self.inner.visit_bytes(v)
+    }
+
+    fn visit_borrowed_bytes<E: serde::de::Error>(self, v: &'de [u8]) -> Result<Self::Value, E> {
+        if let Ok(s) = std::str::from_utf8(v) {
+            self.stats.observe(s);
+        }
+        self.inner.visit_borrowed_bytes(v)
     }
 }
 

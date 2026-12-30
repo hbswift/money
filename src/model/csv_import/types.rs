@@ -8,6 +8,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use super::filename::hints_from_filename;
+use super::index::collapse_whitespace_cow;
 use super::layout::{BuiltinLayout, ColumnMapping, DetectedLayout, LayoutSignature, SourceKind};
 use super::parse::{ParsedRow, parse_mapped};
 use super::reader::CsvTable;
@@ -232,12 +233,12 @@ pub fn suggest_source_account_for_table(
                 .insert((h.date, h.amount, h.description.as_str()));
             extend_span(h.source_account, h.date);
         }
-        let mut draft_by_acct: HashMap<SourceAccountId, HashSet<(Date, Money, String)>> =
+        let mut draft_by_acct: HashMap<SourceAccountId, HashSet<(Date, Money, Cow<'_, str>)>> =
             HashMap::new();
         for f in draft_files {
             let entry = draft_by_acct.entry(f.source_account).or_default();
             for r in &f.rows {
-                entry.insert((r.date, r.amount, collapse_whitespace(&r.original_description)));
+                entry.insert((r.date, r.amount, collapse_whitespace_cow(&r.original_description)));
                 extend_span(f.source_account, r.date);
             }
         }
@@ -270,8 +271,8 @@ pub fn suggest_source_account_for_table(
                     if r.date >= min_date && r.date <= max_date {
                         in_span += 1;
                     }
-                    let desc = collapse_whitespace(&r.original_description);
-                    if h_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc.as_str())))
+                    let desc = collapse_whitespace_cow(&r.original_description);
+                    if h_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc.as_ref())))
                         || d_set.is_some_and(|s| s.contains(&(r.date, r.amount, desc)))
                     {
                         hits += 1;
@@ -381,7 +382,7 @@ impl RowIdentity {
 }
 
 pub fn collapse_whitespace(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+    collapse_whitespace_cow(s).into_owned()
 }
 
 /// What became of a previously handled CSV row.
@@ -430,32 +431,6 @@ impl HandledRow {
 
     pub(crate) fn identity_ref(&self) -> IdentityRef<'_> {
         (self.source_account, self.date, self.amount, self.description.as_str())
-    }
-}
-
-/// On-demand index over `&[HandledRow]` built once per recompute with zero string clones.
-pub(crate) struct HandledIndex<'a> {
-    by_slot: HashMap<(SourceAccountId, Date, Money), Vec<&'a HandledRow>>,
-}
-
-impl<'a> HandledIndex<'a> {
-    pub fn build(handled: &'a [HandledRow]) -> Self {
-        let mut by_slot: HashMap<(SourceAccountId, Date, Money), Vec<&'a HandledRow>> =
-            HashMap::with_capacity(handled.len());
-        for h in handled {
-            by_slot.entry((h.source_account, h.date, h.amount)).or_default().push(h);
-        }
-        for list in by_slot.values_mut() {
-            if list.len() > 1 {
-                list.sort_by_key(|h| h.handled_on);
-            }
-        }
-        HandledIndex { by_slot }
-    }
-
-    pub fn nth(&self, key: &RowIdentity, occurrence: usize) -> Option<&'a HandledRow> {
-        let list = self.by_slot.get(&(key.source_account, key.date, key.amount))?;
-        list.iter().copied().filter(|h| h.description == key.description).nth(occurrence)
     }
 }
 

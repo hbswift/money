@@ -49,12 +49,16 @@ enum DebtHistory {
     MixedOrNone,
 }
 
+struct PayeeEntry {
+    category: PayeeHistory,
+    debt: DebtHistory,
+}
+
 /// Pre-indexed past payee categories and debt links built once per recompute (`O(bills)`).
 pub(crate) struct CategoryIndex<'a> {
-    data: &'a Data,
+    active_categories: HashSet<CategoryId>,
     rules: HashMap<String, CategoryId>,
-    past: HashMap<String, PayeeHistory>,
-    past_debt: HashMap<String, DebtHistory>,
+    history: HashMap<String, PayeeEntry>,
     payable_debts: HashSet<AccountId>,
     active_by_key: HashMap<String, Vec<&'a ExpenseCategory>>,
 }
@@ -62,65 +66,60 @@ pub(crate) struct CategoryIndex<'a> {
 impl<'a> CategoryIndex<'a> {
     pub fn build(data: &'a Data, saved_rules: &[MerchantRule]) -> Self {
         let mut active_by_key: HashMap<String, Vec<&'a ExpenseCategory>> = HashMap::new();
+        let mut active_categories: HashSet<CategoryId> = HashSet::with_capacity(data.categories.len());
         for cat in data.active_categories() {
+            active_categories.insert(cat.id);
             active_by_key.entry(payees::key(&cat.name)).or_default().push(cat);
         }
         let payable_debts: HashSet<AccountId> =
             data.payable_debts().into_iter().map(|a| a.id).collect();
-        let is_active = |id: CategoryId| data.category(id).is_some_and(|c| !c.archived);
 
         let mut rules: HashMap<String, CategoryId> = HashMap::new();
         for r in saved_rules {
             let k = payees::key(&r.key);
-            if !k.is_empty() && is_active(r.category) {
+            if !k.is_empty() && active_categories.contains(&r.category) {
                 rules.insert(k, r.category);
             }
         }
 
-        let mut past: HashMap<String, PayeeHistory> = HashMap::new();
-        let mut past_debt: HashMap<String, DebtHistory> = HashMap::new();
+        let mut history: HashMap<String, PayeeEntry> = HashMap::new();
         for bill in &data.bills {
             let k = payees::key(&bill.payee);
             if k.is_empty() {
                 continue;
             }
-            match past.get_mut(&k) {
+            match history.get_mut(&k) {
                 None => {
-                    past.insert(k.clone(), PayeeHistory::Single(bill.category));
-                }
-                Some(PayeeHistory::Single(existing)) if *existing == bill.category => {}
-                Some(entry @ PayeeHistory::Single(_)) => {
-                    let prev = match *entry {
-                        PayeeHistory::Single(id) => id,
-                        PayeeHistory::Conflict(_) => unreachable!(),
+                    let debt = match bill.debt {
+                        Some(aid) => DebtHistory::Consistent(aid),
+                        None => DebtHistory::MixedOrNone,
                     };
-                    let mut cats = vec![prev, bill.category];
-                    cats.sort_unstable();
-                    *entry = PayeeHistory::Conflict(cats);
+                    history.insert(k, PayeeEntry { category: PayeeHistory::Single(bill.category), debt });
                 }
-                Some(PayeeHistory::Conflict(cats)) => {
-                    if !cats.contains(&bill.category) {
-                        cats.push(bill.category);
-                        cats.sort_unstable();
+                Some(entry) => {
+                    match &mut entry.category {
+                        PayeeHistory::Single(existing) if *existing == bill.category => {}
+                        PayeeHistory::Single(existing) => {
+                            let mut cats = vec![*existing, bill.category];
+                            cats.sort_unstable();
+                            entry.category = PayeeHistory::Conflict(cats);
+                        }
+                        PayeeHistory::Conflict(cats) => {
+                            if !cats.contains(&bill.category) {
+                                cats.push(bill.category);
+                                cats.sort_unstable();
+                            }
+                        }
                     }
-                }
-            }
-
-            match (past_debt.get_mut(&k), bill.debt) {
-                (None, Some(aid)) => {
-                    past_debt.insert(k, DebtHistory::Consistent(aid));
-                }
-                (None, None) => {
-                    past_debt.insert(k, DebtHistory::MixedOrNone);
-                }
-                (Some(DebtHistory::Consistent(existing)), Some(aid)) if *existing == aid => {}
-                (Some(entry), _) => {
-                    *entry = DebtHistory::MixedOrNone;
+                    match (&entry.debt, bill.debt) {
+                        (DebtHistory::Consistent(existing), Some(aid)) if *existing == aid => {}
+                        _ => entry.debt = DebtHistory::MixedOrNone,
+                    }
                 }
             }
         }
 
-        CategoryIndex { data, rules, past, past_debt, payable_debts, active_by_key }
+        CategoryIndex { active_categories, rules, history, payable_debts, active_by_key }
     }
 
     /// Suggests a payable debt if every past bill of `merchant_key` pays that same still-payable
@@ -138,7 +137,7 @@ impl<'a> CategoryIndex<'a> {
         {
             return None;
         }
-        match self.past_debt.get(merchant_key) {
+        match self.history.get(merchant_key).map(|e| &e.debt) {
             Some(DebtHistory::Consistent(aid)) if self.payable_debts.contains(aid) => Some(*aid),
             _ => None,
         }
@@ -164,11 +163,11 @@ impl<'a> CategoryIndex<'a> {
         }
 
         if !merchant_key.is_empty()
-            && let Some(history) = self.past.get(merchant_key)
+            && let Some(entry) = self.history.get(merchant_key)
         {
-            match history {
+            match &entry.category {
                 PayeeHistory::Single(cat_id) => {
-                    if self.data.category(*cat_id).is_some_and(|c| !c.archived) {
+                    if self.active_categories.contains(cat_id) {
                         return CategorySuggestion::Suggested {
                             category: *cat_id,
                             source: SuggestionSource::PastPayee,
@@ -184,6 +183,11 @@ impl<'a> CategoryIndex<'a> {
         let Some(raw) = bank_category else {
             return CategorySuggestion::None { hint: None };
         };
+        self.map_bank_category(raw)
+    }
+
+    /// Maps `raw` bank category to an active book category (exposed for per-recompute caching).
+    pub(crate) fn map_bank_category_cached(&self, raw: &str) -> CategorySuggestion {
         self.map_bank_category(raw)
     }
 

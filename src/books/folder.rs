@@ -122,6 +122,9 @@ impl ReadError {
 /// Parses a saved book, refusing one from a newer version (saving over it would drop what this
 /// version doesn't know) and JSON that isn't Money's.
 pub fn parse(bytes: &[u8]) -> Result<Data, ReadError> {
+    if let Some(data) = sniff::deserialize_current(bytes) {
+        return Ok(data);
+    }
     plain(bytes, top(bytes)?)
 }
 
@@ -206,6 +209,11 @@ fn open_envelope(bytes: &[u8], access: Access) -> Result<(Data, Lock), ReadError
 
 /// Parses a book file, plain or encrypted. The lock comes back for an encrypted one.
 pub fn parse_with(bytes: &[u8], access: Access) -> Result<(Data, Option<Lock>), ReadError> {
+    if !is_encrypted_bytes(bytes)
+        && let Some(data) = sniff::deserialize_current(bytes)
+    {
+        return Ok((data, None));
+    }
     let top = top(bytes)?;
     if top.as_ref().is_some_and(|t| t.envelope) {
         return open_envelope(bytes, access).map(|(d, l)| (d, Some(l)));
