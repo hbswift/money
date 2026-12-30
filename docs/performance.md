@@ -4,18 +4,22 @@ Timings come from `--profile perf` (release codegen, no incremental), as Rune's 
 `src/perf_tests.rs` builds ten years of a heavy user's data (20 accounts, 120 snapshots, 4,800
 bills) and times one headless frame after each common input. The command is in [build](build.md).
 
-The latest measurements, to compare a change with (30 December 2026, Rune `60692252b953`,
-averages of two runs on a quiet host):
+The latest measurements, to compare a change with (30 December 2026, averages of two runs of each
+side in turn on a quiet host). The old column is the same code on Rune `60692252b953`:
 
-| Input | Median | Worst |
-| --- | --- | --- |
-| Switching screens | 7.3 ms | 14.9 ms |
-| Switching Net worth's tabs | 3.5 ms | 7.2 ms |
-| A keystroke in Add bill (4,800 / 19,200 bills) | 3.0 / 3.2 ms | 3.9 ms |
-| Hovering Projections' 40-year chart | 5.4 ms | 6.6 ms |
-| A keystroke in a 40-year rate | 6.9 ms | 8.8 ms |
-| Export CSV toggle notes (4,800 / 19,200 bills) | 3.4 / 3.6 ms | 4.6 ms |
-| Cash flow's Income with 600 receipts | 11.3 ms | 12.5 ms |
+| Input | Rune `1e8b886a0770`: median | Worst | Old median |
+| --- | --- | --- | --- |
+| Switching screens | 5.0 ms | 12.3 ms | 7.3 ms |
+| Switching Net worth's tabs | 3.7 ms | 7.1 ms | 3.6 ms |
+| A keystroke in Add bill (4,800 / 19,200 bills) | 3.1 / 3.3 ms | 3.6 ms | 3.0 / 3.2 ms |
+| Hovering Projections' 40-year chart | 5.6 ms | 6.7 ms | 5.5 ms |
+| A keystroke in a 40-year rate | 6.9 ms | 7.9 ms | 6.8 ms |
+| Export CSV toggle notes (4,800 / 19,200 bills) | 4.9 / 5.1 ms | 6.9 ms | 3.3 / 3.5 ms |
+| Cash flow's Income with 600 receipts | 9.5 ms | 10.6 ms | 11.5 ms |
+
+Export CSV's toggle is the one that got slower. The extra 1.5 ms is all in the one frame that adds or
+takes away the preview's Note column; the press and the frames after it cost what they did. It is
+Rune's own work, whatever the number of bills, and is left alone.
 
 Compare on a quiet host, a few runs of each side in turn.
 
