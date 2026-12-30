@@ -47,9 +47,9 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key(format!("import/rules/saved-{}", r.key))
             .w_full()
             .min_h(50.0)
-            .gap(10.0)
+            .gap(8.0)
             .items_center()
-            .child(badges::bill(k, &cat, &r.payee).disc(28.0))
+            .child(badges::bill(k, &cat, &r.payee).disc(24.0))
             .child(
                 col()
                     .grow(1.0)
@@ -79,9 +79,9 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key(format!("import/rules/pending-{}", r.key))
             .w_full()
             .min_h(50.0)
-            .gap(10.0)
+            .gap(8.0)
             .items_center()
-            .child(badges::bill(k, &cat, &r.payee).disc(28.0))
+            .child(badges::bill(k, &cat, &r.payee).disc(24.0))
             .child(
                 col()
                     .grow(1.0)
@@ -196,7 +196,7 @@ fn pair_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .min_h(52.0)
             .gap(12.0)
             .items_center()
-            .child(icon(glyph, 20.0).color(k.c.icon_muted).a11y_hidden())
+            .child(icon(glyph, 16.0).color(k.c.icon_muted).a11y_hidden())
             .child(
                 col()
                     .grow(1.0)
@@ -257,7 +257,7 @@ fn errors_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .key(format!("import/errors/row-{i}"))
             .w_full()
             .py(8.0)
-            .gap(10.0)
+            .gap(8.0)
             .items_start()
             .child(
                 col()
@@ -271,7 +271,7 @@ fn errors_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     let body = col()
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .child(
             text("These rows couldn\u{2019}t be read and were left out of the import. Fix them in the CSV file if you want to import them.")
                 .font(k.ty.ui)
@@ -314,19 +314,19 @@ fn draft_saved_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let book = s.book_name();
     let body = col()
         .w_full()
-        .py(18.0)
+        .py(16.0)
         .gap(12.0)
         .items_center()
         .child(
             row()
-                .size(56.0, 56.0)
+                .size(48.0, 48.0)
                 .center()
-                .radius(28.0)
-                .fill(k.c.text_accent.alpha(0.115))
+                .radius(24.0)
+                .fill(k.c.info.bg)
                 .a11y_hidden()
-                .child(icon(&icons::FOLDER, 28.0).color(k.c.text_accent)),
+                .child(icon(&icons::FOLDER, 24.0).color(k.c.text_accent)),
         )
-        .child(text(format!("Draft saved in {book}")).font(theme::PAGE_TITLE).color(k.c.text_base).role("heading"))
+        .child(text(format!("Draft saved in {book}")).font(theme::DIALOG_TITLE).color(k.c.text_base).role("heading"))
         .child(
             text(format!(
                 "{} \u{b7} {} to review\nDrafts stay out of your totals.",
@@ -340,8 +340,8 @@ fn draft_saved_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         )
         .child(
             row()
-                .pt(6.0)
-                .gap(10.0)
+                .pt(4.0)
+                .gap(8.0)
                 .items_center()
                 .flex_wrap()
                 .child(

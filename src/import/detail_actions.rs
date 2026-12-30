@@ -26,9 +26,9 @@ pub fn bill_candidates_list(
         row()
             .key(format!("import/detail/bill-cand-{}", bid.0))
             .w_full()
-            .gap(10.0)
-            .py(6.0)
-            .px(10.0)
+            .gap(8.0)
+            .py(4.0)
+            .px(8.0)
             .items_center()
             .radius(8.0)
             .fill(theme::card_fill(k))
@@ -52,7 +52,7 @@ pub fn bill_candidates_list(
                     .key(format!("import/detail/use-bill-{}", bid.0)),
             )
     });
-    col().w_full().gap(6.0).children(rows)
+    col().w_full().gap(4.0).children(rows)
 }
 
 pub fn income_candidates_list(
@@ -87,9 +87,9 @@ pub fn income_candidates_list(
         row()
             .key(format!("import/detail/inc-cand-{idx}"))
             .w_full()
-            .gap(10.0)
-            .py(6.0)
-            .px(10.0)
+            .gap(8.0)
+            .py(4.0)
+            .px(8.0)
             .items_center()
             .radius(8.0)
             .fill(theme::card_fill(k))
@@ -102,7 +102,7 @@ pub fn income_candidates_list(
                     .key(format!("import/detail/use-inc-{idx}")),
             )
     });
-    col().w_full().gap(6.0).children(rows)
+    col().w_full().gap(4.0).children(rows)
 }
 
 pub fn debt_row(s: &App, k: &Kit, layer: &mut Vec<El>, r: &ReviewRow) -> El {
@@ -144,7 +144,7 @@ pub fn debt_row(s: &App, k: &Kit, layer: &mut Vec<El>, r: &ReviewRow) -> El {
     }
     row()
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .child(text("Pays debt").font(k.ty.small).color(k.c.text_muted).w(super::detail::DETAIL_LABEL_W))
         .child(val)

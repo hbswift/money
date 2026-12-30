@@ -194,6 +194,9 @@ fn typed_tag_commits_on_filter_show_all_escape_and_menu_leave() {
     frames(&mut rt, 2);
     rt.click("import/stat/ready");
     frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(a11y_checked(&tree, "import/stat/ready"));
+    assert!(!a11y_checked(&tree, "import/stat/all"));
     assert_ne!(rt.state.import.selected, Some(id));
     assert_eq!(rt.state.import_draft().unwrap().row(id).unwrap().decision.tags, vec!["reimburse"]);
 

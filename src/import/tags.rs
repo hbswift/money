@@ -11,7 +11,7 @@ use crate::model::book::plural;
 use crate::model::csv_import::{ImportRowId, ReviewAction};
 use crate::model::tags::{TagSearch, cap_tag_parts, tag_key};
 use crate::ui::chip::{Chip, chip};
-use crate::ui::{icons, theme};
+use crate::ui::icons;
 
 const ROW_INPUT: &str = "import/detail/tags";
 const ROW_BOX: &str = "import/detail/tags-box";
@@ -174,7 +174,7 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
             }
         });
     if !editing {
-        input = input.leading(icon(&icons::PLUS, 14.0).color(theme::blue(k)));
+        input = input.leading(icon(&icons::PLUS, 16.0).color(k.c.text_accent));
     }
     let input = input.build(k).key(ROW_INPUT);
     let input = if t.chips.is_empty() { input.ml(-8.0) } else { input };
@@ -200,7 +200,7 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
         .grow(1.0)
         .min_w(0.0)
         .min_h(28.0)
-        .gap(6.0)
+        .gap(4.0)
         .items_center()
         .flex_wrap()
         .children(chips)
@@ -212,12 +212,12 @@ pub fn row_field(s: &App, k: &Kit, layer: &mut Vec<El>, row_id: ImportRowId) -> 
 
     col()
         .w_full()
-        .gap(2.0)
+        .gap(4.0)
         .on_key_preview(move |s: &mut App, ev: &KeyEvent, _: &mut Tx| on_row_key(s, ev, row_id))
         .child(
             row()
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .items_center()
                 .child(text("Tags").font(k.ty.small).color(k.c.text_muted).w(super::detail::DETAIL_LABEL_W))
                 .child(boxed),
@@ -283,7 +283,7 @@ pub fn bulk_field(s: &App, k: &Kit, layer: &mut Vec<El>, common_tags: &[String])
             row()
                 .key(BULK_BOX)
                 .w_full()
-                .gap(6.0)
+                .gap(4.0)
                 .items_center()
                 .flex_wrap()
                 .child(text("Tags").font(k.ty.small_medium).color(k.c.text_muted))
@@ -394,11 +394,11 @@ fn suggestions_list(
         let mut r = row()
             .key(key)
             .w_full()
-            .h(30.0)
+            .h(32.0)
             .px(8.0)
             .gap(8.0)
             .items_center()
-            .radius(6.0)
+            .radius(8.0)
             .role("option")
             .label(label)
             .a11y_selected(i == chosen)
@@ -424,13 +424,13 @@ fn suggestions_list(
         line(i, format!("{prefix}/tag-opt-{}", tag_key(&t.name)), format!("{}, {used}", t.name), chip(k, &t.name), Some(used))
     }).collect();
     if let Some(new) = &search.create {
-        let lead = row().gap(6.0).items_center().shrink().min_w(0.0)
+        let lead = row().gap(4.0).items_center().shrink().min_w(0.0)
             .child(icon(&icons::PLUS, 12.0).color(k.c.text_muted))
             .child(text("Create").font(k.ty.ui).color(k.c.text_base))
             .child(chip(k, new));
         rows.push(line(search.matches.len(), format!("{prefix}/tag-create"), format!("Create \u{201c}{new}\u{201d}"), lead, None));
     }
-    let list = col().key(format!("{prefix}/tag-list")).w(280.0).padding(4.0).gap(1.0)
+    let list = col().key(format!("{prefix}/tag-list")).w(280.0).padding(4.0)
         .role("listbox").label("Tags").preserve_focus_on_press(true).children(rows);
     let surface = popover::raised(k, list, k.radius.md);
     popover::anchored(k, surface, anchor, Placement::BottomStart, 4.0)

@@ -98,19 +98,19 @@ pub fn row_badge(s: &App, k: &Kit, draft: &ImportReview, r: &ReviewRow) -> badge
 pub fn status_pill(k: &Kit, state: &RowState) -> El {
     let (glyph, color) = match state {
         RowState::Ready(_) => (&icons::OK_CIRCLE, theme::gain(k)),
-        RowState::ToReview { .. } => (&icons::ALERT_CIRCLE, theme::amber(k)),
+        RowState::ToReview { .. } => (&icons::ALERT_CIRCLE, k.c.warning.fg),
         RowState::Skipped(SkipReason::Transfer { .. }) => (&icons::EXCHANGE, k.c.text_muted),
         RowState::Skipped(_) => (&icons::COPY, k.c.text_muted),
     };
     let text_color = if state.bucket() == RowBucket::ToReview {
-        theme::amber(k)
+        k.c.warning.fg
     } else {
         k.c.text_muted
     };
     row()
-        .gap(5.0)
+        .gap(4.0)
         .items_center()
-        .child(icon(glyph, 14.5).color(color).a11y_hidden())
+        .child(icon(glyph, 16.0).color(color).a11y_hidden())
         .child(text(state.label()).font(k.ty.small_medium).color(text_color).single_line())
 }
 
@@ -289,7 +289,7 @@ pub fn notices(s: &App, k: &Kit, draft: &ImportReview, compact: bool, all_alread
         let mut bar = (if warn { Banner::Warning } else { Banner::Info })
             .row(k, true)
             .key("import/compact-notices")
-            .child(icon(if warn { &icons::WARNING } else { &icons::INFO }, 15.0).color(if warn { k.c.warning.fg } else { k.c.icon_muted }).a11y_hidden())
+            .child(icon(if warn { &icons::WARNING } else { &icons::INFO }, 16.0).color(if warn { k.c.warning.fg } else { k.c.icon_muted }).a11y_hidden())
             .child(text(parts.join(" \u{b7} ")).font(k.ty.small).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0));
         if err_count > 0 {
             bar = bar.child(
@@ -335,7 +335,7 @@ pub fn notices(s: &App, k: &Kit, draft: &ImportReview, compact: bool, all_alread
             Banner::Info
                 .row(k, true)
                 .key("import/overlap-note")
-                .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
+                .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(overlap_msg).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
         );
     }

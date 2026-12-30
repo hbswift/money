@@ -53,7 +53,7 @@ pub fn view(
 
     if layout.wide() && let Some(r) = selected_row {
         let side_w = 460.0;
-        let table_w = (layout.width - side_w - 20.0).max(600.0);
+        let table_w = (layout.width - side_w - layout.gap()).max(600.0);
         let table_slot = col()
             .w(0.0)
             .grow(1.0)
@@ -69,7 +69,7 @@ pub fn view(
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .gap(20.0)
+            .gap(layout.gap())
             .items_start()
             .child(table_slot)
             .child(detail_el);
@@ -89,7 +89,7 @@ pub fn view(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .gap(if compact { 8.0 } else { 10.0 })
+        .gap(if compact { 8.0 } else { 12.0 })
         .child(table_slot)
         .children(detail_el)
 }
@@ -98,7 +98,7 @@ pub fn empty_filtered(k: &Kit) -> El {
     row()
         .key("import/empty-filter")
         .w_full()
-        .py(36.0)
+        .py(32.0)
         .gap(8.0)
         .center()
         .child(text("No transactions in this view.").font(k.ty.ui).color(k.c.text_muted))
@@ -118,11 +118,11 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     let count = rows.len();
 
     let style = TableStyle {
-        row_height: 43.0,
-        header_height: 33.0,
-        cell_pad: 2.0,
+        row_height: 44.0,
+        header_height: 32.0,
+        cell_pad: 4.0,
         font: k.ty.ui,
-        header_font: theme::body(12.5, 475.0, 18.0),
+        header_font: k.ty.small_medium,
         text: k.c.text_base,
         selected: theme::selected(k),
         rule: k.c.border_weak,
@@ -132,8 +132,8 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
     let show_account = width >= 760.0;
     let show_category = width >= 580.0;
     let date_w = if width >= 760.0 { 110.0 } else { 98.0 };
-    // 10pt trailing pad on Amount + 2pt + 2pt cell_pad + 10pt leading pad on Status = 24pt gutter.
-    const GUTTER_HALF: f32 = 10.0;
+    // With cell padding, leave 24 points between the amount and its status.
+    const GUTTER_HALF: f32 = 8.0;
     let amount_w = if width >= 760.0 { 126.0 } else { 108.0 };
     let status_w = if width >= 760.0 { 124.0 } else { 112.0 };
     let cell_w = s
@@ -217,7 +217,7 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
             ),
             "payee" => {
                 let name = draft.display_payee(r);
-                let badge = row_badge(s, k, draft, r).disc(28.0);
+                let badge = row_badge(s, k, draft, r).disc(24.0);
                 let mut lead = col()
                     .w(0.0)
                     .min_w(0.0)
@@ -232,7 +232,7 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                             .truncate(),
                     );
                 }
-                Cell::el(row().w_full().gap(9.0).items_center().child(badge).child(lead))
+                Cell::el(row().w_full().gap(8.0).items_center().child(badge).child(lead))
             }
             "account" => Cell::el(
                 text(account_label(s, r.source_account))
@@ -241,22 +241,13 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                     .single_line()
                     .truncate(),
             ),
-            "category" => {
-                let color = if r.state.bucket() == RowBucket::ToReview {
-                    theme::amber(k)
-                } else if skipped {
-                    k.c.text_muted
-                } else {
-                    k.c.text_base
-                };
-                Cell::el(
-                    text(row_category_text(s, r))
-                        .font(k.ty.ui)
-                        .color(color)
-                        .single_line()
-                        .truncate(),
-                )
-            }
+            "category" => Cell::el(
+                text(row_category_text(s, r))
+                    .font(k.ty.ui)
+                    .color(ink)
+                    .single_line()
+                    .truncate(),
+            ),
             "amount" => {
                 let el = if r.is_income_row() {
                     let pos = -parsed.amount;
@@ -288,7 +279,7 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                 row()
                     .w_full()
                     .center()
-                    .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted).a11y_hidden()),
+                    .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden()),
             ),
         }
     })

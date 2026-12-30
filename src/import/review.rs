@@ -90,9 +90,9 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .grow(1.0)
         .min_h(0.0)
         .max_w(layout.content_max())
-        .gap(if compact { 6.0 } else { 10.0 })
+        .gap(if compact { 4.0 } else { 12.0 })
         .pt(if compact { 8.0 } else { crate::ui::PAGE_TOP })
-        .child(stat_bar(s, k, counts, compact));
+        .child(stat_bar(s, k, counts));
 
     for notice in notices(s, k, draft, compact, all_already_imported) {
         center = center.child(notice);
@@ -131,7 +131,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                 .min_h(0.0)
                 .items_center()
                 .px(theme::PAGE_PAD)
-                .pb(if compact { 6.0 } else { 10.0 })
+                .pb(if compact { 4.0 } else { 8.0 })
                 .child(center),
         )
         .child(footer(s, k, &preview, layout));
@@ -161,67 +161,49 @@ fn account_filter(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview) -
         })
         .build(&look, layer)
         .max_w(200.0);
-    row().h(30.0).items_center().mr(-4.0).child(sel)
+    row().h(32.0).items_center().mr(-4.0).child(sel)
 }
 
-fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts, compact: bool) -> El {
-    let items: [(Option<RowBucket>, &str, usize, rune::Color); 4] = [
-        (None, "All transactions", counts.all, k.c.text_base),
-        (Some(RowBucket::Ready), "Ready", counts.ready, theme::gain(k)),
-        (Some(RowBucket::ToReview), "To review", counts.to_review, theme::amber(k)),
-        (Some(RowBucket::Skipped), "Skipped", counts.skipped, k.c.text_muted),
+fn stat_bar(s: &App, k: &Kit, counts: crate::model::csv_import::StatusCounts) -> El {
+    let items = [
+        (None, "All transactions", counts.all, "import/stat/all"),
+        (Some(RowBucket::Ready), "Ready", counts.ready, "import/stat/ready"),
+        (Some(RowBucket::ToReview), "To review", counts.to_review, "import/stat/review"),
+        (Some(RowBucket::Skipped), "Skipped", counts.skipped, "import/stat/skipped"),
     ];
-    let tabs = items.into_iter().enumerate().map(|(i, (bucket, title, n, num_color))| {
+    let tabs = items.into_iter().map(|(bucket, title, n, key)| {
         let active = s.import.filter.bucket == bucket;
-        let key = match bucket {
-            None => "import/stat/all",
-            Some(RowBucket::Ready) => "import/stat/ready",
-            Some(RowBucket::ToReview) => "import/stat/review",
-            Some(RowBucket::Skipped) => "import/stat/skipped",
-        };
-        let btn = col()
+        let ink = if active { k.c.text_accent } else { k.c.text_base };
+        let btn = row()
             .key(key)
-            .w_full()
-            .pl(if i == 0 { 0.0 } else { 16.0 })
-            .pb(if compact { 6.0 } else { 10.0 })
-            .gap(2.0)
+            .grow(1.0)
+            .w(0.0)
+            .min_w(0.0)
+            .min_h(32.0)
+            .py(8.0)
+            .gap(8.0)
+            .center()
+            .flex_wrap()
+            .hover_fill(k.c.hover)
+            .press_fill(k.c.pressed)
             .cursor(Cursor::Pointer)
             .focusable(true)
             .press_on_return()
             .role("button")
+            .checked(active)
             .label(format!("{title}, {n}"))
-            .border_sides(
-                [0.0, 0.0, if active { 2.0 } else { 0.0 }, 0.0],
-                k.c.text_accent,
-            )
+            .border_sides([0.0, 0.0, if active { 2.0 } else { 0.0 }, 0.0], k.c.text_accent)
             .on_press(move |s: &mut App, _: &mut Tx| {
                 s.flush_typed_import_tags();
                 s.import.filter.bucket = bucket;
                 s.sync_import_selection();
             })
-            .child(
-                text(title)
-                    .font(k.ty.small_medium)
-                    .color(if active { k.c.text_accent } else { k.c.text_muted })
-                    .single_line()
-                    .truncate(),
-            )
-            .child(
-                text(crate::model::group_thousands(n as u64))
-                    .font(theme::tabular(theme::TILE_FIGURE))
-                    .color(num_color)
-                    .single_line(),
-            );
-        let slot = col()
-            .grow(1.0)
-            .w(0.0)
-            .min_w(0.0)
-            .child(k.focus_ring(btn, 2.0, 1.0));
-        if i == 0 {
-            slot
-        } else {
-            slot.border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_weak)
-        }
+            .child(text(title).font(k.ty.ui_medium).color(ink).single_line())
+            .child(text(crate::model::group_thousands(n as u64))
+                .font(theme::tabular(k.ty.ui_medium))
+                .color(if active { ink } else { k.c.text_muted })
+                .single_line());
+        k.focus_ring(btn, 2.0, 2.0)
     });
     row()
         .key("import/stats")
@@ -284,7 +266,7 @@ fn bulk_bar(s: &App, k: &Kit, layer: &mut Vec<El>, selected: &[ImportRowId]) -> 
 
     let top = row()
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .flex_wrap()
         .child(text(format!("{count} selected")).font(k.ty.ui_medium).color(k.c.text_base))
@@ -297,10 +279,10 @@ fn bulk_bar(s: &App, k: &Kit, layer: &mut Vec<El>, selected: &[ImportRowId]) -> 
     let mut bar = col()
         .key("import/bulk-bar")
         .w_full()
-        .px(14.0)
+        .px(12.0)
         .py(8.0)
         .gap(8.0)
-        .radius(10.0)
+        .radius(8.0)
         .fill(theme::selected(k))
         .border(1.0, k.c.border_weak)
         .child(top);
@@ -334,19 +316,17 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
     };
 
     let narrow = layout.width < 680.0;
-    let fig_style = if narrow { theme::body(15.0, 620.0, 19.0) } else { theme::body(16.5, 620.0, 21.0) };
+    let fig_style = if narrow { theme::CARD_LABEL } else { theme::SECTION_TITLE };
     let totals = row()
-        .gap(if narrow { 14.0 } else { 24.0 })
+        .gap(if narrow { 16.0 } else { 24.0 })
         .items_center()
         .child(
             col()
-                .gap(1.0)
                 .child(text("Spending to add").font(k.ty.small).color(k.c.text_muted).single_line())
                 .child(MoneyText::new(preview.spending_added, sym).style(fig_style).align_start().build(k)),
         )
         .child(
             col()
-                .gap(1.0)
                 .child(text("Income to add").font(k.ty.small).color(k.c.text_muted).single_line())
                 .child(
                     text(preview.income_added.format(sym))
@@ -361,11 +341,11 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
         .on_press(|s: &mut App, _: &mut Tx| { s.flush_typed_import_tags(); s.import.draft_saved = true; });
     if narrow { save_draft = save_draft.control_size(rune_kit::ControlSize::Small); }
 
-    let mut actions = row().gap(if narrow { 6.0 } else { 8.0 }).items_center().flex_wrap()
+    let mut actions = row().gap(8.0).items_center().flex_wrap()
         .child(save_draft.build(k).key("import/footer/save-draft"));
     if preview.to_review > 0 {
         let mut next_btn = buttons::secondary("Next to review")
-            .trailing_with(|color| icon(&icons::ARROW_RIGHT, 14.0).color(color))
+            .trailing_with(|color| icon(&icons::ARROW_RIGHT, 16.0).color(color))
             .on_press(|s: &mut App, tx: &mut Tx| s.jump_next_to_review(tx));
         if narrow { next_btn = next_btn.control_size(rune_kit::ControlSize::Small); }
         actions = actions.child(next_btn.build(k).key("import/footer/next-review"));
@@ -381,7 +361,7 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
         .w_full()
         .max_w(layout.content_max())
         .min_h(if narrow { 54.0 } else { 68.0 })
-        .py(if narrow { 8.0 } else { 10.0 })
+        .py(if narrow { 8.0 } else { 12.0 })
         .gap(if narrow { 8.0 } else { 12.0 })
         .items_center()
         .flex_wrap()

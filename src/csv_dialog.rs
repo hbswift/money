@@ -110,17 +110,17 @@ fn cell(w: String, grow: f32, min: f32, end: bool, font: TextStyle, ink: Color) 
 fn preview_table(k: &Kit, label: String, cols: &[(String, f32, bool)], rows: Vec<Vec<String>>) -> El {
     // Keep the ISO dates and the currency in the heading legible even with both
     // optional columns. Long payees, categories and notes still have expansion help.
-    let body = theme::tabular(theme::body(12.8, 450.0, 18.0));
+    let body = theme::tabular(k.ty.small);
     let widths: Vec<_> = cols.iter().enumerate().map(|(i, (heading, _, _))| {
         let header = rune::text::measure(heading, &[], k.ty.small_medium, None).0;
         let date = if i == 0 { rune::text::measure("2000-01-01", &[], body, None).0 } else { 0.0 };
-        header.max(date).ceil() + 3.0
+        header.max(date).ceil() + 4.0
     }).collect();
-    let mut table = col().key("csv/preview").w_full().radius(11.0).border(1.0, k.c.border_weak).clip_rounded(11.0).label(label)
-        .child(row().w_full().h(29.0).gap(9.0).px(12.0).items_center().fill(theme::tint(k))
+    let mut table = col().key("csv/preview").w_full().radius(12.0).border(1.0, k.c.border_weak).clip_rounded(12.0).label(label)
+        .child(row().w_full().h(24.0).gap(8.0).px(12.0).items_center().fill(theme::tint(k))
             .children(cols.iter().zip(&widths).map(|((h, g, e), min)| cell(h.clone(), *g, *min, *e, k.ty.small_medium, k.c.text_muted))));
     for vals in rows {
-        table = table.child(row().w_full().h(34.0).gap(9.0).px(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+        table = table.child(row().w_full().h(28.0).gap(8.0).px(12.0).items_center().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .children(vals.into_iter().zip(cols).zip(&widths).map(|((v, (_, g, e)), min)| cell(v, *g, *min, *e, body, k.c.text_base))));
     }
     table
@@ -176,7 +176,7 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
     }
     let sym = s.symbol();
     let total: Money = bills.iter().map(|b| b.amount).sum();
-    form = form.field(row().w_full().gap(21.0)
+    form = form.field(row().w_full().gap(24.0)
         .child(Checkbox::new(d.tags).label("Include tags").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.tags = !d.tags; }).build(k).key("csv/tags"))
         .child(Checkbox::new(d.notes).label("Include notes").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.notes = !d.notes; }).build(k).key("csv/notes")));
     // Whether any cell is guarded, without building the whole file every frame.
@@ -246,7 +246,7 @@ fn dates_of(s: &mut App) -> &mut crate::expenses::period::DatesForm {
 /// back to the same draft, Cancel keeps the old period.
 fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog, form: &crate::expenses::period::DatesForm) {
     let (from, to) = (form.from.date(), form.to.date());
-    let fields = row().w_full().gap(17.0).items_start()
+    let fields = row().w_full().gap(16.0).items_start()
         .child(col().grow(1.0).w(0.0).child(crate::ui::DateInput::new(&form.from).label("From").inline(true).key("csv/dates/from")
             .build(k, layer, |s: &mut App| &mut dates_of(s).from)))
         .child(col().grow(1.0).w(0.0).child(crate::ui::DateInput::new(&form.to).label("Through").inline(true).key("csv/dates/to")
@@ -298,9 +298,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(&theme::segments(k)).key("csv/dataset");
     let mut form = FormDialog::new("csv", "Export CSV").in_book(s, k).width(600.0).open(true)
         .field(row().w_full().child(dataset))
-        .field(col().w_full().gap(6.0).child(text("Period").font(k.ty.ui_medium).color(k.c.text_base)).child(period_select(s, k, layer, d)));
+        .field(col().w_full().gap(4.0).child(text("Period").font(k.ty.ui_medium).color(k.c.text_base)).child(period_select(s, k, layer, d)));
     if !d.snapshots && !d.filters.is_empty() {
-        form = form.field(row().w_full().gap(10.0).items_center()
+        form = form.field(row().w_full().gap(8.0).items_center()
             .child(text(format!("Filtered to {}", filter_words(s, &d.filters))).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
             .child(crate::ui::buttons::section_action("Clear filters").on_press(|s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.filters = Filters::default(); }).build(k).key("csv/clear-filters")));
     }
