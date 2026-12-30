@@ -26,7 +26,9 @@ mod phases;
 use phases::Phases;
 
 pub use history::{Range, dates, period};
-pub use labels::every_nth;
+pub use labels::{clear_cache, every_nth};
+#[cfg(test)]
+pub use labels::caches_populated;
 use labels::{CachedBands, CachedPlanes, cached_bands, cached_planes, history_range, rounded, tick_step};
 use std::rc::Rc;
 
@@ -357,6 +359,7 @@ impl Plot {
                     }
                 }
             }
+            let mut crossing = None;
             if let Some(f) = &self.forecast
                 && let Some(line) = self.lines.get(f.series)
                 && let Some(i) = f.crossing
@@ -366,11 +369,13 @@ impl Plot {
                 let ink = line.color;
                 under = under.stroke_styled(vec![point, [point[0], VIEW]], false, 1.0,
                     StrokeStyle::new().with_dash_array([3.0, 3.0]), ink.alpha(0.48));
-                lines = dot(lines, point, 20.0, ink.alpha(0.15));
-                lines = dot(lines, point, 12.0, c.bg_base);
-                lines = dot(lines, point, 8.0, ink);
+                let mut marker = Shape::new();
+                marker = dot(marker, point, 20.0, ink.alpha(0.15));
+                marker = dot(marker, point, 12.0, c.bg_base);
+                marker = dot(marker, point, 8.0, ink);
+                crossing = Some(marker);
             }
-            CachedPlanes { ticks, axis_w, grid, under, lines }
+            CachedPlanes { ticks, axis_w, grid, under, lines, crossing }
         });
 
         let mut axis = el().key("y-axis").w(cached.axis_w).h(h).a11y_hidden();
@@ -401,6 +406,9 @@ impl Plot {
                 }
             }
             plot = plot.child(plane("marks", marks));
+        }
+        if let Some(marker) = &cached.crossing {
+            plot = plot.child(plane("crossing", marker.clone()));
         }
         if let Some(split) = &self.phases {
             plot = plot.child(split.label(k, x(split.index) / VIEW));
