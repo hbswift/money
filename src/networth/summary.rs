@@ -29,14 +29,16 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     let d = &s.data;
     let sym = s.symbol();
     let Some((from, to)) = picked(s) else { return col() };
-    let (Some(to_snap), from_snap) = (d.snapshot(to), from.and_then(|f| d.snapshot(f))) else { return col() };
-    let now = to_snap.totals(&d.accounts);
+    let history = s.networth.history_cache.get_or_compute(super::data_stamp(s), || d.history());
+    let Some(to_entry) = history.iter().find(|h| h.id == to) else { return col() };
+    let from_entry = from.and_then(|f| history.iter().find(|h| h.id == f));
+    let now = to_entry.totals;
     let mut change = row().w_full().gap(8.0).items_center().flex_wrap().min_h(20.0);
-    if let Some(first) = from_snap {
-        let old = first.totals(&d.accounts).net_worth;
+    if let Some(first) = from_entry {
+        let old = first.totals.net_worth;
         change = change
             .child(ChangeText::new(now.net_worth - old, old.change_ratio(now.net_worth), sym).build(k))
-            .child(text(format!("since {}", brief(first.date, to_snap.date))).font(k.ty.ui).color(k.c.text_muted).single_line());
+            .child(text(format!("since {}", brief(first.date, to_entry.date))).font(k.ty.ui).color(k.c.text_muted).single_line());
     } else {
         change = change.child(text("First snapshot").font(k.ty.ui).color(k.c.text_muted));
     }
@@ -56,13 +58,13 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
             .child(text(title.to_owned()).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted))
             .child(amount.column(k, column).help(full))
     };
-    let is_latest = d.latest_snapshot().is_some_and(|last| last.id == to_snap.id);
+    let is_latest = d.latest_snapshot().is_some_and(|last| last.id == to_entry.id);
     let latest_overview = overview_rep.filter(|r| s.networth.tab == super::Tab::Overview && is_latest && r.recorded_count > 0);
     let total_button = latest_overview.is_some();
     let heading_text = if total_button {
-        format!("Total net worth on {}", to_snap.date.short())
+        format!("Total net worth on {}", to_entry.date.short())
     } else {
-        format!("Net worth on {}", to_snap.date.short())
+        format!("Net worth on {}", to_entry.date.short())
     };
     let heading_row = row().gap(4.0).items_center()
         .child(text(heading_text).font(theme::CARD_LABEL).color(k.c.text_muted))
@@ -76,7 +78,7 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
         let membership = rep.tier_membership_summary(Tier::Total);
         let desc = format!(
             "Total net worth on {}: {}. All assets less all debts. {membership} {debt_line}",
-            to_snap.date.short(),
+            to_entry.date.short(),
             now.net_worth.format(sym),
         );
         k.focus_ring(
@@ -119,7 +121,7 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
         text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted).wrap()
     } else {
         col().min_w(0.0).gap(4.0).children((d.snapshots.len() > 1).then(|| chart_head(s, k, narrow)))
-            .child(chart(s, k, from, to, narrow, height))
+            .child(chart(s, k, &history, from, to, narrow, height))
     };
     let block = if layout.wide() && d.snapshots.len() == 1 {
         // No empty plot on the right. Keep the explanation with the balance.
@@ -158,8 +160,7 @@ fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
     head.child(toggle)
 }
 
-fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::model::SnapshotId, narrow: bool, height: f32) -> El {
-    let history = s.data.history();
+fn chart(s: &App, k: &Kit, history: &[crate::model::accounts::HistoryEntry], from: Option<crate::model::SnapshotId>, to: crate::model::SnapshotId, narrow: bool, height: f32) -> El {
     if history.len() < 2 {
         return col()
             .w_full()
@@ -168,11 +169,12 @@ fn chart(s: &App, k: &Kit, from: Option<crate::model::SnapshotId>, to: crate::mo
             .child(text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted));
     }
     let dates: Vec<Date> = history.iter().map(|h| h.date).collect();
+    let labels = s.networth.chart_labels_cache.get_or_compute(super::data_stamp(s), || dates.iter().map(|d| d.short()).collect());
     let at = |id| history.iter().position(|h| h.id == id);
     let marks: Vec<usize> = [from.and_then(at), at(to)].into_iter().flatten().collect();
     let mut p = Plot::new("networth/chart", s.symbol())
         .label("Net worth over time")
-        .labels(dates.iter().map(|d| d.short()))
+        .shared_labels(labels)
         .line("Net worth", history.iter().map(|h| h.totals.net_worth).collect(), book_ink(k, s.book_color()));
     if s.networth.breakdown {
         // Separate both balances from the net-worth line in every book colour.

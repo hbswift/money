@@ -2,8 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use std::fmt;
-
+pub use super::projection_rates::{MAX_RATE_BP, RateError, format_rate, format_rate_percent, parse_rate};
 use super::{Account, AccountCategory, AccountId, Data, Money, ScenarioId, Totals};
 
 /// One account's assumptions in a scenario.
@@ -115,87 +114,6 @@ impl Scenario {
     pub fn is_custom(&self, account: AccountId) -> bool {
         self.assumptions.iter().any(|a| a.account == account)
     }
-}
-
-// ---- Rates as people type them ----
-
-/// The largest rate either way, in basis points: ±50% a year. Anything beyond is a typo.
-pub const MAX_RATE_BP: i32 = 5_000;
-
-/// Why a typed rate was refused. `Display` is the inline message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RateError {
-    Empty,
-    Invalid,
-    TooManyDecimals,
-    OutOfRange,
-}
-
-impl fmt::Display for RateError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            RateError::Empty => "Enter a rate, like 6.5.",
-            RateError::Invalid => "Enter a number, like 6.5 or −12.",
-            RateError::TooManyDecimals => "Use at most two decimal places.",
-            RateError::OutOfRange => "Enter a rate between −50% and 50%.",
-        })
-    }
-}
-
-/// Parses a yearly percent as typed (`6.5`, `6.5%`, `-12`, `−1.25`, `+3`) into basis points.
-pub fn parse_rate(input: &str) -> Result<i32, RateError> {
-    let mut s = input.trim();
-    if s.is_empty() {
-        return Err(RateError::Empty);
-    }
-    s = s.strip_suffix('%').map_or(s, str::trim_end);
-    let mut negative = false;
-    if let Some(r) = s.strip_prefix(['-', super::MINUS]) {
-        negative = true;
-        s = r.trim_start();
-    } else if let Some(r) = s.strip_prefix('+') {
-        s = r.trim_start();
-    }
-    let (whole, frac) = s.split_once('.').unwrap_or((s, ""));
-    let digits = |p: &str| p.chars().all(|c| c.is_ascii_digit());
-    if (whole.is_empty() && frac.is_empty()) || !digits(whole) || !digits(frac) {
-        return Err(RateError::Invalid);
-    }
-    if frac.len() > 2 {
-        return Err(RateError::TooManyDecimals);
-    }
-    if whole.len() > 4 {
-        return Err(RateError::OutOfRange);
-    }
-    let whole: i32 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| RateError::Invalid)? };
-    let frac: i32 = match frac.len() {
-        0 => 0,
-        1 => frac.parse::<i32>().map_err(|_| RateError::Invalid)? * 10,
-        _ => frac.parse().map_err(|_| RateError::Invalid)?,
-    };
-    let bp = whole * 100 + frac;
-    if bp > MAX_RATE_BP {
-        return Err(RateError::OutOfRange);
-    }
-    Ok(if negative { -bp } else { bp })
-}
-
-/// A rate for an input field: `6.5`, `-12`, `0`, `6.25` (no `%`, ASCII minus, so it parses back).
-pub fn format_rate(bp: i32) -> String {
-    let sign = if bp < 0 { "-" } else { "" };
-    let abs = bp.unsigned_abs();
-    let (whole, frac) = (abs / 100, abs % 100);
-    match frac {
-        0 => format!("{sign}{whole}"),
-        f if f % 10 == 0 => format!("{sign}{whole}.{}", f / 10),
-        f => format!("{sign}{whole}.{f:02}"),
-    }
-}
-
-/// A rate for reading: `6.5%`, `−12%`.
-pub fn format_rate_percent(bp: i32) -> String {
-    let body = format!("{}%", format_rate(bp.saturating_abs()));
-    if bp < 0 { format!("{}{body}", super::MINUS) } else { body }
 }
 
 // ---- The engine ----
@@ -345,31 +263,70 @@ impl Projection {
 pub fn simulate(scenario: ScenarioId, starts: &[AccountStart], years: u32) -> Projection {
     let months = years.clamp(1, MAX_HORIZON_YEARS) * 12;
     let mut balances: Vec<f64> = starts.iter().map(|a| a.balance).collect();
-    let totals = |balances: &[f64]| {
-        let (mut assets, mut liabilities) = (0.0, 0.0);
-        for (a, b) in starts.iter().zip(balances) {
-            if a.liability { liabilities += b } else { assets += b }
-        }
+    let mut payoffs: Vec<Option<Payoff>> = starts.iter()
+        .map(|a| (a.liability && a.balance <= 0.0).then_some(Payoff::Clear))
+        .collect();
+    let mut points = Vec::with_capacity(months as usize + 1);
+    let sum = |assets: f64, liabilities: f64| {
         let (assets, liabilities) = (Money::from_units_f64(assets), Money::from_units_f64(liabilities));
         Totals { assets, liabilities, net_worth: assets - liabilities }
     };
-    let mut points = Vec::with_capacity(months as usize + 1);
-    points.push(totals(&balances));
-    for _ in 0..months {
-        for (a, b) in starts.iter().zip(balances.iter_mut()) {
-            *b = a.step(*b);
+    let (mut assets, mut liabilities) = (0.0, 0.0);
+    for a in starts {
+        if a.liability { liabilities += a.balance } else { assets += a.balance }
+    }
+    points.push(sum(assets, liabilities));
+    for m in 1..=months {
+        let (mut assets, mut liabilities) = (0.0, 0.0);
+        for ((a, b), payoff) in starts.iter().zip(balances.iter_mut()).zip(payoffs.iter_mut()) {
+            let prev = *b;
+            let next = a.step(prev);
+            *b = next;
+            if a.liability {
+                liabilities += next;
+                if payoff.is_none() {
+                    if next <= 0.0 {
+                        *payoff = Some(Payoff::InMonths(m));
+                    } else if next >= prev {
+                        *payoff = Some(if next > prev { Payoff::Grows } else { Payoff::Never });
+                    }
+                }
+            } else {
+                assets += next;
+            }
         }
-        points.push(totals(&balances));
+        points.push(sum(assets, liabilities));
     }
     let accounts = starts
         .iter()
         .zip(&balances)
-        .map(|(a, end)| AccountProjection {
-            account: a.account,
-            liability: a.liability,
-            start: Money::from_units_f64(a.balance),
-            end: Money::from_units_f64(*end),
-            payoff: a.payoff(),
+        .zip(payoffs)
+        .map(|((a, end), mut payoff)| {
+            if a.liability && payoff.is_none() {
+                let mut b = *end;
+                for m in (months + 1)..=PAYOFF_SEARCH_MONTHS {
+                    let next = a.step(b);
+                    if next <= 0.0 {
+                        payoff = Some(Payoff::InMonths(m));
+                        break;
+                    }
+                    if next >= b {
+                        payoff = Some(if next > b { Payoff::Grows } else { Payoff::Never });
+                        break;
+                    }
+                    b = next;
+                }
+                if payoff.is_none() {
+                    payoff = Some(Payoff::Beyond);
+                }
+            }
+            AccountProjection {
+                account: a.account,
+                liability: a.liability,
+                start: Money::from_units_f64(a.balance),
+                end: Money::from_units_f64(*end),
+                payoff,
+            }
         })
         .collect();
     Projection { scenario, points, accounts }

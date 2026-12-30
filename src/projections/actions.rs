@@ -67,24 +67,31 @@ impl App {
         Some(a)
     }
 
-    pub(super) fn preview_projections(&self) -> Vec<crate::model::projection::Projection> {
+    pub(super) fn preview_projections(&self) -> std::rc::Rc<Vec<crate::model::projection::Projection>> {
         let years = self.projections.horizon;
+        let stamp = (self.data_revision, self.data.next_id, self.data.snapshots.len(), self.data.accounts.len(), self.data.scenarios.len(), years);
+        let base = self.projections.base_cache.get_or_compute(stamp, || self.data.project_all(years));
         if self.projections.cells.is_empty() {
-            return self.data.project_all(years);
+            return base;
         }
         let edited = self.edited_scenario_id();
-        self.data.scenarios.iter().filter_map(|sc| {
-            if Some(sc.id) != edited {
-                return self.data.project(sc, years);
+        let Some(sc) = edited.and_then(|id| self.data.scenario(id)) else {
+            return base;
+        };
+        let mut preview = sc.clone();
+        for cell in &self.projections.cells {
+            if let Some(a) = self.current_assumption(cell.account) {
+                preview.set_assumption(a);
             }
-            let mut preview = sc.clone();
-            for cell in &self.projections.cells {
-                if let Some(a) = self.current_assumption(cell.account) {
-                    preview.set_assumption(a);
-                }
-            }
-            self.data.project(&preview, years)
-        }).collect()
+        }
+        let Some(updated) = self.data.project(&preview, years) else {
+            return base;
+        };
+        let mut out = (*base).clone();
+        if let Some(slot) = out.iter_mut().find(|p| p.scenario == sc.id) {
+            *slot = updated;
+        }
+        std::rc::Rc::new(out)
     }
 
     /// Navigation, locking and quitting may remove a field before Rune

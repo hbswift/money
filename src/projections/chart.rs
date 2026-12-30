@@ -54,13 +54,16 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
     let current = snapshot.months_until(s.today) == 0;
     let description = if current { format!("Projected net worth over the next {}", years_word(years)) }
         else { format!("Projected net worth over {} from {}", years_word(years), snapshot.short()) };
-    let mut chart = Plot::new("projections/chart", sym)
-        .label(format!("{description}, {units}"))
-        .labels((0..=years * 12).map(|m| {
+    let labels = s.projections.labels_cache.get_or_compute((snapshot, years, current), || {
+        (0..=years * 12).map(|m| {
             if m == 0 && current { "Now".into() }
             else if m == 0 { snapshot.short() }
             else { format!("{} · {}", snapshot.add_months(m as i32).month_year(), point_label(m)) }
-        }))
+        }).collect()
+    });
+    let mut chart = Plot::new("projections/chart", sym)
+        .label(format!("{description}, {units}"))
+        .shared_labels(labels)
         .x_labels(time_labels(snapshot, years, width, current))
         .height(layout.size(216.0, 398.0))
         .forecast(primary, milestone.map(|m| m.month))

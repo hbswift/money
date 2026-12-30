@@ -24,16 +24,17 @@ const VIRTUAL_THRESHOLD: usize = 24;
 pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, page_kind: OverviewPage, contributors: Option<Vec<ClassContributor>>, layer: &mut Vec<El>) -> Screen {
     let layout = crate::ui::Layout::new(s, cx);
     let width = layout.width.min(crate::ui::layout::LIST_MAX);
-    let Some(report) = s.data.net_worth_overview() else {
+    let cached = s.networth.overview_cache.get_or_compute(super::data_stamp(s), || s.data.net_worth_overview());
+    let Some(report) = cached.as_ref() else {
         return back_bar(s, k, "Overview").over(page(k, layout, "networth", []));
     };
     match page_kind {
-        OverviewPage::Tier(tier) => tier_page(s, k, &report, tier, width, layout),
+        OverviewPage::Tier(tier) => tier_page(s, k, report, tier, width, layout),
         OverviewPage::Class(class) => {
             let list = contributors.unwrap_or_else(|| s.data.class_contributors(class));
-            class_page(s, k, &report, class, &list, width, layout)
+            class_page(s, k, report, class, &list, width, layout)
         }
-        OverviewPage::Review => review_page(s, k, &report, layer, width, layout),
+        OverviewPage::Review => review_page(s, k, report, layer, width, layout),
     }
 }
 
