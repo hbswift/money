@@ -1,6 +1,7 @@
 //! Snapshots: every snapshot with its note, net worth and change, editable and deletable.
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use rune::{Align, Cx, El, Tx, col, row, text};
 use rune_kit::{Cell, Kit, Table, TableColumn};
@@ -14,7 +15,8 @@ use crate::ui::{ConfirmDialog, MoneyText, buttons, section, theme};
 const VISIBLE_ROWS: usize = 10;
 
 pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layout: crate::ui::Layout) -> El {
-    list(s, cx, k, &s.data.history(), layout)
+    let history = s.networth.history_cache.get_or_compute(super::data_stamp(s), || s.data.history());
+    list(s, cx, k, history, layout)
 }
 
 /// The selected snapshot in the list, if it still exists.
@@ -23,7 +25,7 @@ pub fn selected(s: &App) -> Option<SnapshotId> {
     s.data.snapshot(id).map(|x| x.id)
 }
 
-fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate::ui::Layout) -> El {
+fn list(s: &App, cx: &Cx<App>, k: &Kit, history: Rc<Vec<HistoryEntry>>, layout: crate::ui::Layout) -> El {
     let sel = selected(s);
     let edit = buttons::row_edit("Edit")
         .disabled(sel.is_none() || crate::ui::edits::locked())
@@ -44,8 +46,6 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
     let trailing = row().gap(8.0).items_center().child(edit).child(delete);
     let sym = s.symbol().to_owned();
     let n = history.len();
-    // Newest first: row i is history[n - 1 - i].
-    let entry = |s: &App, i: usize| s.data.snapshots.len().checked_sub(i + 1).and_then(|j| s.data.history_at(j));
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
     let mut on_card = k.clone();
@@ -60,6 +60,7 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
     let date_w = 120.0;
     let room = crate::ui::section_body_width(layout.width) - date_w - net_w - change_w;
     let by_w = (room - 80.0).clamp(100.0, 190.0);
+    let rows = history.clone();
     let table = Table::new(
         |s: &App| &s.networth.snapshots,
         |s: &mut App| &mut s.networth.snapshots,
@@ -77,12 +78,13 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: &[HistoryEntry], layout: crate:
     .column(TableColumn::new("net", "Net worth").width(net_w).align(Align::End).resizable(false))
     .column(TableColumn::new("change", "Change").width(change_w).align(Align::End).resizable(false))
     .cell(move |s: &App, i, column| {
-        let Some(h) = entry(s, i) else { return Cell::text("") };
+        // Newest first: row i is rows[rows.len() - 1 - i].
+        let Some(h) = rows.len().checked_sub(i + 1).and_then(|j| rows.get(j)) else { return Cell::text("") };
         let k = if sel == Some(h.id) { &chosen } else { &kit };
         match column {
             "date" => Cell::text(h.date.short()),
             "note" => Cell::text(h.note.clone()).color(k.c.text_muted),
-            "by" => Cell::text(s.data.snapshot(h.id).map(|x| x.recorded_by().label()).unwrap_or_default()).color(k.c.text_muted),
+            "by" => Cell::text(s.data.snapshots.get(rows.len() - 1 - i).map(|x| x.recorded_by().label()).unwrap_or_default()).color(k.c.text_muted),
             "net" => Cell::el(MoneyText::new(h.totals.net_worth, &sym).style(k.ty.text_small).build(k).w_full()),
             _ => match h.change {
                 Some(c) => Cell::el(MoneyText::new(c.net_worth, &sym).change().style(k.ty.text_small).build(k).w_full()),

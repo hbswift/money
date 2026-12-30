@@ -26,7 +26,7 @@ fn edited(rt: &Runtime<App>) -> ScenarioId {
 /// The account's balance at the horizon in the edited scenario, as the table shows it.
 fn end_of(s: &App, id: AccountId) -> Money {
     let sc = s.edited_scenario().unwrap();
-    let p = s.preview_projections().into_iter().find(|p| p.scenario == sc.id).unwrap();
+    let p = s.preview_projections().iter().find(|p| p.scenario == sc.id).cloned().unwrap();
     p.account(id).map(|a| a.end).unwrap_or_else(|| panic!("account projected"))
 }
 

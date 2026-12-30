@@ -148,6 +148,18 @@ fn hex(value: &str) -> Color {
 }
 
 pub fn kit(dark: bool) -> Kit {
+    use std::cell::RefCell;
+    thread_local! {
+        static CACHE: RefCell<[Option<Kit>; 4]> = const { RefCell::new([None, None, None, None]) };
+    }
+    let slot = (usize::from(dark) << 1) | usize::from(rune::theme::blends_srgb());
+    CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        cache[slot].get_or_insert_with(|| build_kit(dark)).clone()
+    })
+}
+
+fn build_kit(dark: bool) -> Kit {
     let paint = |a, b| hex(if dark { b } else { a });
     let seed = PaletteSeed {
         bg: paint("#fefefe", "#1d2635"),
@@ -389,9 +401,8 @@ pub fn cover(c: crate::model::BookColor) -> (Color, Color) {
 /// `segments_fit_labels` gives label-sized segments. The kit's default (232) cuts a longer
 /// set of labels, and `.fit()` makes every segment as wide as the widest.
 pub fn segments_width(k: &Kit, labels: &[&str]) -> f32 {
-    let control = segments(k);
-    let m = control.metrics.segmented.unwrap_or_else(|| SegmentedMetrics::kit(&control));
-    let font = TextStyle { line_height: control.text_size(13.0), ..control.ty.ui };
+    let m = k.metrics.segmented.unwrap_or_else(|| SegmentedMetrics::kit(k));
+    let font = TextStyle { line_height: k.text_size(13.0), ..k.ty.small_medium };
     let n = labels.len().max(1) as f32;
     let need: f32 = labels.iter().map(|l| rune::text::measure(l, &[], font, None).0 + 2.0 * m.padding_x).sum();
     (need + 2.0 * m.inset + m.gap * (n - 1.0) + 0.5).ceil()

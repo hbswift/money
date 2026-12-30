@@ -198,6 +198,12 @@ pub struct Ui {
     pub link_question: Option<link_question::LinkQuestion>,
     /// The owner's agreement to the question, for the one edit run again with it.
     pub link_ok: Option<link_question::Then>,
+    /// Cached snapshot history keyed by `data_revision`.
+    pub(super) history_cache: rune::Selector<Vec<crate::model::accounts::HistoryEntry>>,
+    /// Cached Net worth › Overview report keyed by `data_revision`.
+    pub(super) overview_cache: rune::Selector<Option<crate::model::tiers::OverviewReport>>,
+    /// Cached short date labels for the history chart keyed by `data_revision`.
+    pub(super) chart_labels_cache: rune::Selector<Vec<String>>,
 }
 
 impl Default for Ui {
@@ -233,6 +239,9 @@ impl Default for Ui {
             choose: None,
             link_question: None,
             link_ok: None,
+            history_cache: rune::Selector::new(),
+            overview_cache: rune::Selector::new(),
+            chart_labels_cache: rune::Selector::new(),
         }
     }
 }
@@ -294,13 +303,15 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let beside = layout.wide() && s.networth.tab != Tab::Overview;
     let table_width = if beside { width - summary::column(layout) - layout.gap() } else { width };
     let fit = table::Fit::for_width(table_width, layout);
-    let overview_report = (s.networth.tab == Tab::Overview).then(|| d.net_worth_overview()).flatten();
+    let overview_cached = (s.networth.tab == Tab::Overview)
+        .then(|| s.networth.overview_cache.get_or_compute(data_stamp(s), || d.net_worth_overview()));
+    let overview_report = overview_cached.as_deref().and_then(Option::as_ref);
     let picked_to = table::picked(s).map(|(_, to)| to);
-    let is_latest_overview = overview_report.as_ref().is_some_and(|r| picked_to.is_none_or(|to| to == r.snapshot_id));
-    let blank_latest_overview = is_latest_overview && overview_report.as_ref().is_some_and(|r| r.recorded_count == 0);
-    let mut top_summary = (!blank_latest_overview).then(|| summary::block(s, k, layout, overview_report.as_ref()));
+    let is_latest_overview = overview_report.is_some_and(|r| picked_to.is_none_or(|to| to == r.snapshot_id));
+    let blank_latest_overview = is_latest_overview && overview_report.is_some_and(|r| r.recorded_count == 0);
+    let mut top_summary = (!blank_latest_overview).then(|| summary::block(s, k, layout, overview_report));
     let mut ledger = match s.networth.tab {
-        Tab::Overview => match &overview_report {
+        Tab::Overview => match overview_report {
             Some(rep) => overview::view(s, k, layer, layout, rep, &mut top_summary),
             None => rune::col(),
         },
@@ -408,6 +419,11 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         .build(&crate::ui::theme::segments(k))
         .key("networth/tabs");
     crate::ui::view_row("networth/view-row", control, None)
+}
+
+/// Cache key for Net worth selectors: bumps on `App::edit` and on direct `Data` mutations in tests.
+pub(super) fn data_stamp(s: &App) -> (u64, u64, usize, usize) {
+    (s.data_revision, s.data.next_id, s.data.snapshots.len(), s.data.accounts.len())
 }
 
 impl Ui {

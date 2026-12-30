@@ -11,7 +11,7 @@ use crate::ui::theme;
 pub(super) struct Phases {
     pub index: usize,
     pub after: Color,
-    title: String,
+    pub title: String,
 }
 
 impl Plot {

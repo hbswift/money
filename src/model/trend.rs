@@ -7,7 +7,8 @@ impl Data {
     /// `until`, oldest first; snapshots that don't record it are left out.
     pub fn balance_trend(&self, id: AccountId, until: Date, months: i32) -> Vec<Money> {
         let from = until.add_months(-months);
-        self.snapshots.iter().filter(|s| s.date >= from && s.date <= until).filter_map(|s| s.balance(id)).collect()
+        let start = self.snapshots.partition_point(|s| s.date < from);
+        self.snapshots[start..].iter().take_while(|s| s.date <= until).filter_map(|s| s.balance(id)).collect()
     }
 }
 

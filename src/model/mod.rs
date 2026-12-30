@@ -5,6 +5,7 @@
 //! `expenses.rs`, `projection.rs`) as pure functions with unit tests; views only format.
 
 pub mod accounts;
+mod accounts_history;
 pub mod budgets;
 mod balances;
 pub mod book;
@@ -37,6 +38,7 @@ pub mod places;
 pub mod portfolio;
 pub mod prices;
 pub mod projection;
+mod projection_rates;
 pub mod release;
 pub mod reminders;
 pub mod retire;
