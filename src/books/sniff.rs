@@ -1,9 +1,14 @@
-//! One pass over a file's top level, building nothing: is it JSON, is it an object, does it
-//! claim to be an encrypted book, which version does it give, and does it have any of Money's
-//! sections. A book is then parsed straight into [`Data`](crate::model::Data): reading a file
-//! into a `serde_json::Value` first cost more time and memory than the book itself.
+//! Fast-path parsing and top-level inspection of book files without building a
+//! `serde_json::Value` (which cost more time and memory than the book itself).
 //!
-//! The pass is as strict as reading into a `Value` was ([`Checked`]): a file is JSON here
+//! Valid current-format plain books are parsed straight into [`Data`](crate::model::Data) in a
+//! single pass ([`deserialize_current`]) that observes top-level keys alongside `serde_ignored`.
+//! Anything unusual falls back to [`top`], one pass over the top level that builds nothing (is it
+//! JSON, is it an object, does it claim to be an encrypted book, which version and level does it
+//! give, and which of Money's sections does it have), and then `folder::plain`, with the same
+//! errors.
+//!
+//! [`top`] is as strict as reading into a `Value` was ([`Checked`]): a file is JSON here
 //! exactly when it was JSON there. That matters past this pass too, because `Data` skips the
 //! fields it doesn't know without looking inside them.
 

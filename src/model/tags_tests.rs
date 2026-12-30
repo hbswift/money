@@ -158,3 +158,15 @@ fn a_bill_without_tags_is_saved_as_before() {
     let old: Bill = serde_json::from_str(r#"{"id":3,"date":"2026-01-02","category":4,"amount":500}"#).unwrap_or_else(|e| panic!("{e}"));
     assert!(old.tags.is_empty());
 }
+
+#[test]
+fn greek_final_sigma_matches_across_case() {
+    let mut d = Data::new_file();
+    bill(&mut d, on(2026, 3, 1), 1_000, &["ΤΑΞΙΔΙΑ ΦΟΡΟΣ"]);
+    bill(&mut d, on(2026, 3, 2), 2_500, &["ταξιδια φορος"]);
+    let tags = d.tags();
+    assert_eq!(tags, [TagInfo { name: "ΤΑΞΙΔΙΑ ΦΟΡΟΣ".into(), bills: 2, total: Money::from_cents(3_500) }]);
+    let found = d.search_tags("ταξιδια φορος", &[]);
+    assert_eq!(found.matches, tags);
+    assert_eq!(found.create, None);
+}

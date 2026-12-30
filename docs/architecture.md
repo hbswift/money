@@ -82,7 +82,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        PersonId, PayLineId, BonusId
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
-  accounts.rs          accounts, snapshots, totals, compare, history             (net worth)
+  accounts.rs          accounts, snapshots, totals                               (net worth)
+  accounts_history.rs  snapshot comparison, account status, history              (net worth)
   tiers.rs             Net worth Overview arithmetic: Tier, AssetClass, ClassSplit, Breakdown
                        canonicalization and wire validation, share parsing (`tiers_report.rs`:
                        liquid/investable/total totals, exact i128 split rounding, asset-class
@@ -90,7 +91,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        `tiers_tests.rs`)                                           (net worth)
   balances.rs          the "Update balances" form's data: what it lists, saving it (net worth)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
-  projection.rs        scenarios, assumptions, rates as typed, the projection engine (projections)
+  projection.rs        scenarios, assumptions, the projection engine             (projections)
+  projection_rates.rs  parsing and formatting annual rates in basis points       (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour (BookColor) and icon (BookIcon), each one of six and read
                        leniently; name rules, a name from a file's name, numbering a taken
@@ -128,6 +130,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        buckets, the average's months (the rules in its header)          (expenses)
   spending.rs          Expenses' figures over any period: the window, figures, months,
                        categories, grid and list; `bill_months` for the Month picker     (expenses)
+  spending_bundle.rs   single-pass rollup (`SpendingBundle`) of all Spending figures,
+                       chart buckets, YoY categories and filter metadata                 (expenses)
   flow.rs              Spending Flow arithmetic: signed category sums, net refunds,
                        largest-remainder shares summing to 100.0%, overflow folding and
                        single-scale ribbon packing (`flow_tests.rs`)                     (expenses)
@@ -166,15 +170,16 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        identity, source-account suggestion), state.rs (row state enum, labels,
                        reasons, user decisions, debt links), categories.rs (rule / past-payee /
                        bank category and Pays-debt suggestions), transfers.rs (cross-account
-                       transfer pairing), matching.rs (indexed bill duplicate and
-                       deposit/schedule matching with payee similarity ranking), recompute.rs
-                       (decision validation and state resolution), review.rs (`ImportReview`,
-                       overlap collapse, recompute), preview.rs (filters, counts, merchant
-                       groups, posting preview), actions.rs & actions_edit.rs (`ReviewAction`
-                       step function), book.rs (`ImportData` in `Data`, source accounts,
-                       mappings, rules, draft helpers), post.rs (pre-post recheck and atomic
-                       all-or-nothing posting), fixtures/ (fictional Chase/Amex CSVs),
-                       *_tests.rs                                                          (csv)
+                       transfer pairing), index.rs (on-demand HandledIndex, file coverage
+                       exclusions, overlap collapse and row syncing), matching.rs (indexed
+                       bill duplicate and deposit/schedule matching with payee similarity
+                       ranking), recompute.rs (decision validation and state resolution),
+                       review.rs (`ImportReview`, file management and recompute), preview.rs
+                       (filters, counts, merchant groups, posting preview), actions.rs &
+                       actions_edit.rs (`ReviewAction` step function), book.rs (`ImportData`
+                       in `Data`, source accounts, mappings, rules, draft helpers), post.rs
+                       (pre-post recheck and atomic all-or-nothing posting), fixtures/
+                       (fictional Chase/Amex CSVs), *_tests.rs                                (csv)
   household.rs         the designed household (Home on Nov 20, 2026: 505 bills with 72 loan
                        bills linked, 7 reminders, 34 receipts, 2026 budgets) and its variants
   tax_tables/          bundled income tax tables, used by Pay (pay_tax.rs): mod.rs (the API and the

@@ -377,12 +377,17 @@ impl Plot {
         for (at, words) in &cached.ticks {
             axis = axis.child(text(words.clone()).font(font).color(c.text_muted).single_line().w(cached.axis_w).align(Align::End).absolute(0.0, *at - 8.0));
         }
+        let hovered = self.hovered.filter(|&i| i < n);
         let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
             .child(plane("grid", cached.grid.clone()))
-            .child(plane("under", cached.under.clone()))
-            .child(plane("lines", cached.lines.clone()));
-        if let Some(i) = self.hovered.filter(|&i| i < n) {
-            let mut marks = Shape::new().line([x(i), 0.0], [x(i), VIEW], 1.0, LineCap::Butt, c.border_base);
+            .child(plane("under", cached.under.clone()));
+        if let Some(i) = hovered {
+            let line = Shape::new().line([x(i), 0.0], [x(i), VIEW], 1.0, LineCap::Butt, c.border_base);
+            plot = plot.child(plane("hover-line", line));
+        }
+        plot = plot.child(plane("lines", cached.lines.clone()));
+        if let Some(i) = hovered {
+            let mut marks = Shape::new();
             for l in &self.lines {
                 let Some(v) = l.values.get(i) else { continue };
                 let point = [x(i), y(*v)];
