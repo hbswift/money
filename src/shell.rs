@@ -65,15 +65,14 @@ fn key_of(route: Route) -> &'static str {
 fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Icon) -> El {
     let selected = s.route == route;
     let mut nav = k.clone();
-    let ink = theme::book_ink(k, s.book_color());
-    nav.c.text_muted = theme::pair(k, "#303b4c", "#dce6f6");
-    nav.c.text_base = if k.dark { ink.mix(k.c.white, 0.17) } else { ink.mix(k.c.black, 0.32) };
-    let glyph_ink = if selected { nav.c.text_base } else { nav.c.text_muted };
+    nav.c.text_muted = k.c.icon_base;
+    nav.c.text_base = k.c.text_accent;
+    let glyph_ink = if selected { k.c.icon_accent } else { k.c.icon_muted };
     let row = SidebarRow::new(label)
         .selected(selected)
-        .height(37.0)
-        .title_style(theme::body(14.3, if selected { 600.0 } else { 475.0 }, 19.0))
-        .avatar(icon(glyph, 18.5).color(glyph_ink))
+        .height(36.0)
+        .title_style(if selected { k.ty.body_medium } else { k.ty.body })
+        .avatar(icon(glyph, 20.0).color(glyph_ink))
         .on_select(move |s: &mut App, tx: &mut Tx| {
             s.navigate(route);
             if route == Route::NetWorth {
@@ -81,8 +80,8 @@ fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Ic
             }
             s.land_switch(tx);
         })
-        .build(&nav).key(key_of(route)).px(14.0).gap(14.0);
-    if selected { row.fill(ink.alpha(if k.dark { 0.20 } else { 0.137 })) } else { row }
+        .build(&nav).key(key_of(route)).px(12.0).gap(12.0);
+    if selected { row.fill(k.c.text_accent.alpha(if k.dark { 0.16 } else { 0.10 })) } else { row }
 }
 
 fn sidebar(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
@@ -90,13 +89,13 @@ fn sidebar(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
     let sb = Sidebar::new()
         .label("Sections")
         .inset(12.0)
-        .row_gap(3.0)
+        .row_gap(4.0)
         .header(crate::books::switcher::view(s, k, layer, false))
-        .header_padding(3.0, 17.0)
-        .footer(row().w_full().items_center().gap(6.0).pr(2.0)
+        .header_padding(4.0, 16.0)
+        .footer(row().w_full().items_center().gap(4.0)
             .child(settings.grow(1.0).w(0.0).min_w(0.0))
             .child(crate::updates::button::footer(s, k, layer, window_h)));
-    NAV.iter().fold(sb, |sb, (route, label, glyph)| sb.child(nav_row(s, k, *route, label, glyph))).build(k).pb(7.0)
+    NAV.iter().fold(sb, |sb, (route, label, glyph)| sb.child(nav_row(s, k, *route, label, glyph))).build(k).pb(8.0)
 }
 
 /// The screen for the current route.
@@ -163,9 +162,8 @@ fn csv_done(s: &App, k: &Kit, width: f32) -> Option<El> {
 fn sidebar_toggle(k: &Kit, open: bool) -> El {
     let label = if open { "Hide sidebar" } else { "Show sidebar" };
     let mut buttons = k.clone();
-    let mut sizes = rune_kit::IconButtonMetrics::kit(k);
-    sizes.regular.icon = 19.0;
-    sizes.regular.size = 32.0;
+    let mut sizes = k.metrics.icon_button.unwrap_or_else(|| rune_kit::IconButtonMetrics::kit(k));
+    sizes.regular.icon = 20.0;
     buttons.metrics.icon_button = Some(sizes);
     IconButton::new(&icons::SIDEBAR)
         .variant(IconButtonVariant::GhostMuted)
@@ -181,7 +179,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
     // A screen's own fixed row sits under the toolbar at every size, before any controls
     // the room test moves down.
     let fixed = bar.row.take().map(|r| col().key("view-row").w_full().items_center().px(theme::PAGE_PAD).pb(crate::ui::VIEW_ROW_BOTTOM)
-        .child(r.w_full().min_h(30.0).max_w(layout.content_max())));
+        .child(r.w_full().min_h(32.0).max_w(layout.content_max())));
     // Toolbar slots are pinned to the pane, while the fixed row and
     // page centre themselves. Keep actions inside the same margins.
     let margin = (available - layout.frame_max()).max(0.0) / 2.0;
@@ -197,7 +195,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
             .child(sidebar_toggle(k, false)).child(crate::books::switcher::view(s, k, layer, true));
         t = t.leading(controls);
     }
-    let mut titles = row().key("toolbar-title").items_center().gap(13.0)
+    let mut titles = row().key("toolbar-title").items_center().gap(12.0)
         .ml(if open { margin + theme::PAGE_PAD - 12.0 } else { 8.0 }).shrink().min_w(0.0)
         .children(bar.back)
         .child(text(bar.title.clone()).key("toolbar-heading").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").single_line().truncate().shrink().min_w(0.0));
@@ -212,7 +210,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
         inset + 124.0 + name.ceil().min(88.0)
     };
     let room = available - start + theme::PAGE_PAD;
-    let title_space = (available - 260.0) / 2.0 - start - 14.0;
+    let title_space = (available - 260.0) / 2.0 - start - 12.0;
     let narrow = room < 805.0 || title_space < 184.0;
     let centered = !narrow && !bar.scope.is_empty();
     // A partial subtitle beside a shortened screen name is hard to read.
@@ -220,17 +218,17 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
     let fits = |subtitle: &str| {
         let title = rune::text::measure(&bar.title, &[], theme::TOOLBAR_TITLE, None).0;
         let detail = rune::text::measure(subtitle, &[], theme::TOOLBAR_SUBTITLE, None).0;
-        title.ceil() + 27.0 + detail.ceil() <= title_space
+        title.ceil() + 25.0 + detail.ceil() <= title_space
     };
     if let Some(control) = bar.context {
-        titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden()).child(control.ml(-8.0));
+        titles = titles.child(el().w(1.0).h(16.0).fill(k.c.border_base).a11y_hidden()).child(control.ml(-8.0));
     } else if let Some(subtitle) = bar.subtitle
         && (room >= 730.0 || bar.actions.is_empty())
     {
         if centered && !fits(&subtitle) {
             titles = titles.help(subtitle);
         } else {
-            titles = titles.child(el().w(1.0).h(14.0).fill(k.c.border_base).a11y_hidden())
+            titles = titles.child(el().w(1.0).h(16.0).fill(k.c.border_base).a11y_hidden())
                 .child(text(subtitle).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted)
                     .single_line().truncate().shrink_by(100.0).min_w(0.0));
         }
@@ -249,7 +247,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
         if room < 520.0 || (room < 700.0 && bar.actions.len() > 2) {
             below.extend(bar.actions);
         } else {
-            t = t.trailing(row().items_center().gap(10.0).mr(margin + theme::PAGE_PAD - 12.0).children(bar.actions));
+            t = t.trailing(row().items_center().gap(8.0).mr(margin + theme::PAGE_PAD - 12.0).children(bar.actions));
         }
     }
     let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()
@@ -285,7 +283,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         let room = cx.window_size().1 - if s.notice.is_some() { 120.0 } else { 0.0 };
         let opening = matches!(s.books.busy, Some(crate::books::Busy::Opening(_) | crate::books::Busy::Trashing(_)));
         let body = if opening || s.folder_read_only() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
-        let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k, layout.content_max()).map(|n| n.pt(52.0))).child(body.grow(1.0).min_h(0.0));
+        let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k, layout.content_max()).map(|n| n.pt(48.0))).child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
         crate::updates::dialogs::dialog(s, &k, &mut layer, cx.window_size().1);
         return rune_kit::root(body, layer);
@@ -357,16 +355,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         .titlebar_inset(cx.titlebar_inset())
         .reduced_motion(cx.is_reduced_motion())
         .build(&shell)
-        .linear_gradient(164f32.to_radians(), [
-            (0.0, theme::pair(&k, "#f8fcff", "#20344f")),
-            (0.35, theme::pair(&k, "#ebf1fa", "#182336")),
-            (0.72, theme::pair(&k, "#e3edf9", "#151f2e")),
-            (1.0, theme::pair(&k, "#d2e4fb", "#111c2c")),
-        ]);
+        .fill(k.c.bg_deep);
     // Keep the toggle first for both Tab and accessibility. It paints
     // above the split's drag region, still below menus and dialogs.
     let toggle = s.sidebar.is_open().then(|| {
-        sidebar_toggle(&k, true).absolute(sidebar_w - 46.0, (BAND - 32.0) / 2.0).paint_order(1)
+        sidebar_toggle(&k, true).absolute(sidebar_w - 48.0, (BAND - 32.0) / 2.0).paint_order(1)
     });
     let body = el().w_full().h_full().children(toggle).child(split);
     rune_kit::root(if s.changing_book() && !s.is_locked() { body.inert() } else { body }, layer)

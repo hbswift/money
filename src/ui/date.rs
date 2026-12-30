@@ -160,7 +160,7 @@ impl<'a> DateInput<'a> {
             });
         }
         if let Some(boxed) = self.inline {
-            field = field.date_order(rune_kit::DateOrder::Mdy).width(Some(150.0)).height(33.0);
+            field = field.date_order(rune_kit::DateOrder::Mdy).width(Some(150.0)).height(32.0);
             if !boxed { field = field.plain(); }
         }
         if let Some(key) = self.key { field = field.key(key); }
@@ -171,12 +171,12 @@ impl<'a> DateInput<'a> {
                 && !self.draft.state.is_focused() && !self.draft.state.is_picker_open()
             {
                 let short = text(d.short()).font(k.ty.ui_medium).color(k.c.text_base).single_line();
-                let calendar = icon(&super::icons::CALENDAR, 15.0).color(k.c.icon_muted);
-                let face = row().absolute(0.0, 0.0).size(150.0, 33.0).items_center().gap(8.0)
+                let calendar = icon(&super::icons::CALENDAR, 16.0).color(k.c.icon_muted);
+                let face = row().absolute(0.0, 0.0).size(150.0, 32.0).items_center().gap(8.0)
                     .fill(super::theme::card_fill(k)).a11y_hidden();
                 control = control.child(if boxed {
-                    face.px(10.0).radius(9.0).border(1.0, k.c.border_weak).child(calendar).child(short)
-                        .child(icon(&super::icons::CHEVRON_DOWN, 13.0).color(k.c.icon_muted))
+                    face.px(8.0).radius(k.radius.md).border(1.0, k.c.border_weak).child(calendar).child(short)
+                        .child(icon(&super::icons::CHEVRON_DOWN, 12.0).color(k.c.icon_muted))
                 } else {
                     face.justify_end().child(short).child(calendar)
                 });

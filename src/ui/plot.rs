@@ -247,7 +247,7 @@ impl Plot {
             if n == 1 { 1.0 } else if i == 0 || i + 1 == n { 0.5 / (n - 1) as f32 } else { 1.0 / (n - 1) as f32 }
         };
         let c = &k.c;
-        let font = theme::body(11.7, 445.0, 16.0);
+        let font = k.ty.small;
         let mut ticks = Vec::new();
         // Derive every tick from its ordinal. Repeated floating point
         // addition can otherwise turn the zero line into a small amount.
@@ -331,7 +331,7 @@ impl Plot {
                     let mut area = path.clone();
                     area.extend([[VIEW, VIEW], [0.0, VIEW]]);
                     under = under.fill_gradient(area, ShapeGradient::vertical(
-                        l.color.alpha(if k.dark { 0.28 } else { 0.22 }), l.color.alpha(0.005),
+                        l.color.alpha(if k.dark { 0.20 } else { 0.14 }), l.color.alpha(0.005),
                     ));
                 }
                 let weight = match &self.forecast {
@@ -403,21 +403,21 @@ impl Plot {
 
         // A forty-year forecast has 481 monthly hits, but only a handful
         // of axis labels. Pin just those labels at their plotted positions.
-        let mut xs = el().key("x-axis").w_full().h(26.0).a11y_hidden();
+        let mut xs = el().key("x-axis").w_full().h(24.0).a11y_hidden();
         for &(i, ref words) in &self.x_labels {
             if i >= n { continue; }
             let pin = row().w(0.0);
             let pin = if i == 0 { pin } else if i == n - 1 { pin.justify_end() } else { pin.justify_center() };
             let emphasis = self.phases.as_ref().is_some_and(|p| p.index == i);
             let ink = if emphasis { c.text_accent } else { c.text_muted };
-            let style = if emphasis { theme::body(11.8, 600.0, 16.0) } else { font };
+            let style = if emphasis { k.ty.small_medium } else { font };
             let label = text(words.clone()).font(style).color(ink).single_line().shrink_by(0.0);
-            xs = xs.child(row().absolute(0.0, 10.0).w_full().child(el().w_frac(x(i) / VIEW)).child(pin.child(label)));
+            xs = xs.child(row().absolute(0.0, 8.0).w_full().child(el().w_frac(x(i) / VIEW)).child(pin.child(label)));
         }
         let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
         let mut frame = row().key("frame").w_full().items_start().pt(8.0);
         frame = if self.area {
-            frame.child(body).child(axis.ml(13.0))
+            frame.child(body).child(axis.ml(12.0))
         } else {
             frame.child(axis.mr(if self.phases.is_some() { 8.0 } else { 12.0 })).child(body)
         };
@@ -432,11 +432,10 @@ impl Plot {
         // Keep targets stationary as the pointer moves through them.
         if let Some(selected) = self.readout_below.filter(|&i| i < n) {
             let i = self.hovered.filter(|&i| i < n).unwrap_or(selected);
-            root = root.child(self.readout(k, i).mt(5.0).gap(7.0));
+            root = root.child(self.readout(k, i).mt(4.0).gap(8.0));
         } else if let Some(i) = self.hovered.filter(|&i| i < n && !forecast_tip) {
-            root = root.child(self.readout(k, i).absolute(0.0, 0.0).radius(10.0)
-                .px(10.0).py(6.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
-                .shadow(3.0, 12.0, k.c.black.alpha(0.09)));
+            let tip = self.readout(k, i).absolute(0.0, 0.0).px(12.0).py(8.0);
+            root = root.child(labels::tooltip(k, tip));
         }
         root
     }

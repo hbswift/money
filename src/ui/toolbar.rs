@@ -38,7 +38,7 @@ impl TopBar {
     }
 
     pub fn back(mut self, e: El) -> Self {
-        self.back = Some(e.ml(super::buttons::BACK_EDGE).mr(-5.0));
+        self.back = Some(e.ml(super::buttons::BACK_EDGE).mr(-4.0));
         self
     }
 
@@ -62,7 +62,7 @@ impl TopBar {
         self
     }
 
-    /// A fixed row under the toolbar (30 pt for one line plus 6 pt below; grows if extra
+    /// A fixed row under the toolbar (32 pt for one line plus 8 pt below; grows if extra
     /// controls wrap), with the page's gutters and width limit.
     pub fn fixed_row(mut self, e: El) -> Self {
         self.row = Some(e);
@@ -82,7 +82,7 @@ pub fn view_row(key: &str, tabs: El, scope: Option<El>) -> El {
     rune::row()
         .key(key.to_owned())
         .w_full()
-        .min_h(30.0)
+        .min_h(32.0)
         .gap(8.0)
         .items_start()
         .justify_end()

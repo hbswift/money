@@ -58,10 +58,10 @@ impl<S: 'static> Chip<S> {
     }
 
     pub fn build(self, k: &Kit) -> El {
-        let font = rune::TextStyle { line_height: 16.0, ..k.ty.small_medium };
+        let font = k.ty.small_medium;
         let removable = self.remove.is_some();
-        let ink = if removable { super::theme::pair(k, "#005bc9", "#a7d3ff") } else { k.c.text_base };
-        let height = if removable { 25.0 } else { CHIP_HEIGHT };
+        let ink = if removable { k.c.text_accent } else { k.c.text_base };
+        let height = if removable { 24.0 } else { CHIP_HEIGHT };
         let name = text(self.label.clone())
             .font(font)
             .color(ink)
@@ -72,12 +72,11 @@ impl<S: 'static> Chip<S> {
         let mut chip = row()
             .h(height)
             .pl(8.0)
-            .pr(if removable { 5.0 } else { 8.0 })
-            .gap(3.0)
+            .pr(if removable { 4.0 } else { 8.0 })
+            .gap(4.0)
             .items_center()
             .radius(height / 2.0)
-            .fill(if removable { super::theme::pair(k, "#e9f2ff", "#28496e") } else { k.c.hover })
-            .border(if removable { 0.0 } else { 1.0 }, k.c.border_weak)
+            .fill(if removable { super::theme::selected(k) } else { k.c.hover })
             .child(name);
         if let Some(w) = self.max_width {
             chip = chip.max_w(w);
@@ -89,15 +88,15 @@ impl<S: 'static> Chip<S> {
         if let Some((key, f)) = self.remove {
             let x = row()
                 .key(key)
-                .size(17.0, 18.0)
-                .radius(7.0)
+                .size(16.0, 16.0)
+                .radius(k.radius.sm)
                 .items_center()
                 .justify_center()
                 .role("button")
                 .preserve_focus_on_press(true)
                 .label(format!("Remove {}", self.label))
                 .on_press(move |s: &mut S, tx: &mut Tx| f(s, tx))
-                .child(icon(&icons::CLOSE_SMALL, 10.0).color(ink));
+                .child(icon(&icons::CLOSE_SMALL, 12.0).color(ink));
             chip = chip.child(k.interactive(x));
         }
         chip

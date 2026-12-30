@@ -30,7 +30,7 @@ impl Range {
         let selected = options.iter().position(|r| *r == self);
         rune_kit::SegmentedControl::new(&["6M", "1Y", "All"], selected).label("History range")
             .help(0, "Last six months").help(1, "Last year").help(2, "All snapshots")
-            .segment_size(39.5, 27.0)
+            .segment_size(40.0, 32.0)
             .on_pick_now(move |s: &mut crate::app::App, i: usize, _: &mut rune::Tx| {
                 if let Some(range) = options.get(i) { choose(s, *range); }
             })

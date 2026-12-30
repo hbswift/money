@@ -51,15 +51,15 @@ pub fn row_edit(label: impl Into<String>) -> Button {
     section_action(label).disabled(super::edits::locked())
 }
 
-/// A quiet small pill button in a section's heading or on a row.
+/// A quiet small button in a section's heading or on a row.
 pub fn section_action(label: impl Into<String>) -> Button {
     Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small)
 }
 
 /// At the start of a row the chevron lines up with the text below, with a full hit area.
-pub const BACK_EDGE: f32 = -16.0;
+pub const BACK_EDGE: f32 = -theme::BUTTON_PAD - 4.0;
 /// The same for the label at the end of a row. The chevron's own drawing is inset, the label isn't.
-pub const BACK_END: f32 = -14.0;
+pub const BACK_END: f32 = -theme::BUTTON_PAD;
 
 /// Always use the navigation accent, including in books with a different chart colour.
 pub fn back<S: 'static>(k: &Kit, label: &str, go: impl Fn(&mut S, &mut Tx) + 'static) -> El {
@@ -100,19 +100,14 @@ pub fn form_danger(label: impl Into<String>) -> Button {
 /// accessible red ink in both light and dark themes.
 pub fn danger_tinted_kit(k: &Kit) -> Kit {
     let mut red = k.clone();
-    let ink = theme::pair(k, "#b82d2a", "#ffaaa4");
-    let border = theme::pair(k, "#cb3a37", "#ff9993").alpha(if k.dark { 0.42 } else { 0.34 });
-    let shade = theme::pair(k, "#991b1b", "#030c1b").alpha(if k.dark { 0.22 } else { 0.08 });
+    let ink = k.c.danger.fg;
+    let border = k.c.danger.border;
     red.c.bg_button_neutral = theme::pair(k, "#fdeceb", "#422b38");
     red.c.text_base = ink;
     red.c.icon_base = ink;
-    red.c.danger.fg = ink;
-    red.c.hover = k.c.danger.fg.alpha(if k.dark { 0.12 } else { 0.10 });
-    red.c.pressed = k.c.danger.fg.alpha(if k.dark { 0.18 } else { 0.16 });
-    red.elevation.button_neutral = vec![
-        Shadow { spread: 0.75, color: border, ..Default::default() },
-        Shadow { y: 1.0, blur: 3.0, color: shade, ..Default::default() },
-    ];
+    red.c.hover = ink.alpha(k.c.hover.a);
+    red.c.pressed = ink.alpha(k.c.pressed.a);
+    red.elevation.button_neutral = vec![Shadow { spread: 1.0, color: border, ..Default::default() }];
     red
 }
 
@@ -125,19 +120,16 @@ pub fn danger_solid_kit(k: &Kit) -> Kit {
     red.c.icon_contrast = k.c.white;
     red.c.contrast_hover = k.c.black.alpha(0.10);
     red.c.contrast_pressed = k.c.black.alpha(0.20);
-    red.elevation.button_contrast = vec![
-        Shadow { y: 2.0, blur: 7.0, color: theme::pair(k, "#991b1b", "#020714").alpha(0.20), ..Default::default() },
-    ];
     red
 }
 
-/// Builds `button` as a visibly red tinted pill (for destructive row actions, section actions,
+/// Builds `button` as a visibly red tinted button (for destructive row actions, section actions,
 /// and delete/remove buttons inside forms).
 pub fn build_danger(button: Button, k: &Kit) -> El {
     button.variant(ButtonVariant::Neutral).build(&danger_tinted_kit(k))
 }
 
-/// Builds `button` as a solid red pill with white ink (for the acting button that deletes,
+/// Builds `button` as a solid red button with white ink (for the acting button that deletes,
 /// removes, or overwrites data).
 pub fn build_danger_solid(button: Button, k: &Kit) -> El {
     button.variant(ButtonVariant::Contrast).build(&danger_solid_kit(k))
@@ -150,14 +142,15 @@ pub fn link<S: 'static>(k: &Kit, key: &str, words: String, action: impl Fn(&mut 
         .gap(4.0)
         .items_center()
         .max_w(201.0)
-        .min_h(22.0)
+        .min_h(24.0)
         .role("link")
         .label(words.clone())
         .cursor(Cursor::Pointer)
         .focusable(true)
         .press_on_return()
-        .radius(6.0)
+        .radius(k.radius.sm)
         .hover_fill(k.c.hover)
+        .press_fill(k.c.pressed)
         .on_press(action)
         .child(
             text(words.clone())
@@ -169,6 +162,6 @@ pub fn link<S: 'static>(k: &Kit, key: &str, words: String, action: impl Fn(&mut 
                 .single_line()
                 .help_when_truncated(words),
         )
-        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent));
+        .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.text_accent));
     k.focus_ring(link, 2.0, 2.0)
 }

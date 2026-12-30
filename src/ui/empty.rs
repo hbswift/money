@@ -90,34 +90,27 @@ impl EmptyState {
         self
     }
 
-    /// The shorter panel (30 points above and below, not 48), inside a section.
+    /// The shorter panel (32 points above and below, not 48), inside a section.
     pub fn short(mut self) -> Self {
         self.short = true;
         self
     }
 
     pub fn build(self, k: &Kit) -> El {
-        let mut body = col().key("empty").w_full().max_w(420.0).gap(10.0).items_center();
+        let mut body = col().key("empty").w_full().max_w(420.0).gap(8.0).items_center();
         if let Some(i) = self.icon {
-            body = body.child(
-                row()
-                    .size(44.0, 44.0)
-                    .radius(12.0)
-                    .center()
-                    .fill(k.c.hover)
-                    .child(icon(i, 22.0).color(k.c.icon_muted)),
-            );
+            body = body.child(icon(i, 24.0).color(k.c.icon_muted).a11y_hidden());
         }
         body = body
             .child(text(self.title).font(SECTION_TITLE).color(k.c.text_base).role("heading"))
             .child(text(self.message).font(k.ty.ui).color(k.c.text_muted).wrap().align(rune::Align::Center));
         if self.action.is_some() || !self.before.is_empty() {
-            body = body.child(row().pt(6.0).gap(10.0).children(self.before.into_iter().map(|b| b(k))).children(self.action.map(|a| a(k))));
+            body = body.child(row().pt(8.0).gap(8.0).children(self.before.into_iter().map(|b| b(k))).children(self.action.map(|a| a(k))));
         }
         body = body.children(self.below);
         super::card(k)
             .items_center()
-            .py(if self.short { 30.0 } else { 48.0 })
+            .py(if self.short { 32.0 } else { 48.0 })
             .px(24.0)
             .child(body)
     }

@@ -1,6 +1,6 @@
 //! A screen's frame: a scrolling page under the toolbar, and titled sections.
 
-use rune::{El, ScrollSpec, Shadow, col, row, text};
+use rune::{El, ScrollSpec, col, row, text};
 use rune_kit::Kit;
 
 use super::layout::{LIST_MAX, Layout};
@@ -10,7 +10,7 @@ use super::theme::{self, PAGE_PAD, SECTION_GAP, SECTION_TITLE, card_fill};
 pub const SECTION_PAD: f32 = 16.0;
 
 /// The fixed row and scrollable page share one section gap under the tabs.
-pub const VIEW_ROW_BOTTOM: f32 = 6.0;
+pub const VIEW_ROW_BOTTOM: f32 = 8.0;
 pub const PAGE_TOP: f32 = SECTION_GAP - VIEW_ROW_BOTTOM;
 
 /// Rune paints the card outline inside its bounds without taking space from the body.
@@ -69,7 +69,7 @@ fn frame(k: &Kit, layout: Layout, key: &str, gap: f32, limit: f32, children: imp
 pub fn section(k: &Kit, key: &str, title: &str, trailing: Option<El>, body: El) -> El {
     let mut head = row()
         .w_full()
-        .min_h(28.0)
+        .min_h(24.0)
         .gap(8.0)
         .items_center()
         .child(text(title.to_owned()).font(SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0).shrink());
@@ -86,24 +86,21 @@ pub fn section(k: &Kit, key: &str, title: &str, trailing: Option<El>, body: El) 
 
 /// An empty card: rounded, filled and outlined like every block on a page.
 pub fn card(k: &Kit) -> El {
-    let ink = super::theme::pair(k, "#243654", "#030c1b");
     col().w_full().radius(k.radius.lg).fill(card_fill(k)).border(1.0, k.c.border_weak)
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: ink.alpha(0.055), ..Default::default() })
-        .box_shadow(Shadow { y: 5.0, blur: 15.0, color: ink.alpha(0.045), ..Default::default() })
 }
 
 /// A flat group inside a dialog. Only the enclosing dialog casts a shadow.
 pub fn form_group(k: &Kit) -> El {
-    col().w_full().px(SECTION_PAD).radius(14.0).fill(card_fill(k)).border(1.0, k.c.border_weak)
+    card(k).px(SECTION_PAD)
 }
 
 pub fn form_row(k: &Kit, label: &str, value: El, error: Option<&str>, last: bool) -> El {
-    let line = row().w_full().gap(8.0).min_h(49.0).items_center()
-        .child(text(label.to_owned()).font(theme::body(14.0, 450.0, 19.0)).color(k.c.text_muted))
+    let line = row().w_full().gap(8.0).min_h(48.0).items_center()
+        .child(text(label.to_owned()).font(k.ty.body).color(k.c.text_muted))
         .child(col().grow(1.0).w(0.0).min_w(0.0).items_end().child(value));
     // Changing an input's ancestor path when an error appears costs it keyboard focus.
     let group = col().w_full().child(line).children(error.map(|message| {
-        row().w_full().justify_end().pb(6.0)
+        row().w_full().justify_end().pb(8.0)
             .child(text(message.to_owned()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert"))
     }));
     theme::row_rule(k, group, last)
@@ -124,8 +121,8 @@ impl Banner {
     /// A compact error notice with a warning icon and `role="alert"`. Callers key the root.
     pub fn error_alert(k: &Kit, words: &str) -> El {
         Self::Error.row(k, true).items_start().role("alert").label(words.to_owned())
-            .child(rune::icon(&super::icons::WARNING, 16.0).color(k.c.danger.fg).mt(1.5))
-            .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+            .child(rune::icon(&super::icons::WARNING, 16.0).color(k.c.danger.fg))
+            .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
     }
 
     pub fn surface(self, k: &Kit, container: El, compact: bool) -> El {
@@ -134,7 +131,7 @@ impl Banner {
             Self::Warning => (k.c.warning.bg, k.c.warning.border),
             Self::Error => (k.c.danger.bg, k.c.danger.border),
         };
-        let (x, y, gap) = if compact { (12.0, 8.0, 8.0) } else { (SECTION_PAD, 10.0, 10.0) };
+        let (x, y, gap) = if compact { (12.0, 8.0, 8.0) } else { (SECTION_PAD, 12.0, 12.0) };
         container.w_full().px(x).py(y).gap(gap).radius(k.radius.md)
             .fill(fill).border(1.0, edge).role("status")
     }
@@ -142,7 +139,7 @@ impl Banner {
 
 /// Keep fixed notices inside the same gutters and width cap as the tabs and page.
 pub fn strip(width: f32, lines: impl IntoIterator<Item = El>) -> El {
-    col().w_full().items_center().px(PAGE_PAD).pt(4.0).pb(10.0).gap(8.0)
+    col().w_full().items_center().px(PAGE_PAD).pt(4.0).pb(8.0).gap(8.0)
         .children(lines.into_iter().map(|line| line.max_w(width)))
 }
 

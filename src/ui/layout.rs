@@ -15,7 +15,7 @@ use super::theme::PAGE_PAD;
 /// The narrowest window with the large layout.
 const WIDE_WINDOW: f32 = 1850.0;
 const CONTENT_MAX: f32 = 2200.0;
-pub const LIST_MAX: f32 = 1440.0 - 2.0 * PAGE_PAD;
+pub const LIST_MAX: f32 = 1378.0;
 
 #[derive(Clone, Copy)]
 pub struct Layout {
@@ -38,8 +38,9 @@ impl Layout {
     pub fn expansive(self) -> bool { self.wide() && self.width >= 1760.0 }
 
     /// A page wider than the original layout was first drawn for, in either layout. A list's
-    /// columns fit long names and amounts here; smaller windows keep the widths they had.
-    pub fn roomy(self) -> bool { self.width >= 1280.0 }
+    /// columns fit long names and amounts here. Count the gutters so changing page
+    /// padding keeps the same 1342-point pane threshold.
+    pub fn roomy(self) -> bool { self.width + 2.0 * PAGE_PAD >= 1342.0 }
 
     /// Where the work area stops widening: the toolbar's, the tabs' and the strips' limit too.
     pub fn content_max(self) -> f32 { if self.wide() { CONTENT_MAX } else { LIST_MAX } }
@@ -47,7 +48,7 @@ impl Layout {
     /// The work area at its widest, with its padding.
     pub fn frame_max(self) -> f32 { self.content_max() + 2.0 * PAGE_PAD }
 
-    /// Grow figures, charts and spacing continuously. A short, wide window
+    /// Grow figures and charts continuously. A short, wide window
     /// keeps a compact plot height so its controls stay in reach.
     pub fn size(self, normal: f32, large: f32) -> f32 {
         if !self.wide() { return normal; }
@@ -56,7 +57,9 @@ impl Layout {
         (normal + (large - normal) * width.min(height)).round()
     }
 
-    pub fn gap(self) -> f32 { self.size(super::theme::SECTION_GAP, 36.0) }
+    pub fn gap(self) -> f32 {
+        if self.expansive() { 32.0 } else { super::theme::SECTION_GAP }
+    }
 
     /// How many whole rows a scrolling list shows: `least`, and in a window taller than the
     /// default one as many as leave what is under the list on the page too. Reading the layout
@@ -112,7 +115,7 @@ pub fn widest_figure(figures: impl IntoIterator<Item = String>, style: rune::Tex
 /// A row's `name` with its `words` below it, in full: for a list whose column is too narrow
 /// for both on one line.
 pub fn words_under(k: &rune_kit::Kit, name: El, words: String) -> El {
-    rune::col().w(0.0).grow(1.0).min_w(0.0).gap(1.0)
+    rune::col().w(0.0).grow(1.0).min_w(0.0)
         .child(name.w_full())
         .child(rune::text(words).font(k.ty.ui).color(k.c.text_muted).wrap().w_full())
 }

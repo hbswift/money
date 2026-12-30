@@ -16,9 +16,9 @@ pub fn app_icon(side: f32) -> El {
 }
 
 /// A bar `h` points tall split into parts by `ratios` (each 0–1), each its own colour, with a
-/// hairline gap between. Parts too thin to see still show as a sliver.
+/// small gap between. Parts too thin to see still show as a sliver.
 pub fn split_bar(parts: &[(f64, Color)], h: f32) -> El {
-    let mut r = row().w_full().h(h).gap(2.0).a11y_hidden();
+    let mut r = row().w_full().h(h).gap(4.0).a11y_hidden();
     for (ratio, color) in parts {
         let grow = (*ratio as f32).max(0.004);
         r = r.child(el().grow(grow).w(0.0).min_w(2.0).h_full().radius(h / 2.0).fill(*color));
@@ -92,7 +92,7 @@ pub fn mini_bars(values: &[f64], color: Color, w: f32, h: f32) -> El {
         for (i, &value) in values.iter().enumerate() {
             let y = (high - value.max(0.0)) as f32 * scale;
             let height = value.abs() as f32 * scale;
-            let ink = if i + 1 == values.len() { color } else { color.alpha(0.51) };
+            let ink = if i + 1 == values.len() { color } else { color.alpha(0.36) };
             s = s.rounded_rect([i as f32 * slot, y, slot * 0.64, height], 2.0, ink);
         }
     }
@@ -108,9 +108,9 @@ pub fn fan(k: &rune_kit::Kit, annual: &[Vec<crate::model::Money>], scale: f32) -
         let n = line.len().saturating_sub(1).max(1) as f32;
         let points: Vec<_> = line.iter().enumerate().map(|(j, m)| {
             let ratio = if max == min { 0.5 } else { (max - m.to_units_f64()) / (max - min) };
-            [j as f32 / n * 80.0 * scale, (1.0 + ratio as f32 * 35.0) * scale]
+            [j as f32 / n * 72.0 * scale, (1.0 + ratio as f32 * 22.0) * scale]
         }).collect();
-        shape = shape.stroke(points, 1.6, super::series_color(k, i));
+        shape = shape.stroke(points, 1.5, super::series_color(k, i).alpha(0.80));
     }
-    canvas(shape).size(80.0 * scale, 37.0 * scale).a11y_hidden()
+    canvas(shape).size(72.0 * scale, 24.0 * scale).a11y_hidden()
 }

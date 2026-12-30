@@ -181,7 +181,7 @@ impl MonthBars {
             p * [1.0, 2.0, 2.5, 5.0, 10.0].into_iter().find(|m| raw / p <= *m).unwrap_or(10.0)
         };
         let mut grid = Shape::new();
-        let font = theme::body(11.8, 450.0, 16.0);
+        let font = k.ty.small;
         let mut ticks = Vec::new();
         let mut axis_w = 26.0_f32;
         for i in (lo / step).ceil() as i32..=(hi / step).floor() as i32 {
@@ -197,7 +197,7 @@ impl MonthBars {
                     StrokeStyle::new().with_dash_array([3.0, 3.0]), c.border_weak)
             };
         }
-        let mut axis = el().key("y-axis").w(axis_w).h(h).mr(10.0).a11y_hidden();
+        let mut axis = el().key("y-axis").w(axis_w).h(h).mr(12.0).a11y_hidden();
         for (at, words) in ticks {
             axis = axis.child(text(words).font(font).color(c.text_muted).single_line()
                 .w(axis_w).align(rune::Align::End).absolute(0.0, at - 8.0));
@@ -251,7 +251,7 @@ impl MonthBars {
         if let Some(hv) = &self.hover {
             plot = hv(plot, None);
         }
-        let mut xs = row().key("x-axis").w_full().pt(9.0).a11y_hidden();
+        let mut xs = row().key("x-axis").w_full().pt(8.0).a11y_hidden();
         for i in 0..n {
             let ink = if self.hovered == Some(i) { theme::blue(k) } else { c.text_muted };
             let words = match &self.axis {
@@ -263,7 +263,7 @@ impl MonthBars {
                 .child(text(words).font(font).color(ink).single_line().min_w(0.0).mx(-12.0)));
         }
         let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
-        let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 10.0)).is_some_and(|over| over > 0.0);
+        let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 12.0)).is_some_and(|over| over > 0.0);
         let body = if wide {
             k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0).scroll_x()
                 .child(body.grow(0.0).w(n as f32 * 35.0).min_w(n as f32 * 35.0)))
@@ -277,5 +277,5 @@ impl MonthBars {
 /// A legend entry: a swatch (or a tick when `tick`) and its words.
 pub fn legend_item(k: &Kit, color: Color, words: &str, tick: bool) -> El {
     let mark = if tick { el().size(14.0, 2.0).fill(color) } else { el().size(8.0, 8.0).radius(4.0).fill(color) };
-    row().gap(6.0).items_center().child(mark.a11y_hidden()).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+    row().gap(8.0).items_center().child(mark.a11y_hidden()).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
 }
