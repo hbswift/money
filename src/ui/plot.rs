@@ -359,7 +359,7 @@ impl Plot {
                     }
                 }
             }
-            let mut crossing = None;
+            let mut crossing = Shape::new();
             if let Some(f) = &self.forecast
                 && let Some(line) = self.lines.get(f.series)
                 && let Some(i) = f.crossing
@@ -369,11 +369,9 @@ impl Plot {
                 let ink = line.color;
                 under = under.stroke_styled(vec![point, [point[0], VIEW]], false, 1.0,
                     StrokeStyle::new().with_dash_array([3.0, 3.0]), ink.alpha(0.48));
-                let mut marker = Shape::new();
-                marker = dot(marker, point, 20.0, ink.alpha(0.15));
-                marker = dot(marker, point, 12.0, c.bg_base);
-                marker = dot(marker, point, 8.0, ink);
-                crossing = Some(marker);
+                crossing = dot(crossing, point, 20.0, ink.alpha(0.15));
+                crossing = dot(crossing, point, 12.0, c.bg_base);
+                crossing = dot(crossing, point, 8.0, ink);
             }
             CachedPlanes { ticks, axis_w, grid, under, lines, crossing }
         });
@@ -383,16 +381,12 @@ impl Plot {
             axis = axis.child(text(words.clone()).font(font).color(c.text_muted).single_line().w(cached.axis_w).align(Align::End).absolute(0.0, *at - 8.0));
         }
         let hovered = self.hovered.filter(|&i| i < n);
-        let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
-            .child(plane("grid", cached.grid.clone()))
-            .child(plane("under", cached.under.clone()));
+        let hover_line = match hovered {
+            Some(i) => Shape::new().line([x(i), 0.0], [x(i), VIEW], 1.0, LineCap::Butt, c.border_base),
+            None => Shape::new(),
+        };
+        let mut marks = Shape::new();
         if let Some(i) = hovered {
-            let line = Shape::new().line([x(i), 0.0], [x(i), VIEW], 1.0, LineCap::Butt, c.border_base);
-            plot = plot.child(plane("hover-line", line));
-        }
-        plot = plot.child(plane("lines", cached.lines.clone()));
-        if let Some(i) = hovered {
-            let mut marks = Shape::new();
             for l in &self.lines {
                 let Some(v) = l.values.get(i) else { continue };
                 let point = [x(i), y(*v)];
@@ -405,11 +399,15 @@ impl Plot {
                     marks = dot(marks, point, 8.0, l.color);
                 }
             }
-            plot = plot.child(plane("marks", marks));
         }
-        if let Some(marker) = &cached.crossing {
-            plot = plot.child(plane("crossing", marker.clone()));
-        }
+        // Keep every plane mounted (empty when unused) so Rune never fades them in or out.
+        let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
+            .child(plane("grid", cached.grid.clone()))
+            .child(plane("under", cached.under.clone()))
+            .child(plane("hover-line", hover_line))
+            .child(plane("lines", cached.lines.clone()))
+            .child(plane("marks", marks))
+            .child(plane("crossing", cached.crossing.clone()));
         if let Some(split) = &self.phases {
             plot = plot.child(split.label(k, x(split.index) / VIEW));
         }

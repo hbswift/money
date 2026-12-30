@@ -57,3 +57,55 @@ fn labels_distinguish_aggregate_trillions_and_fractional_ticks() {
     assert_eq!(label(-0.25), "−$0.25");
     assert_eq!(label(-0.0), "$0");
 }
+
+#[test]
+fn plot_hover_canvases_do_not_fade_in_or_out() {
+    use crate::app::{App, Route};
+    use crate::model::demo;
+    use crate::testutil::{DT, frames, runtime};
+
+    const PLANES: &[&str] = &["grid", "under", "hover-line", "lines", "marks", "crossing"];
+
+    let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
+    rt.frame(0.0);
+    frames(&mut rt, 30);
+    rt.settle_all();
+    rt.frame(DT);
+
+    let check = |rt: &rune::Runtime<App>, stage: &str| {
+        let all = rt.elements();
+        let plot = all
+            .iter()
+            .position(|e| e.key.as_deref() == Some("networth/chart-plot"))
+            .expect("networth/chart-plot is mounted");
+        let planes: Vec<_> = all
+            .iter()
+            .filter(|e| {
+                e.parent == Some(plot)
+                    && e.key.as_deref().is_some_and(|k| PLANES.contains(&k))
+            })
+            .collect();
+        for e in &planes {
+            assert!(
+                e.opacity >= 1.0 && !e.exiting,
+                "{stage}: plot canvas {:?} has opacity={} exiting={}",
+                e.key,
+                e.opacity,
+                e.exiting
+            );
+        }
+        let keys: Vec<_> = planes.iter().filter_map(|e| e.key.as_deref()).collect();
+        assert_eq!(keys, PLANES, "{stage}: all six plot planes stay mounted in order");
+    };
+
+    let [x, y, w, h] = rt.presented("networth/chart-band-6").expect("band 6").0;
+    rt.pointer_move(x + w * 0.5, y + h * 0.5);
+    rt.frame(DT);
+    assert_eq!(rt.state.networth.hover, Some(6));
+    check(&rt, "hover on");
+
+    rt.pointer_move(1.0, 1.0);
+    rt.frame(DT);
+    assert_eq!(rt.state.networth.hover, None);
+    check(&rt, "hover off");
+}
