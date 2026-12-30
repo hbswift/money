@@ -144,7 +144,7 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
     };
     let field = col().w(148.0).child(field).children(typed.error.clone().or_else(|| (s.projections.goals.target.is_some() && target.is_none() && typed.parse(sym, false).is_ok()).then(|| "Enter a positive amount.".to_owned()))
         .map(|e| text(e).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap()));
-    let title = text("Net worth target").font(theme::body(20.0, 650.0, 26.0)).color(k.c.text_base).role("heading");
+    let title = text("Net worth target").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading");
     let head = row().w_full().gap(12.0).items_center().flex_wrap().child(title).child(field);
     let years = s.projections.horizon;
     let end = start.add_months(years as i32 * 12);
@@ -172,9 +172,9 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
             Some((w, tone, m)) => text(w.clone()).font(theme::tabular(k.ty.ui)).color(ink(k, *tone)).help(m.format(sym)),
             None => text("\u{2014}").font(k.ty.ui).color(k.c.text_muted),
         };
-        let row = row().key(format!("projections/goals/quick-{}", sc.id)).w_full().h(43.0).gap(12.0).items_center()
+        let row = row().key(format!("projections/goals/quick-{}", sc.id)).w_full().h(44.0).gap(12.0).items_center()
             .label(format!("{}, {first_text}, {} in {}", sc.name, last.format_whole(sym), end.month_year()))
-            .child(row().grow(1.1).w(0.0).gap(9.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i)))
+            .child(row().grow(1.1).w(0.0).gap(8.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i)))
                 .child(text(sc.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
             .child(text(first_text).font(if strong { theme::tabular(k.ty.ui_medium) } else { k.ty.ui }).color(if strong { k.c.text_base } else { k.c.text_muted }).align(Align::End).grow(1.05).w(0.0).single_line())
             .child(MoneyText::new(last, sym).whole().compact_if_huge().style(theme::tabular(k.ty.ui)).build(k).grow(1.0).w(0.0).help(last.format(sym)))
@@ -184,11 +184,11 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
     let note = format!("First month at or above the target, starting {}.", start.month_year());
     let switch = super::inflation::control(s, k, layer, "projections/goals/todays-money");
     let foot = if compact {
-        col().w_full().gap(6.0).child(switch).child(text(note).font(theme::body(12.0, 450.0, 17.0)).color(k.c.text_muted).wrap())
+        col().w_full().gap(4.0).child(switch).child(text(note).font(k.ty.small).color(k.c.text_muted).wrap())
     } else {
         row().w_full().gap(16.0).items_center().child(switch).child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0).align(Align::End))
     };
-    col().w_full().gap(11.0).child(head).child(table).child(foot)
+    col().w_full().gap(12.0).child(head).child(table).child(foot)
 }
 
 /// The compact table folds the balance and target into Progress. Headings and rows
@@ -201,7 +201,7 @@ fn goal_line(goal: El, progress: El, amounts: Option<(El, El)>, date: El, end: E
     if let Some((balance, target)) = amounts {
         line = line.child(balance.grow(0.94).w(0.0)).child(target.grow(0.92).w(0.0));
     }
-    line.child(date.grow(1.05).w(0.0)).child(end.w(13.0))
+    line.child(date.grow(1.05).w(0.0)).child(end.w(12.0))
 }
 
 /// A goal's row in the list.
@@ -209,24 +209,24 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
     let sym = s.symbol();
     let id = g.id;
     let names = account_names(s, g);
-    let lead = col().gap(2.0)
+    let lead = col().gap(4.0)
         .child(text(g.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(g.name.clone()))
         .child(text(names.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate().help_when_truncated(names));
     let due = g.due().map_or("No date".to_owned(), |d| format!("by {}", d.month_year()));
-    let target = col().items_end().gap(2.0)
+    let target = col().items_end().gap(4.0)
         .child(MoneyText::new(g.target, sym).whole().style(theme::tabular(k.ty.ui_medium)).build(k))
         .child(text(due).font(k.ty.small).color(k.c.text_muted).single_line());
-    let end = icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted);
+    let end = icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted);
     let line = match st {
         Some(st) => {
             let tenths = st.percent_tenths(g.target);
             let pct = text(percent_words(tenths)).font(theme::tabular(k.ty.small)).color(if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_muted }).w(55.0).align(Align::End);
-            let progress = row().gap(10.0).items_center()
+            let progress = row().gap(8.0).items_center()
                 .role("progressbar").label(format!("Progress toward {}", g.name)).a11y_value(format!("{} of {}, {}", st.balance.format(sym), g.target.format_whole(sym), percent_words(tenths)))
                 .child(meter(s, k, tenths, None, 6.0).grow(1.0).w(0.0)).child(pct);
             let (words, tone) = assessment(s, g, st, scenario);
             let first = st.tracks.get(scenario).map_or(String::new(), |t| first_words(st.as_of.first_of_month(), t.first));
-            let date = col().items_end().gap(2.0)
+            let date = col().items_end().gap(4.0)
                 .child(text(first).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
                 .child(text(words).font(k.ty.small).color(ink(k, tone)).single_line());
             if compact {
@@ -248,10 +248,11 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
             }
         }
     };
-    crate::ui::describe_row(line.key(format!("projections/goals/goal-{id}")).min_h(if compact { 50.0 } else { 66.0 })
+    let goal = line.key(format!("projections/goals/goal-{id}")).min_h(if compact { 48.0 } else { 64.0 })
         .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
         .label(format!("Open goal {}", g.name))
-        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.projections.goals.open = Some(id))))
+        .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.projections.goals.open = Some(id)));
+    k.focus_ring(crate::ui::describe_row(goal), 2.0, 1.0)
 }
 
 /// The account goals: heading, scenario, rows, the explanation.
@@ -275,15 +276,15 @@ fn goals_list(s: &App, k: &Kit, layer: &mut Vec<El>, start: Date, compact: bool)
     let h = |t| text(t).font(k.ty.small).color(k.c.text_muted).single_line();
     let amounts = (!compact).then(|| (h("Balance").align(Align::End), h("Target").align(Align::End)));
     let header = goal_line(h("Goal"), h("Progress"), amounts, h("Projected date").align(Align::End), el())
-        .h(if compact { 25.0 } else { 30.0 });
+        .h(if compact { 28.0 } else { 32.0 });
     let mut table = col().key("projections/goals/list").w_full().label("Account goals").child(header.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak));
     for (g, st) in s.data.goal_order(s.projections.horizon) {
         table = table.child(k.focus_ring(goal_row(s, k, g, st.as_ref(), scenario, compact).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak), 2.0, 2.0));
     }
-    let note = row().gap(7.0).items_center()
-        .child(icon(&icons::INFO, 13.5).color(k.c.icon_muted))
+    let note = row().gap(8.0).items_center()
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
         .child(text("A goal tracks the full balances of its accounts. It doesn\u{2019}t set money aside. Dates are estimates using the selected scenario.").font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0));
-    col().w_full().gap(11.0).child(head).child(table).child(note)
+    col().w_full().gap(12.0).child(head).child(table).child(note)
 }
 
 /// The Goals view's sections (the page, or the goal's own page when one is open).

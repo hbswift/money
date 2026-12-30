@@ -87,10 +87,10 @@ pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
     let gap = g.target - st.balance;
     let to_go = if gap.is_zero() { "At target".to_owned() } else if gap.is_positive() { format!("{} to go", gap.format(sym)) } else { format!("{} above target", gap.abs().format(sym)) };
     let big = row().w_full().gap(12.0).items_end().flex_wrap()
-        .child(text(st.balance.format(sym)).font(theme::display(38.0)).color(k.c.text_base).single_line())
-        .child(text(format!("of {}{due}", g.target.format_whole(sym))).font(k.ty.ui).color(k.c.text_muted).pb(6.0).grow(1.0))
-        .child(text(percent_words(tenths)).font(theme::body(20.0, 630.0, 26.0)).color(if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_base }).pb(4.0));
-    let bar = col().w_full().gap(11.0).role("progressbar").label(format!("Progress toward {}", g.name))
+        .child(text(st.balance.format(sym)).font(theme::HEADLINE).color(k.c.text_base).single_line())
+        .child(text(format!("of {}{due}", g.target.format_whole(sym))).font(k.ty.ui).color(k.c.text_muted).pb(4.0).grow(1.0))
+        .child(text(percent_words(tenths)).font(theme::display(20.0)).color(if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_base }).pb(4.0));
+    let bar = col().w_full().gap(12.0).role("progressbar").label(format!("Progress toward {}", g.name))
         .a11y_value(format!("{} of {}, {}", st.balance.format(sym), g.target.format_whole(sym), percent_words(tenths)))
         .child(meter(s, k, tenths, None, 8.0))
         .child(row().w_full().child(text(format!("{} snapshot", st.as_of.short())).font(k.ty.small).color(k.c.text_muted).grow(1.0))
@@ -98,21 +98,21 @@ pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
     body = body.child(col().w_full().gap(8.0).child(head).child(big).child(bar));
     // The accounts that count.
     let snapshot = s.data.latest_snapshot();
-    let mut cards = col().w_full().gap(10.0);
+    let mut cards = col().w_full().gap(8.0);
     for a in g.accounts.iter().filter_map(|id| s.data.account(*id)) {
         let aid = a.id;
         let balance = snapshot.and_then(|x| x.balance(aid)).unwrap_or(Money::ZERO);
         let under = if g.accounts.len() == 1 { "Only this account counts toward the goal".to_owned() } else { format!("Balance on {}", st.as_of.short()) };
         cards = cards.child(k.focus_ring(crate::ui::describe_row(row().key(format!("projections/goal-page/account-{aid}")).w_full().padding(16.0).gap(12.0).items_center()
-            .radius(14.0).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
+            .radius(k.radius.lg).fill(theme::card_fill(k)).border(1.0, k.c.border_weak)
             .role("button").label(format!("Open {}, {}", a.name, balance.format(sym))).focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; s.open_account(aid); }))
-            .child(crate::ui::badges::account(k, a.category, &a.name).disc(30.0))
-            .child(col().grow(1.0).w(0.0).gap(2.0)
+            .child(crate::ui::badges::account(k, a.category, &a.name).glyph(16.0))
+            .child(col().grow(1.0).w(0.0).gap(4.0)
                 .child(text(if a.archived { format!("{} (Archived)", a.name) } else { a.name.clone() }).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(under).font(k.ty.small).color(k.c.text_muted)))
             .child(text(balance.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base))
-            .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))), 2.0, 2.0));
+            .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))), 2.0, 2.0));
     }
     body = body.child(cards);
     // Estimated progress.
@@ -125,24 +125,24 @@ pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
     };
     let scen = k.focus_ring(row().key("projections/goal-page/assumptions").items_center().gap(4.0)
         .role("button").label("Scenario assumptions").focusable(true).press_on_return()
-        .cursor(rune::Cursor::Pointer).radius(6.0).hover_fill(k.c.hover)
+        .cursor(rune::Cursor::Pointer).radius(k.radius.sm).hover_fill(k.c.hover)
         .on_press(crate::instant::switching(|s: &mut App, _: &mut Tx| { s.projections.goals.open = None; s.projections.view = super::View::Scenarios; }))
         .child(text("Scenario assumptions").font(k.ty.ui_medium).color(k.c.text_accent))
-        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent)), 2.0, 2.0);
+        .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.text_accent)), 2.0, 2.0);
     let h = |t: String, end: bool| { let x = text(t).font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).single_line(); if end { x.align(Align::End) } else { x } };
     let mut table = col().w_full().label("Estimated progress")
-        .child(row().w_full().h(31.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .child(row().w_full().h(32.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(h("Scenario".into(), false)).child(h(at_label, true)).child(h(gap_label, true)).child(h(format!("First reaches {}", g.target.format_whole(sym)), true)));
     for (i, (sc, t)) in s.data.scenarios.iter().zip(&st.tracks).enumerate() {
         let value = t.at_due.unwrap_or(t.end);
         let (gw, tone) = gap_words(g.target - value, sym);
-        table = table.child(row().key(format!("projections/goal-page/scenario-{}", sc.id)).w_full().h(45.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .child(row().grow(1.0).w(0.0).gap(9.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i))).child(text(sc.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
+        table = table.child(row().key(format!("projections/goal-page/scenario-{}", sc.id)).w_full().h(44.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+            .child(row().grow(1.0).w(0.0).gap(8.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i))).child(text(sc.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
             .child(text(value.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).grow(1.0).w(0.0))
             .child(text(gw).font(theme::tabular(k.ty.ui)).color(ink(k, tone)).align(Align::End).grow(1.0).w(0.0))
             .child(text(first_words(start, t.first)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).align(Align::End).grow(1.0).w(0.0)));
     }
-    let mut lower = col().w_full().gap(13.0).pt(24.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+    let mut lower = col().w_full().gap(12.0).pt(24.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
         .child(row().w_full().items_center().child(text("Estimated progress").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0)).child(scen))
         .child(table);
     if let (Some(Some(observed)), Some(due)) = (st.observed, g.due()) {
@@ -150,8 +150,8 @@ pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
     } else if let (Some(None), Some(due)) = (st.observed, g.due()) {
         lower = lower.child(text(format!("No snapshot for {}.", due.month_year())).font(k.ty.small).color(k.c.text_muted));
     }
-    lower = lower.child(row().w_full().gap(9.0).items_center().padding(14.0).radius(12.0).fill(theme::tint(k))
-        .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted))
+    lower = lower.child(row().w_full().gap(8.0).items_center().padding(12.0).radius(12.0).fill(theme::tint(k))
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
         .child(text(note(s, g, &st)).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0)));
     body = body.child(lower);
     TopBar::new(g.name.clone()).back(back).action(update).fixed_row(super::view_row(s, k, None)).over(page(k, layout, "projections-goal", [body]))

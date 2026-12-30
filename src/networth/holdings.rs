@@ -38,7 +38,7 @@ fn sort(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .on_choose(|s: &mut App, chosen: &str, _: &mut Tx| {
             s.networth.holding_order = match chosen { "By name" => Order::Name, "As added" => Order::Added, _ => Order::Value };
         })
-        .build(&look, layer).mr(-5.0)
+        .build(&look, layer).mr(-4.0)
 }
 
 /// Holdings or Cost and gain: how the holdings are listed, for this visit.
@@ -53,13 +53,7 @@ fn view_select(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             s.networth.cost_view = chosen == "Cost and gain";
             s.land_switch(tx);
         })
-        .build(&quiet, layer).mr(-5.0)
-}
-
-fn shade(k: &Kit, i: usize) -> Color {
-    let palette = [theme::blue(k), theme::teal(k), theme::violet(k), theme::pair(k, "#eda23b", "#ffb342"),
-        theme::pair(k, "#e85b88", "#ff88b0"), theme::pair(k, "#58719a", "#8098c6")];
-    palette[i % palette.len()]
+        .build(&quiet, layer).mr(-4.0)
 }
 
 fn unallocated_ink(k: &Kit) -> Color {
@@ -89,7 +83,7 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     if holdings.is_empty() {
         let mut empty = EmptyState::new(
             "No holdings yet",
-            "Add the funds, shares or other things this account holds to see what it is made of. Or leave it: an account without holdings works exactly as it always has.",
+            "Add shares, funds or other holdings to see how this balance is split. Holdings are optional.",
         )
         .icon(&icons::NET_WORTH);
         if !a.archived {
@@ -105,19 +99,19 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     }
     let side_by_side = width >= 806.0;
     let size = if width >= 886.0 { 218.0 } else { 176.0 };
-    let graphic_w = if side_by_side { size + 17.0 } else { width };
-    let table_w = if side_by_side { width - graphic_w - 35.0 } else { width };
+    let graphic_w = if side_by_side { size + 16.0 } else { width };
+    let table_w = if side_by_side { width - graphic_w - 32.0 } else { width };
     let fit = Fit {
         price: table_w >= 526.0,
         shares: table_w >= 446.0,
         mixed_units: holdings.iter().any(|h| !matches!(h.kind(), Kind::Ticker)),
     };
-    let mut parts: Vec<_> = holdings.iter().enumerate().map(|(i, h)| (al.share(h.value), shade(k, i))).collect();
+    let mut parts: Vec<_> = holdings.iter().enumerate().map(|(i, h)| (al.share(h.value), crate::ui::series_color(k, i))).collect();
     if al.unallocated.is_positive() || al.whole().is_zero() {
         parts.push((if al.whole().is_zero() { 1.0 } else { al.share(al.unallocated) }, unallocated_ink(k)));
     }
     let count = section_title(holdings.len());
-    let mut header = row().w_full().items_center().gap(10.0)
+    let mut header = row().w_full().items_center().gap(8.0)
         .child(text("Holdings").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     if let Some(at) = d.prices_as_of(id) {
         let words = format!("{count} · prices from {}", crate::books::lock::clock_words(at.max(0) as u64, s.vault_now()));
@@ -130,18 +124,18 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
         header = header.child(sort(s, k, layer));
     }
     header = header.child(view_select(s, k, layer));
-    let mut body = col().key("networth/holdings").w_full().gap(10.0).child(header);
+    let mut body = col().key("networth/holdings").w_full().gap(8.0).child(header);
     if al.is_over() {
         body = body.child(over_note(s, k, a, &al));
     }
     let mut table = if cost {
-        super::holding_cost::table(s, k, &holdings, &al, |i| shade(k, i), unallocated_ink(k))
+        super::holding_cost::table(s, k, &holdings, &al, |i| crate::ui::series_color(k, i), unallocated_ink(k))
     } else {
         col().child(head(k, fit))
     };
     if !cost {
         for (i, h) in holdings.iter().enumerate() {
-            table = table.child(holding_row(s, k, fit, h, &al, shade(k, i)));
+            table = table.child(holding_row(s, k, fit, h, &al, crate::ui::series_color(k, i)));
         }
     }
     let dash = |w: f32| text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(w);
@@ -149,8 +143,8 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
         let mut r = row()
             .key(key.to_owned())
             .w_full()
-            .h(55.0)
-            .pr(6.0)
+            .h(56.0)
+            .pr(4.0)
             .gap(GAP)
             .items_center()
             .label(said)
@@ -201,11 +195,11 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
         .key("networth/holdings/total").label(format!("{}: {}", a.name, al.balance.format(sym)))
         .child(col().size(size, size).center()
             .child(ring(&parts, size, size * 0.114).absolute(0.0, 0.0))
-            .child(text(top).font(theme::display(if size < 200.0 { 22.0 } else { 28.0 })).color(if al.is_over() { k.c.warning.fg } else { k.c.text_base })
+            .child(text(top).font(if size < 200.0 { theme::display(20.0) } else { theme::TILE_FIGURE }).color(if al.is_over() { k.c.warning.fg } else { k.c.text_base })
                 .max_w(size * 0.72).single_line().truncate())
             .child(text(caption).font(k.ty.small).color(k.c.text_muted).mt(4.0)));
     let layout = if side_by_side {
-        row().w_full().items_center().gap(35.0).child(chart).child(table.w(0.0).min_w(0.0).grow(1.0))
+        row().w_full().items_center().gap(32.0).child(chart).child(table.w(0.0).min_w(0.0).grow(1.0))
     } else {
         col().w_full().gap(12.0).child(chart).child(table.w_full())
     };
@@ -216,8 +210,8 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     } else {
         "Unallocated is the difference between the recorded balance and the value of your holdings."
     };
-    body = body.child(layout).child(row().w_full().items_center().px(15.0).py(11.0).min_h(42.0).gap(9.0).mt(2.0)
-        .radius(11.0).fill(theme::tint(k)).child(rune::icon(&icons::INFO, 15.0).color(k.c.text_muted))
+    body = body.child(layout).child(row().w_full().items_center().px(16.0).py(12.0).min_h(44.0).gap(8.0).mt(4.0)
+        .radius(k.radius.lg).fill(theme::tint(k)).child(rune::icon(&icons::INFO, 16.0).color(k.c.text_muted))
         .child(text(explanation).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).wrap().shrink().min_w(0.0)));
     // Physical metal: what its price is, and isn't.
     let metals: Vec<_> = holdings.iter().filter_map(|h| h.metal).collect();
@@ -228,13 +222,13 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
 }
 
 pub(super) fn lead(k: &Kit, swatch: Color, name: &str, note: &str) -> El {
-    let mut words = col().gap(1.0).min_w(0.0).w(0.0).grow(1.0)
-        .child(text(name.to_owned()).font(theme::body(14.0, 600.0, 19.0)).color(k.c.text_base).single_line().truncate());
+    let mut words = col().min_w(0.0).w(0.0).grow(1.0)
+        .child(text(name.to_owned()).font(theme::CARD_LABEL).color(k.c.text_base).single_line().truncate());
     if !note.is_empty() {
         words = words.child(text(note.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line().truncate().help(note.to_owned()));
     }
-    row().grow(1.0).w(0.0).min_w(0.0).gap(10.0).items_start()
-        .child(el().size(9.0, 9.0).mt(5.0).radius(4.5).fill(swatch).a11y_hidden())
+    row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_start()
+        .child(el().size(8.0, 8.0).mt(4.0).radius(4.0).fill(swatch).a11y_hidden())
         .child(words)
 }
 
@@ -242,8 +236,8 @@ fn head(k: &Kit, fit: Fit) -> El {
     let h = |t: &str, w: f32| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).w(w).align(Align::End).single_line();
     let mut r = row()
         .w_full()
-        .h(29.0)
-        .pr(6.0)
+        .h(32.0)
+        .pr(4.0)
         .gap(GAP)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -280,8 +274,8 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     let mut r = row()
         .key(format!("networth/holding-{id}"))
         .w_full()
-        .h(55.0)
-        .pr(6.0)
+        .h(56.0)
+        .pr(4.0)
         .gap(GAP)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -308,7 +302,8 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     } else {
         MoneyText::new(h.value, sym).compact_if_huge().style(tabular(k.ty.ui_medium)).column(k, VALUE_W)
     };
-    crate::ui::describe_row(r.child(text(percent(al.share(h.value))).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value))
+    let r = r.child(text(percent(al.share(h.value))).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value);
+    k.focus_ring(crate::ui::describe_row(r), 2.0, 1.0)
 }
 
 /// What the over-allocated note says. `recorded`: the date of the account's latest balance;
@@ -347,7 +342,7 @@ fn over_note(s: &App, k: &Kit, a: &Account, al: &Allocation) -> El {
                 .w_full()
                 .gap(8.0)
                 .items_start()
-                .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg).mt(1.0))
+                .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
                 .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0)),
         )
         .child(row().pl(24.0).child(fix))

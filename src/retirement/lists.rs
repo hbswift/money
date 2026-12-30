@@ -128,9 +128,12 @@ impl App {
 pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     let (d, sym) = (&s.data, s.symbol());
     let latest = d.latest_snapshot();
-    // What a row leaves its name with the tax choice beside it: the card's padding, the tick,
-    // the choice with its hint, the amount and the gaps between them come off.
-    let name_w = crate::ui::section_body_width(width) - 28.0 - 12.0 - (310.0 + 8.0 + 48.0) - 12.0 - 104.0;
+    const LABEL_INSET: f32 = 24.0;
+    const TAX: f32 = 320.0;
+    const BALANCE: f32 = 104.0;
+    const GAP: f32 = 16.0;
+    const HINT: f32 = 48.0;
+    let name_w = crate::ui::section_body_width(width) - LABEL_INSET - 2.0 * GAP - (TAX + 8.0 + HINT) - BALANCE;
     let fits = |name: &str| rune::text::measure(name, &[], k.ty.text_small, None).0 <= name_w;
     // A name too long to sit beside the tax choice sends the choices below, as in a small window.
     let wide = width >= 730.0
@@ -159,7 +162,7 @@ pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
         let labels: Vec<&str> = TaxTreatment::ALL.iter().map(|t| t.label()).collect();
         let tax = SegmentedControl::new(&labels, TaxTreatment::ALL.iter().position(|t| *t == kind)).off_when_locked()
             .label(format!("{}: how it is taxed", a.name))
-            .width(Some(310.0))
+            .width(Some(TAX))
             .on_pick_now(move |s: &mut App, i: usize, _: &mut Tx| {
                 if let Some(t) = TaxTreatment::ALL.get(i) {
                     s.set_tax_treatment(id, *t);
@@ -168,24 +171,24 @@ pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
             .build(&crate::ui::theme::segments(k))
             .key(format!("retirement/account-{id}/tax"));
         let guessed = a.tax.is_none() && on;
-        let amount = MoneyText::new(balance, sym).whole().compact_if_huge().style(tabular(k.ty.ui)).build(k).w(104.0);
+        let amount = MoneyText::new(balance, sym).whole().compact_if_huge().style(tabular(k.ty.ui)).build(k).w(BALANCE);
         let amount = if on { amount } else { amount.opacity(0.45) };
         // Keep each amount on the same line as its account. Only the tax
         // choice moves below at narrower widths.
         let amount = amount.key(format!("retirement/account-{id}/balance"));
-        let mut name = row().w_full().gap(12.0).items_center()
+        let mut name = row().w_full().gap(GAP).items_center()
             .child(col().grow(1.0).w(0.0).min_w(0.0).child(tick));
         let mut details = col().key(format!("retirement/account-{id}"))
-            .w_full().min_h(46.0).py(5.0).gap(6.0).justify_center()
+            .w_full().min_h(48.0).py(4.0).gap(4.0).justify_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
         if on && wide {
             let hint = if guessed { text("a guess").font(k.ty.small).color(k.c.text_muted) } else { rune::el() };
-            name = name.child(row().gap(8.0).items_center().child(tax).child(hint.w(48.0)));
+            name = name.child(row().gap(8.0).items_center().child(tax).child(hint.w(HINT)));
             details = details.child(name.child(amount));
         } else {
             details = details.child(name.child(amount));
             if on {
-                let mut choice = row().pl(28.0).child(tax);
+                let mut choice = row().pl(LABEL_INSET).child(tax);
                 // With more room the hint is there wherever the choice is.
                 if layout.roomy() && guessed {
                     choice = choice.gap(8.0).items_center().child(text("a guess").font(k.ty.small).color(k.c.text_muted));
@@ -198,18 +201,18 @@ pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
     let footer = row()
         .key("retirement/counted-total")
         .w_full()
-        .h(34.0)
-        .gap(12.0)
+        .h(36.0)
+        .gap(GAP)
         .items_center()
         .fill(tint(k))
         .label(format!("Counted toward retirement: {}", total.format(sym)))
-        .child(text("Counted toward retirement").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).pl(2.0))
-        .child(MoneyText::new(total, sym).whole().compact_if_huge().style(tabular(k.ty.ui_medium)).build(k).w(104.0));
+        .child(text("Counted toward retirement").font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).pl(4.0))
+        .child(MoneyText::new(total, sym).whole().compact_if_huge().style(tabular(k.ty.ui_medium)).build(k).w(BALANCE));
     let note = text("Tick what you would live on: usually not the house or the car. Debts aren't counted; put their payments in what you spend. How each account is taxed starts as a guess from its kind and name.")
         .font(k.ty.small)
         .color(k.c.text_muted)
         .wrap();
-    section(k, "retirement/accounts", "What counts toward retirement", None, col().w_full().gap(10.0).child(col().w_full().children(rows).child(footer)).child(note))
+    section(k, "retirement/accounts", "What counts toward retirement", None, col().w_full().gap(8.0).child(col().w_full().children(rows).child(footer)).child(note))
         .focusable(true).tab_index(-1).role("group").label("What counts toward retirement")
 }
 
@@ -259,9 +262,9 @@ pub fn incomes(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
             .help("Edit income")
             .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_income(id));
         let row = if under {
-            row.min_h(34.0).py(7.0).child(crate::ui::layout::words_under(k, name, income_words(s, i)))
+            row.min_h(36.0).py(8.0).child(crate::ui::layout::words_under(k, name, income_words(s, i)))
         } else {
-            row.h(34.0).child(name.shrink().min_w(0.0))
+            row.h(36.0).child(name.shrink().min_w(0.0))
                 .child(text(format!("\u{b7} {}", income_words(s, i))).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().grow(1.0).shrink().min_w(0.0))
         };
         let row = row.child(MoneyText::new(i.monthly, sym).style(tabular(k.ty.ui)).build(k).w(104.0))
@@ -324,7 +327,7 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
     let (wide, mid) = (width >= 760.0, width >= 600.0);
     let h = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).w(W).grow(1.0).align(Align::End).single_line();
     let mut head = row().key("retirement/years-head").role("group").label("Year by year")
-        .focusable(true).tab_index(-1).w_full().py(6.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
+        .focusable(true).tab_index(-1).w_full().py(4.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).child(
         text("Year \u{b7} age").font(k.ty.small).color(k.c.text_muted).w(112.0),
     );
     head = head.child(h("Start of year"));
@@ -369,7 +372,7 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
         .font(k.ty.small)
         .color(k.c.text_muted)
         .wrap();
-    section(k, "retirement/years", "Year by year", None, col().w_full().gap(10.0).child(col().w_full().child(head).children(rows)).child(note))
+    section(k, "retirement/years", "Year by year", None, col().w_full().gap(8.0).child(col().w_full().child(head).children(rows)).child(note))
 }
 
 /// How money taxed on gains is taxed: only its gain, with how much of today's balance has a
@@ -431,6 +434,6 @@ pub fn assumptions(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
             .child(text("\u{2022}").font(k.ty.ui).color(k.c.text_muted))
             .child(text(l).font(k.ty.ui).color(k.c.text_muted).wrap().grow(1.0).shrink().min_w(0.0))
     });
-    section(k, "retirement/assumptions", "What this assumes", None, col().w_full().gap(6.0).children(items))
+    section(k, "retirement/assumptions", "What this assumes", None, col().w_full().gap(4.0).children(items))
         .focusable(true).tab_index(-1).role("group").label("What this assumes")
 }

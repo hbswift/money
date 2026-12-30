@@ -36,22 +36,21 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
         s.networth.overview_tip == Some(OverviewTip::Classes),
         |s: &mut App, open| s.networth.overview_tip = open.then_some(OverviewTip::Classes),
     );
-    let trail_note = breakdown_note(report, sym, compact);
-    let head = row()
+    let mut head = row()
         .key("networth/overview/classes-head")
         .w_full()
-        .gap(9.0)
+        .gap(8.0)
         .items_center()
         .flex_wrap()
         .child(
             row()
-                .gap(7.0)
+                .gap(8.0)
                 .items_center()
                 .child(text(heading_title).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").single_line())
                 .child(info),
         )
         .child(el().grow(1.0))
-        .child(text(trail_note).font(k.ty.small).color(k.c.text_muted).wrap());
+        .children(has_split_or_overdraft.then(|| text(breakdown_note(report, sym, compact)).font(k.ty.small).color(k.c.text_muted).wrap()));
 
     if layout.wide() {
         let pad = layout.gap();
@@ -69,7 +68,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
             .child(col().grow(1.0).w(0.0).items_center().child(liquid));
         return crate::ui::card(k).key("networth/overview/breakdown").padding(pad).gap(pad)
             .child(head).child(rings)
-            .child(classes_table(s, k, report, table_w, false, layout.size(0.0, 15.0)));
+            .child(classes_table(s, k, report, table_w, false, layout.size(0.0, 16.0)));
     }
 
     // Measure widest formatted amount to decide wide (flanked rings + table) vs stacked layout.
@@ -86,16 +85,19 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
         })
         .fold(0.0f32, f32::max);
     let wide_table_w = (width - 432.0).max(0.0);
-    let wide_amt_col = ((wide_table_w - 56.0) / 3.45).max(0.0);
+    let wide_amt_col = ((wide_table_w - 52.0) / 3.45).max(0.0);
     let stacked = compact || all_pos.abs() >= Money::from_units(100_000_000) || widest_amt + 12.0 > wide_amt_col;
 
     let body = if stacked {
+        if !has_split_or_overdraft {
+            head = head.child(text("Before debts").font(k.ty.small).color(k.c.text_muted));
+        }
         let narrow_rings = width < 480.0;
         let rings = if narrow_rings {
             col()
                 .key("networth/overview/compact-rings")
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .child(compact_ring_card(s, k, report, false, width))
                 .child(compact_ring_card(s, k, report, true, width))
         } else {
@@ -111,10 +113,10 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
         let first_class_key = report.classes.first().map(|c| format!("networth/overview/class-{}", c.class.id()));
         let jump = row()
             .key("networth/overview/amounts-and-shares")
-            .gap(5.0)
+            .gap(4.0)
             .items_center()
             .px(8.0)
-            .py(2.0)
+            .py(4.0)
             .radius(8.0)
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
@@ -196,9 +198,7 @@ fn breakdown_note(report: &OverviewReport, sym: &str, compact: bool) -> String {
             }
         }
     }
-    if parts.is_empty() {
-        "Before debts".to_owned()
-    } else if compact {
+    if compact {
         parts.join(" \u{b7} ")
     } else {
         parts.join(" ")
@@ -239,7 +239,7 @@ fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, size: f32)
         .center()
         .max_w(inside)
         .child(headline(k, total, sym, inside, (size * 0.115).round()).color(k.c.text_base))
-        .child(text(title).font(k.ty.small).color(k.c.text_muted).mt(2.0).single_line());
+        .child(text(title).font(k.ty.small).color(k.c.text_muted).mt(4.0).single_line());
     if let Some(only) = single_only {
         center = center.child(text(format!("{only} only")).font(k.ty.small).color(k.c.text_muted).single_line());
     }
@@ -263,11 +263,11 @@ fn compact_ring_card(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, ca
             .key("networth/overview/ring-liquid-empty")
             .min_h(60.0)
             .px(12.0)
-            .py(6.0)
+            .py(4.0)
             .center()
             .radius(k.radius.md)
             .fill(theme::tint(k))
-            .gap(3.0)
+            .gap(4.0)
             .child(text("No liquid assets").font(k.ty.ui_medium).color(k.c.text_base))
             .child(text("Review accounts to see what counts.").font(k.ty.small).color(k.c.text_muted).wrap());
     }
@@ -278,10 +278,10 @@ fn compact_ring_card(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, ca
         (false, _) => "All assets".to_owned(),
     };
     let size = 60.0;
-    let amt_w = (card_w - size - 14.0).max(96.0);
+    let amt_w = (card_w - size - 12.0).max(96.0);
     row()
         .key(if liquid { "networth/overview/ring-liquid" } else { "networth/overview/ring-all" })
-        .gap(14.0)
+        .gap(12.0)
         .items_center()
         .role("img")
         .label(format!("{title}, {}", total.format(sym)))
@@ -292,9 +292,9 @@ fn compact_ring_card(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, ca
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .gap(2.0)
+                .gap(4.0)
                 .child(text(title).font(k.ty.small).color(k.c.text_muted).single_line().truncate())
-                .child(MoneyText::new(total, sym).compact_if_huge().align_start().style(theme::body(18.0, 640.0, 23.0)).column(k, amt_w).help(total.format(sym))),
+                .child(MoneyText::new(total, sym).compact_if_huge().align_start().style(theme::SECTION_TITLE).column(k, amt_w).help(total.format(sym))),
         )
 }
 
@@ -308,7 +308,7 @@ fn no_liquid_box(k: &Kit, size: f32) -> El {
         .center()
         .radius(k.radius.md)
         .fill(theme::tint(k))
-        .gap(6.0)
+        .gap(4.0)
         .child(text("No liquid assets").font(k.ty.ui_medium).color(k.c.text_base).align(Align::Center))
         .child(text("Review accounts to see what counts.").font(k.ty.small).color(k.c.text_muted).align(Align::Center).wrap())
 }
@@ -316,7 +316,7 @@ fn no_liquid_box(k: &Kit, size: f32) -> El {
 fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacked: bool, extra: f32) -> El {
     let sym = s.symbol();
     let small = |t: &str, end: bool| {
-        let e = text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+        let e = text(t.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).single_line();
         if end { e.align(Align::End) } else { e }
     };
     let mut table = col().key("networth/overview/classes-table").w_full().role("table").label("Assets by class");
@@ -327,9 +327,9 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
         let amt_w = ((table_w - 160.0) * 0.30).clamp(100.0, 168.0);
         let header = row()
             .w_full()
-            .h(26.0)
+            .h(28.0)
             .gap(8.0)
-            .px(6.0)
+            .px(4.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(small("Asset class", false).grow(1.0).w(0.0))
@@ -340,7 +340,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
             .child(el().w(12.0));
         table = table.child(header);
         for (i, r) in report.classes.iter().enumerate() {
-            let dot = el().size(9.0, 9.0).radius(4.5).fill(class_color(s, k, report, r.class)).a11y_hidden();
+            let dot = el().size(8.0, 8.0).radius(4.0).fill(class_color(s, k, report, r.class)).a11y_hidden();
             let class = r.class;
             let liq_amt = match r.liquid {
                 Some(m) => MoneyText::new(m, sym).compact_if_huge().style(k.ty.ui).column(k, amt_w).help(m.format(sym)),
@@ -364,7 +364,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
                 .w_full()
                 .h(36.0)
                 .gap(8.0)
-                .px(6.0)
+                .px(4.0)
                 .items_center()
                 .hover_fill(k.c.hover)
                 .cursor(Cursor::Pointer)
@@ -390,15 +390,15 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
 
     // Two-line amount+share columns: wide flanked table OR ultra-narrow (<500pt) stacked table.
     let amt_w = if stacked {
-        ((table_w - 50.0) * 0.28).clamp(84.0, 124.0)
+        ((table_w - 44.0) * 0.28).clamp(84.0, 124.0)
     } else {
-        ((table_w - 56.0) / 3.45).clamp(108.0, 156.0 + 9.0 * extra)
+        ((table_w - 52.0) / 3.45).clamp(108.0, 156.0 + 9.0 * extra)
     };
     let header = row()
         .w_full()
-        .h(26.0)
-        .gap(if stacked { 6.0 } else { 10.0 })
-        .px(if stacked { 4.0 } else { 7.0 })
+        .h(28.0)
+        .gap(8.0)
+        .px(if stacked { 4.0 } else { 8.0 })
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(small("Asset class", false).grow(1.0).w(0.0))
@@ -407,13 +407,12 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
         .child(el().w(12.0));
     table = table.child(header);
     for (i, r) in report.classes.iter().enumerate() {
-        let dot = el().size(9.0, 9.0).radius(4.5).fill(class_color(s, k, report, r.class)).a11y_hidden();
+        let dot = el().size(8.0, 8.0).radius(4.0).fill(class_color(s, k, report, r.class)).a11y_hidden();
         let class = r.class;
         let pair = |amt: Money, share: &str| {
             col()
                 .w(amt_w)
                 .items_end()
-                .gap(1.0)
                 .child(MoneyText::new(amt, sym).compact_if_huge().style(k.ty.ui).column(k, amt_w).help(amt.format(sym)))
                 .child(text(share.to_owned()).font(tabular(k.ty.small)).color(k.c.text_muted).single_line())
         };
@@ -431,9 +430,9 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
         let btn = row()
             .key(format!("networth/overview/class-{}", class.id()))
             .w_full()
-            .h(38.0 + extra)
-            .gap(if stacked { 6.0 } else { 10.0 })
-            .px(if stacked { 4.0 } else { 7.0 })
+            .h(40.0 + extra)
+            .gap(8.0)
+            .px(if stacked { 4.0 } else { 8.0 })
             .items_center()
             .hover_fill(k.c.hover)
             .cursor(Cursor::Pointer)
@@ -450,7 +449,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
             .child(pair(r.all, &r.all_share))
             .child(liq_cell)
             .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden());
-        table = table.child(theme::row_rule(k, k.focus_ring(btn, 2.0, 1.0), stacked && i + 1 == report.classes.len()));
+        table = table.child(theme::row_rule(k, k.focus_ring(btn, 2.0, 1.0), i + 1 == report.classes.len()));
     }
 
     if !stacked {
@@ -460,10 +459,9 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
         let sum_row = row()
             .key("networth/overview/classes-total")
             .w_full()
-            .h(30.0 + extra)
-            .gap(10.0)
-            .px(7.0)
-            .mt(2.0)
+            .h(32.0 + extra)
+            .gap(8.0)
+            .px(8.0)
             .radius(8.0)
             .fill(theme::tint(k))
             .items_center()
@@ -506,7 +504,7 @@ fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
             });
         }
     }
-    let mut out = col().key("networth/overview/empty-assets").w_full().gap(10.0).child(empty.build(k));
+    let mut out = col().key("networth/overview/empty-assets").w_full().gap(8.0).child(empty.build(k));
     if !has_active_assets && has_archived_assets && !s.read_only() {
         out = out.child(
             row().w_full().justify_center().child(

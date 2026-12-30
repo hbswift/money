@@ -14,7 +14,7 @@ use crate::model::places::{MAX_PLACE_LEN, PlaceGroup, place_key};
 use crate::ui::{LabeledInput, TextDraft, icons};
 
 /// How far a grouped account's row sits in from its place's heading.
-pub const INDENT: f32 = 22.0;
+pub const INDENT: f32 = 24.0;
 
 /// A place's heading: a fold arrow, its name, how many accounts, and its subtotal in both
 /// snapshots with the change.
@@ -27,7 +27,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
     // Keep each note together as the group shrinks. The cross-reference
     // moves below the bank name before the name itself gets shortened.
     let note = |words| text(words).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0);
-    let detail = row().flex_wrap().gaps(1.0, 7.0).items_center().grow(1.0).w(0.0).min_w(0.0)
+    let detail = row().flex_wrap().gaps(4.0, 8.0).items_center().grow(1.0).w(0.0).min_w(0.0)
         .child(text(title.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate()
             .shrink().min_w(0.0).help_when_truncated(title.clone()))
         .child(note(count.clone()))
@@ -36,9 +36,9 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .grow(1.0)
         .w(0.0)
         .min_w(0.0)
-        .gap(6.0)
+        .gap(12.0)
         .items_center()
-        .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 14.0).color(k.c.text_muted))
+        .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 12.0).color(k.c.text_muted))
         .child(detail);
     let sym = s.symbol();
     let mut said = format!("{title}, {count}");
@@ -53,7 +53,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .key(format!("networth/place-{half}-{key}"))
         .w_full()
         .px(PAD)
-        .min_h(31.0 + c.fit.row_extra).py(4.0)
+        .min_h(32.0 + c.fit.row_extra).py(4.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -72,7 +72,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         })
         .child(name)
         .children(cells(s, k, c, None, Vals { from, to, liability, strong: true, carried: false }));
-    crate::ui::describe_row(line)
+    k.focus_ring(crate::ui::describe_row(line), 2.0, 1.0)
 }
 
 /// The "Held at" field with the places in use offered under it. `pick` puts a suggestion in the
@@ -95,9 +95,9 @@ pub fn held_at(
     // but not the one already typed in full.
     let offers: Vec<(String, usize)> =
         s.data.places().into_iter().filter(|(p, _)| place_key(p).starts_with(&typed) && place_key(p) != typed).take(6).collect();
-    let mut c = col().w_full().gap(6.0).child(field);
+    let mut c = col().w_full().gap(4.0).child(field);
     if !offers.is_empty() {
-        let mut chips = row().w_full().gap(6.0).flex_wrap().items_center();
+        let mut chips = row().w_full().gap(4.0).flex_wrap().items_center();
         for (place, n) in offers {
             let lens = lens.clone();
             let value = place.clone();

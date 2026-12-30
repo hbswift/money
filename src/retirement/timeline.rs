@@ -41,7 +41,7 @@ pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32, height: f32) -> E
         format!("{year}, age {ages}")
     });
     let values = plan.rows.iter().map(|y| y.start).chain([plan.left()]).collect();
-    let (blue, violet) = (theme::blue(k), theme::pair(k, "#9364f5", "#bd9aff"));
+    let (blue, violet) = (theme::blue(k), crate::ui::series_color(k, 2));
     let plot = Plot::new("retirement/chart", s.symbol())
         .label("Savings each year, in today’s money")
         .labels(labels).line("Savings", values, blue).phases(at, title, violet)
@@ -50,11 +50,11 @@ pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32, height: f32) -> E
         .on_hover(|s: &mut App, i| s.retirement.hover = i)
         .build(k);
     let label = |t| text(t).font(k.ty.small).color(k.c.text_muted).single_line();
-    let key = |t, ink| row().gap(6.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(ink)).child(label(t));
+    let key = |t, ink| row().gap(4.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(ink)).child(label(t));
     let units = if s.data.settings.currency_code == "USD" { "In today’s dollars" } else { "In today’s money" };
-    let legend = row().w_full().items_center().gap(14.0)
+    let legend = row().w_full().items_center().gap(12.0)
         .children((at > 0).then(|| key("Saving", blue)))
         .children((at < n).then(|| key("Drawing down", violet)))
         .child(el().grow(1.0)).child(label(units));
-    col().w_full().gap(5.0).child(col().w_full().pr(8.0).child(plot)).child(legend)
+    col().w_full().gap(4.0).child(col().w_full().pr(8.0).child(plot)).child(legend)
 }

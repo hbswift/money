@@ -42,15 +42,15 @@ pub(super) fn class_page(
     );
     let lead = row()
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .flex_wrap()
         .child(
             row()
                 .grow(1.0)
-                .gap(9.0)
+                .gap(8.0)
                 .items_center()
-                .child(el().size(10.0, 10.0).radius(5.0).fill(class_color(s, k, report, class)).a11y_hidden())
+                .child(el().size(8.0, 8.0).radius(4.0).fill(class_color(s, k, report, class)).a11y_hidden())
                 .child(text(class.label()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
                 .child(text(format!("\u{b7}  {}", report.date.short())).font(k.ty.ui).color(k.c.text_muted)),
         )
@@ -61,9 +61,9 @@ pub(super) fn class_page(
             Some(m) => row()
                 .gap(12.0)
                 .items_end()
-                .child(MoneyText::new(m, sym).compact_if_huge().align_start().style(theme::body(if compact { 22.0 } else { 28.0 }, 660.0, 32.0)).build(k).help(m.format(sym)))
-                .children(share.map(|sh| text(sh.to_owned()).font(tabular(k.ty.ui)).color(k.c.text_muted).pb(3.0))),
-            None => row().child(text("\u{2014}").font(theme::body(26.0, 500.0, 30.0)).color(k.c.text_faint)),
+                .child(MoneyText::new(m, sym).compact_if_huge().align_start().style(if compact { theme::display(20.0) } else { theme::TILE_FIGURE }).build(k).help(m.format(sym)))
+                .children(share.map(|sh| text(sh.to_owned()).font(tabular(k.ty.ui)).color(k.c.text_muted).pb(4.0))),
+            None => row().child(text("\u{2014}").font(theme::FIGURE).color(k.c.text_faint)),
         };
         let block = col().gap(4.0).child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted)).child(val);
         if narrow { block.w_full() } else { block.grow(1.0).w(0.0) }
@@ -72,7 +72,7 @@ pub(super) fn class_page(
         col()
             .key("networth/overview/class-figs")
             .w_full()
-            .gap(10.0)
+            .gap(8.0)
             .child(fig_block("Of all assets", row_data.map(|r| r.all), row_data.map(|r| r.all_share.as_str())))
             .child(el().w_full().h(1.0).fill(k.c.border_weak).a11y_hidden())
             .child(fig_block("Of liquid assets", row_data.and_then(|r| r.liquid), row_data.and_then(|r| r.liquid_share.as_deref())))
@@ -83,7 +83,7 @@ pub(super) fn class_page(
             .gap(24.0)
             .items_start()
             .child(fig_block("Of all assets", row_data.map(|r| r.all), row_data.map(|r| r.all_share.as_str())))
-            .child(el().w(1.0).h(54.0).fill(k.c.border_weak).a11y_hidden())
+            .child(el().w(1.0).h(56.0).fill(k.c.border_weak).a11y_hidden())
             .child(fig_block("Of liquid assets", row_data.and_then(|r| r.liquid), row_data.and_then(|r| r.liquid_share.as_deref())))
     };
 
@@ -117,7 +117,7 @@ pub(super) fn class_page(
             table = table.child(contributor_row(k, sym, c, ro, narrow, amt_w));
         }
     } else {
-        let row_h = if narrow { 74.0 } else { 44.0 };
+        let row_h = if narrow { 84.0 } else { 44.0 };
         let items: Rc<Vec<ClassContributor>> = Rc::new(contributors.to_vec());
         let (keys, kit, sym_rc) = (items.clone(), k.clone(), Rc::new(sym.to_owned()));
         let vrows = col()
@@ -150,7 +150,7 @@ pub(super) fn class_page(
         );
     }
 
-    let mut body = col().key("networth/overview/class-page").w_full().gap(18.0).child(lead);
+    let mut body = col().key("networth/overview/class-page").w_full().gap(16.0).child(lead);
     if let Some(w) = missing_notice(s, k, report, compact) {
         body = body.child(w);
     }
@@ -228,9 +228,9 @@ pub(super) fn class_page(
             row()
                 .key("networth/overview/class-footnote")
                 .w_full()
-                .gap(7.0)
+                .gap(8.0)
                 .items_start()
-                .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+                .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
         );
     }
@@ -267,14 +267,14 @@ fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: b
             .gap(12.0)
             .items_center()
             .flex_wrap()
-            .child(col().gap(2.0).child(small("Share used")).child(text(format_bps(c.share_bps)).font(tabular(k.ty.ui)).color(k.c.text_base)))
-            .child(col().gap(2.0).child(small("All assets")).child(MoneyText::new(c.all_part, sym).compact_if_huge().align_start().column(k, amt_w).help(c.all_part.format(sym))))
-            .child(col().gap(2.0).child(small("Liquid assets")).child(liq_el));
+            .child(col().gap(4.0).child(small("Share used")).child(text(format_bps(c.share_bps)).font(tabular(k.ty.ui)).color(k.c.text_base)))
+            .child(col().gap(4.0).child(small("All assets")).child(MoneyText::new(c.all_part, sym).compact_if_huge().align_start().column(k, amt_w).help(c.all_part.format(sym))))
+            .child(col().gap(4.0).child(small("Liquid assets")).child(liq_el));
         return col()
             .key(format!("networth/overview/class-row-{}", c.account))
             .w_full()
             .py(8.0)
-            .gap(6.0)
+            .gap(4.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(top)
             .child(stats);
@@ -287,7 +287,7 @@ fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: b
         .key(format!("networth/overview/class-row-{}", c.account))
         .w_full()
         .min_h(44.0)
-        .py(6.0)
+        .py(4.0)
         .gap(12.0)
         .items_center()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -324,9 +324,9 @@ fn split_reconciliation_colored(k: &Kit, sym: &str, c: &ClassContributor, sp: cr
     let amt_w = if narrow { 116.0 } else { 140.0 };
     let line = |height| row().w_full().h(height).px(12.0).items_center();
     let part_row = |color: rune::Color, name: &str, bps: u16, amt: Money| {
-        line(34.0)
+        line(36.0)
             .gap(12.0)
-            .child(row().grow(1.0).gap(9.0).items_center().child(el().size(9.0, 9.0).radius(4.5).fill(color).a11y_hidden()).child(text(name.to_owned()).font(k.ty.ui).color(k.c.text_base)))
+            .child(row().grow(1.0).gap(8.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(color).a11y_hidden()).child(text(name.to_owned()).font(k.ty.ui).color(k.c.text_base)))
             .child(text(format_bps(bps)).font(tabular(k.ty.ui)).color(k.c.text_muted))
             .child(MoneyText::new(amt, sym).compact_if_huge().column(k, amt_w).help(amt.format(sym)))
     };
@@ -344,7 +344,7 @@ fn split_reconciliation_colored(k: &Kit, sym: &str, c: &ClassContributor, sp: cr
     col()
         .key(format!("networth/overview/reconcile-{}", c.account))
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .pt(8.0)
         .child(
             row()
@@ -367,9 +367,9 @@ fn split_reconciliation_colored(k: &Kit, sym: &str, c: &ClassContributor, sp: cr
         .child(
             row()
                 .w_full()
-                .gap(7.0)
+                .gap(8.0)
                 .items_start()
-                .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+                .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(split_note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)),
         )
 }

@@ -14,7 +14,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
     let compact = width < 797.0;
     let left_w = if layout.wide() { width * 0.32 } else if compact { width } else { (width * 0.332).clamp(250.0, 402.0) };
     let pay = p.per_period(b.take_home);
-    let amount = headline_label(k, Some(pay), &pay.format(sym), &pay.format_compact(sym), left_w - 2.0, layout.size(42.0, 64.0))
+    let amount = headline_label(k, Some(pay), &pay.format(sym), &pay.format_compact(sym), left_w - 2.0, layout.size(theme::HEADLINE.size, 64.0))
         .key("pay/paycheck").label(format!("Each payday: {}", pay.format(sym)));
     let title = format!("{}’s take-home pay", p.name);
     let n = p.frequency.per_year();
@@ -29,32 +29,32 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
         .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| s.open_schedule_from_pay(pid, tx)))
         .build(&accent)
         .key(format!("pay/schedule-income/{pid}"))
-        .ml(-9.0);
+        .ml(-8.0);
     if !pay.is_positive() {
         schedule_btn = schedule_btn.append_control_description("No positive take-home amount is available. Enter an amount yourself.");
     }
-    let left = col().w(left_w).min_w(0.0).gap(5.0).pt(2.0)
-        .child(text(title.clone()).font(theme::body(14.0, 520.0, 19.0)).color(k.c.text_muted).role("heading")
+    let left = col().w(left_w).min_w(0.0).gap(4.0)
+        .child(text(title.clone()).font(theme::CARD_LABEL).color(k.c.text_muted).role("heading")
             .single_line().truncate().help_when_truncated(title))
         .child(if pay.is_negative() { amount.color(theme::loss(k)) } else { amount })
         .child(text(format!("{} · {n} paydays", p.frequency.label())).font(k.ty.ui).color(k.c.text_muted)
             .label(format!("{} paid {}, {n} paydays a year", p.name, p.frequency.words())))
-        .child(row().pt(3.0).child(schedule_btn));
+        .child(row().pt(4.0).child(schedule_btn));
     let salary = b.gross.format_whole(sym);
-    let mut salary = text(salary).font(theme::body(14.0, 455.0, 18.0)).color(k.c.text_muted)
+    let mut salary = text(salary).font(theme::tabular(theme::CARD_LABEL)).color(k.c.text_base)
         .key("pay/salary").label(format!("Salary: {}", b.gross.format(sym))).shrink().min_w(0.0).truncate().single_line();
     if let Some(rate) = p.salary_on(s.today) {
         salary = salary.help(format!("{} a year since {}", rate.annual.format(sym), rate.from.short()));
     }
-    let head = row().w_full().items_center().gap(7.0)
-        .child(text("Annual salary").font(k.ty.ui_medium).color(k.c.text_base))
+    let head = row().w_full().items_center().gap(8.0)
+        .child(text("Annual salary").font(theme::CARD_LABEL).color(k.c.text_muted))
         .child(salary).child(el().grow(1.0))
         .child(crate::ui::buttons::link(k, "pay/change-salary", "Change salary".into(), |s: &mut App, _| s.open_change_salary()));
-    let right = col().min_w(0.0).gap(10.0).child(head).child(shares(k, sym, b, layout));
+    let right = col().min_w(0.0).gap(8.0).child(head).child(shares(k, sym, b, layout));
     let main = if compact {
         col().gap(16.0).child(left).child(right.w_full())
     } else {
-        row().gap(26.0).items_start().child(left).child(right.w(0.0).grow(1.0))
+        row().gap(24.0).items_start().child(left).child(right.w(0.0).grow(1.0))
     };
     main.key("pay/person").w_full().pb(layout.gap()).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
 }
@@ -66,21 +66,21 @@ fn shares(k: &Kit, sym: &str, b: &Breakdown, layout: crate::ui::Layout) -> El {
         ("pay/deductions", "Deductions", b.before_tax + b.after_tax, series_color(k, 1)),
     ];
     let mut labels = row().w_full().items_start().gap(8.0).flex_wrap();
-    let mut bar = row().w_full().h(layout.size(13.0, 26.0)).gap(3.0).clip_rounded(6.5).a11y_hidden();
-    let mut body = col().w_full().gap(10.0);
+    let mut bar = row().w_full().h(layout.size(12.0, 24.0)).gap(4.0).clip_rounded(k.radius.sm).a11y_hidden();
+    let mut body = col().w_full().gap(8.0);
     for (i, (key, title, amount, ink)) in parts.into_iter().enumerate() {
         let ratio = if b.gross.is_positive() { amount.to_units_f64() / b.gross.to_units_f64() } else { 0.0 };
         if amount.is_positive() {
-            bar = bar.child(el().grow((ratio * 100.0) as f32).w(0.0).h_full().radius(3.5).fill(ink));
+            bar = bar.child(el().grow((ratio * 100.0) as f32).w(0.0).h_full().fill(ink));
         }
         let share = if b.gross.is_positive() { format!("{title} · {}", percent(ratio)) } else { title.to_owned() };
         let label = if i == 0 { "Take-home a year" } else { title };
         let amount_line = MoneyText::new(amount, sym).whole().compact_if_huge().align_start()
-            .style(theme::body(layout.size(15.0, 24.0), 595.0, layout.size(20.0, 31.0))).build(k).help(amount.format(sym));
-        let leg = row().key(key).gap(6.0).items_start().label(format!("{label}: {}", amount.format(sym)))
-            .child(el().size(8.0, 8.0).radius(4.0).mt(5.0).fill(ink))
-            .child(col().gap(3.0)
-                .child(text(share).font(theme::body(12.5, 455.0, 18.0)).color(k.c.text_muted).single_line())
+            .style(theme::display(layout.size(16.0, 24.0))).build(k).help(amount.format(sym));
+        let leg = row().key(key).gap(4.0).items_start().label(format!("{label}: {}", amount.format(sym)))
+            .child(el().size(8.0, 8.0).radius(4.0).mt(4.0).fill(ink))
+            .child(col().gap(4.0)
+                .child(text(share).font(k.ty.small).color(k.c.text_muted).single_line())
                 .child(amount_line));
         if i > 0 { labels = labels.child(el().grow(1.0)); }
         labels = labels.child(leg);
@@ -104,40 +104,39 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
     let month = Money::from_cents(m / 12 + (m % 12 + m.signum() * 6) / 12);
     let expanded = s.pay.household_details;
     let head = row().key("pay/household-toggle").role("button").focusable(true).press_on_return()
-        .label("Household take-home").expanded(expanded).gap(4.0).items_center().cursor(Cursor::Pointer)
+        .label("Household take-home").expanded(expanded).w_full().min_h(24.0).gap(4.0).items_center()
+        .radius(k.radius.sm).hover_fill(k.c.hover).cursor(Cursor::Pointer)
         .on_press(|s: &mut App, _: &mut Tx| s.pay.household_details = !s.pay.household_details)
-        .child(text("Household take-home").font(theme::SECTION_TITLE).color(k.c.text_base))
-        .child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 14.0).color(k.c.icon_muted));
+        .child(text("Household take-home").font(theme::SECTION_TITLE).color(k.c.text_base).grow(1.0))
+        .child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 12.0).color(k.c.icon_muted));
     let value = headline(k, total, sym, width - 2.0 * theme::INSET_PAD, 28.0)
         .key("pay/household-take-home").label(format!("Household take-home: {}", total.format(sym)));
-    let top = col().w_full().gap(3.0).child(row().child(k.focus_ring(head, 2.0, 2.0)))
-        .child(if total.is_negative_whole() { value.mt(8.0).color(theme::loss(k)) } else { value.mt(8.0) })
+    let top = col().w_full().gap(4.0).child(k.focus_ring(head, 2.0, 2.0))
+        .child(if total.is_negative_whole() { value.color(theme::loss(k)) } else { value })
         .child(text(format!("{} a month on average", month.format_whole(sym))).font(k.ty.ui).color(k.c.text_muted)
             .key("pay/household-month").label(format!("A month: {}", month.format(sym))).wrap());
-    let mut list = col().w_full().pt(11.0).gap(6.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
-    let entry = |name: &str, m: Money, ink| row().w_full().min_h(18.0).gap(7.0).items_center()
-        .child(el().size(7.0, 7.0).radius(4.0).fill(ink))
-        .child(text(name.to_owned()).font(k.ty.ui).color(k.c.text_base).single_line()
+    let mut list = col().w_full().pt(12.0).gap(4.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);
+    let entry = |name: &str, m: Money, person: bool| row().w_full().min_h(24.0).gap(8.0).items_center()
+        .child(text(name.to_owned()).font(k.ty.ui).color(if person { k.c.text_accent } else { k.c.text_base }).single_line()
             .truncate().min_w(0.0).w(0.0).grow(1.0).help_when_truncated(name.to_owned()))
         .child(MoneyText::new(m, sym).compact_if_huge().whole().style(k.ty.ui_medium).build(k).help(m.format(sym)));
     for (i, p) in s.data.pay.people.iter().enumerate() {
         let net = s.data.pay_outlook(p, s.today, 0).first().map_or(Money::ZERO, |y| y.take_home);
-        let ink = if i == 1 { theme::teal(k) } else { series_color(k, i) };
-        let person = entry(&p.name, net, ink).key(format!("pay/household-{}", p.id)).role("button").focusable(true)
-            .press_on_return().cursor(Cursor::Pointer).radius(5.0).hover_fill(k.c.hover)
+        let person = entry(&p.name, net, true).key(format!("pay/household-{}", p.id)).role("button").focusable(true)
+            .press_on_return().cursor(Cursor::Pointer).radius(k.radius.sm).hover_fill(k.c.hover)
             .label(format!("Show {}’s pay, {} a year", p.name, net.format(sym)))
             .on_press(crate::instant::switching(move |s: &mut App, _: &mut Tx| s.show_person_at(i)));
         list = list.child(k.focus_ring(person, 2.0, 2.0));
     }
     if !h.bonus_net.is_zero() {
-        list = list.child(entry("Bonuses after withholding", h.bonus_net, series_color(k, 2)));
+        list = list.child(entry("Bonuses after withholding", h.bonus_net, false));
     }
     if expanded {
-        list = list.child(theme::divider(k).my(5.0))
-            .child(entry("Household salaries", h.salary, k.c.icon_muted)
+        list = list.child(theme::divider(k).my(4.0))
+            .child(entry("Household salaries", h.salary, false)
                 .key("pay/household-salary").label(format!("Household salaries: {}", h.salary.format(sym))))
-            .child(entry("Taxes and deductions", h.salary - h.take_home, series_color(k, 1)))
-            .child(entry("Net salaries", h.take_home, theme::teal(k)));
+            .child(entry("Taxes and deductions", h.salary - h.take_home, false))
+            .child(entry("Net salaries", h.take_home, false));
     }
-    card(k).key("pay/household").padding(theme::INSET_PAD).gap(14.0).child(top).child(list)
+    card(k).key("pay/household").padding(theme::INSET_PAD).gap(12.0).child(top).child(list)
 }

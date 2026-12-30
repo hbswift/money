@@ -83,7 +83,7 @@ pub fn setup_fields(f: &PersonForm, k: &Kit, layer: &mut Vec<El>) -> El {
     let half = |field: El| col().grow(1.0).w(0.0).min_w(0.0).child(field);
     col()
         .w_full()
-        .gap(6.0)
+        .gap(4.0)
         .child(
             row()
                 .w_full()

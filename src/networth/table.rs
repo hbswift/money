@@ -90,7 +90,7 @@ pub fn pickers(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> Option<El> {
     let d = &s.data;
     let (from, to) = picked(s)?;
     let to = d.snapshot(to)?.date;
-    let h = |t: &str, w| text(t.to_owned()).font(theme::body(12.5, 480.0, 18.0)).color(k.c.text_muted).w(w).align(Align::End).single_line();
+    let h = |t: &str, w| text(t.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).w(w).align(Align::End).single_line();
     let mut headings = row().gap(12.0).items_center().pr(PAD);
     if fit.trend {
         headings = headings.child(h("12 months", TREND_W).align(Align::Center));
@@ -102,7 +102,7 @@ pub fn pickers(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> Option<El> {
     let mut look = k.clone();
     look.c.text_base = crate::ui::theme::book_ink(k, s.book_color());
     look.c.icon_muted = look.c.text_base;
-    look.ty.ui_medium = theme::body(12.5, 520.0, 17.0);
+    look.ty.ui_medium = k.ty.small_medium;
     let mut pick = |key: &str, label: &str, current: Date, earlier: bool| {
         let menu = if earlier { &s.networth.compare.from_menu } else { &s.networth.compare.to_menu };
         let trigger = Select::new(key.to_owned(), &labels)
@@ -159,7 +159,7 @@ pub(super) struct Vals {
 pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
     let Vals { from, to, liability, strong, carried } = v;
     let sym = s.symbol();
-    let style = tabular(theme::body(13.4, if strong { 620.0 } else { 490.0 }, 18.0));
+    let style = tabular(if strong { k.ty.ui_medium } else { k.ty.ui });
     let amount = |m: Option<Money>, muted: bool| match m {
         Some(m) => {
             let t = MoneyText::new(m, sym).compact_if_huge().style(style);
@@ -213,11 +213,11 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
     let sym = s.symbol();
     let (from, to) = (v.from, v.to.unwrap_or_default());
     let folded = s.networth.folded[usize::from(v.liability)];
-    let mut name = row().grow(1.0).w(0.0).min_w(0.0).gap(7.0).items_center();
+    let mut name = row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_center();
     if !last {
-        name = name.child(icon(if folded { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }, 14.0).color(k.c.text_base));
+        name = name.child(icon(if folded { &icons::CHEVRON_RIGHT } else { &icons::CHEVRON_DOWN }, 12.0).color(k.c.text_base));
     }
-    name = name.child(text(title.to_owned()).font(theme::body(13.3, 620.0, 18.0)).color(k.c.text_base).single_line());
+    name = name.child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line());
     if let Some(n) = note {
         name = name.child(text(n.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));
     }
@@ -226,29 +226,26 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
         Some(f) => format!("{title}: {} to {}", said(f), said(to)),
         None => format!("{title}: {}", said(to)),
     };
-    let mut r = row()
+    let r = row()
         .key(key.to_owned())
         .w_full()
         .px(PAD)
-        .h(c.fit.row_extra + if last { 34.0 } else { 31.0 })
+        .h(c.fit.row_extra + if last { 36.0 } else { 32.0 })
         .gap(12.0)
         .items_center()
         .radius(8.0)
-        .fill(if last { theme::selected(k) } else { theme::group(k) })
+        .fill(if last { theme::group(k) } else { theme::tint(k) })
         .label(label)
         .child(name)
         .children(cells(s, k, c, None, Vals { strong: true, carried: false, ..v }));
-    if last {
-        r = r.mt(2.0);
-    } else {
-        r = crate::ui::describe_row(r.role("button").expanded(!folded).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.c.hover)
-            .help(if folded { "Show accounts" } else { "Hide accounts" })
-            .on_press(move |s: &mut App, _: &mut Tx| {
-                let hide = &mut s.networth.folded[usize::from(v.liability)];
-                *hide = !*hide;
-            }));
-    }
-    r
+    if last { return r.mt(4.0); }
+    let toggle = r.role("button").expanded(!folded).focusable(true).press_on_return().cursor(Cursor::Pointer).hover_fill(k.c.hover)
+        .help(if folded { "Show accounts" } else { "Hide accounts" })
+        .on_press(move |s: &mut App, _: &mut Tx| {
+            let hide = &mut s.networth.folded[usize::from(v.liability)];
+            *hide = !*hide;
+        });
+    k.focus_ring(crate::ui::describe_row(toggle), 2.0, 1.0)
 }
 
 fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Option<Money>, Option<Money>, bool), indent: f32) -> El {
@@ -257,7 +254,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
     if a.archived {
         kind.push_str(" \u{b7} archived");
     }
-    let mut name = row().grow(1.0).w(0.0).min_w(0.0).gap(10.0).items_center()
+    let mut name = row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_center()
         .child(badges::account(k, a.category, &a.name).glyph(16.0))
         .child(text(a.name.clone()).font(k.ty.ui_medium).color(if a.archived { k.c.text_muted } else { k.c.text_base })
             .single_line().truncate().shrink().min_w(0.0));
@@ -286,7 +283,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         .h(32.0 + c.fit.row_extra)
         .gap(12.0)
         .items_center()
-        .child(el().pin(Some(PAD + indent + 26.0), None, Some(PAD), Some(0.0)).h(1.0).fill(k.c.border_weak).a11y_hidden())
+        .child(el().pin(Some(PAD + indent + 24.0), None, Some(PAD), Some(0.0)).h(1.0).fill(k.c.border_weak).a11y_hidden())
         .hover_fill(k.c.hover)
         .cursor(Cursor::Pointer)
         .role("button")
@@ -299,7 +296,7 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         })
         .child(name)
         .children(cells(s, k, c, trend, Vals { from, to, liability: a.is_liability(), strong: false, carried }));
-    crate::ui::describe_row(line)
+    k.focus_ring(crate::ui::describe_row(line), 2.0, 1.0)
 }
 
 pub fn view(s: &App, k: &Kit, fit: Fit) -> El {

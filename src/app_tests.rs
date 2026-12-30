@@ -199,8 +199,8 @@ fn centered_pickers_keep_clear_of_the_title_and_actions() {
                 let needed = rune::text::measure("Projections", &[], crate::ui::theme::TOOLBAR_TITLE, None).0;
                 assert!(bounds("toolbar-heading")[2] >= needed - 1.0, "title cut short at {width}");
             }
-            if scene == "projections-empty" && sidebar && width == 1180.0 {
-                let subtitle = "Where your net worth is heading";
+            if scene == "projections-invest" && sidebar && width == 1180.0 {
+                let subtitle = "What a regular investment grows to";
                 assert!(elements.iter().any(|e| e.help.as_deref() == Some(subtitle)
                     || (e.text.as_deref() == Some(subtitle) && !e.text_cut)));
             }

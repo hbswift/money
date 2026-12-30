@@ -14,7 +14,7 @@ use crate::model::tax_tables::Filing;
 use crate::ui::theme::{self, tabular};
 use crate::ui::icons;
 
-const AMOUNT_W: f32 = 111.0;
+const AMOUNT_W: f32 = 112.0;
 
 /// `6.2%`.
 pub fn pct(bp: i32) -> String {
@@ -28,23 +28,27 @@ pub fn line_rate(l: &PayLine, sym: &str) -> String {
     }
 }
 
-fn line(k: &Kit, name: &str, note: &str, total: bool) -> El {
-    let style = if total { theme::body(13.4, 625.0, 18.0) } else { k.ty.ui };
-    let mut lead = row().w(0.0).min_w(0.0).grow(1.0).gap(9.0).items_center()
-        .child(text(name.to_owned()).font(style).color(k.c.text_base).shrink().min_w(0.0)
+enum PayRow { Total, Editable, Calculated }
+
+fn line(k: &Kit, name: &str, note: &str, kind: PayRow) -> El {
+    let total = matches!(kind, PayRow::Total);
+    let ink = if matches!(kind, PayRow::Editable) { k.c.text_accent } else { k.c.text_base };
+    let style = if total { k.ty.ui_medium } else { k.ty.ui };
+    let mut lead = row().w(0.0).min_w(0.0).grow(1.0).gap(8.0).items_center()
+        .child(text(name.to_owned()).font(style).color(ink).shrink().min_w(0.0)
             .single_line().truncate().help_when_truncated(name.to_owned()));
     if !note.is_empty() {
         lead = lead.child(text(note.to_owned()).font(k.ty.small).color(k.c.text_muted)
             .single_line().shrink_by(3.0).min_w(0.0).truncate().help_when_truncated(note.to_owned()));
     }
-    let r = row().w_full().px(11.0).gap(14.0).items_center().child(lead);
-    if total { r.h(36.0).radius(8.0) } else { r.h(34.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
+    let r = row().w_full().px(12.0).gap(12.0).items_center().child(lead);
+    if total { r.h(36.0).radius(8.0) } else { r.h(32.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak) }
 }
 
 /// A row's two figures: its payday share (`model::payday`: the column adds up to the
 /// take-home) and its year.
 fn amounts(k: &Kit, sym: &str, payday: Money, year: Money, deduction: bool) -> [El; 2] {
-    let style = tabular(if deduction { k.ty.ui } else { theme::body(13.4, 625.0, 18.0) });
+    let style = tabular(if deduction { k.ty.ui } else { k.ty.ui_medium });
     let show = |m: Money| {
         let signed = if deduction { -m } else { m };
         let color = if deduction { k.c.text_muted } else if m.is_negative() { theme::loss(k) } else { k.c.text_base };
@@ -62,27 +66,27 @@ pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate::ui::Lay
     let head = row().w_full().items_center().gap(8.0)
         .child(text("Taxes and deductions").font(theme::SECTION_TITLE).color(k.c.text_base)
             .grow(1.0).shrink().min_w(0.0).single_line().truncate().role("heading")).child(edit);
-    let mut body = col().key("pay/lines").gap(5.0).child(head);
+    let mut body = col().key("pay/lines").gap(4.0).child(head);
     if let Some(setup) = tax::setup_words(p) {
         let name = match setup.chars().next() {
             Some(ch) => format!("{}{}", ch.to_uppercase(), &setup[ch.len_utf8()..]),
             None => String::new(),
         };
-        body = body.child(text(name).font(theme::body(12.5, 450.0, 18.0)).color(k.c.text_muted)
+        body = body.child(text(name).font(k.ty.small).color(k.c.text_muted)
             .label(format!("Filing as {setup}")).wrap());
     }
-    let h = |t| text(t).font(k.ty.small).color(k.c.text_muted).w(AMOUNT_W).align(Align::End).single_line();
-    let labels = row().w_full().h(27.0).px(11.0).gap(14.0).items_center()
-        .child(text("Pay item").font(k.ty.small).color(k.c.text_muted).grow(1.0))
+    let h = |t| text(t).font(k.ty.small_medium).color(k.c.text_muted).w(AMOUNT_W).align(Align::End).single_line();
+    let labels = row().w_full().h(28.0).px(12.0).gap(12.0).items_center()
+        .child(text("Pay item").font(k.ty.small_medium).color(k.c.text_muted).grow(1.0))
         .child(h("Each payday")).child(h("Annual"));
     let day = p.payday(b);
     let total = |key: &str, title: &str, payday: Money, year: Money, net: bool| {
-        line(k, title, "", true).key(key.to_owned())
+        line(k, title, "", PayRow::Total).key(key.to_owned())
             .label(format!("{title}: {} a year", year.format(sym)))
-            .fill(if net { theme::selected(k) } else { theme::group(k) })
+            .fill(if net { theme::group(k) } else { theme::tint(k) })
             .children(amounts(k, sym, payday, year, false))
     };
-    let mut table = col().w_full().pt(10.0).gap(layout.size(0.0, 9.0)).child(labels)
+    let mut table = col().w_full().pt(8.0).gap(if layout.wide() { 8.0 } else { 0.0 }).child(labels)
         .child(total("pay/gross", "Gross pay", day.gross, b.gross, false));
     let of_kind = |kind: LineKind| p.lines.iter().filter(move |l| l.kind == kind);
     for l in of_kind(LineKind::BeforeTax) {
@@ -105,7 +109,7 @@ pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate::ui::Lay
         } else {
             "No taxes or deductions yet. Add lines from your payslip or edit your filing status to use Money’s tax tables."
         };
-        body = body.child(text(none).font(k.ty.ui).color(k.c.text_muted).wrap().key("pay/no-lines").pt(7.0));
+        body = body.child(text(none).font(k.ty.ui).color(k.c.text_muted).wrap().key("pay/no-lines").pt(8.0));
     }
     body.child(disclosure(s, k, p, b))
 }
@@ -117,7 +121,7 @@ fn line_row(k: &Kit, l: &PayLine, b: &Breakdown, payday: Money, sym: &str) -> El
         (Value::Percent(bp), kind) => format!("{} {}", pct(bp), kind.label().to_lowercase()),
         (Value::Amount(_), kind) => kind.label().to_owned(),
     };
-    let r = line(k, &l.name, &note, false).key(format!("pay/line-{id}")).children(amounts(k, sym, payday, b.line(id), true))
+    let r = line(k, &l.name, &note, PayRow::Editable).key(format!("pay/line-{id}")).children(amounts(k, sym, payday, b.line(id), true))
         .hover_fill(k.c.hover).cursor(Cursor::Pointer).role("button").focusable(true).press_on_return()
         .label(format!("{}, {}, {} a year", l.name, l.kind.label(), b.line(id).format(sym)))
         .help(format!("Edit {} · {}", l.name, line_rate(l, sym)))
@@ -139,7 +143,7 @@ fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: &str) -> El {
         ),
         None => (format!("{} table", w.table_year), format!("{}, worked out {from}, {} a year", w.name, w.tax.format(sym))),
     };
-    line(k, &w.name, &note, false)
+    line(k, &w.name, &note, PayRow::Calculated)
         .key(key).label(said)
         .help(format!("{} · {}", w.name, w.allowances(sym))).children(amounts(k, sym, payday, w.tax, true))
 }
@@ -166,7 +170,7 @@ fn disclosure(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
         "This estimate uses the lines you entered. Changes to salary may change your actual rates.".to_owned()
     };
     let link = "How it works";
-    let style = theme::body(12.5, 540.0, 17.0);
+    let style = k.ty.small_medium;
     let action = row().key("pay/how-it-works").role("link").label(link).focusable(true)
         .press_on_return().cursor(Cursor::Pointer).radius(4.0).hover_fill(k.c.hover)
         .on_press(|_: &mut App, tx: &mut Tx| {
@@ -174,21 +178,21 @@ fn disclosure(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
             tx.focus("pay/explanation", true);
         })
         .child(text(link).font(style).color(k.c.text_accent).single_line());
-    let slot = rune::InlineBox::new(rune::text::measure(link, &[], style, None).0.ceil() + 1.0, 17.0)
+    let slot = rune::InlineBox::new(rune::text::measure(link, &[], style, None).0.ceil() + 1.0, style.line_height)
         .align(rune::InlineAlign::TextCenter);
     let message = format!("{message} ");
     let end = message.len();
-    let mut note = col().w(0.0).grow(1.0).min_w(0.0).gap(3.0)
-        .child(text(message).font(theme::body(12.5, 450.0, 17.0)).color(k.c.text_muted).wrap()
+    let mut note = col().w(0.0).grow(1.0).min_w(0.0).gap(4.0)
+        .child(text(message).font(k.ty.small).color(k.c.text_muted).wrap()
             .inline(end, slot, k.focus_ring(action, 2.0, 2.0)));
     if let Some(alerts) = tax::notes(s, k, p, &b.income_tax, true) { note = note.child(alerts); }
-    row().w_full().items_start().gap(7.0).pt(10.0)
-        .child(icon(&icons::INFO, 14.0).mt(2.0).color(k.c.icon_muted))
+    row().w_full().items_start().gap(8.0).pt(8.0)
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
         .child(note)
 }
 
 pub fn explanation(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
-    let mut body = col().key("pay/explanation").w_full().gap(9.0).pb(8.0).focusable(true).tab_index(-1)
+    let mut body = col().key("pay/explanation").w_full().gap(8.0).pb(8.0).focusable(true).tab_index(-1)
         .role("group").label("How it works")
         .child(text("How it works").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     body = body.children(tax::notes(s, k, p, &b.income_tax, false));

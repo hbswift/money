@@ -33,14 +33,14 @@ pub fn cost_field(s: &App, k: &Kit, f: &HoldingForm) -> El {
     let value = f.value.parse(sym, false).ok().filter(|_| !f.value.edit.text.trim().is_empty());
     let cost = f.cost.parse(sym, false).ok().filter(|c| !f.cost.edit.text.trim().is_empty() && !c.is_negative());
     let well = match (value, cost) {
-        (Some(v), Some(c)) => Some(row().key("networth/holding/gain").w_full().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")
+        (Some(v), Some(c)) => Some(row().key("networth/holding/gain").w_full().py(12.0).px(12.0).radius(k.radius.md).fill(theme::tint(k)).role("status")
             .child(text("Unrealized gain").font(k.ty.ui).color(k.c.text_base).grow(1.0))
             .child(MoneyText::new(v - c, sym).change().style(theme::tabular(k.ty.ui_medium)).build(k))),
-        (None, Some(_)) => Some(row().w_full().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k))
+        (None, Some(_)) => Some(row().w_full().py(12.0).px(12.0).radius(k.radius.md).fill(theme::tint(k))
             .child(text("Enter a current value to see the gain.").font(k.ty.ui).color(k.c.text_muted))),
         _ => None,
     };
-    col().w_full().gap(15.0).child(field).children(well)
+    col().w_full().gap(16.0).child(field).children(well)
 }
 
 /// The Cost and gain table: each holding's value, cost and gain, then Unallocated.
@@ -70,7 +70,7 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
                 .label(format!("Add cost for {label}")).key(format!("networth/holdings/add-cost-{id}")),
         };
         let gain_el = gain(h).map_or_else(dash, |g| MoneyText::new(g, sym).change().style(theme::tabular(k.ty.ui)).build(k));
-        t = t.child(crate::ui::describe_row(row().key(format!("networth/holdings/cost-{id}")).w_full().h(54.0).gap(12.0).items_center()
+        let cost = row().key(format!("networth/holdings/cost-{id}")).w_full().h(56.0).gap(12.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
             .label(format!("Edit cost for {}", h.label()))
@@ -79,10 +79,11 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
             .child(cell(0, holding, false))
             .child(cell(1, text(h.value.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line(), true))
             .child(cell(2, cost_el, true))
-            .child(cell(3, gain_el, true))));
+            .child(cell(3, gain_el, true));
+        t = t.child(k.focus_ring(crate::ui::describe_row(cost), 2.0, 1.0));
     }
     if al.unallocated.is_positive() {
-        t = t.child(row().key("networth/holdings/cost-unallocated").w_full().h(54.0).gap(12.0).items_center()
+        t = t.child(row().key("networth/holdings/cost-unallocated").w_full().h(56.0).gap(12.0).items_center()
             .child(cell(0, lead(k, unallocated, "Unallocated", "Remaining balance"), false))
             .child(cell(1, text(al.unallocated.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(2, dash(), true)).child(cell(3, dash(), true)));

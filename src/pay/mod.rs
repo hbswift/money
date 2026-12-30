@@ -274,7 +274,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let mut side = col().gap(layout.gap()).w(side_w).child(what_if::build(s, k, p, &now, side_w));
     if people.len() > 1 { side = side.child(summary::household(s, k, side_w)); }
     let middle = if wide {
-        row().w_full().items_start().gap(29.0).child(lines.grow(1.0).w(0.0).min_w(0.0)).child(side)
+        row().w_full().items_start().gap(32.0).child(lines.grow(1.0).w(0.0).min_w(0.0)).child(side)
     } else {
         col().w_full().gap(layout.gap()).child(lines.w_full()).child(side)
     };
@@ -292,11 +292,11 @@ fn switch(s: &App, k: &Kit, layer: &mut Vec<El>, shown: &Person) -> El {
     let names: Vec<&str> = people.iter().map(|p| p.name.as_str()).collect();
     let at = people.iter().position(|p| p.id == shown.id);
     let longest = names.iter().map(|name| rune::text::measure(name, &[], k.ty.ui_medium, None).0).fold(0.0f32, f32::max);
-    let slot = (longest.ceil() + 22.0).max(52.0);
+    let slot = (longest.ceil() + 24.0).max(52.0);
     if people.len() <= 4 && slot * people.len() as f32 <= 256.0 {
         return SegmentedControl::new(&names, at)
             .label("Person")
-            .segment_size(slot, 30.0)
+            .segment_size(slot, 32.0)
             .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.show_person_at(i))
             .build(&theme::segments(k))
             .key("pay/people");

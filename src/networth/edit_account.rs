@@ -118,7 +118,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         });
         let category = Field::new().label("Category").control(category).build(k);
         let category = match losing {
-            Some(w) => col().w_full().gap(6.0).child(category).child(text(w).font(k.ty.small).color(k.c.text_muted).wrap().role("status").key("networth/edit/category-links")),
+            Some(w) => col().w_full().gap(4.0).child(category).child(text(w).font(k.ty.small).color(k.c.text_muted).wrap().role("status").key("networth/edit/category-links")),
             None => category,
         };
         let limit = (f.category == AccountCategory::CreditCard)
@@ -128,9 +128,9 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let summary_row = row()
             .w_full()
             .px(12.0)
-            .py(10.0)
+            .py(8.0)
             .gap(12.0)
-            .radius(10.0)
+            .radius(k.radius.md)
             .fill(theme::tint(k))
             .items_center()
             .child(
@@ -138,7 +138,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .grow(1.0)
                     .w(0.0)
                     .min_w(0.0)
-                    .gap(2.0)
+                    .gap(4.0)
                     .child(text("Net worth").font(k.ty.ui_medium).color(k.c.text_base))
                     .child(text(summary_text).font(k.ty.small).color(k.c.text_muted).wrap()),
             )
@@ -153,7 +153,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let breakdown_block = match &f.category_notice {
             Some(msg) => col()
                 .w_full()
-                .gap(6.0)
+                .gap(4.0)
                 .child(summary_row)
                 .child(
                     text(msg.clone())
@@ -188,7 +188,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let manage = col()
             .w_full()
             .gap(8.0)
-            .pt(14.0)
+            .pt(12.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
             .child(text(message).font(k.ty.small).color(k.c.text_muted).wrap())
             .child(row().child(button.key("networth/edit/manage")));
