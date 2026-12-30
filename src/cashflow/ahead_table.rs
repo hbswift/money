@@ -24,7 +24,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
     let mut head = row()
         .w_full()
         .min_h(28.0)
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .child(text(title).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0));
     if compact && f.months.len() > 6 {
@@ -53,10 +53,10 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
             ));
     }
 
-    let pad = if compact { 7.0 } else { 10.0 };
-    let gap = if compact { 8.0 } else { 11.0 };
+    let pad = if compact { 8.0 } else { 16.0 };
+    let gap = if compact { 8.0 } else { 12.0 };
     let tracks: &[f32] = if compact { &[1.0, 1.38, 1.09, 1.04, 1.0] } else { &[1.22, 1.24, 1.08, 1.40, 1.01, 1.01] };
-    let chev_w = if compact { 12.0 } else { 13.0 };
+    let chev_w = 12.0;
     // The amounts take what they need, first from the bars.
     let widths = layout.roomy().then(|| fitted(k, sym, f, width - 2.0 * pad - 6.0 * gap - chev_w, tracks));
     // Fit the bar track inside its actual flex column so intermediate widths (e.g. 960×760)
@@ -81,7 +81,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
 
     let mut header = row()
         .w_full()
-        .h(if compact { 27.0 } else { 28.0 })
+        .h(28.0)
         .gap(gap)
         .px(pad)
         .items_center()
@@ -92,22 +92,22 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
     if !compact {
         let mut legend = row()
             .w_full()
-            .gap(10.0)
+            .gap(8.0)
             .items_center()
             .justify_center()
             .child(
                 row()
-                    .gap(5.0)
+                    .gap(4.0)
                     .items_center()
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(book_ink).a11y_hidden())
+                    .child(el().size(8.0, 8.0).radius(4.0).fill(book_ink).a11y_hidden())
                     .child(small("Income")),
             );
         if f.spending.is_some() {
             legend = legend.child(
                 row()
-                    .gap(5.0)
+                    .gap(4.0)
                     .items_center()
-                    .child(el().size(2.0, 11.0).fill(k.c.text_base).a11y_hidden())
+                    .child(el().size(2.0, 12.0).fill(k.c.text_base).a11y_hidden())
                     .child(small("Spending")),
             );
         }
@@ -127,7 +127,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
         .max()
         .unwrap_or(Money::ZERO);
 
-    let row_h = if compact { 28.0 } else { layout.size(28.5, 60.0) };
+    let row_h = layout.size(28.0, 60.0);
     let dash = || text("\u{2014}").font(k.ty.ui).color(k.c.text_muted);
 
     let mut body = col().key("cashflow/ahead/table").w_full().role("table").label("Next 12 months").child(header);
@@ -181,7 +181,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
             .focusable(true)
             .press_on_return()
             .cursor(Cursor::Pointer)
-            .hover_fill(k.c.hover)
+            .hover_fill(k.c.hover).press_fill(k.c.pressed)
             .label(spoken)
             .help(detail.clone())
             .append_control_description(detail)
@@ -213,7 +213,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
     let mut tot = row()
         .key("cashflow/ahead/total")
         .w_full()
-        .h(if compact { 29.0 } else { layout.size(32.0, 60.0) })
+        .h(layout.size(32.0, 60.0))
         .gap(gap)
         .px(pad)
         .items_center()
@@ -230,7 +230,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
         .child(cell(kept_i, tot_kept, true))
         .child(el().w(chev_w));
 
-    col().key("cashflow/ahead/table-section").w_full().gap(5.0).child(head).child(body.child(tot))
+    col().key("cashflow/ahead/table-section").w_full().gap(4.0).child(head).child(body.child(tot))
 }
 
 /// The columns in `room` points: month, schedule, income, the bar, spending, kept.
@@ -315,7 +315,7 @@ fn month_breakdown(m: &ForecastMonth, sym: &str, today: crate::model::Date) -> S
     if parts.is_empty() { "No scheduled payments".into() } else { parts.join("; ") }
 }
 
-/// Horizontal income fill against a neutral track, with a 2×15pt spending tick mark.
+/// Horizontal income fill against a neutral track, with a 2×16pt spending tick mark.
 fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Money>, peak: Money, track_w: f32) -> El {
     let fill_w = if peak.is_positive() && income.is_positive() {
         ((income.cents() as f64 / peak.cents() as f64) as f32 * track_w).clamp(0.0, track_w)
@@ -324,16 +324,16 @@ fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Mon
     };
     let mut bar = row()
         .w(track_w)
-        .h(17.0)
+        .h(16.0)
         .items_center()
         .a11y_hidden()
         .child(
             row()
                 .w(track_w)
-                .h(7.0)
-                .radius(3.5)
+                .h(8.0)
+                .radius(4.0)
                 .fill(k.c.border_weak)
-                .children((fill_w > 0.0).then(|| el().w(fill_w).h(7.0).radius(3.5).fill(book_ink))),
+                .children((fill_w > 0.0).then(|| el().w(fill_w).h(8.0).radius(4.0).fill(book_ink))),
         );
     if let Some(sp) = spending {
         let frac = if peak.is_positive() {
@@ -344,11 +344,11 @@ fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Mon
         let x = (frac * track_w - 2.0).clamp(0.0, track_w - 4.0);
         bar = bar.child(
             row()
-                .absolute(x, 1.0)
-                .size(4.0, 15.0)
+                .absolute(x, 0.0)
+                .size(4.0, 16.0)
                 .center()
                 .fill(k.c.bg_base)
-                .child(el().size(2.0, 15.0).fill(k.c.text_base)),
+                .child(el().size(2.0, 16.0).fill(k.c.text_base)),
         );
     }
     row().w_full().justify_center().child(bar)
@@ -399,12 +399,12 @@ pub(super) fn projections_line(s: &App, k: &Kit, f: &Forecast) -> El {
     row()
         .key("cashflow/ahead/expect")
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .flex_wrap()
         .help(info_note)
         .append_control_description(info_note)
-        .child(icon(&icons::PROJECTIONS, 15.0).color(k.c.icon_muted).a11y_hidden())
+        .child(icon(&icons::PROJECTIONS, 16.0).color(k.c.icon_muted).a11y_hidden())
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(180.0))
         .child(link)
 }

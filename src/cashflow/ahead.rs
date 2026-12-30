@@ -5,7 +5,7 @@
 //! live session-only trial edits) and one comparison line against Projections' Expected
 //! scenario.
 
-use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, text};
+use rune::{El, Key, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::ahead_table::{forecast_table, projections_line};
@@ -134,7 +134,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, co
                 .gap(8.0)
                 .items_center()
                 .role("status")
-                .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).a11y_hidden())
+                .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(
                     text("Some loan payments may be missing. The average uses logged bills only.")
                         .font(k.ty.small)
@@ -344,7 +344,7 @@ fn spending_bar(
     row()
         .key("cashflow/ahead/spending-bar")
         .w_full()
-        .gap(if compact { 9.0 } else { 12.0 })
+        .gap(if compact { 8.0 } else { 12.0 })
         .items_center()
         .flex_wrap()
         .child(text("Monthly spending").font(k.ty.ui_medium).color(k.c.text_base).single_line())
@@ -443,14 +443,14 @@ fn about_spending_words(hist: &SpendingHistory) -> String {
 /// Three-column headline strip: Scheduled income, Kept/Short over 12 months, Months short.
 fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact: bool) -> El {
     let sym = s.symbol();
-    let size = if compact { 25.0 } else { layout.size(30.0, 48.0) };
-    let rule = || el().w(1.0).h(if compact { 60.0 } else { 66.0 }).mx(if compact { 16.0 } else { 31.0 }).fill(k.c.border_weak).a11y_hidden();
-    let label = |w: &str| text(w.to_owned()).font(theme::body(if compact { 12.6 } else { 13.5 }, 500.0, 18.0)).color(k.c.text_muted).single_line().truncate();
-    let under = |w: String| text(w).font(theme::body(if compact { 12.0 } else { 12.5 }, 450.0, 17.0)).color(k.c.text_muted).single_line().truncate();
-    let fig_row = |e: El| row().h(if compact { 32.0 } else { layout.size(36.0, 62.0) }).items_center().child(e);
+    let size = if compact { 24.0 } else { layout.size(32.0, 48.0) };
+    let (width, rule) = super::totals_metrics(k, layout, compact, 3);
+    let label = |w: &str| text(w.to_owned()).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate();
+    let under = |w: String| text(w).font(k.ty.small).color(k.c.text_muted).single_line().truncate();
+    let fig_row = |e: El| row().h(if compact { 32.0 } else { layout.size(40.0, 60.0) }).items_center().child(e);
     let dash = || text("\u{2014}").font(theme::display(size)).color(k.c.text_muted);
     let cell = |key: &str, a: El, b: El, c: El, name: String| {
-        (if layout.wide() { col().w_full() } else { col().grow(1.0).w(0.0) }).key(key.to_owned()).min_w(0.0).gap(layout.size(2.0, 7.0)).label(name).child(a).child(fig_row(b)).child(c)
+        (if layout.wide() { col().w_full() } else { col().grow(1.0).w(0.0) }).key(key.to_owned()).min_w(0.0).gap(4.0).label(name).child(a).child(fig_row(b)).child(c)
     };
 
     let pay_words = if f.total_payments == 1 {
@@ -458,7 +458,7 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact
     } else {
         format!("{} payments", f.total_payments)
     };
-    let inc_fig = crate::ui::headline(k, f.total_income.abs(), sym, 240.0, size).color(k.c.text_base);
+    let inc_fig = crate::ui::headline(k, f.total_income.abs(), sym, width, size).color(k.c.text_base);
     let col1 = cell(
         "cashflow/ahead/stat-income",
         label("Scheduled income"),
@@ -472,7 +472,7 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact
             let short = tk.is_negative();
             let title = if short { "Short over 12 months" } else { "Kept over 12 months" };
             let ink = if tk.is_negative_whole() { crate::ui::loss(k) } else { k.c.text_base };
-            let fig = crate::ui::headline(k, tk.abs(), sym, 240.0, size).color(ink);
+            let fig = crate::ui::headline(k, tk.abs(), sym, width, size).color(ink);
             cell("cashflow/ahead/stat-kept", label(title), fig, under("After spending".into()), format!("{title}: {}", tk.abs().format(sym)))
         }
         None => cell("cashflow/ahead/stat-kept", label("Kept over 12 months"), dash(), under("Enter spending".into()), "Kept over 12 months: enter spending".into()),
@@ -498,5 +498,5 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact
     if layout.wide() {
         return super::totals_column(k, layout, "cashflow/ahead/stats", [col1, col2, col3]);
     }
-    row().key("cashflow/ahead/stats").w_full().items_start().child(col1).child(rule()).child(col2).child(rule()).child(col3)
+    row().key("cashflow/ahead/stats").w_full().items_stretch().child(col1).child(rule()).child(col2).child(rule()).child(col3)
 }

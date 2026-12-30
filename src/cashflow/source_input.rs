@@ -68,7 +68,7 @@ pub fn list(k: &Kit, f: &ReceiptForm, names: &[String]) -> Option<El> {
     let chosen = f.source_pick.min(names.len() - 1);
     let rows: Vec<El> = names.iter().enumerate().map(|(i, name)| {
         let pick = name.clone();
-        let r = row().key(format!("cashflow/receipt/source-{i}")).w_full().h(30.0).px(8.0).items_center().radius(6.0)
+        let r = row().key(format!("cashflow/receipt/source-{i}")).w_full().h(32.0).px(8.0).items_center().radius(8.0)
             .role("option").label(name.clone()).a11y_selected(i == chosen)
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(f) = s.cashflow.form.as_mut() {
@@ -81,7 +81,7 @@ pub fn list(k: &Kit, f: &ReceiptForm, names: &[String]) -> Option<El> {
         if i == chosen { r.fill(k.c.hover) } else { r }
     }).collect();
     // A press in the list keeps the field's focus (the list shows only while it has it).
-    let rows = col().key("cashflow/receipt/sources").w(260.0).padding(4.0).gap(1.0).role("listbox").label("Sources").preserve_focus_on_press(true).children(rows);
+    let rows = col().key("cashflow/receipt/sources").w(260.0).padding(4.0).role("listbox").label("Sources").preserve_focus_on_press(true).children(rows);
     Some(popover::anchored(k, popover::raised(k, rows, k.radius.md), INPUT, Placement::BottomEnd, 4.0))
 }
 

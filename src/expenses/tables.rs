@@ -42,7 +42,6 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, w: &Window) -> El {
     };
     let mut look = k.clone();
     look.c.text_base = k.c.text_muted;
-    look.ty.ui_medium = theme::body(12.7, 500.0, 18.0);
     Select::options("expenses/comparison", &options).label("Compare category spending")
         .current(Some(current))
         .open_state(&s.expenses.comparison_menu, |s: &mut App| &mut s.expenses.comparison_menu)
@@ -98,7 +97,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
     let total_this: Money = cats.iter().map(|r| r.full).sum();
     let total_last: Money = cats.iter().map(|r| r.last).sum();
     let summary = format!("Total {} {now_words}, {} {then_words}. {full}", total_this.format(sym), total_last.format(sym));
-    let mut head = row().key("expenses/yoy-total").w_full().min_h(30.0).items_center().gap(8.0).label(summary)
+    let mut head = row().key("expenses/yoy-total").w_full().min_h(32.0).items_center().gap(8.0).label(summary)
         .child(text("By category").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").single_line().grow(1.0));
     if has_last {
         head = head.child(picker(s, k, layer, w).help(full).shrink().min_w(0.0));
@@ -133,16 +132,16 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
         let pct = r.ratio().map(|ratio| format!(" ({})", percent(ratio))).unwrap_or_default();
         let mut words = format!("{name}: {} {now_words}", r.full.format(sym));
         if has_last { words += &format!(", {} {then_words}, change {}{pct}", r.last.format(sym), r.diff().format_signed(sym)); }
-        let mut lead = row().grow(1.0).w(0.0).min_w(0.0).gap(5.0).items_center()
-            .pl(if child { 14.0 } else { 0.0 })
+        let mut lead = row().grow(1.0).w(0.0).min_w(0.0).gap(4.0).items_center()
+            .pl(if child { 16.0 } else { 0.0 })
             .child(text(name).font(if child { k.ty.small } else { k.ty.ui }).color(if child { k.c.text_muted } else { k.c.text_base })
                 .single_line().truncate().shrink().min_w(0.0));
-        let mut line = row().key(key).w_full().h(if child { layout.size(25.0, 39.0) } else { layout.size(29.0, 46.0) }).gap(10.0).items_center()
+        let mut line = row().key(key).w_full().h(if child { layout.size(25.0, 39.0) } else { layout.size(29.0, 46.0) }).gap(8.0).items_center()
             .label(words.clone()).help(words);
         if r.category.is_none() {
-            lead = lead.child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 13.0).color(k.c.text_muted));
+            lead = lead.child(icon(if expanded { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 12.0).color(k.c.text_muted));
             line = line.role("button").focusable(true).press_on_return().expanded(expanded).cursor(rune::Cursor::Pointer)
-                .hover_fill(k.c.hover).radius(7.0)
+                .hover_fill(k.c.hover).press_fill(k.c.pressed).radius(8.0)
                 .on_press(|s: &mut App, _: &mut Tx| s.expenses.utilities_expanded = !s.expenses.utilities_expanded);
         }
         line = line.child(lead).child(bar)
@@ -173,16 +172,16 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
         (Some(year), false) => {
             let when = match w.last { Some(last) if w.to_date => format!(" by {}", day(last.to)), _ => String::new() };
             let msg = format!("There are no {what} from {}{when} to compare {year} with.", year - 1);
-            body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
+            body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(8.0));
         }
         (Some(_), true) => {
             if let (Some(_), Some(first)) = (w.since, d.first_bill_date()) {
                 let msg = format!("Your bills start on {}, so both years are compared from {} on.", first.short(), w.this.from.month_long());
-                body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
+                body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(8.0));
             }
         }
         (None, false) => {
-            body = body.child(text(format!("There are no earlier {what} for these dates.")).font(k.ty.small).color(k.c.text_muted).wrap().pt(10.0));
+            body = body.child(text(format!("There are no earlier {what} for these dates.")).font(k.ty.small).color(k.c.text_muted).wrap().pt(8.0));
         }
         (None, true) => {}
     }

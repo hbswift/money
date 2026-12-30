@@ -53,18 +53,13 @@ pub fn drill_ids(d: &Data, ids: Vec<BillId>, key: &str) -> Vec<BillId> {
 
 /// The payee search ("Find a payee").
 pub fn search(s: &App, k: &Kit) -> El {
-    let mut look = k.clone();
-    look.c.bg_base = theme::group(k);
-    look.ty.ui_compact = theme::body(12.5, 450.0, 17.0);
-    look.elevation = look.elevation.with_input(Vec::new());
-    look.metrics.field = Some(rune_kit::FieldMetrics { radius: 15.0, padding_x: 10.0, ..rune_kit::FieldMetrics::kit(k) });
-    let search = TextInput::new(&s.expenses.payee_search).width(Some(155.0)).height(30.0).label("Find a payee")
-        .placeholder("Find a payee").leading_icon(&icons::SEARCH).leading_icon_size(15.0)
+    let search = TextInput::new(&s.expenses.payee_search).width(Some(super::bills::SEARCH_WIDTH)).height(32.0).label("Find a payee")
+        .placeholder("Find a payee").leading_icon(&icons::SEARCH).leading_icon_size(16.0)
         .on_edit(|s: &mut App| &mut s.expenses.payee_search);
     let search = if s.expenses.payee_search.text.is_empty() { search } else {
         search.clear_button().on_action(|s: &mut App, tx: &mut Tx| s.clear_payee_search(tx))
     };
-    search.build(&look).key("expenses/payees/search")
+    search.build(k).key("expenses/payees/search")
 }
 
 /// `{n} payees` for the controls row.
@@ -102,7 +97,7 @@ fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width:
     // Between a figure and the column before it.
     const GAP: f32 = 12.0;
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let head = |t: &str| text_width(t, theme::body(12.0, 475.0, 17.0));
+    let head = |t: &str| text_width(t, k.ty.small_medium);
     let figure = |t: &str| text_width(t, theme::tabular(k.ty.ui_medium));
     let spent = |m| MoneyText::new(m, sym).compact_if_huge().shown();
     let change = |m| MoneyText::new(m, sym).change().compact_if_huge().shown();
@@ -168,7 +163,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
     let row_h = if compact { 38.0 } else { 40.0 };
     let style = TableStyle {
         row_height: row_h, header_height: 32.0, cell_pad: 0.0, font: k.ty.ui,
-        header_font: theme::body(12.0, 475.0, 17.0), text: k.c.text_muted, selected: theme::selected(k),
+        header_font: k.ty.small_medium, text: k.c.text_muted, selected: theme::selected(k),
         rule: k.c.border_weak, ..theme::table_style(k)
     };
     let visible = if compact { 7 } else { 12 };
@@ -206,8 +201,8 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
             match column {
                 "payee" => {
                     let category = category_label(&s.data, p.category);
-                    Cell::el(row().w_full().gap(8.0).items_center().pl(7.0)
-                        .child(badges::bill(k, &category, &p.label).disc(26.0))
+                    Cell::el(row().w_full().gap(8.0).items_center().pl(8.0)
+                        .child(badges::bill(k, &category, &p.label).disc(24.0))
                         .child(text(p.label.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(p.label.clone()).shrink().min_w(0.0)))
                 }
                 "bills" => Cell::el(text(p.bills.to_string()).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full()),
@@ -217,7 +212,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
                 }
                 "bar" => {
                     let ratio = if max.is_positive() && p.spent.is_positive() { (p.spent.to_units_f64() / max.to_units_f64()) as f32 } else { 0.0 };
-                    Cell::el(row().w_full().items_center().pl(11.0).a11y_hidden().child(rune::el().w_frac(ratio).h(6.0).radius(3.0).fill(ink)))
+                    Cell::el(row().w_full().items_center().pl(12.0).a11y_hidden().child(rune::el().w_frac(ratio).h(6.0).radius(3.0).fill(ink)))
                 }
                 "share" => {
                     Cell::el(text(share_words(&cells, p.spent)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full())
@@ -227,7 +222,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
                     Some(c) => Cell::el(MoneyText::new(c, &sym).change().good_when_down().compact_if_huge().build(k).w_full()),
                     None => Cell::el(text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w_full().help(format!("No earlier bills for {}", p.label))),
                 },
-                _ => Cell::el(row().w_full().justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))),
+                _ => Cell::el(row().w_full().justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))),
             }
         })
         .on_open(|s: &mut App, id: &str, tx: &mut Tx| {
@@ -253,7 +248,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
     let mut total = row().key("expenses/payees/total").w_full().h(row_h).items_center()
         .fill(theme::tint(k)).radius(8.0)
         .label(format!("{total_words}, {} bills, {}", rows.bills, rows.total.format(s.symbol())))
-        .child(sized(0, if compact { 1.63 } else { 1.92 }).min_w(0.0).pl(7.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
+        .child(sized(0, if compact { 1.63 } else { 1.92 }).min_w(0.0).pl(8.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
         .child(cell(1, if compact { 0.38 } else { 0.46 }, strong(rows.bills.to_string())));
     if !compact {
         let share = if rows.total.is_positive() { "100%".to_owned() } else { String::new() };
@@ -279,7 +274,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
         .child(table)
         .child(total)
         .child(row().w_full().gap(8.0).items_center().pt(12.0)
-            .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).a11y_hidden())
+            .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
             .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)))
 }
 

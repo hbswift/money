@@ -53,7 +53,7 @@ pub fn menu(s: &App, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::W
         let (one, kit) = (one.to_owned(), k.clone());
         trigger = trigger.label_with(move |style, ink| {
             row()
-                .gap(6.0)
+                .gap(4.0)
                 .items_center()
                 .child(text("Tag").font(style).color(ink))
                 .child(crate::ui::chip::Chip::<App>::new(one).max_width(180.0).build(&kit))
@@ -185,7 +185,7 @@ fn list(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .grow(1.0)
                     .shrink()
                     .min_w(0.0)
-                    .gap(3.0)
+                    .gap(4.0)
                     .child(row().w_full().child(crate::ui::chip::Chip::<()>::new(t.name.clone()).shrink_to(72.0).build(k)))
                     .child(text(format!("{} in all years", facts(s, t))).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
             )

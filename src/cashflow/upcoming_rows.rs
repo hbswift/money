@@ -50,7 +50,7 @@ pub(super) fn upcoming_row(
 
     let mut name_row = row()
         .min_w(0.0)
-        .gap(7.0)
+        .gap(8.0)
         .items_center()
         .child(text(o.source.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
     if o.skipped {
@@ -95,7 +95,7 @@ pub(super) fn upcoming_row(
             .build(k)
             .key(format!("cashflow/upcoming/skip-{sid}-{}", nominal.iso()))
             .label(format!("Skip {} on {}", o.source, o.date.short()));
-        Some(row().w(172.0).gap(6.0).justify_end().items_center().child(change).child(skip))
+        Some(row().w(172.0).gap(4.0).justify_end().items_center().child(change).child(skip))
     };
 
     let row_a11y = if o.skipped {
@@ -135,7 +135,7 @@ pub(super) fn upcoming_row(
                     .grow(1.0)
                     .w(0.0)
                     .min_w(0.0)
-                    .gap(9.0)
+                    .gap(8.0)
                     .items_center()
                     .child(badge(k, ink, &o.source))
                     .child(name_row.grow(1.0).w(0.0).min_w(0.0)),
@@ -214,7 +214,7 @@ pub(super) fn empty_filter_box(s: &App, k: &Kit, src_names: &[String], has_more:
         }
         _ => None,
     };
-    let mut actions = row().gap(10.0).items_center().pt(4.0);
+    let mut actions = row().gap(8.0).items_center().pt(4.0);
     if s.cashflow.schedules_source.is_some() {
         let _looking = crate::ui::edits::looking();
         actions = actions.child(
@@ -248,7 +248,7 @@ pub(super) fn empty_filter_box(s: &App, k: &Kit, src_names: &[String], has_more:
         .key("cashflow/upcoming/empty-filter")
         .w_full()
         .py(32.0)
-        .gap(6.0)
+        .gap(4.0)
         .items_center()
         .border_sides([1.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))

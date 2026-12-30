@@ -71,7 +71,7 @@ impl App {
 /// The same trip to Spending and back from a budget row or a single month in the grid.
 pub(super) fn bill_link(k: &Kit, cell: El, key: String, category: CategoryId, span: Period) -> El {
     cell.key(key.clone()).role("button").focusable(true).press_on_return()
-        .cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        .cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
         .on_press(crate::instant::switching(move |s, tx| {
             s.show_budget_bills(category, span);
             if let Some(drill) = &mut s.expenses.drill {
@@ -172,7 +172,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
         BudgetView::Grid => vec![super::budget_grid::grid(s, k, place, compact)],
         BudgetView::Month | BudgetView::Year => tables(s, k, layer, place, view, width),
     };
-    header.action(add).action(edit).fixed_row(row_of(Some(scope))).over(page_gapped(k, layout, "expenses", if compact { 20.0 } else { 24.0 }, sections))
+    header.action(add).action(edit).fixed_row(row_of(Some(scope))).over(page_gapped(k, layout, "expenses", if compact { 16.0 } else { theme::SECTION_GAP }, sections))
 }
 
 /// The strip and the two tables of the month and year views.
@@ -215,7 +215,7 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         let span = if first == month { crate::model::month_short(month).to_owned() } else { format!("{} \u{2013} {}", crate::model::month_short(first), crate::model::month_short(month)) };
         (["Monthly budgets to date".to_owned(), format!("Budget for {span}"), third.to_owned()], cutoff)
     };
-    let caption = |words: String, ink| text(words).font(theme::body(if compact { 12.0 } else { 12.5 }, 450.0, 18.0)).color(ink).single_line().truncate();
+    let caption = |words: String, ink| text(words).font(k.ty.small).color(ink).single_line().truncate();
     let worst_el = match worst {
         Some(l) => row().gap(4.0).items_center()
             .child(caption(category_label(&s.data, l.category), crate::ui::loss(k)))
@@ -234,17 +234,18 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         (titles[1].clone(), target, caption(if lines.len() == 1 { "1 category".to_owned() } else { format!("{} categories", lines.len()) }, k.c.text_muted), k.c.text_base),
         (titles[2].clone(), left.abs(), worst_el, if left.is_negative() { crate::ui::loss(k) } else { k.c.text_base }),
     ];
-    let mut strip = row().key("expenses/budget-figures").w_full().items_start();
-    let n = cells.len();
+    let mut strip = row().key("expenses/budget-figures").w_full().items_stretch();
+    let padding = if compact { 12.0 } else { 24.0 };
+    let column = (width - 2.0 * (2.0 * padding + 1.0)) / 3.0;
     for (i, (title, amount, under, ink)) in cells.into_iter().enumerate() {
-        let size = if compact { 24.0 } else { 38.0 };
-        strip = strip.child(col().grow(1.0).w(0.0).min_w(0.0).gap(3.0).label(format!("{title}: {}", amount.format(sym)))
-            .child(text(title).font(theme::body(if compact { 12.0 } else { 13.5 }, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate())
-            .child(row().h(if compact { 30.0 } else { 44.0 }).items_center().child(super::summary::figure(s, k, &format!("expenses/budget-figure-{i}"), amount, (width - if compact { 58.0 } else { 114.0 }) / 3.0, size).color(ink)))
-            .child(under));
-        if i + 1 < n {
-            strip = strip.child(el().w(1.0).h(if compact { 64.0 } else { 85.0 }).mx(if compact { 14.0 } else { 28.0 }).fill(k.c.border_weak).a11y_hidden());
+        if i > 0 {
+            strip = strip.child(el().w(1.0).mx(padding).fill(k.c.border_weak).a11y_hidden());
         }
+        let size = if compact { 24.0 } else { 32.0 };
+        strip = strip.child(col().grow(1.0).w(0.0).min_w(0.0).gap(4.0).label(format!("{title}: {}", amount.format(sym)))
+            .child(text(title).font(if compact { k.ty.small_medium } else { k.ty.ui_medium }).color(k.c.text_muted).single_line().truncate())
+            .child(row().h(if compact { 32.0 } else { 40.0 }).items_center().child(super::summary::figure(s, k, &format!("expenses/budget-figure-{i}"), amount, column, size).color(ink)))
+            .child(under));
     }
     out.push(strip);
     if !monthly.is_empty() {
@@ -279,8 +280,8 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
     if s.expenses.tags.is_active() || s.expenses.scope == crate::model::expenses::Scope::Utilities || s.expenses.category.is_some() {
         note_words = format!("{note_words} Budgets use all bills, including bills outside your filters.");
     }
-    out.push(row().w_full().gap(8.0).items_start().mt(-6.0)
-        .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+    out.push(row().w_full().gap(8.0).items_start()
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
         .child(text(note_words).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)));
     out
 }
@@ -294,7 +295,7 @@ fn month_select(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place) -> El {
         .collect();
     let current = place.month.to_string();
     let mut look = k.clone();
-    look.c.text_base = theme::blue(k);
+    look.c.text_base = k.c.text_accent;
     Select::options("expenses/budget-month", &options)
         .label("Budget month")
         .current(Some(&current))
@@ -308,7 +309,7 @@ fn month_select(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place) -> El {
             }
         })
         .build(&look, layer)
-        .mr(-5.0)
+        .mr(-4.0)
 }
 
 /// A budget meter: a 7-point pill filled to `spent ÷ target` (clamped), in the book's ink, or
@@ -327,9 +328,9 @@ pub fn meter(k: &Kit, s: &App, spent: Money, target: Money, height: f32) -> El {
 fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &str, result_head: &str, lines: &[Line], span: Period, closed: bool, compact: bool) -> El {
     let sym = s.symbol();
     let tracks: [f32; 5] = if compact { [1.11, 0.77, 0.63, 0.76, 0.98] } else { [1.03, 0.66, 1.20, 0.70, 0.84] };
-    let gap = if compact { 9.0 } else { 24.0 };
-    let (head_h, row_h, badge) = if compact { (22.0, 31.0, 23.0) } else { (30.0, 46.0, 26.0) };
-    let chevron = if compact { 13.0 } else { 16.0 };
+    let gap = if compact { 8.0 } else { 24.0 };
+    let (head_h, row_h) = if compact { (24.0, 32.0) } else { (32.0, 44.0) };
+    let chevron = 12.0;
     let cell = |i: usize, child: El, end: bool| {
         let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();
         (if end { c.justify_end() } else { c }).child(child)
@@ -350,24 +351,24 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
         let result = remaining_words(r, sym, closed);
         let ink = if r.is_negative() { crate::ui::loss(k) } else { k.c.text_base };
         let words = format!("{name}, {} spent of {}, {result}", l.spent.format(sym), l.target.format(sym));
-        let meter_el = meter(k, s, l.spent, l.target, 7.0)
+        let meter_el = meter(k, s, l.spent, l.target, 8.0)
             .role("progressbar").label(format!("{name} budget for {period_words}"))
             .help(words.clone());
         let line = bill_link(k, row(), format!("expenses/budget-{key}-{}", l.category), l.category, span)
             .w_full().h(row_h).gap(gap).items_center()
             .label(format!("Show {name} bills for {period_words}")).help(format!("{name} \u{b7} {} of {} \u{b7} {result}", l.spent.format(sym), l.target.format(sym)))
-            .child(cell(0, row().w_full().gap(9.0).items_center().min_w(0.0)
-                .child(badges::bill(k, &name, "").disc(badge))
+            .child(cell(0, row().w_full().gap(8.0).items_center().min_w(0.0)
+                .child(badges::bill(k, &name, "").disc(24.0))
                 .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)), false))
             .child(cell(1, text(limit_words(l.target, sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted).single_line(), true))
             .child(cell(2, meter_el, false))
             .child(cell(3, text(l.spent.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line(), true))
             .child(cell(4, text(result).font(theme::tabular(k.ty.ui_medium)).color(ink).single_line().align(Align::End), true))
-            .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
-        body = body.child(theme::row_rule(k, line, i + 1 == lines.len()));
+            .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
+        body = body.child(theme::row_rule(k, k.focus_ring(line, 2.0, -2.0), i + 1 == lines.len()));
     }
-    col().w_full().gap(6.0)
-        .child(row().w_full().min_h(28.0).gap(10.0).items_center()
+    col().w_full().gap(8.0)
+        .child(row().w_full().min_h(28.0).gap(8.0).items_center()
             .child(text(title.to_owned()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
             .child(trailing))
         .child(body)

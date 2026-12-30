@@ -39,7 +39,7 @@ fn actions(k: &Kit, key: &str, debt: AccountId, month: Date, link_first: bool) -
     let log = buttons::row_edit("Log bill")
         .on_press(move |s: &mut App, tx: &mut Tx| s.log_loan_bill(debt, month, tx))
         .build(k).key(format!("{key}/log"));
-    if link_first { row().gap(6.0).child(link).child(log) } else { row().gap(6.0).child(log).child(link) }
+    if link_first { row().gap(4.0).child(link).child(log) } else { row().gap(4.0).child(log).child(link) }
 }
 
 /// One loan missing its payment in a month: the warning line and its actions.
@@ -58,7 +58,7 @@ fn callout(k: &Kit, warning: bool, words: &str, trailing: Option<El>, compact: b
     banner.row(k, compact).flex_wrap()
         .role(if warning { "alert" } else { "status" })
         .child(rune::icon(glyph, 16.0).color(ink))
-        .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(160.0))
+        .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(160.0))
         .children(trailing)
 }
 
@@ -231,8 +231,8 @@ fn review_loans_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(text("No bills linked").font(k.ty.small).color(k.c.text_muted)));
     for debt in &loans {
         let a = s.data.account(*debt);
-        let mark = a.map(|a| badges::account(k, a.category, &a.name).disc(26.0)).unwrap_or_else(el);
-        table = table.child(row().w_full().h(50.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        let mark = a.map(|a| badges::account(k, a.category, &a.name).disc(24.0)).unwrap_or_else(el);
+        table = table.child(row().w_full().h(50.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(mark)
             .child(text(s.data.debt_label(*debt)).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).w(0.0).single_line().truncate())
             .child(actions(k, &format!("cashflow/review-loans/{debt}"), *debt, month, true)));
@@ -251,12 +251,12 @@ fn bill_row(s: &App, k: &Kit, id: BillId, on: bool) -> El {
     let Some(b) = s.data.bill(id) else { return el() };
     let cat = crate::expenses::category_name(&s.data, b.category);
     // Inside the list's scroll: the ring is drawn within the card.
-    let card = row().key(format!("cashflow/link/bill-{id}")).w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0)
+    let card = row().key(format!("cashflow/link/bill-{id}")).w_full().gap(8.0).items_center().py(12.0).px(12.0).radius(12.0)
         .fill(if on { theme::selected(k) } else { theme::tint(k) })
-        .role("radio").a11y_selected(on).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        .role("radio").a11y_selected(on).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
         .label(format!("{}, {}, {}, {}", b.payee, cat, b.date.short(), b.amount.format(s.symbol())))
         .on_press(move |s: &mut App, _: &mut Tx| if let Some(l) = &mut s.cashflow.link { l.chosen = Some(id); l.error = None; })
-        .child(badges::bill(k, &cat, &b.payee).disc(30.0))
+        .child(badges::bill(k, &cat, &b.payee).disc(32.0))
         .child(col().grow(1.0).w(0.0).min_w(0.0)
             .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
             .child(text(format!("{cat}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
@@ -272,7 +272,7 @@ fn link_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let pool: Vec<&crate::model::Bill> = s.data.linkable_bills(span, l.exact).into_iter().filter(|b| query.is_empty() || payees::key(&b.payee).contains(&query)).collect();
     // What is chosen counts only while the search still shows it.
     let chosen = l.chosen.filter(|id| pool.iter().any(|b| b.id == *id)).or_else(|| (pool.len() == 1 && !query.is_empty()).then(|| pool[0].id));
-    let search = TextInput::new(&l.search).label("Find a payee").placeholder("Find a payee").leading_icon(&icons::SEARCH).width(None).height(30.0)
+    let search = TextInput::new(&l.search).label("Find a payee").placeholder("Find a payee").leading_icon(&icons::SEARCH).leading_icon_size(16.0).width(None)
         .on_edit(|s: &mut App| &mut s.cashflow.link.get_or_insert_with(LinkDialog::default).search)
         .build(k).key("cashflow/link/search");
     let mut d = FormDialog::new("cashflow/link", format!("Link a bill to {name}")).in_book(s, k).width(470.0).open(true)
@@ -344,8 +344,8 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     for g in &here {
         let a = s.data.account(g.debt);
         let name = s.data.debt_label(g.debt);
-        let mark = a.map(|a| badges::account(k, a.category, &a.name).disc(26.0)).unwrap_or_else(el);
-        table = table.child(row().w_full().h(50.0).gap(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        let mark = a.map(|a| badges::account(k, a.category, &a.name).disc(24.0)).unwrap_or_else(el);
+        table = table.child(row().w_full().h(50.0).gap(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(mark)
             .child(text(name).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).w(0.0).single_line().truncate())
             .child(actions(k, &format!("cashflow/review/{}", g.debt), g.debt, g.month, true)));

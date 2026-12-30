@@ -193,12 +193,12 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
         out.push(
             col()
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .child(
                     row()
                         .w_full()
                         .min_h(28.0)
-                        .gap(10.0)
+                        .gap(8.0)
                         .items_center()
                         .child(text("Start from Pay").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
                         .child(open_pay),
@@ -229,13 +229,13 @@ fn ended_empty_state(s: &App, k: &Kit) -> El {
     col()
         .key("cashflow/schedules/ended")
         .w_full()
-        .py(30.0)
+        .py(32.0)
         .px(24.0)
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .radius(16.0)
         .border(1.0, k.c.border_weak)
-        .child(row().size(38.0, 38.0).radius(10.0).center().fill(theme::tint(k)).child(icon(&icons::CALENDAR, 18.0).color(k.c.icon_muted)))
+        .child(row().size(32.0, 32.0).radius(8.0).center().fill(theme::tint(k)).child(icon(&icons::CALENDAR, 16.0).color(k.c.icon_muted)))
         .child(text("No upcoming payments").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(msg).font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(link.pt(4.0))
@@ -250,7 +250,7 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
     let mut head = row()
         .w_full()
         .min_h(28.0)
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .child(text("Income schedules").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(count_str).font(k.ty.ui).color(k.c.text_muted))
@@ -274,18 +274,16 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
         .any(|sc| !dup_ids.contains(&sc.id) && s.data.schedule_pay_change(sc, s.today).is_some());
 
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
-    let gap = if compact { 8.0 } else { 11.0 };
+    let gap = if compact { 8.0 } else { 12.0 };
     let tail_w = if any_pay_changed {
-        if compact { 82.0 } else { 88.0 }
-    } else if compact {
-        13.0
+        if compact { 80.0 } else { 88.0 }
     } else {
-        16.0
+        12.0
     };
     let header = if compact {
         row()
             .w_full()
-            .h(30.0)
+            .h(32.0)
             .gap(gap)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -297,7 +295,7 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
     } else {
         row()
             .w_full()
-            .h(30.0)
+            .h(32.0)
             .gap(gap)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -310,9 +308,9 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
     };
 
     let row_h = if any_pay_changed {
-        if compact { 70.0 } else { 58.0 }
+        if compact { 72.0 } else { 60.0 }
     } else if compact {
-        45.0
+        44.0
     } else {
         48.0
     };
@@ -360,7 +358,7 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
     col()
         .key("cashflow/schedules/list")
         .w_full()
-        .gap(7.0)
+        .gap(8.0)
         .child(head)
         .child(col().w_full().role("table").label("Income schedules").child(header).child(list_body))
 }
@@ -443,7 +441,7 @@ fn schedule_row(
         );
     }
     let src_col = |grow: f32| {
-        row().grow(grow).w(0.0).min_w(0.0).gap(9.0).items_center().child(badge(k, ink, &sc.source)).child(src)
+        row().grow(grow).w(0.0).min_w(0.0).gap(8.0).items_center().child(badge(k, ink, &sc.source)).child(src)
     };
     let amount_el = MoneyText::new(sc.amount, sym).style(theme::tabular(k.ty.ui_medium)).build(k);
     let cols = if compact {
@@ -495,7 +493,7 @@ fn schedule_row(
                     .focusable(true)
                     .press_on_return()
                     .cursor(Cursor::Pointer)
-                    .hover_fill(k.c.hover)
+                    .hover_fill(k.c.hover).press_fill(k.c.pressed)
                     .label(a11y_label)
                     .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx))),
                 2.0,
@@ -524,14 +522,14 @@ fn schedule_row(
         .key(row_key)
         .w_full()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(row().w(tail_w).justify_end().children((!ro).then(|| icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted))));
+        .child(row().w(tail_w).justify_end().children((!ro).then(|| icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))));
     if !ro {
         line = line
             .role("button")
             .focusable(true)
             .press_on_return()
             .cursor(Cursor::Pointer)
-            .hover_fill(k.c.hover)
+            .hover_fill(k.c.hover).press_fill(k.c.pressed)
             .label(a11y_label)
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_schedule(id, tx));
         k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0)

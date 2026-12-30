@@ -8,7 +8,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 use crate::app::App;
 use crate::model::income::{DuplicateMatch, ReceiptInput};
 use crate::model::{Date, Money, ReceiptId, payees};
-use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, form_group, form_row, leading_symbol, symbol_before, theme};
+use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, form_group, form_row, theme};
 
 const HELP: &str = "Enter what arrived after deductions.";
 const FROM_PAY: &str = "Pay\u{2019}s take-home per payday. Check it against what arrived.";
@@ -182,7 +182,7 @@ pub(super) fn date_short(d: Date, today: Date) -> String {
 }
 
 fn detail(k: &Kit, entry: &TextDraft, label: &str, key: &str, get: fn(&mut ReceiptForm) -> &mut TextDraft) -> El {
-    let style = theme::body(14.0, 520.0, 19.0);
+    let style = theme::CARD_LABEL;
     let shown = if entry.edit.text.is_empty() { "Optional" } else { &entry.edit.text };
     let space = (260.0 - rune::text::measure(shown, &[], style, None).0.ceil() - 25.0).max(0.0);
     TextInput::new(&entry.edit).disabled(crate::ui::edits::locked()).label(label).placeholder("Optional")
@@ -274,25 +274,9 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     let from_schedule = f.editing.and_then(|id| s.data.receipt(id)).is_some_and(|r| r.scheduled_origin.is_some());
     let sym = s.symbol();
     let a = &f.amount;
-    let shown = if a.edit.text.is_empty() { "0.00".to_owned() } else { crate::model::grouping::drawn(&a.edit.text) };
-    let shown = shown.as_str();
-    let measure = |size| rune::text::measure(shown, &[], theme::display(size), None).0.ceil() + rune::text::measure(leading_symbol(sym, &a.edit.text), &[], theme::display(size * 0.86), None).0.ceil();
-    let size = (45.0 * (364.0 / measure(45.0)).min(1.0)).max(21.0);
-    let width = (measure(size) + 29.0).min(400.0);
-    let input = TextInput::new(&a.edit).disabled(crate::ui::edits::locked())
-        .label("Income amount").description(a.error.as_deref().unwrap_or(&f.hint)).placeholder("0.00")
-        .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
-        .leading(symbol_before(k, sym, &a.edit.text, theme::display(size * 0.86)).mr(-4.0))
-        .invalid(a.error.is_some())
-        .replace_ranges(crate::ui::grouping::commas(&a.edit.text))
-        .on_edit(|s: &mut App| &mut form(s).amount.edit)
-        .on_change(|s: &mut App, _: &mut Tx| {
-            let a = &mut form(s).amount;
-            crate::ui::grouping::draw(&mut a.edit, &mut a.prior);
-            a.error = None;
-        })
-        .build(k).key("cashflow/receipt/amount");
-    let mut top = col().w_full().items_center().pt(5.0).pb(6.0).gap(2.0)
+    let input = AmountField::new(a, sym).centered().label("Income amount").help(&f.hint)
+        .key("cashflow/receipt/amount").build(k, |s: &mut App| &mut form(s).amount);
+    let mut top = col().w_full().items_center().py(4.0).gap(4.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(input);
     match &a.error {
@@ -300,7 +284,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         None => top = top.child(text(f.hint.clone()).font(k.ty.small).color(k.c.text_muted).wrap()),
     }
     if !editing && !s.data.pay.people.is_empty() {
-        let mut pay = row().gap(10.0).flex_wrap().justify_center().pt(8.0);
+        let mut pay = row().gap(8.0).flex_wrap().justify_center().pt(8.0);
         for p in &s.data.pay.people {
             let id = p.id;
             let amount = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
@@ -327,10 +311,10 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         .child(form_row(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_deref(), true));
     let mut d = FormDialog::new("cashflow/receipt", if editing { "Edit income" } else { "Add income" })
         .in_book(s, k).width(462.0).open(true)
-        .field(top).field(details.mb(if from_schedule { 2.0 } else { 8.0 }));
+        .field(top).field(details.mb(if from_schedule { 4.0 } else { 8.0 }));
     if from_schedule {
         d = d.field(
-            row().key("cashflow/receipt/origin").w_full().gap(10.0).items_center()
+            row().key("cashflow/receipt/origin").w_full().gap(8.0).items_center()
                 .child(super::income::status_chip(k, "From schedule"))
                 .child(text("Changes here affect only this entry.").font(k.ty.small).color(k.c.text_muted)),
         );
@@ -357,7 +341,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
 
 /// Source, with its suggestions' keys caught before the field (and the dialog) take them.
 fn source_field(k: &Kit, f: &ReceiptForm, sources: &[String]) -> El {
-    let style = theme::body(14.0, 520.0, 19.0);
+    let style = theme::CARD_LABEL;
     let entry = &f.source;
     let shown = if entry.edit.text.is_empty() { "Optional" } else { &entry.edit.text };
     let space = (260.0 - rune::text::measure(shown, &[], style, None).0.ceil() - 25.0).max(0.0);

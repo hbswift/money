@@ -108,14 +108,14 @@ fn category_row(s: &App, k: &Kit, c: &ExpenseCategory) -> El {
     let ink = if c.archived { k.c.text_muted } else { k.c.text_base };
     let names = row()
         .items_center()
-        .gap(10.0)
+        .gap(8.0)
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .child(text(c.name.clone()).font(k.ty.ui_medium).color(ink).single_line().truncate().shrink().min_w(0.0))
         .child(text(facts.join(" · ")).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0));
     let small = |label: &str| buttons::row_edit(label.to_owned());
-    let mut actions = row().gap(6.0).items_center().child(
+    let mut actions = row().gap(4.0).items_center().child(
         small("Edit").on_press(move |s: &mut App, _: &mut Tx| s.open_edit_category(id)).build(k).key(format!("expenses/category-{id}/edit")),
     );
     actions = if c.archived {

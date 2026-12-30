@@ -8,7 +8,7 @@ use rune::{El, TextEdit, Tx, text};
 use rune_kit::{Field, Kit, TextInput};
 
 use super::grouping;
-use super::theme::tabular;
+use super::theme::{self, tabular};
 use crate::model::{Money, ParseMoneyError, has_symbol};
 
 /// An amount being typed, and why it was rejected.
@@ -127,7 +127,7 @@ fn edit_of<S: 'static, D: 'static>(
 
 /// The book's symbol as a field draws it before the amount `typed` in it, unless `typed` has
 /// one before its digits: that one takes this one's place, and the digits stay where they were.
-pub fn leading_symbol<'a>(symbol: &'a str, typed: &str) -> &'a str {
+fn leading_symbol<'a>(symbol: &'a str, typed: &str) -> &'a str {
     let digits = typed.find(|c: char| c.is_ascii_digit()).unwrap_or(typed.len());
     if has_symbol(&typed[..digits], symbol) { "" } else { symbol }
 }
@@ -165,8 +165,14 @@ pub struct AmountField<'a> {
     placeholder: String,
     select_all: bool,
     autofocus: bool,
-    bare: bool,
-    column: Option<(f32, f32)>,
+    layout: AmountLayout,
+}
+
+enum AmountLayout {
+    Labeled,
+    Bare,
+    Column { width: f32, height: f32 },
+    Centered,
 }
 
 impl<'a> AmountField<'a> {
@@ -180,8 +186,7 @@ impl<'a> AmountField<'a> {
             placeholder: "0.00".into(),
             select_all: false,
             autofocus: false,
-            bare: false,
-            column: None,
+            layout: AmountLayout::Labeled,
         }
     }
 
@@ -202,15 +207,20 @@ impl<'a> AmountField<'a> {
     /// that lays out its own labels. The label stays the input's accessible name and the error
     /// its invalid state; show `draft.error` yourself.
     pub fn bare(mut self) -> Self {
-        self.bare = true;
+        self.layout = AmountLayout::Bare;
+        self
+    }
+
+    /// The main amount in a bill or income sheet. The sheet places its label and error.
+    pub fn centered(mut self) -> Self {
+        self.layout = AmountLayout::Centered;
         self
     }
 
     /// In a ledger, use the flexible space after the fixed currency
     /// symbol to right-align the digits. Long entries scroll normally.
     pub fn column(mut self, width: f32, height: f32) -> Self {
-        self.column = Some((width, height));
-        self.bare = true;
+        self.layout = AmountLayout::Column { width, height };
         self
     }
 
@@ -238,21 +248,17 @@ impl<'a> AmountField<'a> {
 
     /// `draft` reaches the same draft this field was built from.
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
+        let typed = &self.draft.edit.text;
+        let contents = || if typed.is_empty() { self.placeholder.clone() } else { crate::model::grouping::drawn(typed) };
+        // Rune's editor needs the leading slot's six-point gap and three points for the caret.
+        let reserved = 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x + 9.0;
         let style = tabular(k.ty.ui_compact);
-        let prefix = symbol_before(k, self.symbol, &self.draft.edit.text, style);
-        let prefix = if let Some((width, _)) = self.column {
-            let contents = if self.draft.edit.text.is_empty() { self.placeholder.clone() } else { crate::model::grouping::drawn(&self.draft.edit.text) };
-            let measure = |t: &str| rune::text::measure(t, &[], style, None).0.ceil();
-            let space = width - 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x - 9.0 - measure(&contents);
-            prefix.w(space.max(symbol_room(self.symbol, &self.draft.edit.text, style)))
-        } else { prefix.pl(8.0) };
+        let prefix = |font| symbol_before(k, self.symbol, typed, font);
         let mut input = TextInput::new(&self.draft.edit)
             .label(self.label.clone())
-            .placeholder(self.placeholder)
             .width(None)
             .text_style(style)
             .invalid(self.draft.error.is_some())
-            .leading(prefix)
             .replace_ranges(grouping::commas(&self.draft.edit.text))
             .on_edit(edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit))
             .on_change(move |s: &mut S, _: &mut Tx| {
@@ -262,9 +268,25 @@ impl<'a> AmountField<'a> {
             })
             .select_all_on_focus(self.select_all)
             .disabled(super::edits::locked());
-        if let Some((_, h)) = self.column {
-            input = input.height(h);
-        }
+        input = match self.layout {
+            AmountLayout::Centered => {
+                let shown = contents();
+                let symbol = leading_symbol(self.symbol, typed);
+                let measure = |font| [symbol, shown.as_str()].into_iter().map(|t| rune::text::measure(t, &[], font, None).0.ceil()).sum::<f32>();
+                let max = 400.0;
+                let size = theme::HEADLINE.size * ((max - reserved) / measure(tabular(theme::HEADLINE))).min(1.0);
+                let font = tabular(theme::display(size.max(20.0)));
+                input.plain().caret_color(k.c.text_accent).text_style(font).height(56.0)
+                    .width(Some((measure(font) + reserved).min(max))).leading(prefix(font))
+                    .description(self.draft.error.as_deref().or(self.help.as_deref()).unwrap_or_default())
+            }
+            AmountLayout::Column { width, height } => {
+                let space = width - reserved - rune::text::measure(&contents(), &[], style, None).0.ceil();
+                input.height(height).leading(prefix(style).w(space.max(symbol_room(self.symbol, typed, style))))
+            }
+            _ => input.leading(prefix(style).pl(8.0)),
+        };
+        input = input.placeholder(self.placeholder);
         if self.autofocus {
             input = input.autofocus();
         }
@@ -272,7 +294,7 @@ impl<'a> AmountField<'a> {
         if let Some(key) = self.key {
             input = input.key(key);
         }
-        if self.bare {
+        if !matches!(self.layout, AmountLayout::Labeled) {
             return input;
         }
         let mut field = Field::new().label(self.label).control(input).error_opt(self.draft.error.clone());

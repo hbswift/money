@@ -70,12 +70,9 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     if s.read_only() {
         import_btn = import_btn.help(crate::import::NEWER);
     }
-    let mut import_kit = k.clone();
-    import_kit.c.text_base = k.c.text_accent;
-    import_kit.c.icon_base = k.c.text_accent;
     let import_btn = import_btn
         .on_press(|s: &mut App, _: &mut Tx| s.open_csv_import(false))
-        .build(&import_kit).key("expenses/import-csv");
+        .build(k).key("expenses/import-csv");
     let export = rune_kit::Button::new("Export CSV").variant(rune_kit::ButtonVariant::Neutral)
         .control_size(rune_kit::ControlSize::Small).icon(&icons::FILE)
         .disabled(s.read_only());
@@ -96,30 +93,25 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
             col().key("expenses/lower/head").w_full().gap(8.0)
-                .child(row().w_full().gap(14.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(csv_btns.clone()))
-                .child(row().w_full().gap(14.0).items_center().flex_wrap().children(count).children(actions).child(el().grow(1.0)).children(controls))
+                .child(row().w_full().gap(12.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(csv_btns.clone()))
+                .child(row().w_full().gap(12.0).items_center().flex_wrap().children(count).children(actions).child(el().grow(1.0)).children(controls))
         } else {
-            row().key("expenses/lower/head").w_full().gap(14.0).items_center().flex_wrap().child(tabs.clone()).children(count).children(actions)
+            row().key("expenses/lower/head").w_full().gap(12.0).items_center().flex_wrap().child(tabs.clone()).children(count).children(actions)
                 .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(csv_btns.clone())
         }
     };
     let strip = crate::import::draft_strip(s, k);
-    let lower = |gap: f32, head: El, body: El| {
-        let list = col().w_full().gap(gap).child(head).child(body);
-        if let Some(st) = strip.clone() {
-            let wrap = col().key("expenses/lower").w_full().gap(ui::SECTION_PAD).child(st).child(list);
-            if beside { wrap } else { wrap.mt(3.0).pt(ui::SECTION_PAD).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
-        } else {
-            let wrap = col().key("expenses/lower").w_full().child(list);
-            if beside { wrap } else { wrap.mt(3.0).pt(19.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base) }
-        }
+    let lower = |head: El, body: El| {
+        let list = col().w_full().gap(8.0).child(head).child(body);
+        let wrap = col().key("expenses/lower").w_full().gap(ui::SECTION_PAD).children(strip).child(list);
+        if beside { wrap } else { wrap.pt(ui::SECTION_PAD).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak) }
     };
     if ui.payees_tab {
         let ranking = super::payees::ranking(s, d, w);
         let count = text(super::payees::count_words(&ranking)).font(k.ty.small).color(k.c.text_muted).single_line();
         let head = lay(Some(count), None, vec![filter(s, d, k, layer, w), super::payees::search(s, k)]);
         let body = super::payees::list(s, d, k, w, ranking, width, layout);
-        return lower(13.0, head, body);
+        return lower(head, body);
     }
     let (head, body) = if ui.grid_tab {
         (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width, layout))
@@ -163,17 +155,17 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
                 Some(_) => "No bills for this payee in this period.".to_owned(),
                 None => format!("No {what}{tagged}{matching} {within}."),
             };
-            list = list.child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().key("expenses/bills/none").py(18.0));
+            list = list.child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().key("expenses/bills/none").py(16.0));
         } else {
             list = list.child(table(s, k, &ids, width, layout));
         }
         let mut hint = row().w_full().items_center().gap(8.0)
-            .child(text("Select a bill to edit or delete it. Double-click or press Return to edit.")
+            .child(text("Double-click a bill or press Return to edit.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0).grow(1.0));
         if current.is_none() || under { hint = hint.child(actions(k, current)); }
         (head, list.child(hint))
     };
-    lower(10.0, head, body)
+    lower(head, body)
 }
 
 /// What the list's controls take on one line beside the charts (the kit's button and field
@@ -185,16 +177,15 @@ fn one_line_width(d: &Data, k: &Kit, w: &crate::model::spending::Window, ui: &su
     let bills = d.bills_in(w.full, ui.scope).count().to_string().len();
     let count = match ui.payee {
         Some(_) if !ui.payees_tab => 0.0,
-        _ => text_width(&format!("{} {}", "0".repeat(bills), if ui.payees_tab { "payees" } else { "bills" }), k.ty.small) + 14.0,
+        _ => text_width(&format!("{} {}", "0".repeat(bills), if ui.payees_tab { "payees" } else { "bills" }), k.ty.small) + 12.0,
     };
     let category = ui.category.map_or_else(|| "All categories".to_owned(), |c| category_label(d, c));
-    let filter = (text_width(&category, FILTER_FONT) + 32.0).min(FILTER_MAX_W);
+    let filter = (text_width(&category, k.ty.ui) + 32.0).min(FILTER_MAX_W);
     let tags = if tags { super::tags::MENU_W + 12.0 } else { 0.0 };
-    theme::segments_width(k, tabs) + 14.0 + count + filter + 12.0 + tags + 155.0 + 14.0 + IMPORT_W + 8.0 + EXPORT_W + 14.0
+    theme::segments_width(k, tabs) + count + filter + tags + SEARCH_WIDTH + IMPORT_W + 8.0 + EXPORT_W + 4.0 * 12.0
 }
 
-/// The category filter's words and the most room it takes.
-const FILTER_FONT: rune::TextStyle = theme::body(12.8, 485.0, 18.0);
+pub(super) const SEARCH_WIDTH: f32 = 156.0;
 const FILTER_MAX_W: f32 = 186.0;
 const IMPORT_W: f32 = 104.0;
 const EXPORT_W: f32 = 104.0;
@@ -205,7 +196,7 @@ const EXPORT_W: f32 = 104.0;
 /// with no bill in the period and on every tab (B10).
 pub fn outside_line(s: &App, k: &Kit) -> Option<El> {
     s.outside_bill()?;
-    Some(row().key("expenses/outside").w_full().gap(10.0).items_center().role("status")
+    Some(row().key("expenses/outside").w_full().gap(8.0).items_center().role("status")
         .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
         .child(ui::buttons::section_action("Show bill").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx))).build(k).key("expenses/outside/show"))
         .child(ui::buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.expenses.outside = None).build(k).key("expenses/outside/dismiss")))
@@ -235,7 +226,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
 }
 
 fn actions(k: &Kit, current: Option<BillId>) -> El {
-    row().items_center().gap(6.0)
+    row().items_center().gap(4.0)
         .child(ui::buttons::row_edit("Edit").disabled(current.is_none() || crate::ui::edits::locked())
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if let Some(id) = current { s.open_edit_bill_focused(id, tx); }
@@ -250,13 +241,8 @@ fn actions(k: &Kit, current: Option<BillId>) -> El {
 }
 
 fn search(s: &App, k: &Kit) -> El {
-    let mut look = k.clone();
-    look.c.bg_base = theme::group(k);
-    look.ty.ui_compact = theme::body(12.5, 450.0, 17.0);
-    look.elevation = look.elevation.with_input(Vec::new());
-    look.metrics.field = Some(rune_kit::FieldMetrics { radius: 15.0, padding_x: 10.0, ..rune_kit::FieldMetrics::kit(k) });
-    let search = TextInput::new(&s.expenses.search).width(Some(154.0)).height(30.0).label("Search bills")
-        .placeholder("Search bills").leading_icon(&icons::SEARCH).leading_icon_size(15.0)
+    let search = TextInput::new(&s.expenses.search).width(Some(SEARCH_WIDTH)).height(32.0).label("Search bills")
+        .placeholder("Search bills").leading_icon(&icons::SEARCH).leading_icon_size(16.0)
         .on_edit(|s: &mut App| &mut s.expenses.search)
         .on_change(|s: &mut App, _: &mut Tx| s.expenses.bills.clear_selection());
     let search = if s.expenses.search.text.is_empty() { search } else {
@@ -265,7 +251,7 @@ fn search(s: &App, k: &Kit) -> El {
             tx.focus("expenses/bills/search", false);
         })
     };
-    search.build(&look).key("expenses/bills/search")
+    search.build(k).key("expenses/bills/search")
 }
 
 /// The category filter: all categories, or one of those in scope with bills this year.
@@ -283,7 +269,7 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spe
     let current = ui.category.map_or("all".to_owned(), |c| c.to_string());
     let mut look = k.clone();
     look.c.text_base = k.c.text_muted;
-    look.ty.ui_medium = FILTER_FONT;
+    look.ty.ui_medium = k.ty.ui;
     Select::options("expenses/bills/filter", &options)
         .label("Category")
         .current(Some(&current))
@@ -306,8 +292,8 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     let rows = Rc::new(rows);
     let count = rows.len();
     let style = TableStyle {
-        row_height: 43.0, header_height: 33.0, cell_pad: 2.0, font: k.ty.ui,
-        header_font: theme::body(12.5, 475.0, 18.0), text: k.c.text_base, selected: theme::selected(k),
+        row_height: 44.0, header_height: 32.0, cell_pad: 4.0, font: k.ty.ui,
+        header_font: k.ty.small_medium, text: k.c.text_base, selected: theme::selected(k),
         rule: k.c.border_weak, ..theme::table_style(k)
     };
     let visible = count.min(layout.size(VISIBLE_ROWS as f32, 20.0) as usize);
@@ -344,7 +330,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     let cell_w = s.expenses.bills.column_width("amount").unwrap_or(amount_w).max(amount_min) - 2.0 * style.cell_pad;
     let table = table
     .column(TableColumn::new("amount", "Amount").width(amount_w).min(amount_min).align(Align::End))
-    .column(TableColumn::new("open", "").label("Edit bill").width(27.0).min(24.0).resizable(false))
+    .column(TableColumn::new("open", "").label("Edit bill").width(32.0).min(32.0).resizable(false))
     .cell(move |s: &App, i, column| {
         let Some(b) = cells.get(i).and_then(|j| s.data.bills.get(*j)) else { return Cell::text("") };
         match column {
@@ -363,16 +349,16 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
                     (None, true) => None,
                 };
                 if let Some(second) = second {
-                    lead = lead.child(text(second.clone()).font(kit.ty.small).color(kit.c.text_base).single_line().truncate().help_when_truncated(second));
+                    lead = lead.child(text(second.clone()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().help_when_truncated(second));
                 }
-                Cell::el(row().w_full().gap(9.0).items_center().child(badges::bill(&kit, &category, payee).disc(28.0)).child(lead))
+                Cell::el(row().w_full().gap(8.0).items_center().child(badges::bill(&kit, &category, payee).disc(24.0)).child(lead))
             }
             "open" => {
                 let id = b.id;
-                Cell::el(row().size(23.0, 26.0).radius(8.0).center().key(format!("expenses/bills/open-{id}"))
+                Cell::el(row().size(24.0, 24.0).radius(8.0).center().key(format!("expenses/bills/open-{id}"))
                     .cursor(rune::Cursor::Pointer).hover_fill(kit.c.hover).role("button").label("Edit bill")
                     .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_bill_focused(id, tx))
-                    .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(kit.c.icon_muted)))
+                    .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(kit.c.icon_muted)))
             }
             // Chips, on one line: a long tag shortens with an ellipsis, and what doesn't fit
             // the column is cut at its edge (widen the column, or open the bill, to see all).

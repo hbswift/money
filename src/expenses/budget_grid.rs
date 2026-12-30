@@ -29,18 +29,18 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
     let range = if start == end { format!("{} {year}", crate::model::month_short(start)) } else { format!("{} \u{2013} {} {year}", crate::model::month_short(start), crate::model::month_short(end)) };
     let prev = page_button(k, "expenses/budget-grid/previous", "Previous months", &icons::CHEVRON_LEFT, start > first, move |s: &mut App, _: &mut Tx| move_grid(s, end, -(count as i32)));
     let next = page_button(k, "expenses/budget-grid/next", "Next months", &icons::CHEVRON_RIGHT, end < last, move |s: &mut App, _: &mut Tx| move_grid(s, end, count as i32));
-    let head = row().key("expenses/budget-grid/head").w_full().min_h(28.0).gap(10.0).items_center()
+    let head = row().key("expenses/budget-grid/head").w_full().min_h(28.0).gap(8.0).items_center()
         .child(text("Month by category").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(prev)
         .child(text(range.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line())
         .child(next);
-    let gap = 10.0;
+    let gap = 8.0;
     let row_h = if compact { 48.0 } else { 53.0 };
     let name_w = 1.4;
-    let header = row().w_full().h(32.0).gap(gap).px(10.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+    let header = row().w_full().h(32.0).gap(gap).px(8.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(row().grow(name_w).w(0.0).child(text("Category").font(k.ty.small).color(k.c.text_muted)))
         .children(months.iter().map(|m| {
-            let ink = if *m == end { theme::blue(k) } else { k.c.text_muted };
+            let ink = if *m == end { k.c.text_accent } else { k.c.text_muted };
             row().grow(1.0).w(0.0).justify_end().child(text(crate::model::month_short(*m)).font(k.ty.small_medium).color(ink))
         }));
     let mut body = col().key("expenses/budget-grid").w_full().role("table").label(format!("Budgets by month, {range}")).child(header);
@@ -51,12 +51,12 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
     for (i, &(c, limit, cadence)) in categories.iter().enumerate() {
         let name = category_label(&s.data, c);
         let per = if cadence == Cadence::Monthly { "month" } else { "year" };
-        let lead = row().grow(name_w).w(0.0).min_w(0.0).gap(9.0).items_center()
+        let lead = row().grow(name_w).w(0.0).min_w(0.0).gap(8.0).items_center()
             .child(badges::bill(k, &name, "").disc(24.0))
             .child(col().min_w(0.0).shrink()
                 .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(name.clone()))
                 .child(text(format!("{} / {per}", limit_words(limit, sym))).font(k.ty.small).color(k.c.text_muted).single_line()));
-        let mut line = row().key(format!("expenses/budget-grid-{c}")).w_full().h(row_h).gap(gap).px(10.0).items_center().child(lead);
+        let mut line = row().key(format!("expenses/budget-grid-{c}")).w_full().h(row_h).gap(gap).px(8.0).items_center().child(lead);
         if cadence == Cadence::Yearly {
             line = line.fill(theme::tint(k));
         }
@@ -68,7 +68,7 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
             let open = year == s.today.year() && *m == s.today.month();
             let font = theme::tabular(k.ty.ui_medium);
             let mut cell = super::budgets::bill_link(k, col(), format!("expenses/budget-grid-{c}-{m}"), c, p)
-                .grow(1.0).w(0.0).items_end().gap(0.0).radius(6.0);
+                .grow(1.0).w(0.0).items_end().gap(0.0).radius(8.0);
             let dash = "\u{2014}";
             match cadence {
                 Cadence::Yearly => {
@@ -91,9 +91,9 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
         }
         body = body.child(theme::row_rule(k, line, i + 1 == categories.len()));
     }
-    col().w_full().gap(10.0).child(head).child(body)
+    col().w_full().gap(8.0).child(head).child(body)
         .child(row().w_full().gap(8.0).items_start()
-            .child(rune::icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+            .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
             .child(text("Yearly rows show bills by month. The full year\u{2019}s spending counts toward the limit.").font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)))
         .child(el())
 }
