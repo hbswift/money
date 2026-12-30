@@ -74,9 +74,9 @@ pub fn optional_password(
     };
     let mut first = first.build(k, password_lens);
     if !roomy {
-        first = first.gap(12.0).child(text("Optional").font(k.ty.ui).color(k.c.text_muted).pin(None, Some(0.0), Some(0.0), None));
+        first = first.gap(8.0).child(text("Optional").font(k.ty.ui).color(k.c.text_muted).pin(None, Some(0.0), Some(0.0), None));
     }
-    let mut c = col().w_full().gap(14.0).child(first);
+    let mut c = col().w_full().gap(12.0).child(first);
     if !password.is_empty() || !again.is_empty() {
         c = c
             .child(PasswordInput::new(again, "The same again").new_password().key(format!("{key}/again")).build(k, again_lens))
@@ -96,7 +96,7 @@ pub fn file_line(k: &Kit, before: &str, file: &str, after: &str) -> El {
         .w_full()
         .gap(8.0)
         .items_start()
-        .child(icon(&icons::FILE, 14.0).color(k.c.icon_muted).mt(2.0))
+        .child(icon(&icons::FILE, 16.0).color(k.c.icon_muted))
         .child(
             row()
                 .grow(1.0)
@@ -112,7 +112,7 @@ pub fn file_line(k: &Kit, before: &str, file: &str, after: &str) -> El {
 
 /// A file name in monospace on a faint chip.
 pub fn code(k: &Kit, s: &str) -> El {
-    row().px(4.0).radius(4.0).fill(k.c.hover).child(text(s.to_owned()).font(rune::TextStyle { size: 12.0, ..theme::tabular(k.ty.mono) }).color(k.c.text_base))
+    row().px(4.0).radius(k.radius.sm).fill(theme::tint(k)).child(text(s.to_owned()).font(theme::tabular(k.ty.mono)).color(k.c.text_base))
 }
 
 /// `/Users/you/Downloads` → `~/Downloads`.

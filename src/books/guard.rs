@@ -15,14 +15,14 @@
 //! with `books/unreadable/export`.
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::Kit;
 
 use super::Busy;
 use crate::app::App;
 use crate::model::{BookColor, BookIcon, Data};
 use crate::store::Job;
 use crate::ui::book::book_tile;
-use crate::ui::{Screen, TopBar, icons, theme};
+use crate::ui::{Screen, TopBar, buttons, icons, theme};
 
 /// The book on screen was saved by a newer Money in a form this build can't read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,9 +77,7 @@ impl App {
 }
 
 fn export_button(k: &Kit, key: &str) -> El {
-    Button::new("Export a copy")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
+    buttons::section_action("Export a copy")
         .on_press(|s: &mut App, tx: &mut Tx| s.export_raw(tx))
         .build(k)
         .key(key.to_owned())
@@ -138,6 +136,6 @@ pub fn screen(s: &App, k: &Kit, n: &Newer) -> Screen {
         .child(text("Money hasn\u{2019}t changed its file. A copy keeps everything in it.").font(k.ty.ui).color(k.c.text_muted).wrap())
         .children((!s.folder_read_only()).then(|| row().child(export_button(k, "books/unreadable/export"))))
         .children(exported(s, k));
-    let body = col().w_full().h_full().items_center().px(theme::PAGE_PAD).pt(56.0).child(panel);
+    let body = col().w_full().h_full().items_center().px(theme::PAGE_PAD).pt(48.0).child(panel);
     TopBar::new(n.name.clone()).subtitle("Saved by a newer Money").over(body)
 }

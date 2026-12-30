@@ -23,7 +23,7 @@ pub fn mac_line(s: &App, k: &Kit) -> El {
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .gap(2.0)
+        .gap(4.0)
         .child(text(first).font(k.ty.ui_medium).color(k.c.text_base).wrap())
         .children(second.map(|t| text(t).font(k.ty.small).color(k.c.text_muted).wrap()));
     row()

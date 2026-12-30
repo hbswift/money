@@ -16,7 +16,7 @@ pub fn notes(k: &Kit, offer: &Offer, max_h: f32) -> Option<El> {
     if offer.notes.bullets.is_empty() {
         return None;
     }
-    let list = col().w_full().px(2.0).pt(13.0).pb(3.0).child(changes(k, offer));
+    let list = col().w_full().pt(12.0).pb(4.0).child(changes(k, offer));
     let viewport = col()
         .key("updates/notes")
         .w_full()
@@ -42,8 +42,8 @@ pub fn notes(k: &Kit, offer: &Offer, max_h: f32) -> Option<El> {
 fn changes(k: &Kit, offer: &Offer) -> El {
     let version = offer.version;
     let bullets = offer.notes.bullets.iter().map(|words| {
-        row().w_full().gap(9.0).items_start().role("listitem")
-            .child(el().size(3.5, 3.5).radius(1.75).fill(k.c.text_muted).mt(8.0).ml(7.0).a11y_hidden())
+        row().w_full().gap(8.0).items_start().role("listitem")
+            .child(el().size(4.0, 4.0).radius(2.0).fill(k.c.text_muted).mt(8.0).ml(4.0).a11y_hidden())
             .child(text(words.clone()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
     });
     let page = source::release_page(version);
@@ -56,14 +56,17 @@ fn changes(k: &Kit, offer: &Offer) -> El {
         .cursor(rune::Cursor::Pointer)
         .focusable(true)
         .press_on_return()
-        .radius(5.0)
+        .radius(k.radius.sm)
+        .min_h(24.0)
+        .hover_fill(k.c.hover)
+        .press_fill(k.c.pressed)
         .on_press(move |s: &mut App, tx: &mut Tx| {
             if let Err(e) = tx.open_url(&page) {
                 s.log.line("updates", format!("the release's page couldn't be opened ({e:?})"));
             }
         })
-        .child(text("View release on GitHub").font(theme::body(12.5, 510.0, 18.0)).color(k.c.text_accent))
-        .child(icon(&icons::EXTERNAL, 13.0).color(k.c.text_accent));
+        .child(text("View release on GitHub").font(k.ty.ui_medium).color(k.c.text_accent))
+        .child(icon(&icons::EXTERNAL, 12.0).color(k.c.text_accent));
     // In the card, Tab past the link closes it and leaves the focus on its button.
     let link = link.on_key_preview(|s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
         let leave = ev.key == Key::Tab && !ev.mods.shift && s.updates.dialog.is_none();
@@ -75,9 +78,9 @@ fn changes(k: &Kit, offer: &Offer) -> El {
     });
     col()
         .w_full()
-        .gap(7.0)
+        .gap(8.0)
         .child(text("What\u{2019}s changed").font(k.ty.ui_medium).color(k.c.text_base).role("heading"))
-        .child(col().w_full().gap(5.0).role("list").children(bullets))
+        .child(col().w_full().gap(4.0).role("list").children(bullets))
         .child(row().child(k.focus_ring(link, 2.0, 1.0)))
 }
 
@@ -163,14 +166,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) {
     let close = |s: &mut App, _: &mut Tx| s.close_update_dialog();
     let head = row()
         .w_full()
-        .gap(11.0)
+        .gap(12.0)
         .items_center()
         .children(sheet.icon.then(|| graphics::app_icon(36.0)))
-        .child(text(sheet.title.clone()).font(theme::body(18.0, 640.0, 24.0)).color(k.c.text_base).role("heading").wrap().grow(1.0).w(0.0));
+        .child(text(sheet.title.clone()).font(theme::DIALOG_TITLE).color(k.c.text_base).role("heading").wrap().grow(1.0).w(0.0));
     let body = col()
         .w_full()
-        .gap(14.0)
-        .child(col().w_full().gap(7.0).child(head).child(text(sheet.words).font(k.ty.ui).color(k.c.text_muted).wrap().key("updates/dialog/words")))
+        .gap(16.0)
+        .child(col().w_full().gap(8.0).child(head).child(text(sheet.words).font(k.ty.ui).color(k.c.text_muted).wrap().key("updates/dialog/words")))
         .children(sheet.body);
     let only = sheet.confirm.is_none();
     let cancel = Button::new(sheet.cancel).variant(if only && sheet.cancel != "Close" { ButtonVariant::Contrast } else { ButtonVariant::Neutral }).on_press(close).build(k).key("updates/dialog/cancel");
@@ -212,7 +215,7 @@ pub fn strip(s: &App, k: &Kit, width: f32) -> Option<El> {
         crate::ui::Banner::Info.row(k, false)
     };
     let line = line.key("updates/strip")
-        .child(icon(mark, 17.0).color(ink))
+        .child(icon(mark, 16.0).color(ink))
         .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
         .children(act.map(|label| {
             buttons::section_action(label)
@@ -242,10 +245,10 @@ pub fn installing(s: &App, k: &Kit) -> El {
         .w_full()
         .h_full()
         .center()
-        .gap(14.0)
+        .gap(16.0)
         .fill(k.c.bg_base)
         .role("status")
         .child(graphics::app_icon(54.0))
-        .child(text(format!("Installing Money {version}\u{2026}")).font(theme::body(17.0, 640.0, 22.0)).color(k.c.text_base).role("heading"))
+        .child(text(format!("Installing Money {version}\u{2026}")).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text("Money will reopen when the update is installed.").font(k.ty.ui).color(k.c.text_muted))
 }

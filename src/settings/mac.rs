@@ -10,13 +10,13 @@
 use rune::{El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl, Select, Slider};
 
-use super::{info, line, small};
+use super::{info, line};
 use crate::instant::PickNow;
 use crate::app::App;
 use crate::books::new_book::shorten_home;
 use crate::books::vault::LockAfter;
 use crate::ui::theme::{self, Appearance, TextSize};
-use crate::ui::icons;
+use crate::ui::{buttons, icons};
 use crate::updates::{From, words};
 
 impl App {
@@ -68,7 +68,7 @@ impl App {
 /// The version running, how an update of it stands and the one button for it.
 fn version(s: &App, k: &Kit) -> El {
     let phase = &s.updates.phase;
-    let button = small(words::button(phase))
+    let button = buttons::section_action(words::button(phase))
         .help(words::help(phase, s.updates.installed))
         .disabled(phase.busy())
         .on_press(|s: &mut App, tx: &mut Tx| s.press_update(From::Settings, tx))
@@ -82,7 +82,7 @@ fn version(s: &App, k: &Kit) -> El {
             col()
                 .grow(1.0)
                 .w(0.0)
-                .gap(2.0)
+                .gap(4.0)
                 .child(text(format!("Money {}", s.updates.installed)).font(k.ty.ui_medium).color(k.c.text_base))
                 .child(text(words::detail(phase)).font(k.ty.small).color(k.c.text_muted).wrap().key("settings/version/detail")),
         )
@@ -129,12 +129,12 @@ fn text_size(s: &App, k: &Kit) -> El {
         })
         .on_cancel(|s: &mut App| s.settings.text_drag = None)
         .build(k);
-    let a = |size: f32| text("A").font(rune::TextStyle { size, ..k.ty.ui_medium }).color(k.c.text_muted).a11y_hidden();
+    let a = |style| text("A").font(style).color(k.c.text_muted).a11y_hidden();
     row()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .flex_wrap()
-        .child(row().gap(8.0).items_center().child(a(11.0)).child(slider).child(a(17.0)))
+        .child(row().gap(8.0).items_center().child(a(k.ty.small_medium)).child(slider).child(a(theme::SECTION_TITLE)))
         .child(text(shown.label()).font(k.ty.ui).color(k.c.text_muted).key("settings/text-size-label"))
 }
 
@@ -153,7 +153,7 @@ fn lock_after(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(k, layer)
         .key("settings/lock-after-trigger");
     let about = "Money counts from your last activity in each book, even after you switch books or quit. Changing the time applies to open books right away. “Every time the app opens” has no timer and asks again on launch. All books with passwords lock when this Mac locks or sleeps.";
-    row().gap(6.0).items_center().child(pick).child(info(s, k, layer, "settings/lock-info", "About asking again", about))
+    row().gap(8.0).items_center().child(pick).child(info(s, k, layer, "settings/lock-info", "About asking again", about))
 }
 
 fn log_file(s: &App, k: &Kit) -> El {
@@ -163,7 +163,7 @@ fn log_file(s: &App, k: &Kit) -> El {
         return text("No log is being kept in this session.").font(k.ty.ui).color(k.c.text_muted).wrap();
     };
     let reveal_to = path.clone();
-    let reveal = small(super::reveal_label())
+    let reveal = buttons::section_action(super::reveal_label())
         .icon(&icons::FOLDER)
         .on_press(move |s: &mut App, tx: &mut Tx| {
             // The file is there once something has been written; its folder is the fall-back.
@@ -174,7 +174,7 @@ fn log_file(s: &App, k: &Kit) -> El {
         })
         .build(k)
         .key("settings/log/reveal");
-    let copy = small("Copy log").on_press(|s: &mut App, tx: &mut Tx| s.copy_log(tx)).build(k).key("settings/log/copy");
+    let copy = buttons::section_action("Copy log").on_press(|s: &mut App, tx: &mut Tx| s.copy_log(tx)).build(k).key("settings/log/copy");
     let mut c = col()
         .gap(8.0)
         .child(text(shorten_home(&path.display().to_string())).font(theme::tabular(k.ty.mono)).color(k.c.text_base).selectable(true).wrap())

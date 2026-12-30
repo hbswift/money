@@ -11,17 +11,17 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use chrono::NaiveDateTime;
-use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{El, Tx, icon, row, text};
+use rune_kit::Kit;
 
-use super::state::{size_words, time_words};
+use super::state::time_words;
 use crate::app::App;
 use crate::books::folder::{Preview, ReadError, file_name};
+use crate::books::import_dialog::{book, chosen_file, preview};
 use crate::books::{Busy, ImportBook};
-use crate::model::book::{name_from_file, plural};
+use crate::model::book::plural;
 use crate::model::Date;
-use crate::ui::book::book_tile;
-use crate::ui::{FormDialog, PasswordInput, icons, theme};
+use crate::ui::{FormDialog, PasswordInput, icons};
 
 /// Which backup is being restored.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,59 +88,6 @@ impl App {
     }
 }
 
-/// The copy chosen: its file, when it was made and how big, and the way to choose another.
-fn chosen(k: &Kit, f: &ImportBook, o: &Origin, busy: bool) -> El {
-    let choose = Button::new("Choose another")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .disabled(busy)
-        .on_press(|s: &mut App, tx: &mut Tx| s.choose_import_file(tx))
-        .build(k)
-        .key("books/import/choose");
-    let mut detail = format!("{} at {}", Date::from_naive(o.at.date()).short(), time_words(o.at));
-    if let Some(Ok(p)) = &f.preview {
-        detail = format!("{detail} \u{b7} {}", size_words(p.size));
-    }
-    row()
-        .key("books/import/file")
-        .w_full()
-        .gap(10.0)
-        .px(12.0)
-        .py(11.0)
-        .items_center()
-        .radius(10.0)
-        .fill(theme::tint(k))
-        .child(icon(&icons::FILE, 16.0).color(k.c.icon_muted))
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .child(text(f.file()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-                .child(text(detail).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
-        )
-        .child(choose)
-}
-
-/// The book the copy becomes: its tile, the name it gets, and why that name.
-fn becomes(s: &App, k: &Kit, f: &ImportBook) -> El {
-    let (color, mark) = f.marks().unwrap_or_default();
-    let stem = f.source.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let own = name_from_file(&stem);
-    let mut words = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text("Will be imported as").font(k.ty.small).color(k.c.text_muted))
-        .child(text(f.name.clone()).font(theme::SECTION_TITLE).color(k.c.text_base).single_line().truncate().key("books/import/name"));
-    if f.name != own {
-        let taken = s.taken_names().into_iter().find(|n| n.to_lowercase() == own.to_lowercase()).unwrap_or(own);
-        words = words.child(text(format!("There\u{2019}s already a book called {taken}.")).font(k.ty.small).color(k.c.text_muted).wrap());
-    }
-    row().key("books/import/book").w_full().gap(12.0).items_center().child(book_tile(k, color, mark, 40.0)).child(words)
-}
-
 /// What the copy holds: `12 accounts · 18 snapshots, Jun 2025 – Nov 2026 · 433 bills · net
 /// worth $461,876` (the span and the net worth only with balances recorded).
 pub fn summary_words(p: &Preview) -> String {
@@ -167,32 +114,8 @@ fn file_sentence(k: &Kit, before: &str, file: &str, after: &str) -> El {
         .w_full()
         .gap(8.0)
         .items_start()
-        .child(icon(&icons::FILE, 14.0).color(k.c.icon_muted).mt(2.0))
+        .child(icon(&icons::FILE, 16.0).color(k.c.icon_muted))
         .child(rune::rich(words, vec![span]).font(k.ty.small).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0))
-}
-
-fn note(k: &Kit, good: bool, heading: String, lines: Option<String>) -> El {
-    let role = if good { &k.c.success } else { &k.c.danger };
-    row()
-        .key("books/import/preview")
-        .w_full()
-        .gap(9.0)
-        .px(13.0)
-        .py(11.0)
-        .items_start()
-        .radius(10.0)
-        .fill(role.bg)
-        .role(if good { "status" } else { "alert" })
-        .child(icon(if good { &icons::OK_CIRCLE } else { &icons::X_CIRCLE }, 16.0).color(role.fg).mt(2.0))
-        .child(
-            col()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(heading).font(k.ty.ui_medium).color(k.c.text_base).wrap())
-                .children(lines.map(|l| text(l).font(k.ty.small).color(k.c.text_muted).wrap())),
-        )
 }
 
 fn password(k: &Kit, f: &ImportBook, o: &Origin) -> El {
@@ -212,7 +135,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ImportBook, o: &Origin)
     let importing = matches!(s.books.busy, Some(Busy::Creating(_)));
     let reading = s.books.busy == Some(Busy::Inspecting);
     let day = Date::from_naive(o.at.date()).short();
-    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(475.0).field(chosen(k, f, o, importing || reading));
+    let when = format!("{day} at {}", time_words(o.at));
+    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(480.0).field(chosen_file(k, f, importing || reading, when));
     match &f.preview {
         None => d = d.field(text("Reading backup\u{2026}").font(k.ty.ui).color(k.c.text_muted).role("status")),
         Some(Ok(p)) => {
@@ -224,18 +148,18 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ImportBook, o: &Origin)
                 " without a password. This backup and any existing books stay unchanged."
             };
             d = d
-                .field(becomes(s, k, f))
-                .field(note(k, true, format!("{kind} Money file \u{b7} {day}"), Some(summary_words(p))))
+                .field(book(s, k, f))
+                .field(preview(k, true, format!("{kind} Money file \u{b7} {day}"), Some(summary_words(p))))
                 .field(file_sentence(k, "Money creates ", &new_file, after));
         }
-        Some(Err(ReadError::Locked { .. })) => d = d.field(becomes(s, k, f)).field(password(k, f, o)),
+        Some(Err(ReadError::Locked { .. })) => d = d.field(book(s, k, f)).field(password(k, f, o)),
         Some(Err(e)) => {
             let words = match e {
                 ReadError::Io(_) => GONE,
                 ReadError::Newer(_) => "This backup needs a newer version of Money. Update Money to import it.",
                 _ => "Money couldn\u{2019}t read this backup. Try another copy.",
             };
-            d = d.field(note(k, false, words.to_owned(), None));
+            d = d.field(preview(k, false, words.to_owned(), None));
         }
     }
     let label = match (importing, f.file_locked(), reading) {

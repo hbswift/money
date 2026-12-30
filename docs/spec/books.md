@@ -1,7 +1,7 @@
 # Books, passwords and backups
 
 **Books.** Completely separate sets of finances, one file each. The switcher (first in the
-sidebar; in the toolbar when the sidebar is hidden) names the open book in its colour and lists
+sidebar; in the toolbar when the sidebar is hidden) shows the open book's tile and name and lists
 every book with its net worth, a tick on the open one, a line adding them up (when they share a
 currency: the same code, never just the same symbol), then New book…, Import a Money file…, Manage books… (also under File). Switching
 saves the open book first. New book: a name, one of six colours, one of six icons (the book
@@ -15,16 +15,18 @@ and the preview says so), its colour and icon come from inside the file. An encr
 asks for its password before its contents are shown (its tile and name are known before).
 Rename renames the file. Delete lists what goes and what stays, Cancel is the
 default, and moves the file to the Trash; the next book opens, or the first-launch screen when
-none is left. The book's colour tints the switcher, the toolbar dot, the selected sidebar icon
-and single-series charts, and never stands for good or bad. The book's icon (book, house,
+none is left. The book's colour identifies its tile and single-series charts and never
+stands for good or bad. Sidebar selection and navigation use the same blue across books.
+The book's icon (book, house,
 briefcase, piggy bank, sprout, star; any with any colour) is drawn on its tile wherever the
 book is shown: the switcher and its list, Settings, the dialogs, the welcome and first-launch
 screens, the lock screen. It is chosen under the colour in New book, on first launch and in
-Settings, from a row that shows the six in the book's colour.
+Settings, from a row that shows the six in the book's colour. On first launch the
+illustration previews both choices while the person is making the book.
 
 **A book with a password.** Optional, one per book, set when the book is made (typed twice)
 or in Settings (Set / Change / Remove password). Its file is then encrypted; every save
-encrypts it again. Opened without its key it shows a lock screen (name, colour, icon, "Locked",
+encrypts it again. Opened without its key it shows the “Unlock book” screen (name, colour, icon, "Locked",
 the password field, Unlock on Return) and nothing of it is in memory. After a successful
 unlock it stays unlocked on this Mac for a set time that survives quitting (this Mac's
 setting in Settings: every time the app opens, 15 minutes, 1 hour, 4 hours, 12 hours by

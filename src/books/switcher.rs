@@ -129,13 +129,13 @@ pub fn together(all: &[Entry]) -> Option<(String, Money, String)> {
     Some((words, total, first.symbol.clone()))
 }
 
-/// The switcher. `bar`: the toolbar's compact pill (the sidebar is hidden).
+/// The switcher. `bar`: the toolbar's compact button (the sidebar is hidden).
 pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
     let key = if bar { "books/switcher-bar" } else { "books/switcher" };
     let color = s.book_color();
     let name = text(s.book_name().to_owned()).font(theme::SWITCHER_NAME).color(k.c.text_base).single_line().truncate();
     let mut trigger = row()
-        .gap(if bar { 7.0 } else { 12.0 })
+        .gap(8.0)
         .items_center()
         .role("button")
         .label(format!("Book: {}", s.book_name()))
@@ -143,16 +143,16 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         .focusable(true)
         .expanded(s.books.switcher_open)
         .on_press(|s: &mut App, _: &mut Tx| s.toggle_switcher())
-        .child(book_tile(k, color, s.book_icon(), if bar { 23.0 } else { 35.0 }))
+        .child(book_tile(k, color, s.book_icon(), if bar { 24.0 } else { 32.0 }))
         .child(if bar { name.max_w(88.0).font(k.ty.ui_medium) } else { name.grow(1.0).shrink().min_w(0.0) })
-        .child(icon(&icons::UP_DOWN, 14.0).color(k.c.icon_muted));
+        .child(icon(&icons::UP_DOWN, 16.0).color(k.c.icon_muted));
     trigger = if bar {
-        trigger.h(30.0).pl(4.0).pr(6.0).radius(8.0)
+        trigger.h(32.0).px(4.0).radius(k.radius.md)
     } else {
-        trigger.w_full().h(54.0).px(11.0).radius(14.0)
+        trigger.w_full().h(48.0).px(12.0).radius(k.radius.md)
     };
     if s.books.switcher_open {
-        trigger = trigger.fill(theme::book_ink(k, color).alpha(if k.dark { 0.2 } else { 0.137 }));
+        trigger = trigger.fill(theme::book_ink(k, color).alpha(if k.dark { 0.20 } else { 0.12 }));
     }
     let trigger = k.focus_ring(k.interactive(trigger), 2.0, 1.0);
     let mut menu = Menu::new(key).trigger(trigger).open(s.books.switcher_open).min_width(224.0).max_width(224.0).on_close(|s: &mut App| s.books.switcher_open = false).group_label("Books");
@@ -166,7 +166,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         let target = e.name.clone();
         let item = MenuItem::new(e.name.clone())
             .key(format!("books/menu/book-{}", e.name))
-            .lead(book_tile(k, e.color, e.icon, 36.0).my(5.0).mr(3.0))
+            .lead(book_tile(k, e.color, e.icon, 32.0).my(4.0).mr(4.0))
             .description(worth)
             .help(e.name.clone())
             .checked(e.open)
@@ -180,8 +180,8 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
                 .key("books/menu/together")
                 .label(format!("{words} {}", total.format_whole(&symbol)))
                 .w_full()
-                .px(10.0)
-                .py(9.0)
+                .px(12.0)
+                .py(8.0)
                 .gap(12.0)
                 .child({
                     // "2 open books together", and under it what the total leaves out.
@@ -200,7 +200,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
     }
     // MenuItem uses icon_base for both the checkmark and stock icons.
     // Keep only the checkmark in this book’s colour.
-    let action = |glyph| icon(glyph, k.text_size(14.0)).color(k.c.icon_muted);
+    let action = |glyph| icon(glyph, k.text_size(16.0)).color(k.c.icon_muted);
     // "Lock Home": only for an encrypted book that is open.
     if s.security().is_some() && !s.is_locked() {
         menu = menu.separator().item(
@@ -208,22 +208,10 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         );
     }
     let mut look = k.clone();
-    look.radius.md = 17.0;
     look.c.hover = theme::selected(k);
     look.c.icon_base = theme::book_ink(k, color);
-    look.elevation.floating = vec![
-        rune::Shadow { y: 3.0, blur: 9.0, color: k.c.black.alpha(0.10), ..Default::default() },
-        rune::Shadow { y: 16.0, blur: 40.0, color: k.c.black.alpha(if k.dark { 0.4 } else { 0.16 }), ..Default::default() },
-    ];
-    look.ty.ui = theme::body(13.3, 475.0, 20.0);
-    look.ty.ui_compact = theme::body(13.5, 490.0, 20.0);
-    look.ty.small = theme::TOOLBAR_SUBTITLE;
-    look.metrics.popup_row = Some(rune_kit::PopupRowMetrics { height: 34.0, radius: 10.0, selected_fill: None });
-    look.metrics.menu = Some(rune_kit::MenuMetrics {
-        fill: Some(theme::pair(k, "#fbfcff", "#2d3b50")),
-        padding: 7.0, border_width: 1.0, border_color: Some(k.c.border_base),
-        ..rune_kit::MenuMetrics::kit(k)
-    });
+    look.ty.ui_compact = k.ty.ui;
+    look.metrics.popup_row = Some(rune_kit::PopupRowMetrics { height: 32.0, radius: k.radius.md, selected_fill: None });
     if s.folder_read_only() { return menu.build(&look, layer); }
     menu.separator()
         .item(MenuItem::new("New book…").key("books/menu/new").lead(action(&icons::PLUS)).on_select(|s: &mut App| s.open_new_book()))
