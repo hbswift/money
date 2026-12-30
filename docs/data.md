@@ -82,15 +82,19 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   **A book is parsed straight from its bytes into `Data`** (`folder::parse`), never through a
   `serde_json::Value` (that took three times as long: about 4.6 ms against 15 for ten
   years of a heavy user's data, and several times the book's size in memory).
-  `books::sniff` reads the top level first, building nothing, so the rules that come before
-  the contents still do: a newer version is "newer" whatever is in it, a file with no
-  version is damaged or not Money's by its sections, an encrypted file is told from a plain
-  one. **That pass checks every value as a `Value` would** (`sniff::Checked`: text that is
-  UTF-8 with no lone surrogate, numbers that fit, nesting no deeper than serde_json goes):
-  `serde_ignored` reports unfamiliar fields even within records before defaults can
-  silently replace data. Version 2 rejects those fields and levelled books require the
-  six core sections. Version 1 accepts its old extensions. Newer levels stay read-only
-  and a higher version stays untouched. Never expose field contents in errors or logs.
+  A valid current-format plain book is parsed in a single pass (`sniff::deserialize_current`)
+  that observes top-level keys alongside `serde_ignored`. Anything unusual—an encrypted file,
+  an older or newer version or level, a missing section, an unknown field, or a parse
+  error—falls back to `books::sniff::top` (which reads the top level first, building nothing,
+  and checks every value as a `Value` would via `sniff::Checked`: text that is UTF-8 with no
+  lone surrogate, numbers that fit, nesting no deeper than serde_json goes) and then `plain`,
+  giving the same errors and keeping the rules that come before the contents: a newer version
+  is "newer" whatever is in it, a file with no version is damaged or not Money's by its
+  sections, an encrypted file is told from a plain one. `serde_ignored` reports unfamiliar
+  fields even within records before defaults can silently replace data. Version 2 rejects
+  those fields and levelled books require the six core sections. Version 1 accepts its old
+  extensions. Newer levels stay read-only and a higher version stays untouched. Never expose
+  field contents in errors or logs.
 - Writes use a private file beside the book (`.<file>.<pid>-<n>.tmp`, created exclusively),
   fsync and read-back (and once a name is published by a rename, an exchange, a hard link or
   a new file, its folder is synced too: `write::sync_dir_of`, for books, exports, moves, the

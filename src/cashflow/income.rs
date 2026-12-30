@@ -167,14 +167,11 @@ fn receipts_table(s: &App, k: &Kit, shown: &[&Receipt], order: &[String], compac
         header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
     }
     list = list.child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 20.0 } else { 24.0 })));
-    let pos: std::collections::HashMap<crate::model::ReceiptId, usize> =
-        s.data.receipts.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
-    let indices: std::rc::Rc<Vec<usize>> =
-        std::rc::Rc::new(shown.iter().filter_map(|r| pos.get(&r.id).copied()).collect());
-    let (keys, kit, order) = (indices.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
-    let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(indices.len(), row_h,
-        move |s: &App, i| keys.get(i).and_then(|&j| s.data.receipts.get(j)).map_or_else(|| format!("cashflow/receipt-row-{i}"), |r| format!("cashflow/receipt-{}", r.id)).into(),
-        move |s: &App, i| match indices.get(i).and_then(|&j| s.data.receipts.get(j)) {
+    let ids: std::rc::Rc<Vec<crate::model::ReceiptId>> = std::rc::Rc::new(shown.iter().map(|r| r.id).collect());
+    let (keys, kit, order) = (ids.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
+    let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(ids.len(), row_h,
+        move |_: &App, i| keys.get(i).map_or_else(|| format!("cashflow/receipt-row-{i}"), |id| format!("cashflow/receipt-{id}")).into(),
+        move |s: &App, i| match ids.get(i).and_then(|id| s.data.receipt(*id)) {
             Some(r) => receipt_row(s, &kit, &order, r, compact),
             None => el().h(row_h),
         });

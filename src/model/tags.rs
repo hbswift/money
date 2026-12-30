@@ -25,9 +25,7 @@ pub fn tag_key(tag: &str) -> String {
                 out.push(b.to_ascii_lowercase() as char);
             }
         } else {
-            for c in word.chars().flat_map(char::to_lowercase) {
-                out.push(c);
-            }
+            out.push_str(&word.to_lowercase());
         }
     }
     out
