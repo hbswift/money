@@ -5,7 +5,7 @@
 //! The period is this session's, per open book (`expenses::Ui::period`): nothing of it is
 //! saved, and opening another book starts again on the current year.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, Menu, MenuEntry, MenuItem};
 
 use crate::app::App;
@@ -103,22 +103,25 @@ pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
         .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.to).label("Through").inline(true).key("expenses/dates/to")
             .build(k, layer, |s: &mut App| &mut s.expenses.dates.get_or_insert_with(|| blank(s.today)).to)));
     let preview = match (from, to) {
-        (Some(a), Some(b)) if b < a => crate::ui::Banner::error_alert(k, &format!("Choose an end date on or after {}.", a.short())).key("expenses/dates/error"),
+        (Some(a), Some(b)) if b < a => Some(crate::ui::Banner::error_alert(k, &format!("Choose an end date on or after {}.", a.short())).key("expenses/dates/error")),
         (Some(a), Some(b)) => {
             let p = Period { from: a, to: b };
             let n = d.bills_in(p, s.expenses.scope).count();
             let sum = d.total(p, s.expenses.scope);
-            preview(k, &crate::model::book::plural(n, "bill"), &sum.format(s.symbol()), &range_words(p))
+            Some(preview(k, &crate::model::book::plural(n, "bill"), &sum.format(s.symbol()), &range_words(p)))
         }
-        _ => el(),
+        _ => None,
     };
     let ok = matches!((from, to), (Some(a), Some(b)) if a <= b);
-    FormDialog::new("expenses/dates", "Choose dates")
+    let mut dialog = FormDialog::new("expenses/dates", "Choose dates")
         .in_book(s, k)
         .width(456.0)
         .open(true)
-        .field(fields)
-        .field(preview)
+        .field(fields);
+    if let Some(preview) = preview {
+        dialog = dialog.field(preview);
+    }
+    dialog
         .field(row().w_full().gap(8.0).items_start()
             .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
             .child(text("Both dates are included. A custom period stays fixed. Last 12 months moves forward daily.")
