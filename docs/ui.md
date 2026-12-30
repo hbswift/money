@@ -66,7 +66,9 @@ Use `theme::row_rule` for a one-point line painted inside a row, skipping the fi
 unless a total follows. Use `theme::divider` for a line occupying its own point.
 Keep columns for missing values and disclosure arrows. Align labels to the leading edge
 and amounts to the trailing edge. A `form_row` has at least 48 points and grows to put
-its error below its field. A `Banner` has 16 horizontal and 12 vertical padding, or 12 and
+its error below its field. In a book sheet, the title, fields and footer share 24-point
+side insets. Leave 16 points on each side of the footer rule. A boxed date uses the
+field's own outline. A `Banner` has 16 horizontal and 12 vertical padding, or 12 and
 8 in compact layouts. `Banner::error_alert` adds the warning glyph and alert role.
 
 `scripts/guardrails` checks literal gaps, margins and padding in app code. When choosing

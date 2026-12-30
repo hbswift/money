@@ -210,7 +210,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut dialog = FormDialog::new("expenses/bill", if editing { "Edit bill" } else { "Add bill" })
         .open(true)
         .in_book(s, k).width(462.0)
-        .field(amount(s, k, f)).field(details.mb(8.0))
+        .field(amount(s, k, f)).field(details)
         .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| {
             s.submit_bill_form_tx(tx);
         })

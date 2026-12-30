@@ -242,11 +242,11 @@ impl<S: 'static> FormDialog<S> {
             let head = row().w_full().items_center().gap(12.0)
                 .child(text(self.title.clone()).font(theme::DIALOG_TITLE).color(k.c.text_base).role("heading").single_line())
                 .child(rune::el().grow(1.0)).child(book);
-            body = body.px(24.0).pt(24.0).child(head);
+            body = body.px(24.0).pt(24.0).pb(16.0).child(head);
             if let Some(d) = &self.description {
                 body = body.child(text(d.clone()).font(k.ty.small).color(k.c.text_muted).wrap());
             }
-            footer = footer.w_full().px(4.0);
+            footer = footer.w_full().px(8.0);
             if let Some(preview) = self.preview {
                 footer = footer.child(preview.grow(1.0).w(0.0).min_w(0.0)).child(cancel);
             } else {

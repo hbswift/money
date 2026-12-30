@@ -401,6 +401,21 @@ fn breakdown_readout_stays_below_the_lines_and_both_axes() {
 }
 
 #[test]
+fn balance_sheet_footer_aligns_with_the_table_and_leaves_room_for_the_rule() {
+    let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
+    rt.frame(0.0);
+    rt.click("networth/update-balances");
+    frames(&mut rt, 3);
+    rt.settle_all();
+    let [left, top, width, height] = rt.presented("networth/update/lines").unwrap().0;
+    let [preview, y, _, _] = rt.presented("networth/update/preview").unwrap().0;
+    let [submit, _, button, _] = rt.presented("networth/update/submit").unwrap().0;
+    assert!((preview - left).abs() < 1.0);
+    assert!((submit + button - left - width).abs() < 1.0);
+    assert!(y - (top + height) >= 32.0, "16 points on each side of the footer rule");
+}
+
+#[test]
 fn invalid_balances_keep_the_account_and_figures_on_the_input_line() {
     let mut rt = runtime(App::scene(demo::data(), Route::NetWorth));
     rt.frame(0.0);
