@@ -62,6 +62,11 @@ forbid({name: body for name, body in rust.items() if name != "src/books/touch_id
 clock = {"src/main.rs", "src/app.rs", "src/activity.rs", "src/model/date.rs"}
 forbid({name: body for name, body in app_code.items() if name not in clock}, r"\bDate::today\(\)", "use app.today, so scenes and tests stay fixed")
 
+# App spacing. Dimensions, chart coordinates and painted strokes have their own units.
+spacing = r"(?:0|4|8|12|16|24|32|48)(?:\.0+)?"
+forbid(app_code, rf"\.(?:gap|row_gap|column_gap|inset|padding|margin|[pm][xytrbl])\(\s*-?(?!{spacing}\s*\))\d+(?:\.\d+)?\s*\)",
+       "use the spacing scale (4, 8, 12, 16, 24, 32, 48) or zero for flush edges")
+
 # Rune's revision
 pins = set(re.findall(r'rev = "([0-9a-f]+)"', text["Cargo.toml"]))
 if len(pins) != 1:
