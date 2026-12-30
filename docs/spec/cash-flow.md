@@ -5,7 +5,8 @@ with four views in its fixed tab row under the toolbar: **By month**, **Income**
 **Schedules**, and **Next 12 months**. By month and Income cover recorded receipts (date,
 positive amount, source, note) against every logged bill once over Cash flow's own period
 (B10's presets, never past today): By month gives income, spent, kept and the savings rate
-(kept ÷ income, to a tenth of a percent) with loan-gap checks; Income lists the receipts
+(kept ÷ income, to a tenth of a percent) with loan-gap checks. The table heading gives the
+dates covered by the totals, even when the months span several pages. Income lists the receipts
 (with a lasting `From schedule` chip on automatically recorded ones, a source filter, two
 recent entries to reuse, and a temporary `Just recorded` review batch; the list shows nine at
 the default size, and as many as fit a taller window with the note under it). A month's bill

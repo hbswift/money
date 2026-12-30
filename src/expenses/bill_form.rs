@@ -13,7 +13,7 @@ use super::summary::category_label;
 use super::tag_input::TagsDraft;
 use crate::app::App;
 use crate::model::{AccountId, Bill, BillId, CategoryId, Date, ReminderId};
-use crate::ui::{AmountDraft, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, form_group, form_row, leading_symbol, symbol_before, theme};
+use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, form_group, form_row, theme};
 
 /// Where focus goes when the dialog opens and after each bill is added.
 pub const FIRST_FIELD: &str = "expenses/bill/category-trigger";
@@ -91,30 +91,10 @@ fn form(s: &mut App) -> &mut BillForm {
 /// a large balance needs horizontal scrolling in the editor.
 fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let a = &f.amount;
-    let shown = if a.edit.text.is_empty() { "0.00".to_owned() } else { crate::model::grouping::drawn(&a.edit.text) };
-    let shown = shown.as_str();
-    let symbol = leading_symbol(s.symbol(), &a.edit.text);
-    let measure = |size| {
-        rune::text::measure(shown, &[], theme::display(size), None).0.ceil()
-            + rune::text::measure(symbol, &[], theme::display(size * 0.86), None).0.ceil()
-    };
-    let size = (45.0 * (364.0 / measure(45.0)).min(1.0)).max(21.0);
-    let width = (measure(size) + 29.0).min(400.0);
     let help = f.hint.as_deref().unwrap_or("A refund is a negative amount.");
-    let input = TextInput::new(&a.edit).disabled(crate::ui::edits::locked())
-        .label("Amount").description(a.error.as_deref().unwrap_or(help)).placeholder("0.00")
-        .plain().caret_color(theme::blue(k)).text_style(theme::display(size)).width(Some(width)).height(56.0)
-        .leading(symbol_before(k, s.symbol(), &a.edit.text, theme::display(size * 0.86)).mr(-4.0))
-        .invalid(a.error.is_some())
-        .replace_ranges(crate::ui::grouping::commas(&a.edit.text))
-        .on_edit(|s: &mut App| &mut form(s).amount.edit)
-        .on_change(|s: &mut App, _: &mut Tx| {
-            let a = &mut form(s).amount;
-            crate::ui::grouping::draw(&mut a.edit, &mut a.prior);
-            a.error = None;
-        })
-        .build(k).key("expenses/bill/amount");
-    let mut line = col().w_full().items_center().pt(5.0).pb(6.0)
+    let input = AmountField::new(a, s.symbol()).centered().help(help)
+        .key("expenses/bill/amount").build(k, |s: &mut App| &mut form(s).amount);
+    let mut line = col().w_full().items_center().py(4.0).gap(4.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(input);
     if let Some(why) = &a.error {
@@ -128,7 +108,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
 /// The field fills the row, including the space to the left of its value.
 fn detail(k: &Kit, entry: &TextDraft, label: &str, placeholder: &str, key: &str,
           get: fn(&mut BillForm) -> &mut TextDraft) -> El {
-    let style = theme::body(14.0, 520.0, 19.0);
+    let style = theme::CARD_LABEL;
     let shown = if entry.edit.text.is_empty() { placeholder } else { &entry.edit.text };
     let space = (270.0 - rune::text::measure(shown, &[], style, None).0.ceil() - 25.0).max(0.0);
     TextInput::new(&entry.edit).disabled(crate::ui::edits::locked()).label(label).placeholder(placeholder).text_style(style)
@@ -147,21 +127,21 @@ fn category_menu(k: &Kit, layer: &mut Vec<El>, f: &BillForm, options: Vec<Select
     rune_kit::headless::Select::new("expenses/bill/category")
         .options(options).current(current).label("Category")
         .open_state(&f.category_menu, |s: &mut App| &mut form(s).category_menu)
-        .placement(rune_kit::Placement::BottomEnd).gap(2.0)
+        .placement(rune_kit::Placement::BottomEnd).gap(4.0)
         .emit_active_descendant(false)
         .surface(surface)
-        .rows_container(col().key("rows").padding(4.0).gap(2.0))
+        .rows_container(col().key("rows").padding(4.0).gap(4.0))
         .render_group(move |i, group| {
-            text(group).key(format!("group-{i}")).font(heading).color(muted).px(12.0).py(5.0)
+            text(group).key(format!("group-{i}")).font(heading).color(muted).px(12.0).py(4.0)
         })
         .render_option(move |option| {
             let key = format!("expenses/bill/category-option-{}", option.id);
-            row().h(28.0).px(12.0).items_center().gap(6.0).radius(kit.radius.sm)
+            row().h(28.0).px(12.0).items_center().gap(4.0).radius(kit.radius.sm)
                 .focus_fill(kit.c.hover).no_focus_ring()
                 .on_pointer_move_any(move |_, tx| tx.focus(key.clone(), true))
                 .child(text(option.label).font(kit.ty.ui_compact).color(kit.c.text_base)
                     .single_line().grow(1.0).min_w(0.0).truncate().help_when_truncated(option.label).a11y_hidden())
-                .children(option.selected.then(|| rune::icon(kit.glyph.check_small, 14.0).color(kit.c.icon_base).a11y_hidden()))
+                .children(option.selected.then(|| rune::icon(kit.glyph.check_small, 12.0).color(kit.c.icon_base).a11y_hidden()))
         })
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
             let f = form(s);
@@ -202,11 +182,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             }
         });
     if let Some(id) = f.category {
-        select = select.leading(badges::bill(k, &category_label(d, id), &f.payee.edit.text).disc(25.0));
+        select = select.leading(badges::bill(k, &category_label(d, id), &f.payee.edit.text).disc(24.0));
     }
     let mut look = k.clone();
     look.glyph.chevron_down = &icons::UP_DOWN;
-    look.ty.ui_medium = theme::body(14.0, 525.0, 19.0);
+    look.ty.ui_medium = theme::CARD_LABEL;
     // The established keyboard path starts with category, then amount,
     // payee and the remaining rows in visual order.
     if f.category_menu.is_open() && !crate::ui::edits::locked() {
@@ -285,7 +265,7 @@ pub fn debt_select(
     let mut look = k.clone();
     if !field {
         look.glyph.chevron_down = &icons::UP_DOWN;
-        look.ty.ui_medium = theme::body(14.0, 525.0, 19.0);
+        look.ty.ui_medium = theme::CARD_LABEL;
     }
     let select = Select::options(key.to_owned(), &options).disabled(crate::ui::edits::locked());
     let select = if field { select.appearance(rune_kit::SelectAppearance::Field).fill() } else { select };

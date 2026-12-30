@@ -21,10 +21,10 @@ pub(super) fn source_ink(order: &[String], k: &Kit, source: &str) -> rune::Color
 }
 
 /// Source initial disc shared by Income and Schedules.
-pub(super) fn badge(_k: &Kit, ink: rune::Color, label: &str) -> El {
+pub(super) fn badge(k: &Kit, ink: rune::Color, label: &str) -> El {
     let initial = label.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-    row().size(25.0, 25.0).radius(12.5).center().fill(ink.alpha(0.12)).a11y_hidden()
-        .child(text(initial).font(theme::body(12.0, 600.0, 14.0)).color(ink))
+    row().size(24.0, 24.0).radius(12.0).center().fill(ink.alpha(0.12)).a11y_hidden()
+        .child(text(initial).font(k.ty.small_medium).color(ink))
 }
 
 /// Stable first-use order of all source keys across receipts and schedules.
@@ -58,7 +58,7 @@ fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -
     let from_schedule = r.scheduled_origin.is_some();
 
     // Source name truncates first so the `From schedule` chip never disappears.
-    let mut name_row = row().min_w(0.0).gap(9.0).items_center()
+    let mut name_row = row().min_w(0.0).gap(8.0).items_center()
         .child(text(r.source_label().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0));
     if from_schedule {
         name_row = name_row.child(status_chip(k, "From schedule"));
@@ -73,16 +73,16 @@ fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -
         format!("Edit {} income from {}, {}", r.source_label(), r.date.short(), r.amount.format(s.symbol()))
     };
     let mut line = row().key(format!("cashflow/receipt-{id}")).w_full().h(row_h).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
         .label(spoken)
         .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_receipt(id, tx))
         .child(row().w(date_w).child(text(r.date.short()).font(k.ty.ui).color(k.c.text_muted)))
-        .child(row().grow(1.0).w(0.0).min_w(0.0).gap(9.0).items_center().pr(8.0).child(badge(k, ink, r.source_label())).child(source));
+        .child(row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_center().pr(8.0).child(badge(k, ink, r.source_label())).child(source));
     if !compact {
         line = line.child(row().grow(1.28).w(0.0).min_w(0.0).child(text(note_text).font(k.ty.ui).color(k.c.text_muted).single_line().truncate()));
     }
     line = line.child(row().w(amount_w).justify_end().child(MoneyText::new(r.amount, s.symbol()).style(theme::tabular(k.ty.ui_medium)).build(k)))
-        .child(row().w(if compact { 18.0 } else { 27.0 }).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
+        .child(row().w(if compact { 20.0 } else { 24.0 }).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
     // Inside the list's scroll: the ring is drawn within the row.
     k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0)
 }
@@ -95,7 +95,7 @@ fn sort_date(s: &App, k: &Kit) -> El {
         .label("Sort income by date").append_control_description(if oldest { "Oldest first" } else { "Newest first" })
         .on_press(|s: &mut App, _: &mut Tx| s.cashflow.oldest_first = !s.cashflow.oldest_first)
         .child(text("Date").font(k.ty.small).color(k.c.text_muted).single_line())
-        .child(icon(if oldest { &icons::CHEVRON_UP } else { &icons::CHEVRON_DOWN }, 11.0).color(k.c.icon_muted));
+        .child(icon(if oldest { &icons::CHEVRON_UP } else { &icons::CHEVRON_DOWN }, 12.0).color(k.c.icon_muted));
     k.interactive(r)
 }
 
@@ -152,12 +152,12 @@ fn receipts_table(s: &App, k: &Kit, shown: &[&Receipt], order: &[String], compac
     let mut list = col().key("cashflow/receipts").w_full().role("table").label("Income received");
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
     let (row_h, date_w, amount_w) = dims(compact);
-    let mut header = row().w_full().h(if compact { 30.0 } else { 33.0 }).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+    let mut header = row().w_full().h(32.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(row().w(date_w).child(sort_date(s, k))).child(row().grow(1.0).w(0.0).child(small("Source")));
     if !compact {
         header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
     }
-    list = list.child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })));
+    list = list.child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 20.0 } else { 24.0 })));
     let ids: std::rc::Rc<Vec<crate::model::ReceiptId>> = std::rc::Rc::new(shown.iter().map(|r| r.id).collect());
     let (keys, kit, order) = (ids.clone(), k.clone(), std::rc::Rc::new(order.to_vec()));
     let rows = col().key("cashflow/receipts-rows").w_full().growth(rune::GrowthSpec::default()).virtual_rows(ids.len(), row_h,
@@ -187,7 +187,7 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
     let mut out: Vec<El> = Vec::new();
     if let Some(msg) = &s.cashflow.review_empty_status {
         out.push(
-            row().key("cashflow/review/empty-status").w_full().gap(10.0).items_center().role("status")
+            row().key("cashflow/review/empty-status").w_full().gap(8.0).items_center().role("status")
                 .child(text(msg.clone()).font(k.ty.ui).color(k.c.text_muted))
                 .child(crate::ui::buttons::section_action("Dismiss")
                     .on_press(|s: &mut App, _: &mut Tx| s.cashflow.review_empty_status = None)
@@ -255,7 +255,7 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
     let filter = Select::options("cashflow/source", &sources).label("Income source").current(Some(&current))
         .open_state(&s.cashflow.source_menu, |s: &mut App| &mut s.cashflow.source_menu)
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| s.cashflow.source = id.strip_prefix("src:").map(str::to_owned))
-        .build(&quiet, layer).mr(-5.0);
+        .build(&quiet, layer).mr(-4.0);
     let count = if shown.len() == 1 { "1 entry".to_owned() } else { format!("{} entries", shown.len()) };
     let head = row().w_full().min_h(28.0).gap(12.0).items_center()
         .child(text("Income received").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
@@ -268,7 +268,7 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
     let list = if shown.is_empty() {
         let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
         let (_, date_w, amount_w) = dims(compact);
-        let mut header = row().w_full().h(if compact { 30.0 } else { 33.0 }).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        let mut header = row().w_full().h(32.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(row().w(date_w).child(sort_date(s, k))).child(row().grow(1.0).w(0.0).child(small("Source")));
         if !compact {
             header = header.child(row().grow(1.28).w(0.0).child(small("Note")));
@@ -278,8 +278,8 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
             None => "No income from this source in this period".to_owned(),
         };
         col().key("cashflow/receipts").w_full().role("table").label("Income received")
-            .child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 18.0 } else { 27.0 })))
-            .child(col().w_full().gap(6.0).items_center().py(18.0)
+            .child(header.child(row().w(amount_w).justify_end().child(small("Amount"))).child(el().w(if compact { 20.0 } else { 24.0 })))
+            .child(col().w_full().gap(4.0).items_center().py(16.0)
                 .child(text(words).font(k.ty.ui_medium).color(k.c.text_base))
                 .child(crate::ui::buttons::section_action("Show all sources").on_press(|s: &mut App, _: &mut Tx| s.show_all_income_sources()).build(k).key("cashflow/source-all")))
     } else {
@@ -332,9 +332,9 @@ pub fn no_income(s: &App, k: &Kit, span: Period, f: &Flow, gaps: &[Gap]) -> Vec<
     let dash = || text("\u{2014}").font(k.ty.ui).color(k.c.text_muted);
     out.push(col().w_full().gap(8.0)
         .child(row().w_full().items_center().child(text(format!("Through {} {}", span.to.month_short(), span.to.day())).font(theme::SECTION_TITLE).color(k.c.text_base).grow(1.0)).child(view))
-        .child(row().w_full().h(31.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+        .child(row().w_full().h(32.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(cell(small("Income"))).child(cell(small("Spent"))).child(cell(small("Kept"))).child(cell(small("Savings rate"))))
-        .child(row().w_full().h(42.0).items_center()
+        .child(row().w_full().h(44.0).items_center()
             .child(cell(dash())).child(cell(MoneyText::new(f.spent, sym).style(theme::tabular(k.ty.ui_medium)).build(k))).child(cell(dash())).child(cell(dash()))));
     let tail = if s.data.pay.people.is_empty() { "There\u{2019}s no savings rate until you record income." } else { "There\u{2019}s no savings rate until you record income. Choosing a figure from Pay only fills the entry form." };
     out.push(note(k, tail));

@@ -100,7 +100,7 @@ pub fn mode_switch(s: &App, k: &Kit) -> El {
 
 /// The By category heading bar shown above Flow.
 pub fn header(s: &App, k: &Kit) -> El {
-    row().key("expenses/flow/header").w_full().min_h(30.0).items_center().gap(8.0)
+    row().key("expenses/flow/header").w_full().min_h(32.0).items_center().gap(8.0)
         .child(text("By category").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(mode_switch(s, k))
 }
@@ -161,24 +161,20 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     }
 
     let min_row = if tiny { 32.0 } else if roomy { 43.0 } else { 36.0 };
-    let gap = if tiny { 9.0 } else if roomy { 15.0 } else { 12.0 };
-    let name_size = if tiny { 13.3 } else if roomy { 16.0 } else { 14.5 };
-    let share_size = if tiny { 12.0 } else if roomy { 15.0 } else { 13.5 };
-    let total_size = if tiny { 24.0 } else if roomy { 43.0 } else { 32.0 };
-    let label_size = if tiny { 13.2 } else if roomy { 16.0 } else { 14.0 };
-    let caption_size = if tiny { 12.3 } else if roomy { 14.0 } else { 13.0 };
-
-    let amount_font = theme::tabular(theme::body(name_size, 570.0, name_size + 5.0));
-    let share_font = theme::tabular(theme::body(share_size, 460.0, share_size + 4.0));
+    let gap = if tiny { 8.0 } else if roomy { 16.0 } else { 12.0 };
+    let name_font = if tiny { k.ty.ui_medium } else if roomy { theme::SECTION_TITLE } else { theme::CARD_LABEL };
+    let total_size = if tiny { 24.0 } else if roomy { theme::HEADLINE.size } else { 32.0 };
+    let amount_font = theme::tabular(name_font);
+    let share_font = theme::tabular(if tiny { k.ty.small } else { k.ty.ui });
     let amount_w = widest_figure(flow.items.iter().map(|i| MoneyText::new(i.amount, sym).compact_if_huge().shown()), amount_font)
         .max(if tiny { 64.0 } else { 76.0 });
     let share_w = text_width("100.0%", share_font) + 2.0;
-    let icon_room = if tiny { 0.0 } else if roomy { 44.0 } else { 36.0 };
-    let chev_w = if roomy { 14.0 } else { 12.0 };
+    let icon_room = if tiny { 0.0 } else if roomy { 40.0 } else { 32.0 };
+    let chev_w = 12.0;
     let min_name_w = if tiny { 90.0 } else if roomy { 150.0 } else { 108.0 };
     let row_px = if tiny { 4.0 } else { 8.0 };
-    let row_gap = if tiny { 6.0 } else { 10.0 };
-    let right_min = 6.0 + 2.0 * row_px + icon_room + min_name_w + 3.0 * row_gap + amount_w + share_w + chev_w;
+    let row_gap = if tiny { 4.0 } else { 8.0 };
+    let right_min = 8.0 + 2.0 * row_px + icon_room + min_name_w + 3.0 * row_gap + amount_w + share_w + chev_w;
     let right_base: f32 = if tiny { 252.0 } else if roomy { 444.0 } else { 342.0 };
     let min_ribbon_w: f32 = if tiny { 56.0 } else { 100.0 };
     let right_w = right_base.max(right_min)
@@ -187,7 +183,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let left_base: f32 = if tiny { 152.0 } else if roomy { 302.0 } else { 206.0 };
     let left_w = left_base.min((page_w - right_w - min_ribbon_w).max(96.0)).round();
     let ribbon_w = (page_w - left_w - right_w).max(min_ribbon_w);
-    let avail_name_w = (right_w - 6.0 - 2.0 * row_px - icon_room - 3.0 * row_gap - amount_w - share_w - chev_w).max(40.0);
+    let avail_name_w = (right_w - 8.0 - 2.0 * row_px - icon_room - 3.0 * row_gap - amount_w - share_w - chev_w).max(40.0);
 
     let refund_h = if !has_refunds { 0.0 } else if tiny { 64.0 } else { 52.0 };
     let base_h = if tiny { 368.0 } else if roomy { layout.size(554.0, 620.0) } else { 378.0 };
@@ -196,7 +192,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
         2 => base_h.min(280.0),
         _ => base_h,
     };
-    let left_h = source_min_height(s, k, &flow, &caption, left_w, label_size, total_size, caption_size);
+    let left_h = source_min_height(s, k, &flow, &caption, left_w, total_size);
     let chart_h = (cap_h - refund_h).max(flow.items.len() as f32 * min_row + 4.0).max(left_h);
 
     let cents: Vec<i64> = flow.items.iter().map(|i| i.amount.cents()).collect();
@@ -207,7 +203,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     nav_keys.extend(flow.refunds.iter().map(|r| refund_key(r.kind)));
     let nav_keys = Rc::new(nav_keys);
 
-    let left = source_column(s, k, &flow, &caption, left_w, chart_h, label_size, total_size, caption_size);
+    let left = source_column(s, k, &flow, &caption, left_w, chart_h, total_size);
     let middle = ribbons(k, &flow.items, packed.clone(), ribbon_w, chart_h, s.expenses.flow.hover, active);
 
     let row_h = (min_row - 1.0).max(28.0);
@@ -217,16 +213,16 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
         let top = (geom.center_y - row_h * 0.5).clamp(0.0, (chart_h - row_h).max(0.0));
         let row_el = category_row(
             s, k, item, color, i, nav_keys.clone(), has_refunds, tiny, roomy, row_h,
-            name_size, avail_name_w, amount_font, amount_w, share_font, share_w, chev_w,
+            name_font, avail_name_w, amount_font, amount_w, share_font, share_w, chev_w,
         );
-        labels = labels.child(row_el.w(right_w - 6.0).absolute(6.0, top));
+        labels = labels.child(row_el.w(right_w - 8.0).absolute(8.0, top));
     }
 
     let diagram = row().key("expenses/flow/diagram").w_full().h(chart_h).items_start()
         .child(left).child(middle).child(labels);
 
     let mut body = col().key("expenses/flow").role("region").label(region_label).w_full()
-        .gap(if tiny { 10.0 } else { 14.0 })
+        .gap(if tiny { 8.0 } else { 12.0 })
         .child(header(s, k))
         .child(diagram);
     if has_refunds {
@@ -238,7 +234,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
 #[allow(clippy::too_many_arguments)]
 fn category_row(
     s: &App, k: &Kit, item: &FlowItem, color: Color, nav_index: usize, nav_keys: Rc<Vec<String>>,
-    has_refunds: bool, tiny: bool, roomy: bool, row_h: f32, name_size: f32, avail_name_w: f32,
+    has_refunds: bool, tiny: bool, roomy: bool, row_h: f32, name_font: rune::TextStyle, avail_name_w: f32,
     amount_font: rune::TextStyle, amount_w: f32, share_font: rune::TextStyle, share_w: f32, chev_w: f32,
 ) -> El {
     let sym = s.symbol();
@@ -248,8 +244,8 @@ fn category_row(
     let focused = s.expenses.flow.focus == Some(kind);
     let selected = matches!(kind, FlowKind::Category(id) if s.expenses.category == Some(id));
 
-    let mut content = row().key(row_key(kind)).h(row_h).px(if tiny { 4.0 } else { 8.0 }).gap(if tiny { 6.0 } else { 10.0 })
-        .items_center().radius(7.0).role("button").focusable(true).no_focus_ring().press_on_return().cursor(Cursor::Pointer)
+    let mut content = row().key(row_key(kind)).h(row_h).px(if tiny { 4.0 } else { 8.0 }).gap(if tiny { 4.0 } else { 8.0 })
+        .items_center().radius(8.0).role("button").focusable(true).no_focus_ring().press_on_return().cursor(Cursor::Pointer)
         .label(item_spoken(item, sym, has_refunds));
 
     if hot {
@@ -258,14 +254,14 @@ fn category_row(
         content = content.fill(theme::selected(k).alpha(0.65));
     }
     if focused {
-        content = content.border(1.7, k.c.border_focus);
+        content = content.border(2.0, k.c.border_focus);
     } else if selected {
         content = content.border(1.0, k.c.border_focus.alpha(0.45));
     }
 
     if !tiny {
-        let disc_side = if roomy { 32.0 } else { 26.0 };
-        let icon_side = if roomy { 18.0 } else { 15.0 };
+        let disc_side = if roomy { 32.0 } else { 24.0 };
+        let icon_side = if roomy { 20.0 } else { 16.0 };
         let wash = color.alpha(if k.dark { 0.15 } else { 0.10 });
         content = content.child(
             row().size(disc_side, disc_side).center().radius(disc_side * 0.5).fill(wash).a11y_hidden()
@@ -273,7 +269,6 @@ fn category_row(
         );
     }
 
-    let name_font = theme::body(name_size, if hot || selected { 650.0 } else { 510.0 }, name_size + 5.0);
     let display_name = if kind == FlowKind::More && text_width(&item.label, name_font) > avail_name_w {
         item.label.trim_end_matches(" categories").to_owned()
     } else {

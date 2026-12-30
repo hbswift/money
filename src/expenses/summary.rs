@@ -109,21 +109,21 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) 
     let sym = s.symbol();
     let scope = s.expenses.scope;
     let compact = width < 785.0;
-    let caption = |words: String| text(words).font(theme::body(12.5, 450.0, 18.0)).color(k.c.text_muted).wrap().shrink().min_w(0.0);
+    let caption = |words: String| text(words).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0);
     let compared = |fig: Figure, scope: Scope| -> El {
         if !d.has_bills(w.full, scope) { return caption("Nothing logged yet".into()); }
         match fig.change() {
             Some((change, ratio)) => {
-                let delta = ChangeText::new(change, ratio, sym).style(theme::body(12.5, 535.0, 18.0)).good_when_down();
+                let delta = ChangeText::new(change, ratio, sym).style(k.ty.small_medium).good_when_down();
                 let delta = if small(change) { delta.cents() } else { delta };
-                row().w_full().gap(if compact { 2.0 } else { 6.0 }).items_center().flex_wrap()
+                (if compact { col().items_start() } else { row().items_center().flex_wrap() }).w_full().gap(4.0)
                     .child(delta.build(k).help(change.format_signed(sym)))
                     .child(caption(versus_words(w)))
             }
             None => caption(nothing_words(w)),
         }
     };
-    let padding = if compact { 14.0 } else { 34.0 };
+    let padding = if compact { 12.0 } else { 24.0 };
     // Give the total the widest column. In a narrow window use equal widths.
     let weights = match (scope, compact) {
         (Scope::All, false) => [1.22, 0.95, 1.0],
@@ -135,24 +135,24 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) 
     let column = (width - rules * (2.0 * padding + 1.0)) / weights.iter().sum::<f32>();
     let stat = |key: &str, title: &str, label: &str, value: Money, under: El, index: usize| {
         let major = index == 0;
-        let size = match (major, compact) { (true, false) => layout.size(38.0, 54.0), (false, false) => layout.size(32.0, 46.0), (_, true) => 28.0 };
+        let size = match (major, compact) { (true, false) => layout.size(40.0, 56.0), (false, false) => layout.size(32.0, 48.0), (_, true) => 28.0 };
         let weight = weights[index];
-        let amount = figure(s, k, key, value, column * weight - 3.0, size);
+        let amount = figure(s, k, key, value, column * weight, size);
         col().key(key.to_owned()).label(format!("{label}: {}", value.format(sym)))
-            .grow(weight).w(0.0).min_w(0.0).gap(3.0)
-            .child(text(title.to_owned()).font(theme::body(13.5, 500.0, 19.0)).color(k.c.text_muted).single_line().truncate())
-            .child(row().w_full().h(if compact { 36.0 } else { layout.size(44.0, 68.0) }).items_center()
+            .grow(weight).w(0.0).min_w(0.0).gap(4.0)
+            .child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate())
+            .child(row().w_full().h(if compact { 36.0 } else { layout.size(48.0, 68.0) }).items_center()
                 .child(if value.is_negative() { amount.color(crate::ui::loss(k)) } else { amount }))
             .child(under)
     };
-    let rule = || rune::el().w(1.0).h(if compact { 92.0 } else { layout.size(85.0, 109.0) }).mx(padding).fill(k.c.border_weak).a11y_hidden();
+    let rule = || rune::el().w(1.0).mx(padding).fill(k.c.border_weak).a11y_hidden();
     let (average, months) = d.average_in(w, s.today, scope);
     let mut over = format!("Average over {}", crate::model::book::plural(months as usize, "month"));
     if !w.choice.is_calendar() && let Some(since) = d.tracked_since(w) {
         over = format!("{over}. Since {}", since.month_year());
     }
     let year_words = w.year().map(|y| format!("in {y}"));
-    let mut strip = row().key("expenses/figures").w_full().items_start().mb(if w.choice.is_calendar() { 10.0 } else { 5.0 });
+    let mut strip = row().key("expenses/figures").w_full().items_stretch();
     let util = d.figure_in(w, Scope::Utilities);
     match scope {
         Scope::All => {
@@ -193,7 +193,7 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32, s
     let sym = s.symbol();
     let buckets = d.months_in(w, scope);
     let has_last = buckets.iter().any(|m| m.prior.is_some());
-    let ink = theme::pair(k, "#0b9999", "#53e2df");
+    let ink = theme::teal(k);
     let other = theme::pair(k, "#a6caff", "#5174a2");
     let months: Vec<Month> = buckets.iter().map(|m| Month { low: m.utilities, high: m.total - m.utilities, last_year: m.prior }).collect();
     let what = if scope == Scope::Utilities { "Utilities" } else { "Spending" };
@@ -223,16 +223,16 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32, s
             .room(room);
     }
     let chart = chart.build(k);
-    let mut legend = row().gap(13.0).items_center().flex_wrap().child(legend_item(k, ink, "Utilities", false));
+    let mut legend = row().gap(12.0).items_center().flex_wrap().child(legend_item(k, ink, "Utilities", false));
     if scope == Scope::All { legend = legend.child(legend_item(k, other, "Other spending", false)); }
     if has_last {
         let prior = match w.year() { Some(y) => (y - 1).to_string(), None => "Prior year".to_owned() };
         legend = legend.child(legend_item(k, theme::secondary(k), &prior, true));
     }
-    let head = row().w_full().min_h(if side_by_side { 30.0 } else { 25.0 }).gap(8.0).flex_wrap().items_center()
+    let head = row().w_full().min_h(if side_by_side { 32.0 } else { 24.0 }).gap(8.0).flex_wrap().items_center()
         .child(text("By month").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(legend);
-    col().key("expenses/by-month").min_w(0.0).gap(9.0).child(head)
+    col().key("expenses/by-month").min_w(0.0).gap(8.0).child(head)
         .children(shown.map(|m| readout(s, d, k, m, room))).child(chart)
 }
 
@@ -242,7 +242,7 @@ fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, room: 
     let whole = m.from.day() == 1 && m.to == m.to.last_of_month();
     let name = if whole { format!("{} {}", m.from.month_long(), m.from.year()) } else { crate::model::periods::range_words(span) };
     let largest = d.bills_in(span, s.expenses.scope).max_by_key(|b| b.amount);
-    let mut head = row().w_full().gap(7.0).items_center()
+    let mut head = row().w_full().gap(8.0).items_center()
         .child(text(name).font(k.ty.ui_medium).color(k.c.text_base).single_line())
         .child(rune::el().grow(1.0));
     if let Some(b) = largest {
@@ -256,19 +256,20 @@ fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, room: 
         head = head.child(text("No bills logged").font(k.ty.small).color(k.c.text_muted));
     }
     let all = s.expenses.scope == Scope::All;
-    let width = ((room - 48.0) / if all { 4.0 } else { 3.0 }).floor();
+    let count = if all { 4.0 } else { 3.0 };
+    let width = ((room - 24.0 - (count - 1.0) * 8.0) / count).floor();
     let cell = |title: &str, amount: Option<Money>| {
         let value = match amount {
             Some(m) => MoneyText::new(m, sym).style(k.ty.ui_medium).column(k, width),
             None => text("—").font(k.ty.ui).color(k.c.text_muted).label("No prior record"),
         };
-        col().grow(1.0).w(0.0).items_end().gap(1.0)
+        col().grow(1.0).w(0.0).items_end()
             .child(text(title.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
             .child(value)
     };
-    let mut values = row().w_full().gap(6.0).child(cell("Utilities", Some(m.utilities)));
+    let mut values = row().w_full().gap(8.0).child(cell("Utilities", Some(m.utilities)));
     if all { values = values.child(cell("Other spending", Some(m.total - m.utilities))); }
     values = values.child(cell("Total", Some(m.total))).child(cell("Last year", m.prior));
-    col().key("expenses/monthly/readout").w_full().gap(3.0).px(10.0).py(6.0)
-        .radius(9.0).fill(theme::tint(k)).child(head).child(values)
+    col().key("expenses/monthly/readout").w_full().gap(4.0).px(12.0).py(8.0)
+        .radius(8.0).fill(theme::tint(k)).child(head).child(values)
 }

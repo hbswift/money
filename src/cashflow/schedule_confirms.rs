@@ -359,7 +359,7 @@ fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     } else {
         format!("Remove changes to {n} payments?")
     };
-    let mut list = col().w_full().gap(6.0);
+    let mut list = col().w_full().gap(4.0);
     for o in &c.orphaned {
         let mut parts = Vec::new();
         if o.effective != o.nominal {

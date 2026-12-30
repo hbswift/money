@@ -239,7 +239,6 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
                         .grow(1.0)
                         .w(0.0)
                         .min_w(180.0)
-                        .gap(1.0)
                         .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).wrap())
                         .child(
                             text("Check that the money arrived. You can edit or delete each entry.")
@@ -248,7 +247,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
                                 .wrap(),
                         ),
                 )
-                .child(row().gap(6.0).items_center().child(review).child(dismiss)),
+                .child(row().gap(4.0).items_center().child(review).child(dismiss)),
         );
     }
     if pending_count > 0 {
@@ -280,7 +279,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
             crate::ui::Banner::Info.row(k, compact).key("cashflow/pending-notice").flex_wrap()
                 .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(180.0))
-                .child(row().gap(6.0).items_center().child(review).child(dismiss)),
+                .child(row().gap(4.0).items_center().child(review).child(dismiss)),
         );
     }
     if let Some((sid, src, is_dup)) = notice.live_invalid(&s.data).into_iter().next() {
@@ -329,5 +328,5 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
         return None;
     }
     Some(crate::ui::strip(width, strips).key("cashflow/recorded-strip")
-        .pt(if compact { 6.0 } else { 10.0 }).pb(2.0))
+        .pt(if compact { 4.0 } else { 8.0 }).pb(4.0))
 }

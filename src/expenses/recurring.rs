@@ -198,7 +198,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let compact = crate::ui::page_width(cx.window_size().0, sidebar) < 682.0;
     if s.data.reminders.is_empty() {
-        return header.fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", 20.0, empty(s, k)));
+        return header.fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", theme::SECTION_GAP, empty(s, k)));
     }
     let new = buttons::primary("New reminder").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_new_reminder(tx))
@@ -210,14 +210,14 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
     sections.push(due(s, k, layer, compact));
     sections.push(table(s, k, layer, compact));
     sections.push(row().w_full().gap(8.0).items_start()
-        .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
         .child(text("Only a bill you confirm counts toward spending. Select a reminder to edit or pause it. Skipping once leaves the next reminder in place.")
             .font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)));
-    header.action(new).fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", if compact { 16.0 } else { 20.0 }, sections))
+    header.action(new).fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", if compact { 16.0 } else { theme::SECTION_GAP }, sections))
 }
 
 pub(super) fn status_line(k: &Kit, st: &Status) -> El {
-    let mut line = row().key("expenses/recurring-status").w_full().gap(10.0).items_center().role("status")
+    let mut line = row().key("expenses/recurring-status").w_full().gap(8.0).items_center().role("status")
         .child(text(st.words.clone()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0));
     if st.undo.is_some() {
         line = line.child(buttons::section_action("Undo").on_press(|s: &mut App, _: &mut Tx| s.undo_skip()).build(k).key("expenses/recurring-undo"));
@@ -228,7 +228,7 @@ pub(super) fn status_line(k: &Kit, st: &Status) -> El {
 /// "Usually logged by now": one pending reminder in a tinted well, or what comes next.
 fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let pending = s.data.pending_reminders(s.today);
-    let mut head = row().w_full().min_h(28.0).gap(10.0).items_center()
+    let mut head = row().w_full().min_h(28.0).gap(8.0).items_center()
         .child(text("Usually logged by now").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     if pending.len() > 1 {
         let options: Vec<SelectOption> = pending.iter().enumerate()
@@ -241,8 +241,8 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             .build(k, layer));
     }
     head = head.child(el().grow(1.0)).child(text(s.today.short()).font(k.ty.ui).color(k.c.text_muted));
-    let well = row().key("expenses/due").w_full().min_h(if compact { 61.0 } else { 67.0 }).gap(10.0).items_center()
-        .py(if compact { 12.0 } else { 15.0 }).px(crate::ui::SECTION_PAD).radius(k.radius.lg).fill(theme::tint(k));
+    let well = row().key("expenses/due").w_full().min_h(if compact { 61.0 } else { 67.0 }).gap(8.0).items_center()
+        .py(if compact { 12.0 } else { 16.0 }).px(crate::ui::SECTION_PAD).radius(k.radius.lg).fill(theme::tint(k));
     let body = match s.chosen_pending() {
         Some((id, i, date)) => {
             let Some(r) = s.data.reminder(id) else { return head };
@@ -270,22 +270,22 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
                 .disabled(crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.log_reminder_bill(id, i, tx)).build(k)
                 .label(format!("Log {} bill", r.payee)).key("expenses/due/log");
-            let lead = row().grow(1.0).w(0.0).min_w(0.0).gap(10.0).items_center()
-                .child(badges::bill(k, &name, &r.payee).disc(if compact { 26.0 } else { 34.0 }))
-                .child(col().min_w(0.0).shrink().gap(1.0)
+            let lead = row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_center()
+                .child(badges::bill(k, &name, &r.payee).disc(if compact { 24.0 } else { 32.0 }))
+                .child(col().min_w(0.0).shrink()
                     .child(text(r.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-                    .child(text(second).font(theme::body(if compact { 11.8 } else { 12.5 }, 450.0, 17.0)).color(k.c.text_muted).single_line().truncate()));
-            let actions = row().gap(10.0).items_center().child(skip).child(other).child(log);
+                    .child(text(second).font(k.ty.small).color(k.c.text_muted).single_line().truncate()));
+            let actions = row().gap(8.0).items_center().child(skip).child(other).child(log);
             if compact {
                 let _ = well;
-                return col().w_full().gap(10.0).child(head).child(col().key("expenses/due").w_full().gap(8.0).py(12.0).px(crate::ui::SECTION_PAD).radius(k.radius.lg).fill(theme::tint(k))
+                return col().w_full().gap(8.0).child(head).child(col().key("expenses/due").w_full().gap(8.0).py(12.0).px(crate::ui::SECTION_PAD).radius(k.radius.lg).fill(theme::tint(k))
                     .child(lead.w_full()).child(row().w_full().justify_end().child(actions)));
             }
             well.child(lead).child(actions)
         }
         None => {
             let next = s.data.reminders.iter().filter(|r| !r.paused).map(|r| (r.next().1, r)).min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.payee.cmp(&b.1.payee)));
-            let mut lines = col().gap(2.0).child(text("Nothing to log today").font(k.ty.ui_medium).color(k.c.text_base));
+            let mut lines = col().gap(4.0).child(text("Nothing to log today").font(k.ty.ui_medium).color(k.c.text_base));
             match next {
                 Some((d, r)) => lines = lines.child(text(format!("Next reminder \u{b7} {} on {}", r.payee, date_words(d, s.today))).font(k.ty.small).color(k.c.text_muted)),
                 None => lines = lines.child(buttons::section_action("Show paused reminders")
@@ -294,7 +294,7 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             well.child(lines)
         }
     };
-    col().w_full().gap(10.0).child(head).child(body)
+    col().w_full().gap(8.0).child(head).child(body)
 }
 
 /// The reminders table.
@@ -314,19 +314,19 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         .on_choose(|s: &mut App, id: &str, _: &mut Tx| {
             s.expenses.reminder_filter = match id { "paused" => Filter::Paused, "all" => Filter::All, _ => Filter::Active };
         })
-        .build(&quiet, layer).mr(-5.0);
-    let head = row().w_full().min_h(28.0).gap(10.0).items_center()
+        .build(&quiet, layer).mr(-4.0);
+    let head = row().w_full().min_h(28.0).gap(8.0).items_center()
         .child(text("Reminders").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(shown.len().to_string()).font(k.ty.ui).color(k.c.text_muted))
         .child(el().grow(1.0)).child(status);
     let tracks: &[f32] = if compact { &[1.7, 1.0, 0.86, 1.0] } else { &[1.7, 1.0, 0.9, 0.75, 1.1] };
-    let chevron = if compact { 20.0 } else { 21.0 };
+    let chevron = 20.0;
     let cell = |w: f32, child: El, end: bool| {
         let c = row().grow(w).w(0.0).min_w(0.0).items_center();
         (if end { c.justify_end() } else { c }).child(child)
     };
-    let small = |w: &str| text(w.to_owned()).font(if compact { theme::body(12.0, 450.0, 17.0) } else { k.ty.small }).color(k.c.text_muted).single_line();
-    let mut header = row().w_full().h(30.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
+    let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
+    let mut header = row().w_full().h(32.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .child(cell(tracks[0], small("Payee"), false))
         .child(cell(tracks[1], small("Repeats"), false));
     if !compact {
@@ -335,7 +335,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     header = header.child(cell(tracks[tracks.len() - 2], small("Last bill"), true))
         .child(cell(tracks[tracks.len() - 1], small("Next reminder"), true))
         .child(el().w(chevron));
-    let row_h = if compact { 49.0 } else { 55.0 };
+    let row_h = if compact { 48.0 } else { 56.0 };
     let mut body = col().key("expenses/reminders").w_full().role("table").label("Reminders").child(header);
     for (i, &r) in shown.iter().enumerate() {
         let name = category_label(&s.data, r.category);
@@ -343,14 +343,14 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         let (_, next) = r.next();
         let due = !r.paused && next <= s.today;
         let id = r.id;
-        let font = if compact { theme::body(12.7, 450.0, 18.0) } else { k.ty.ui };
+        let font = k.ty.ui;
         let next_words = if r.paused { "Paused".to_owned() } else { date_words(next, s.today) };
         let mut line = row().key(format!("expenses/reminder-{}", r.id)).w_full().h(row_h).items_center()
-            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+            .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
             .label(format!("Edit reminder for {}", r.payee))
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_reminder(id, tx))
             .child(cell(tracks[0], row().gap(12.0).items_center().min_w(0.0)
-                .child(badges::bill(k, &name, &r.payee).disc(27.0))
+                .child(badges::bill(k, &name, &r.payee).disc(24.0))
                 .child(col().min_w(0.0).shrink()
                     .child(text(r.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                     .child(text(subject(s, r)).font(k.ty.small).color(k.c.text_muted).single_line().truncate())), false))
@@ -361,9 +361,9 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         line = line
             .child(cell(tracks[tracks.len() - 2], text(last.map_or_else(|| "\u{2014}".to_owned(), |b| b.amount.format(s.symbol()))).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line(), true))
             .child(cell(tracks[tracks.len() - 1], text(next_words).font(theme::tabular(if due { k.ty.ui_medium } else { font }))
-                .color(if due { theme::blue(k) } else if r.paused { k.c.text_muted } else { k.c.text_base }).single_line().align(Align::End), true))
-            .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.icon_muted)));
-        body = body.child(theme::row_rule(k, crate::ui::describe_row(line), i + 1 == shown.len()));
+                .color(if due { k.c.text_accent } else if r.paused { k.c.text_muted } else { k.c.text_base }).single_line().align(Align::End), true))
+            .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
+        body = body.child(theme::row_rule(k, k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0), i + 1 == shown.len()));
     }
     col().w_full().gap(8.0).child(head).child(body)
 }
@@ -378,14 +378,10 @@ fn empty(s: &App, k: &Kit) -> Vec<El> {
     if s.data.bills.is_empty() {
         return vec![state];
     }
-    let mut look = k.clone();
-    look.c.bg_base = theme::group(k);
-    look.elevation = look.elevation.with_input(Vec::new());
-    look.metrics.field = Some(rune_kit::FieldMetrics { radius: 15.0, padding_x: 10.0, ..rune_kit::FieldMetrics::kit(k) });
-    let search = TextInput::new(&s.expenses.suggest_search).width(Some(183.0)).height(30.0).label("Find a payee")
-        .placeholder("Find a payee").leading_icon(&icons::SEARCH).leading_icon_size(15.0)
-        .on_edit(|s: &mut App| &mut s.expenses.suggest_search).build(&look).key("expenses/suggest-search");
-    let head = row().w_full().min_h(28.0).gap(10.0).items_center()
+    let search = TextInput::new(&s.expenses.suggest_search).width(Some(184.0)).height(32.0).label("Find a payee")
+        .placeholder("Find a payee").leading_icon(&icons::SEARCH).leading_icon_size(16.0)
+        .on_edit(|s: &mut App| &mut s.expenses.suggest_search).build(k).key("expenses/suggest-search");
+    let head = row().w_full().min_h(28.0).gap(8.0).items_center()
         .child(text("Start with a bill").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(search);
     let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
@@ -401,7 +397,7 @@ fn empty(s: &App, k: &Kit) -> Vec<El> {
         let name = category_label(&s.data, b.category);
         let line = row().w_full().h(55.0).gap(12.0).items_center()
             .child(row().grow(2.0).w(0.0).min_w(0.0).gap(12.0).items_center()
-                .child(badges::bill(k, &name, &b.payee).disc(27.0))
+                .child(badges::bill(k, &name, &b.payee).disc(24.0))
                 .child(col().min_w(0.0).shrink()
                     .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                     .child(text(name.clone()).font(k.ty.small).color(k.c.text_muted).single_line())))

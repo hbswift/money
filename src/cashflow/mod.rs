@@ -396,15 +396,16 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         View::Next12Months => ahead::page(s, k, layer, layout, compact),
     };
     if matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.outside.is_some() {
-        sections.insert(0, row().key("cashflow/outside").w_full().gap(10.0).items_center().role("status")
+        sections.insert(0, row().key("cashflow/outside").w_full().gap(8.0).items_center().role("status")
             .child(rune::text("Income added outside this period.").font(k.ty.ui).color(k.c.text_muted))
             .child(buttons::section_action("Show entry").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_receipt(tx))).build(k).key("cashflow/outside/show"))
             .child(buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.cashflow.outside = None).build(k).key("cashflow/outside/dismiss")));
     }
     let gap = match s.cashflow.view {
-        View::Next12Months => if compact { 8.0 } else { 11.0 },
-        View::Schedules => if compact { 9.0 } else { 20.0 },
-        _ => if compact { 13.0 } else { 20.0 },
+        View::Next12Months => if compact { 8.0 } else { 12.0 },
+        View::Schedules if compact => 8.0,
+        _ if compact => 12.0,
+        _ => crate::ui::theme::SECTION_GAP,
     };
     if layout.wide() && matches!(s.cashflow.view, View::Months | View::Next12Months) {
         header.over(layout.page(k, "cashflow", layout.gap(), sections))
@@ -467,6 +468,17 @@ impl Ui {
 /// Both monthly views place their totals next to the same table area.
 fn totals_width(layout: crate::ui::Layout) -> f32 {
     (layout.width * 0.28).round()
+}
+
+fn totals_metrics(k: &Kit, layout: crate::ui::Layout, compact: bool, count: usize) -> (f32, impl Fn() -> El + '_) {
+    let padding = if compact { 12.0 } else { 24.0 };
+    let rule = move || rune::el().w(1.0).mx(padding).fill(k.c.border_weak).a11y_hidden();
+    let width = if layout.wide() {
+        totals_width(layout) - 2.0 * layout.gap()
+    } else {
+        (layout.width - (count - 1) as f32 * (2.0 * padding + 1.0)) / count as f32
+    };
+    (width, rule)
 }
 
 fn totals_column(k: &Kit, layout: crate::ui::Layout, key: &str, figures: impl IntoIterator<Item = El>) -> El {

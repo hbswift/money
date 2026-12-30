@@ -327,15 +327,13 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     let count = d.bills_in(w.full, ui.scope).count();
     let noun = if ui.scope == Scope::Utilities { "utility bill" } else { "bill" };
     let within = w.in_words();
-    let subtitle = if s.data.bills.is_empty() {
-        "Log each bill as you pay it".to_owned()
-    } else if ui.tags.is_active() {
+    let subtitle = if ui.tags.is_active() {
         let of = s.data.bills_in(w.full, ui.scope).count();
         format!("{count} of {} {within}", plural(of, noun))
     } else {
         format!("{} {within}", plural(count, noun))
     };
-    let mut header = TopBar::new("Expenses").subtitle(subtitle.clone());
+    let mut header = TopBar::new("Expenses");
     let scope = (!s.data.bills.is_empty()).then(|| scope_switch(s, k));
     if !s.data.bills.is_empty() {
         header = header.context(period::picker(s, k, layer));
@@ -350,13 +348,12 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         let mut sections = vec![bills::budget_line(s, &s.data, k, drill, &[])];
         sections.extend(crate::import::draft_strip(s, k));
         sections.push(period::no_bills(s, k, &w));
-        return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
+        return header.over(crate::ui::page_gapped(k, layout, "expenses", 16.0, sections));
     }
     if s.data.bills.is_empty() {
         let empty = EmptyState::new(
             "No bills yet",
-            "Log each bill as you pay it \u{2014} date, category and amount \u{2014} to see what a year of \
-             utilities and everything else really costs.",
+            "Enter a date, category and amount, or import bills from a CSV file.",
         )
         .icon(&icons::EXPENSES)
         .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
@@ -384,7 +381,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     if (ui.tags.is_active() || !has)
         && let Some(menu) = tags::menu(s, k, layer, &w)
     {
-        sections.push(row().w_full().gap(10.0).items_center().child(menu)
+        sections.push(row().w_full().gap(8.0).items_center().child(menu)
             .child(rune::text(subtitle.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().wrap()));
     }
     if ui.flow.on {
@@ -402,7 +399,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
                 sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
             }
         }
-        let gap = if compact { 15.0 } else { 18.0 };
+        let gap = if compact { 16.0 } else { crate::ui::theme::SECTION_GAP };
         return header.over(if layout.wide() { layout.page(k, "expenses", layout.gap(), sections) } else { crate::ui::page_gapped(k, layout, "expenses", gap, sections) });
     }
     if !w.choice.is_calendar() && !has && !ui.tags.is_active() {
@@ -411,7 +408,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
             sections.push(bills::budget_line(s, d, k, drill, &[]));
         }
         sections.push(period::no_bills(s, k, &w));
-        return header.over(crate::ui::page_gapped(k, layout, "expenses", 17.0, sections));
+        return header.over(crate::ui::page_gapped(k, layout, "expenses", 16.0, sections));
     }
     if !w.choice.is_calendar() && has {
         sections.push(period::date_line(s, d, k, layer, &w, compact));
@@ -419,7 +416,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     sections.push(summary::strip(s, d, k, &w, layout).description(subtitle));
     if has {
         let room = if layout.wide() { (page_w * 0.415).round() }
-            else if page_w >= 833.0 { page_w * 1.42 / 2.42 - 16.0 } else { page_w };
+            else if page_w >= 833.0 { (page_w - 32.0) * 1.42 / 2.42 } else { page_w };
         let side_by_side = !layout.wide() && page_w >= 833.0;
         let monthly = summary::monthly(s, d, k, &w, room, layout.size(145.0, 330.0), side_by_side);
         let yoy = tables::year_over_year(s, d, k, layer, &w, layout);
@@ -430,10 +427,10 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
             return header.over(layout.page(k, "expenses", layout.gap(), sections));
         }
         sections.push(if page_w >= 833.0 {
-            row().key("expenses/charts").w_full().gap(38.0).items_start()
+            row().key("expenses/charts").w_full().gap(32.0).items_start()
                 .child(monthly.grow(1.42).w(0.0)).child(yoy.grow(1.0).w(0.0))
         } else {
-            rune::col().key("expenses/charts").w_full().gap(22.0).child(monthly.w_full()).child(yoy.w_full())
+            rune::col().key("expenses/charts").w_full().gap(24.0).child(monthly.w_full()).child(yoy.w_full())
         });
         sections.push(bills::lower(s, d, k, layer, &w, page_w, layout));
     } else if ui.tags.is_active() {
@@ -441,7 +438,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     } else {
         sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
     }
-    let gap = if w.choice.is_calendar() { 20.0 } else if compact { 15.0 } else { 17.0 };
+    let gap = if compact || !w.choice.is_calendar() { 16.0 } else { crate::ui::theme::SECTION_GAP };
     header.over(crate::ui::page_gapped(k, layout, "expenses", gap, sections))
 }
 

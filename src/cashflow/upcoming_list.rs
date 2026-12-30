@@ -152,17 +152,17 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
         .tab_index(-1)
         .w_full()
         .min_h(28.0)
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .child(text("Upcoming payments").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(month_sel)
         .child(src_sel);
 
-    let mut section = col().key("cashflow/upcoming").w_full().gap(10.0).child(head);
+    let mut section = col().key("cashflow/upcoming").w_full().gap(8.0).child(head);
 
     // Undo strip (windows 103, 104).
     if let Some(undo) = &s.cashflow.schedules_undo {
-        let mut actions_row = row().gap(6.0).items_center();
+        let mut actions_row = row().gap(4.0).items_center();
         if let Some(target_date) = undo.moved_to {
             let m = target_date.first_of_month();
             let sid = undo.schedule;
@@ -189,7 +189,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
         );
         section = section.child(
             crate::ui::Banner::Info.row(k, compact).key("cashflow/upcoming/undo-bar")
-                .child(icon(&icons::INFO, 15.0).color(k.c.icon_muted).a11y_hidden())
+                .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
                 .child(text(undo.message.clone()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                 .child(actions_row),
         );
@@ -240,7 +240,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
     } else {
         let ro = crate::ui::edits::locked();
         let small = |w: &str| text(w.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
-        let gap = if compact { 8.0 } else { 11.0 };
+        let gap = if compact { 8.0 } else { 12.0 };
         let header = if compact {
             let mut h = row()
                 .w_full()
@@ -335,7 +335,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
                 section = section.child(
                     row()
                         .w_full()
-                        .gap(10.0)
+                        .gap(8.0)
                         .items_center()
                         .child(row().grow(1.0).w(0.0).child(note(k, footer_words)))
                         .child(more),

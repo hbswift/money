@@ -69,14 +69,12 @@ fn types_a_symbol(scene: &str, key: &str, code: &str, symbol: &str) {
     type_text(&mut rt, "1234.5");
     assert!(grey(&rt, symbol), "{what}: no symbol typed");
     let end = caret(&rt);
-    // Typed before the digits it stands where the grey one did, and they stay put (but for
-    // the big centred amounts, where the grey one is a little smaller).
+    // The grey symbol and its typed replacement share the same metrics.
     press(&mut rt, Key::Home);
     type_text(&mut rt, symbol);
     assert!(!grey(&rt, symbol), "{what}: {symbol}1234.5");
     press(&mut rt, Key::End);
-    let near = if matches!(scene, "expenses-add" | "cashflow-income-reuse") { 12.0 } else { 1.5 };
-    assert!((caret(&rt) - end).abs() < near, "{what}: the digits end at {} after {end}", caret(&rt));
+    assert!((caret(&rt) - end).abs() < 1.5, "{what}: the digits end at {} after {end}", caret(&rt));
     // Taken away it is back, and undo follows.
     press(&mut rt, Key::Home);
     (0..symbol.len()).for_each(|_| press(&mut rt, Key::Delete));

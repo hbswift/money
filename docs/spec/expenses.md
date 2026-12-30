@@ -114,7 +114,8 @@ are disabled in a read-only newer-format book and refused while a book is locked
   `Back to Expenses`, Escape, and Discard from review all land on Spending where the Saved draft
   strip lives, and ⌘N leaves review to open the bill form on Spending), with `{n} files` and `Rules` in the toolbar, a fixed view row (**Transactions**
   and **Merchants**) with an account filter at its trailing edge, status tabs (`All
-  transactions`, `Ready`, `To review`, `Skipped`) whose counts follow the account filter, a
+  transactions`, `Ready`, `To review`, `Skipped`) with each count beside its label and an
+  underline on the active filter. Counts follow the account filter. The page includes a
   quiet notice when overlapping files of one account had rows counted once (on short windows,
   multiple notices combine into one compact banner so row actions stay above the footer), and a
   sticky footer that always totals the whole import (`Spending to add`, `Income to add`, `Save

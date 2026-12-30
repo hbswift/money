@@ -52,7 +52,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             }
             btns = btns.child(b);
         }
-        let mut pay_block = col().w_full().gap(6.0).pb(8.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+        let mut pay_block = col().w_full().gap(4.0).pb(8.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
         if let Some(status) = f.pay_link.and_then(|l| s.data.pay_link_status(l, s.today)) {
             let unlink = crate::ui::buttons::row_edit("Unlink")
                 .on_press(|s: &mut App, _: &mut Tx| s.unlink_schedule_from_pay())
@@ -92,7 +92,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                     };
                     pay_block = pay_block.child(
                         crate::ui::Banner::Warning.row(k, true).key("cashflow/schedule/pay-changed")
-                            .child(rune::icon(&icons::INFO, 15.0).color(k.c.warning.fg).a11y_hidden())
+                            .child(rune::icon(&icons::INFO, 16.0).color(k.c.warning.fg).a11y_hidden())
                             .child(text(msg).font(k.ty.small_medium).color(k.c.text_base).wrap().grow(1.0).w(0.0))
                             .child(unlink),
                     );
@@ -135,7 +135,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             .child(
                 row()
                     .w_full()
-                    .gap(10.0)
+                    .gap(8.0)
                     .items_center()
                     .flex_wrap()
                     .child(text("Fill from Pay").font(k.ty.ui_medium).color(k.c.text_muted).grow(1.0))
@@ -319,7 +319,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                 f.first_date.error = None;
             })
             .build(k, layer);
-        let mut pair = col().w_full().gap(6.0).child(
+        let mut pair = col().w_full().gap(4.0).child(
             row()
                 .w_full()
                 .gap(16.0)
@@ -407,7 +407,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             row()
                 .key("cashflow/schedule/duplicate-error")
                 .w_full()
-                .gap(10.0)
+                .gap(8.0)
                 .items_center()
                 .role("alert")
                 .child(text("This schedule already exists.").font(k.ty.small).color(k.c.danger.fg).grow(1.0))

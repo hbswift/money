@@ -30,7 +30,7 @@ use crate::model::Data;
 use crate::model::book::plural;
 use crate::model::tags::{TagSearch, tag_key, tidy_tag};
 use crate::ui::chip::{Chip, chip};
-use crate::ui::{TextDraft, icons, theme};
+use crate::ui::{TextDraft, icons};
 
 /// The field's text input, and its box (what the list hangs under).
 pub const INPUT: &str = "expenses/bill/tags";
@@ -230,9 +230,9 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
             }
         });
     if !editing {
-        input = input.leading(icon(&icons::PLUS, 16.0).color(theme::blue(k)));
+        input = input.leading(icon(&icons::PLUS, 16.0).color(k.c.text_accent));
     }
-    let input = input.build(k).key(INPUT).mr(-7.0);
+    let input = input.build(k).key(INPUT).mr(-8.0);
     let chips = t.chips.iter().map(|tag| {
         let gone = tag.clone();
         Chip::new(tag.clone())
@@ -244,7 +244,7 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
             .build(k)
             .key(format!("expenses/bill/tag-{}", tag_key(tag)))
     });
-    let boxed = row().key(BOX).w_full().min_h(30.0).gap(6.0).items_center().justify_end()
+    let boxed = row().key(BOX).w_full().min_h(32.0).gap(4.0).items_center().justify_end()
         .flex_wrap().children(chips).child(input);
     let hint = match (search.row(chosen), open) {
         (Some(tag), true) => {
@@ -254,7 +254,7 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
         }
         _ => "Type to find a tag or make a new one. Tab accepts a match. A comma adds what you typed.".to_owned(),
     };
-    let mut el = col().w_full().py(7.0).gap(2.0).on_key_preview(on_key).child(boxed);
+    let mut el = col().w_full().py(8.0).gap(4.0).on_key_preview(on_key).child(boxed);
     if let Some(why) = &t.typing.error {
         el = el.child(text(why.clone()).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap());
     } else if editing {
@@ -270,11 +270,11 @@ fn list(s: &App, k: &Kit, search: &TagSearch, chosen: usize) -> El {
         let mut r = row()
             .key(key)
             .w_full()
-            .h(30.0)
+            .h(32.0)
             .px(8.0)
             .gap(8.0)
             .items_center()
-            .radius(6.0)
+            .radius(8.0)
             .role("option")
             .label(label)
             .a11y_selected(i == chosen)
@@ -303,7 +303,7 @@ fn list(s: &App, k: &Kit, search: &TagSearch, chosen: usize) -> El {
         .collect();
     if let Some(new) = &search.create {
         let lead = row()
-            .gap(6.0)
+            .gap(4.0)
             .items_center()
             .shrink()
             .min_w(0.0)
@@ -314,7 +314,7 @@ fn list(s: &App, k: &Kit, search: &TagSearch, chosen: usize) -> El {
     }
     // A press in the list must not take the focus from the field: the list shows only while
     // the field has it, so it would be gone before the button came up, and the click with it.
-    let rows = col().key("expenses/bill/tag-list").w(300.0).padding(4.0).gap(1.0).role("listbox").label("Tags").preserve_focus_on_press(true).children(rows);
+    let rows = col().key("expenses/bill/tag-list").w(300.0).padding(4.0).role("listbox").label("Tags").preserve_focus_on_press(true).children(rows);
     let surface = popover::raised(k, rows, k.radius.md);
     popover::anchored(k, surface, BOX, Placement::BottomStart, 4.0)
 }

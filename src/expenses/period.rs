@@ -97,7 +97,7 @@ pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
     // Dates only choose what is shown: usable in a book that can't be changed.
     let _looking = crate::ui::edits::looking();
     let (from, to) = (form.from.date(), form.to.date());
-    let fields = row().w_full().gap(17.0).items_start()
+    let fields = row().w_full().gap(16.0).items_start()
         .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.from).label("From").inline(true).key("expenses/dates/from")
             .build(k, layer, |s: &mut App| &mut s.expenses.dates.get_or_insert_with(|| blank(s.today)).from)))
         .child(col().grow(1.0).w(0.0).child(DateInput::new(&form.to).label("Through").inline(true).key("expenses/dates/to")
@@ -120,7 +120,7 @@ pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
         .field(fields)
         .field(preview.mt(16.0))
         .field(row().w_full().gap(8.0).items_start().mt(16.0)
-            .child(rune::icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+            .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
             .child(text("Both dates are included. A custom period stays fixed. Last 12 months moves forward daily.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)))
         .submit_enabled(ok)
@@ -134,7 +134,7 @@ fn blank(today: Date) -> DatesForm {
 }
 
 fn preview(k: &Kit, count: &str, sum: &str, range: &str) -> El {
-    row().key("expenses/dates/preview").w_full().gap(12.0).items_center().py(11.0).px(13.0).radius(10.0).fill(theme::tint(k)).role("status")
+    row().key("expenses/dates/preview").w_full().gap(12.0).items_center().py(12.0).px(12.0).radius(8.0).fill(theme::tint(k)).role("status")
         .label(format!("{range}: {count}, {sum}"))
         .child(text(count.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0))
         .child(text(sum.to_owned()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
@@ -205,10 +205,10 @@ pub fn note(s: &App, d: &Data, w: &Window, scope: Scope) -> Note {
 /// changes compare with the "i".
 pub fn date_line(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: bool) -> El {
     let scope = s.expenses.scope;
-    let mut left = row().gap(10.0).items_center().shrink().min_w(0.0)
-        .child(text(range_words(w.full)).font(theme::body(13.5, 560.0, 19.0)).color(k.c.text_base).single_line());
+    let mut left = row().gap(8.0).items_center().shrink().min_w(0.0)
+        .child(text(range_words(w.full)).font(k.ty.ui_medium).color(k.c.text_base).single_line());
     if !compact {
-        left = left.child(text(w.choice.kind_words()).font(theme::body(13.5, 450.0, 19.0)).color(k.c.text_muted).single_line());
+        left = left.child(text(w.choice.kind_words()).font(k.ty.ui).color(k.c.text_muted).single_line());
     }
     let has_last = w.last.is_some_and(|p| d.has_bills(p, scope));
     let long = w.this.from.add_months(12) <= w.this.to;
@@ -222,7 +222,7 @@ pub fn date_line(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, co
     let tip = crate::ui::info::info_tip_rows(k, layer, "expenses/compared", "Which dates are compared?", &note.before, &note.rows, &note.after,
         s.expenses.period_info, |s: &mut App, open| s.expenses.period_info = open);
     let right = row().gap(8.0).items_center().shrink().min_w(0.0)
-        .child(text(words).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_muted).wrap().shrink().min_w(0.0))
+        .child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().shrink().min_w(0.0))
         .child(tip);
     row().key("expenses/period-line").w_full().min_h(24.0).gap(16.0).items_center().flex_wrap().justify_between()
         .label(format!("{} {}", range_words(w.full), w.choice.kind_words()))

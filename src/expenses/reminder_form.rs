@@ -226,8 +226,8 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     if let Some(b) = f.seed.and_then(|id| s.data.bill(id)) {
         let name = category_label(&s.data, b.category);
-        dialog = dialog.field(row().key("expenses/reminder/summary").w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0).fill(theme::tint(k))
-            .child(badges::bill(k, &name, &b.payee).disc(30.0))
+        dialog = dialog.field(row().key("expenses/reminder/summary").w_full().gap(8.0).items_center().py(12.0).px(12.0).radius(12.0).fill(theme::tint(k))
+            .child(badges::bill(k, &name, &b.payee).disc(32.0))
             .child(col().grow(1.0).w(0.0).min_w(0.0)
                 .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
@@ -238,7 +238,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let options: Vec<SelectOption> = s.data.categories.iter().filter(|c| !c.archived || Some(c.id) == f.category)
             .map(|c| SelectOption::new(c.id.to_string(), category_label(&s.data, c.id))).collect();
         let current = f.category.map(|c| c.to_string());
-        let mut field = col().w_full().gap(6.0)
+        let mut field = col().w_full().gap(4.0)
             .child(text("Category").font(k.ty.ui_medium).color(k.c.text_base))
             .child(Select::options("expenses/reminder/category", &options).disabled(crate::ui::edits::locked()).appearance(rune_kit::SelectAppearance::Field).fill().label("Category").placeholder("Choose a category")
                 .invalid(f.category_error.is_some()).current(current.as_deref())
@@ -255,21 +255,21 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         dialog = dialog.field(field);
     }
     if let Some(debt) = super::bill_form::debt_select(s, k, layer, f.debt, &f.debt_menu, true, "expenses/reminder/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| { let f = form(s); f.debt = id; f.debt_error = None; }) {
-        dialog = dialog.field(col().w_full().gap(6.0)
-            .child(row().gap(6.0).child(text("Pays debt").font(k.ty.ui_medium).color(k.c.text_base)).child(text("(optional)").font(k.ty.ui).color(k.c.text_muted)))
+        dialog = dialog.field(col().w_full().gap(4.0)
+            .child(row().gap(4.0).child(text("Pays debt").font(k.ty.ui_medium).color(k.c.text_base)).child(text("(optional)").font(k.ty.ui).color(k.c.text_muted)))
             .child(debt.w_full())
             .child(text("The link carries over to each bill you confirm.").font(k.ty.small).color(k.c.text_muted))
             .children(f.debt_error.clone().map(|e| text(e).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap())));
     }
     let every: Vec<SelectOption> = EVERY.iter().map(|n| SelectOption::new(n.to_string(), every_choice(*n))).collect();
     let current = f.every.to_string();
-    let repeat = col().grow(1.0).w(0.0).gap(6.0)
+    let repeat = col().grow(1.0).w(0.0).gap(4.0)
         .child(text("Repeat").font(k.ty.ui_medium).color(k.c.text_base))
         .child(Select::options("expenses/reminder/every", &every).disabled(crate::ui::edits::locked()).appearance(rune_kit::SelectAppearance::Field).fill().label("Repeat").current(Some(&current))
             .open_state(&f.every_menu, |s: &mut App| &mut form(s).every_menu)
             .on_choose(|s: &mut App, id: &str, _: &mut Tx| form(s).every = id.parse().unwrap_or(1))
             .build(k, layer).w_full().key("expenses/reminder/every-trigger"));
-    let date = col().grow(1.0).w(0.0).gap(6.0)
+    let date = col().grow(1.0).w(0.0).gap(4.0)
         .child(text(if editing { "Next reminder" } else { "First reminder" }).font(k.ty.ui_medium).color(k.c.text_base))
         .child(DateInput::new(&f.first).inline(true).label(if editing { "Next reminder" } else { "First reminder" }).key("expenses/reminder/first")
             .build(k, layer, |s: &mut App| &mut form(s).first));
@@ -281,7 +281,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         (true, false) => "There\u{2019}s no last amount yet. Enter it when you log the first bill.",
         (false, _) => "Type the amount from each bill when you log it.",
     };
-    dialog = dialog.field(col().w_full().gap(6.0)
+    dialog = dialog.field(col().w_full().gap(4.0)
         .child(text("When I log a bill").font(k.ty.ui_medium).color(k.c.text_base))
         .child(Select::options("expenses/reminder/fill", &fills).disabled(crate::ui::edits::locked()).appearance(rune_kit::SelectAppearance::Field).fill().label("When I log a bill").current(Some(if f.fill { "fill" } else { "blank" }))
             .open_state(&f.fill_menu, |s: &mut App| &mut form(s).fill_menu)
@@ -323,16 +323,16 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 fn bill_card(s: &App, k: &Kit, id: BillId, chosen: bool, pick: bool) -> El {
     let Some(b) = s.data.bill(id) else { return el() };
     let name = category_label(&s.data, b.category);
-    let mut card = row().key(format!("expenses/match/bill-{id}")).w_full().gap(10.0).items_center().py(12.0).px(14.0).radius(12.0)
+    let mut card = row().key(format!("expenses/match/bill-{id}")).w_full().gap(8.0).items_center().py(12.0).px(12.0).radius(12.0)
         .fill(if chosen && pick { theme::selected(k) } else { theme::tint(k) })
         .label(format!("{}, {}, {}, {}", b.payee, b.date.short(), name, b.amount.format(s.symbol())))
-        .child(badges::bill(k, &name, &b.payee).disc(30.0))
+        .child(badges::bill(k, &name, &b.payee).disc(32.0))
         .child(col().grow(1.0).w(0.0).min_w(0.0)
             .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
             .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
         .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base));
     if pick {
-        card = card.role("radio").a11y_selected(chosen).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover)
+        card = card.role("radio").a11y_selected(chosen).focusable(true).cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
             .on_press(move |s: &mut App, _: &mut Tx| if let Some(m) = &mut s.expenses.matching { m.chosen = Some(id); m.error = None; });
         // Inside the list's scroll: the ring is drawn within the card.
         card = k.focus_ring(card, 2.0, -2.0);

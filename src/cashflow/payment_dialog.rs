@@ -239,9 +239,9 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let orig = row()
         .key("cashflow/payment/original")
         .w_full()
-        .gap(10.0)
-        .px(14.0)
-        .py(11.0)
+        .gap(8.0)
+        .px(12.0)
+        .py(12.0)
         .items_center()
         .radius(12.0)
         .fill(theme::tint(k))
@@ -282,9 +282,9 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     };
     let info_row = row()
         .w_full()
-        .gap(7.0)
+        .gap(8.0)
         .items_center()
-        .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).a11y_hidden())
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
         .child(text(info_words).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0));
 
     let mut d = FormDialog::new("cashflow/payment", "Change one payment")
@@ -310,7 +310,7 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 let rid = *rid;
                 row()
                     .w_full()
-                    .gap(10.0)
+                    .gap(8.0)
                     .items_center()
                     .role("alert")
                     .child(text("This payment is already in Income.").font(k.ty.small).color(k.c.danger.fg).grow(1.0))
