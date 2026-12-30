@@ -169,10 +169,10 @@ pub struct Ui {
 
 const FIELD: &str = "goto/field";
 const LIST: &str = "goto/list";
-const ROW_H: f32 = 34.0;
-const FIELD_H: f32 = 50.0;
+const ROW_H: f32 = 32.0;
+const FIELD_H: f32 = 48.0;
 /// Padding around the rows.
-const LIST_PAD: f32 = 7.0;
+const LIST_PAD: f32 = 8.0;
 /// The most rows shown before the list scrolls; the half says there is more.
 const ROWS: f32 = 11.5;
 
@@ -275,9 +275,8 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
     }
     let (window_w, window_h) = cx.window_size();
     let found = s.places(&p.query.text);
-    let input = TextInput::new(&p.query).plain().width(None).height(FIELD_H).text_style(theme::body(16.0, 450.0, 22.0))
+    let input = TextInput::new(&p.query).plain().width(None).height(FIELD_H).text_style(k.ty.body)
         .label("Go to a page or tab").placeholder("Go to a page or tab")
-        .leading_icon(&icons::SEARCH).leading_icon_size(17.0)
         .active_descendant(found.get(p.at).map(|i| row_key(*i)))
         .autofocus()
         .on_edit(|s: &mut App| &mut s.goto.query)
@@ -287,10 +286,10 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
         })
         .build(k).key(FIELD);
     let top = (window_h * 0.14).round().clamp(48.0, 170.0);
-    let room = window_h - top - FIELD_H - 40.0;
+    let room = window_h - top - FIELD_H - 48.0;
     let list = if found.is_empty() {
         // A long search wraps inside the panel and is cut after three lines.
-        row().key("goto/none").w_full().px(20.0).py(18.0).role("status")
+        row().key("goto/none").w_full().px(24.0).py(16.0).role("status")
             .child(text(format!("Nothing matches \u{201c}{}\u{201d}", p.query.text.trim())).font(k.ty.ui).color(k.c.text_muted)
                 .wrap().max_lines(3).grow(1.0).w(0.0).min_w(0.0))
     } else {
@@ -303,11 +302,13 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
     };
     let look = rune_kit::DialogMetrics::kit(k);
     let look = k.metrics.dialog.unwrap_or(look);
-    let panel = col().w((window_w - 64.0).min(540.0)).radius(18.0).fill(look.fill.unwrap_or(k.c.layer_01)).border(1.0, k.c.border_weak)
-        .clip_rounded(18.0)
+    let panel = col().w((window_w - 2.0 * theme::PAGE_PAD).min(540.0)).radius(look.radius).fill(look.fill.unwrap_or(k.c.layer_01))
+        .border(look.border_width, look.border_color.unwrap_or(k.c.border_weak)).clip_rounded(look.radius)
         // The field keeps the focus whatever is pressed in the panel.
         .preserve_focus_on_press(true)
-        .child(row().w_full().px(10.0).on_key_preview(on_key).child(input))
+        .child(row().w_full().px(24.0).items_center().on_key_preview(on_key)
+            .child(icon(&icons::SEARCH, 16.0).color(k.c.icon_muted).a11y_hidden())
+            .child(input.grow(1.0).w(0.0)))
         .child(crate::ui::theme::divider(k))
         .child(list);
     rune_kit::headless::Dialog::new("goto").open(true).modal(true).click_outside(true)
@@ -319,15 +320,20 @@ pub fn view(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>) {
         .build(layer);
 }
 
-/// A row: the screen's icon, the place, and for a tab the screen it is on.
+/// Icons mark screens. A tab names its parent even when a search hides the parent row.
 fn place_row(k: &Kit, i: usize, highlighted: bool) -> El {
     let p = &PLACES[i];
     let label = p.page.map_or_else(|| p.name.to_owned(), |page| format!("{}, {page}", p.name));
-    let r = row().key(row_key(i)).w_full().h(ROW_H).px(12.0).gap(12.0).items_center().radius(9.0)
+    let r = row().key(row_key(i)).w_full().h(ROW_H).px(16.0).gap(8.0).items_center().radius(k.radius.md)
         .role("option").label(label).a11y_selected(highlighted)
         .focusable(false)
+        .press_fill(k.c.pressed)
         .on_press(move |s: &mut App, tx: &mut Tx| s.go_to(i, tx))
-        .child(icon(p.icon, 16.0).color(if highlighted { k.c.text_accent } else { k.c.icon_muted }).a11y_hidden())
+        .child(if p.page.is_some() {
+            el().w(16.0)
+        } else {
+            icon(p.icon, 16.0).color(if highlighted { k.c.text_accent } else { k.c.icon_muted }).a11y_hidden()
+        })
         .child(text(p.name).font(if p.page.is_none() { k.ty.ui_medium } else { k.ty.ui }).color(k.c.text_base).single_line().truncate().grow(1.0).shrink().min_w(0.0))
         .children(p.page.map(|page| text(page).font(k.ty.small).color(k.c.text_muted).single_line()));
     if highlighted { r.fill(theme::selected(k)) } else { r.hover_fill(k.c.hover) }

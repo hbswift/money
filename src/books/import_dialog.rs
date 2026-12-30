@@ -15,7 +15,7 @@
 use std::path::PathBuf;
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::Kit;
 
 use super::crypt::Secret;
 use super::folder::{Preview, ReadError, file_name, import_name};
@@ -25,7 +25,7 @@ use crate::app::App;
 use crate::model::book::{name_from_file, plural};
 use crate::store::Job;
 use crate::ui::book::book_tile;
-use crate::ui::{FormDialog, PasswordInput, icons};
+use crate::ui::{FormDialog, PasswordInput, buttons, icons, theme};
 
 impl App {
     /// File › Import a Money File…, the switcher's and the first-launch screen's command:
@@ -183,7 +183,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let importing = matches!(s.books.busy, Some(Busy::Creating(_)));
     let reading = s.books.busy == Some(Busy::Inspecting);
-    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(456.0).field(chosen_file(k, f, importing || reading));
+    let location = f.source.parent().map(|p| shorten_home(&p.display().to_string())).unwrap_or_default();
+    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(480.0).field(chosen_file(k, f, importing || reading, location));
     match &f.preview {
         None => d = d.field(text("Reading the file\u{2026}").font(k.ty.ui).color(k.c.text_muted).role("status")),
         Some(Ok(p)) => {
@@ -211,29 +212,25 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k, layer);
 }
 
-/// The file chosen, where it is and how big, with the way to choose another.
-fn chosen_file(k: &Kit, f: &ImportBook, busy: bool) -> El {
-    let choose = Button::new("Choose another")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
+/// Import identifies a file by its folder and Restore by its backup date.
+pub(crate) fn chosen_file(k: &Kit, f: &ImportBook, busy: bool, mut detail: String) -> El {
+    let choose = buttons::section_action("Choose another")
         .disabled(busy)
         .on_press(|s: &mut App, tx: &mut Tx| s.choose_import_file(tx))
         .build(k)
         .key("books/import/choose");
-    let mut detail = f.source.parent().map(|p| shorten_home(&p.display().to_string())).unwrap_or_default();
     if let Some(Ok(p)) = &f.preview {
         detail = format!("{detail} \u{b7} {}", size_words(p.size));
     }
     row()
         .key("books/import/file")
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .px(12.0)
-        .py(10.0)
+        .py(8.0)
         .items_center()
         .radius(k.radius.md)
-        .fill(k.c.hover)
-        .border(1.0, k.c.border_weak)
+        .fill(theme::tint(k))
         .child(icon(&icons::FILE, 16.0).color(k.c.icon_muted))
         .child(
             col()
@@ -248,7 +245,7 @@ fn chosen_file(k: &Kit, f: &ImportBook, busy: bool) -> El {
 
 /// The book the file will become: its tile in the file's own colour and icon, the name it
 /// gets, and why that name when it isn't simply the file's.
-fn book(s: &App, k: &Kit, f: &ImportBook) -> El {
+pub(crate) fn book(s: &App, k: &Kit, f: &ImportBook) -> El {
     let (color, mark) = f.marks().unwrap_or_default();
     let stem = f.source.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let own = name_from_file(&stem);
@@ -258,15 +255,19 @@ fn book(s: &App, k: &Kit, f: &ImportBook) -> El {
     }
     if f.name != own {
         let taken = s.taken_names().into_iter().find(|n| n.to_lowercase() == own.to_lowercase()).unwrap_or(own);
-        why.push(format!("There is already a book called \u{201c}{taken}\u{201d}, so this one is numbered."));
+        why.push(if f.backup.is_some() {
+            format!("There\u{2019}s already a book called {taken}.")
+        } else {
+            format!("There is already a book called \u{201c}{taken}\u{201d}, so this one is numbered.")
+        });
     }
     let mut words = col()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .gap(2.0)
+        .gap(4.0)
         .child(text("Will be imported as").font(k.ty.small).color(k.c.text_muted))
-        .child(text(f.name.clone()).font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).single_line().truncate().key("books/import/name"));
+        .child(text(f.name.clone()).font(theme::SECTION_TITLE).color(k.c.text_base).single_line().truncate().key("books/import/name"));
     if !why.is_empty() {
         words = words.child(text(why.join(" ")).font(k.ty.small).color(k.c.text_muted).wrap());
     }
@@ -289,7 +290,7 @@ fn summary(k: &Kit, p: &Preview) -> El {
     if p.encrypted {
         parts.push("it keeps its password".to_owned());
     }
-    panel(k, true, format!("{kind}{saved}"), parts.join(" \u{b7} "))
+    preview(k, true, format!("{kind}{saved}"), Some(parts.join(" \u{b7} ")))
 }
 
 /// Why the file can't be imported.
@@ -302,30 +303,31 @@ fn problem(k: &Kit, f: &ImportBook, e: &ReadError) -> El {
         ReadError::Io(why) => format!("{file} couldn't be opened ({why})."),
         ReadError::Locked { .. } => format!("{file} is encrypted."),
     };
-    panel(k, false, e.to_string(), format!("{detail} No book was created and your other books are untouched."))
+    preview(k, false, e.to_string(), Some(format!("{detail} No book was created and your other books are untouched.")))
 }
 
-fn panel(k: &Kit, good: bool, heading: String, lines: String) -> El {
+pub(crate) fn preview(k: &Kit, good: bool, heading: String, lines: Option<String>) -> El {
     let role = if good { &k.c.success } else { &k.c.danger };
     row()
         .key("books/import/preview")
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .px(12.0)
-        .py(10.0)
+        .py(8.0)
         .items_start()
         .radius(k.radius.md)
         .fill(role.bg)
+        .border(1.0, role.border)
         .role(if good { "status" } else { "alert" })
-        .child(icon(if good { &icons::OK_CIRCLE } else { &icons::X_CIRCLE }, 16.0).color(role.fg).mt(1.0))
+        .child(row().h(k.ty.ui.line_height).items_center().child(icon(if good { &icons::OK_CIRCLE } else { &icons::X_CIRCLE }, 16.0).color(role.fg)))
         .child(
             col()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(2.0)
+                .gap(4.0)
                 .child(text(heading).font(k.ty.ui_medium).color(k.c.text_base).wrap())
-                .child(text(lines).font(k.ty.small).color(k.c.text_muted).wrap()),
+                .children(lines.map(|line| text(line).font(k.ty.small).color(k.c.text_muted).wrap())),
         )
 }
 

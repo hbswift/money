@@ -4,9 +4,7 @@
 //! the muted refresh glyph, and pressing it checks. The card opens on hover or keyboard focus
 //! and only shows what the last check brought back; it asks for nothing itself.
 
-use std::f32::consts::FRAC_PI_4;
-
-use rune::{Align, El, Key, KeyEvent, LoopSpec, Side, Tx, col, el, icon, row, text};
+use rune::{El, Key, KeyEvent, LoopSpec, Tx, col, el, icon, row, text};
 use rune_kit::{HoverCard, IconButton, IconButtonVariant, Kit, Placement, ProgressCircle};
 
 use super::{Card, From, dialogs, words};
@@ -33,18 +31,18 @@ fn glyph(phase: &Phase, k: &Kit) -> El {
         let share = *done as f32 / offer.size.max(1) as f32;
         // The kit draws its ring inside an eighth of the box.
         let ring = ProgressCircle::new(share).size(SIDE).thickness(1.7).color(k.c.text_accent).track_color(k.c.text_accent.alpha(0.22)).build(k);
-        return stack.child(over(ring)).child(over(icon(&icons::IMPORT, 14.0).color(k.c.text_accent)));
+        return stack.child(over(ring)).child(over(icon(&icons::IMPORT, 12.0).color(k.c.text_accent)));
     }
     match phase.action() {
         Some(Action::Download) => stack
-            .child(over(icon(&icons::IMPORT, 18.0).color(k.c.white)))
+            .child(over(icon(&icons::IMPORT, 16.0).color(k.c.white)))
             .child(el().absolute(19.0, 5.0).size(8.0, 8.0).radius(4.0).fill(k.c.white).border(1.0, blue)),
-        Some(Action::Confirm) => stack.child(over(icon(&icons::RESTART, 19.0).color(k.c.white))).child(
-            row().absolute(16.0, 16.0).size(13.0, 13.0).radius(6.5).center().fill(k.c.white).border(1.0, blue).child(icon(&icons::CHECK, 10.0).color(blue)),
+        Some(Action::Confirm) => stack.child(over(icon(&icons::RESTART, 16.0).color(k.c.white))).child(
+            row().absolute(16.0, 16.0).size(12.0, 12.0).radius(6.0).center().fill(k.c.white).border(1.0, blue).child(icon(&icons::CHECK, 10.0).color(blue)),
         ),
         _ => {
             let ink = if matches!(phase, Phase::Verifying(_)) { k.c.text_accent } else { k.c.text_muted };
-            stack.child(over(turning(icon(&icons::REFRESH, 18.0).color(ink), phase)))
+            stack.child(over(turning(icon(&icons::REFRESH, 16.0).color(ink), phase)))
         }
     }
 }
@@ -69,7 +67,7 @@ pub fn footer(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
     let button = button.build(k).radius(SIDE / 2.0);
     let button = if filled {
         // The kit's contrast icon button is black or white; this is the blue of `buttons::primary`.
-        k.elevate(button.gradient(k.c.bg_contrast.mix(k.c.white, 0.18), k.c.bg_contrast), &k.elevation.button_contrast)
+        button.fill(k.c.bg_contrast)
     } else if matches!(phase, Phase::Downloading { .. } | Phase::Verifying(_)) {
         button.fill(theme::card_fill(k))
     } else {
@@ -93,7 +91,7 @@ pub fn footer(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
         .trigger(button)
         .open(open)
         .placement(Placement::Top)
-        .gutter(10.0)
+        .gutter(8.0)
         .width(CARD_WIDTH)
         .label("Update details")
         .role("region")
@@ -107,16 +105,10 @@ pub fn footer(s: &App, k: &Kit, layer: &mut Vec<El>, window_h: f32) -> El {
     if let (true, Some(heading)) = (open, heading) {
         card = card.child(release_card(s, k, heading, window_h));
     }
-    let fill = theme::pair(k, "#ffffff", "#2d3b50");
+    let fill = k.metrics.dialog.and_then(|dialog| dialog.fill).unwrap_or(k.c.layer_01);
     let mut surface = k.clone();
     surface.elevation.md = k.elevation.overlay.clone();
-    let trigger = el().size(SIDE, SIDE).child(card.surface_fill(fill).build(&surface, layer));
-    if open {
-        let edge = k.c.border_weak;
-        layer.push(el().key("updates/arrow").size(12.0, 12.0).fill(fill).border_sides([0.0, 1.0, 1.0, 0.0], edge).rotate(FRAC_PI_4)
-            .anchored("updates/button", Side::Top, Align::Center, 5.0).a11y_hidden());
-    }
-    trigger
+    el().size(SIDE, SIDE).child(card.surface_fill(fill).build(&surface, layer))
 }
 
 fn release_card(s: &App, k: &Kit, heading: String, window_h: f32) -> El {
@@ -124,13 +116,13 @@ fn release_card(s: &App, k: &Kit, heading: String, window_h: f32) -> El {
     let mut about = vec![offer.version.to_string()];
     about.extend(offer.notes.age(s.vault_now()));
     about.push(offer.size_words());
-    let head = row().gap(9.0).items_center().child(graphics::app_icon(38.0)).child(
+    let head = row().gap(8.0).items_center().child(graphics::app_icon(40.0)).child(
         col()
             .grow(1.0)
             .w(0.0)
-            .gap(2.0)
-            .child(text(heading).font(theme::body(16.0, 640.0, 21.0)).color(k.c.text_base).role("heading").wrap())
-            .child(text(about.join(" \u{b7} ")).font(theme::body(12.5, 445.0, 18.0)).color(k.c.text_muted)),
+            .gap(4.0)
+            .child(text(heading).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").wrap())
+            .child(text(about.join(" \u{b7} ")).font(k.ty.small).color(k.c.text_muted)),
     );
     let explained = match &s.updates.phase {
         Phase::Failed(f @ (Failure::Interrupted(_) | Failure::NotWritable { .. } | Failure::NotInstalled { .. })) => Some(words::failure(f, s.updates.installed).1),
@@ -139,9 +131,9 @@ fn release_card(s: &App, k: &Kit, heading: String, window_h: f32) -> El {
     col()
         .key("updates/card")
         .w_full()
-        .px(11.0)
-        .pt(11.0)
-        .pb(7.0)
+        .px(12.0)
+        .pt(12.0)
+        .pb(8.0)
         .gap(12.0)
         .child(head)
         .children(explained.map(|words| text(words).font(k.ty.ui).color(k.c.text_base).wrap()))

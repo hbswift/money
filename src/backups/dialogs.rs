@@ -15,7 +15,7 @@ use super::page::{Fit, book_menu, shown, table, warning};
 use super::state::destination_name;
 use crate::app::App;
 use crate::ui::book::book_tile;
-use crate::ui::{ConfirmDialog, FormDialog, icons, theme};
+use crate::ui::{ConfirmDialog, FormDialog, buttons, icons, theme};
 
 /// Mounts whichever backups dialog is open.
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
@@ -28,15 +28,15 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 fn protection(k: &Kit, glyph: &'static rune::Icon, title: &str, words: &str) -> El {
     row()
         .w_full()
-        .gap(11.0)
+        .gap(8.0)
         .items_start()
-        .child(icon(glyph, 17.0).color(k.c.icon_muted).mt(1.0))
+        .child(row().h(k.ty.ui.line_height).items_center().child(icon(glyph, 16.0).color(k.c.icon_muted)))
         .child(
             col()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(2.0)
+                .gap(4.0)
                 .child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_base))
                 .child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap()),
         )
@@ -47,8 +47,8 @@ fn info_note(k: &Kit, key: &str, words: &str) -> El {
     crate::ui::Banner::Info.row(k, true)
         .key(key.to_owned())
         .items_start()
-        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
-        .child(text(words.to_owned()).font(theme::body(13.0, 450.0, 19.0)).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
+        .child(row().h(k.ty.ui.line_height).items_center().child(icon(&icons::INFO, 16.0).color(k.c.icon_muted)).a11y_hidden())
+        .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
 }
 
 /// "Copy backups to this folder?" (window 04).
@@ -56,30 +56,26 @@ fn review(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(r) = &s.backups.review else { return };
     let name = r.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| r.path.display().to_string());
     let parent = r.path.parent().map(|p| p.display().to_string()).unwrap_or_default();
-    let choose = Button::new("Choose another")
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
+    let choose = buttons::section_action("Choose another")
         .on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx))
         .build(k)
         .key("backups/review/choose");
-    let badge = row().size(34.0, 34.0).radius(17.0).center().fill(theme::selected(k)).child(icon(&icons::FOLDER, 17.0).color(k.c.text_accent)).a11y_hidden();
     let well = row()
         .key("backups/review/folder")
         .w_full()
-        .gap(11.0)
-        .px(13.0)
-        .py(13.0)
+        .gap(8.0)
+        .padding(12.0)
         .items_center()
-        .radius(15.0)
+        .radius(k.radius.md)
         .fill(theme::tint(k))
-        .child(badge)
+        .child(icon(&icons::FOLDER, 16.0).color(k.c.icon_muted).a11y_hidden())
         .child(
             col()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .child(text(name).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-                .child(text(parent).font(rune::TextStyle { size: 12.0, ..k.ty.mono }).color(k.c.text_muted).single_line().truncate()),
+                .child(text(parent).font(k.ty.mono).color(k.c.text_muted).single_line().truncate()),
         )
         .child(choose);
     let kinds = col()
@@ -92,7 +88,7 @@ fn review(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .open(true)
         .width(496.0)
         .description("Save an extra copy of each new backup for every book on this Mac. Older backups stay where they are.")
-        .field(col().w_full().gap(17.0).child(well).child(kinds).child(cloud).children(checking))
+        .field(col().w_full().gap(16.0).child(well).child(kinds).child(cloud).children(checking))
         .error(r.problem.map(|p| p.words()))
         .submit_enabled(!r.checking && r.problem.is_none())
         .submit("Start copying", |s: &mut App, _: &mut Tx| s.start_copying())
@@ -103,14 +99,13 @@ fn review(s: &App, k: &Kit, layer: &mut Vec<El>) {
 fn path_well(k: &Kit, path: &Path) -> El {
     row()
         .w_full()
-        .gap(10.0)
-        .px(17.0)
-        .py(15.0)
+        .gap(8.0)
+        .padding(12.0)
         .items_center()
-        .radius(15.0)
+        .radius(k.radius.md)
         .fill(theme::tint(k))
         .child(icon(&icons::FOLDER, 16.0).color(k.c.icon_muted))
-        .child(text(path.display().to_string()).font(rune::TextStyle { size: 12.0, ..k.ty.mono }).color(k.c.text_base).selectable(true).wrap().grow(1.0).shrink().min_w(0.0))
+        .child(text(path.display().to_string()).font(k.ty.mono).color(k.c.text_base).selectable(true).wrap().grow(1.0).shrink().min_w(0.0))
 }
 
 /// "Stop copying backups to …?" (window 06).
@@ -119,7 +114,7 @@ fn stop(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let name = destination_name(&f.path);
     let body = col()
         .w_full()
-        .gap(14.0)
+        .gap(16.0)
         .child(path_well(k, &f.path))
         .child(text(format!("The history on this Mac stays on. Money will leave the files already in {name} where they are.")).font(k.ty.ui).color(k.c.text_base).wrap());
     ConfirmDialog::new("backups/stop-dialog", format!("Stop copying backups to {name}?"), "")
@@ -154,11 +149,11 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
         (format!("Remove {n} readable backups?"), format!("the {n} earlier backups"), format!("Remove {n} backups"), format!("Removing these {n} backups from this Mac can\u{2019}t be undone."))
     };
     let message = format!("{} now has a password. Anyone with access to this Mac can still read {earlier} in Money\u{2019}s history.", r.book);
-    let mut body = col().w_full().gap(15.0);
+    let mut body = col().w_full().gap(16.0);
     // The folders copies may have gone to: never touched from here.
     let used = &s.backups.state.used;
     {
-        let mut lines = col().w_full().gap(6.0);
+        let mut lines = col().w_full().gap(8.0);
         // With no folder known, the handoff's fallback: copies saved elsewhere (an export, a
         // file copied in Finder) are out of Money's reach too.
         if used.is_empty() {
@@ -192,7 +187,7 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
         }
         body = body.child(
             crate::ui::Banner::Warning.row(k, true).key("backups/readable/elsewhere").items_start()
-                .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg).mt(2.0))
+                .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
                 .child(col().grow(1.0).shrink().min_w(0.0).gap(4.0).child(text("Other copies stay readable").font(k.ty.ui_medium).color(k.c.text_base)).child(lines)),
         );
     }
@@ -202,7 +197,7 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
         body = body.child(text(words).font(k.ty.ui).color(k.c.danger.fg).wrap().role("alert").key("backups/readable/failed"));
     }
     let badge = row()
-        .gap(7.0)
+        .gap(8.0)
         .items_center()
         .child(book_tile(k, s.book_color(), s.book_icon(), 20.0))
         .child(text(r.book.clone()).font(k.ty.ui).color(k.c.text_muted).single_line());
@@ -227,7 +222,9 @@ fn recovery(s: &App, k: &Kit, layer: &mut Vec<El>) {
         return;
     }
     let (list, at) = shown(s);
-    let fit = Fit { compact: true, width: 600.0, rows: 4 };
+    let width = 640.0;
+    let metrics = k.metrics.dialog.unwrap_or_else(|| rune_kit::DialogMetrics::kit(k));
+    let fit = Fit { compact: true, width: width - 2.0 * metrics.padding, rows: 4 };
     let mut body = col().w_full().gap(12.0);
     if let Some(i) = at {
         body = body.child(row().child(book_menu(s, k, layer, &list, i)));
@@ -240,7 +237,7 @@ fn recovery(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     ConfirmDialog::new("backups/recovery", "Restore a backup", "")
         .open(true)
-        .width(640.0)
+        .width(width)
         .close_only()
         .cancel_label("Close")
         .body(body)

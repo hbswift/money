@@ -406,9 +406,9 @@ fn all_three_file_actions_fit_the_narrow_card_at_each_zoom() {
     for size in TextSize::ALL {
         let mut s = crate::books::scenes::family(Route::Settings);
         s.text_size = size;
-        let (width, _) = size.min_window(crate::shell::MIN_WINDOW_SIZE);
+        let window = size.min_window(crate::shell::MIN_WINDOW_SIZE);
         let mut rt = crate::rune_app_for(size, Default::default())
-            .init(move || s).headless_runtime((width, 2200.0), rune::Env::new(false, 1.0));
+            .init(move || s).headless_runtime(window, rune::Env::new(false, 1.0));
         frames(&mut rt, 2);
         let bounds = |key: &str| rt.elements().into_iter()
             .find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).visible;
@@ -448,7 +448,7 @@ fn a_books_name_is_cut_only_when_its_row_is_full() {
         if let Some(heading) = changed {
             let value = of("Today, 10:44 AM").unwrap_or_else(|| panic!("the time at {width}"));
             assert!(!value.text_cut && (heading.rect[0] - value.rect[0]).abs() < 0.5, "Last changed at {width}");
-            assert!(of("File").is_some_and(|e| (e.rect[0] - all.iter().find(|f| f.text.as_deref() == Some("Old accounts.json")).map_or(0.0, |f| f.rect[0] - 4.0)).abs() < 0.5), "File at {width}");
+            assert!(of("File").is_some_and(|e| (e.rect[0] - all.iter().find(|f| f.text.as_deref() == Some("Old accounts.json")).map_or(0.0, |f| f.rect[0])).abs() < 0.5), "File at {width}");
         }
         // The buttons keep inside the room the header leaves them.
         for name in ["Demo household", "Nora and Theo", "Old accounts"] {

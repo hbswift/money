@@ -307,13 +307,13 @@ pub fn screen(s: &App, k: &Kit, l: &Locked) -> Screen {
         .child(book_tile(k, l.color, l.icon, 40.0))
         .child(
             col()
-                .gap(2.0)
+                .gap(4.0)
                 .child(text(l.name.clone()).font(crate::ui::theme::WELCOME_TITLE).color(k.c.text_base).role("heading").single_line().truncate())
                 .child(
                     row()
-                        .gap(5.0)
+                        .gap(4.0)
                         .items_center()
-                        .child(icon(&icons::LOCK, 14.0).color(k.c.text_muted))
+                        .child(icon(&icons::LOCK, 16.0).color(k.c.text_muted))
                         .child(text("Locked").font(k.ty.ui).color(k.c.text_muted)),
                 ),
         );
@@ -330,8 +330,8 @@ pub fn screen(s: &App, k: &Kit, l: &Locked) -> Screen {
         panel = panel.child(text(note.clone()).font(k.ty.ui).color(k.c.text_muted).wrap().key("books/lock/touch-id-note").role("status"));
     }
     panel = panel.child(actions).child(text(NO_RECOVERY).font(k.ty.small).color(k.c.text_muted).wrap());
-    let body = col().w_full().h_full().items_center().px(crate::ui::theme::PAGE_PAD).pt(56.0).child(panel);
-    TopBar::new(l.name.clone()).subtitle("Locked").over(body)
+    let body = col().w_full().h_full().items_center().px(crate::ui::theme::PAGE_PAD).pt(48.0).child(panel);
+    TopBar::new("Unlock book").over(body)
 }
 
 /// Mounts the password dialog and the Touch ID offer while they're open.

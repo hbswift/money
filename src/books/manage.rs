@@ -40,14 +40,14 @@ pub fn rename_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let typed = r.name.value();
     let to = if typed.is_empty() { r.book.as_str() } else { typed };
     let files = row()
-        .gap(6.0)
+        .gap(8.0)
         .items_center()
-        .pl(22.0)
+        .pl(24.0)
         .flex_wrap()
         .child(code(k, &file_name(&r.book)))
         .child(text("\u{2192}").font(k.ty.small).color(k.c.text_muted))
         .child(code(k, &file_name(to)));
-    let note = col().w_full().gap(6.0).child(file_line(k, "Its file is renamed to match. Nothing inside the book changes.", "", "")).child(files);
+    let note = col().w_full().gap(8.0).child(file_line(k, "Its file is renamed to match. Nothing inside the book changes.", "", "")).child(files);
     FormDialog::new("books/rename", format!("Rename \u{201c}{}\u{201d}", r.book))
         .open(true)
         .width(440.0)
@@ -137,7 +137,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let body = col()
         .w_full()
-        .gap(10.0)
+        .gap(12.0)
         .child(goes)
         .child(stays)
         .child(text(after).font(k.ty.small).color(k.c.text_muted).wrap().mt(4.0));
@@ -203,12 +203,12 @@ fn block(k: &Kit, key: &str, goes: bool, title: &str, lines: Vec<El>) -> El {
     let mut b = col()
         .key(key.to_owned())
         .w_full()
-        .gap(6.0)
-        .px(14.0)
+        .gap(8.0)
+        .px(12.0)
         .py(12.0)
         .radius(k.radius.md)
         .fill(fill)
-        .child(row().gap(6.0).items_center().child(icon(glyph, 14.0).color(ink)).child(text(title.to_owned()).font(k.ty.ui_medium).color(ink)))
+        .child(row().gap(8.0).items_center().child(icon(glyph, 16.0).color(ink)).child(text(title.to_owned()).font(k.ty.ui_medium).color(ink)))
         .children(lines);
     if !goes {
         b = b.border(1.0, k.c.border_weak);

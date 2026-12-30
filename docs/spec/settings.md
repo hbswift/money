@@ -1,17 +1,29 @@
 # Settings
 
-**Settings.** This book: name (Rename), colour, icon, currency (a list of thirty, `CODE symbol`
-rows by code; choosing one sets the book's code and symbol together), password (and, with
-one, Lock now and the Touch ID switch), the Prices switch, its file (Show in Finder, Export
-a copy), its backups (the most recent copy, View backups ›). All books: each with its file, size and when it last changed (Open, Rename,
-Delete; the name has whatever width those leave), New book, and the folder they live in. This Mac (kept with the view choices,
-never in a book): **Version** (the version running and updating it: [updates](updates.md)), **Appearance** (Auto, the default, follows the system; Light; Dark;
-applied at once to every screen, first launch and the lock screen included, and to the
-window's own chrome), **Text size** (a slider of five steps, 85% to 125%, the middle one
-the size the app was designed at; the whole interface is zoomed, at once), how long books
-with a password stay unlocked, **Backups** (on this Mac and in the extra folder, when the
-last copy was made, Manage backups ›), and the **log file** (its path, Show in Finder, Copy log:
-the newest 400 lines to the clipboard). The page keeps short labels and controls; each
-longer explanation is behind an "i" (a button that opens a note). What a person must see
-before acting stays in view where they act ("A forgotten password cannot be recovered" in
-the dialogs that set one, in New book, on first launch and on the lock screen).
+**This book** lets the person rename the open book, pick its colour and icon, set a password
+and switch Prices on or off. The currency list shows thirty `CODE symbol` pairs sorted by code.
+Picking one changes the code and symbol together. A book with a password also has Lock now
+and a Touch ID setting. File groups Show in Finder, Export a copy and Export CSV. Backups
+shows the most recent copy and links to View backups.
+
+**All books** marks the current book with a tick and “Open”. Each row lists the book's name,
+file, size and last change. In narrow windows the filename sits under the name and the size
+and date drop out. Open, Rename and Delete stay on the right. The name gets the remaining
+space. New book sits above the list and the folder below.
+
+**This Mac** keeps its settings with the view choices, outside every book.
+
+- **Version** shows the running version and provides [updates](updates.md).
+- **Appearance** offers Auto, Light and Dark. Auto follows the system by default. The choice
+  applies immediately to every screen, including first launch, the lock screen and window chrome.
+- **Text size** scales the whole interface in five steps from 85% to 125%. The middle step
+  is the default. The change takes effect on release or immediately from the keyboard.
+- **Ask for a book's password again** sets how long books with passwords stay unlocked.
+- **Backups** shows the backup locations, when the last copy was made to the extra folder,
+  and the link to Manage backups.
+- **Log file** shows the path and Show in Finder. Copy log sends the newest 400 lines to
+  the clipboard.
+
+The page keeps labels short and puts longer explanations behind an info button. Essential
+warnings stay visible where the person acts. For example, “A forgotten password cannot be
+recovered” appears when setting a password, in New book, on first launch and on the lock screen.

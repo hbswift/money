@@ -12,10 +12,7 @@ use super::info;
 use crate::app::App;
 use crate::books::Busy;
 use crate::books::lock::{NO_RECOVERY, PasswordStep, clock_words};
-
-fn small(label: &str) -> rune_kit::Button {
-    crate::ui::buttons::section_action(label.to_owned())
-}
+use crate::ui::buttons;
 
 /// What a switch does when pressed.
 type Toggle = Box<dyn Fn(&mut App)>;
@@ -38,10 +35,10 @@ fn switch(k: &Kit, key: &str, on: bool, label: &str, toggle: Option<Toggle>) -> 
 /// The "Password" line of "This book".
 pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let Some(sec) = s.security() else {
-        let set = small("Set password").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Set)).build(k).key("settings/set-password");
+        let set = buttons::section_action("Set password").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Set)).build(k).key("settings/set-password");
         let about = format!("A password encrypts this book's file. One password per book; each book can have its own or none.\n{NO_RECOVERY}");
         return row()
-            .gap(10.0)
+            .gap(8.0)
             .items_center()
             .flex_wrap()
             .child(text("None: the file isn't encrypted.").font(k.ty.ui).color(k.c.text_base))
@@ -54,17 +51,17 @@ pub fn password(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         Some(at) => format!("Encrypted. Unlocked until {} if left idle.", clock_words(at, s.vault_now())),
         None => "Encrypted. Unlock again every time the app opens.".to_owned(),
     };
-    let change = small("Change password").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
-    let remove = crate::ui::buttons::build_danger(
-        crate::ui::buttons::row_danger("Remove password").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)),
+    let change = buttons::section_action("Change password").disabled(crate::ui::edits::locked()).on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Change)).build(k).key("settings/change-password");
+    let remove = buttons::build_danger(
+        buttons::row_danger("Remove password").on_press(|s: &mut App, _: &mut Tx| s.open_password_form(PasswordStep::Remove)),
         k,
     ).key("settings/remove-password");
-    let lock = small("Lock now").icon(&crate::ui::icons::LOCK).on_press(|s: &mut App, _: &mut Tx| s.lock_now()).build(k).key("settings/lock-now");
+    let lock = buttons::section_action("Lock now").icon(&crate::ui::icons::LOCK).on_press(|s: &mut App, _: &mut Tx| s.lock_now()).build(k).key("settings/lock-now");
     let about = format!(
         "This book's password encrypts its file. Set how long it can sit idle under This Mac. It also locks when this Mac locks or sleeps, or when you choose Lock now.\nTouch ID can open this book on this Mac. On another Mac or when restoring a backup, you need the password.\n{NO_RECOVERY}"
     );
     let state = row()
-        .gap(6.0)
+        .gap(8.0)
         .items_center()
         .child(text(again).font(k.ty.ui).color(k.c.text_base).wrap().shrink().min_w(0.0).key("settings/password-state"))
         .child(info(s, k, layer, "settings/password-info", "About this book's password", &about));
@@ -91,7 +88,7 @@ pub fn prices(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let toggle: Option<Toggle> = (!crate::ui::edits::locked()).then(|| Box::new(move |s: &mut App| s.set_prices_on(!on)) as Toggle);
     let switch = switch(k, "settings/prices-on", on, "Refresh prices from the internet", toggle);
     row()
-        .gap(6.0)
+        .gap(8.0)
         .items_center()
         .child(switch)
         .child(info(s, k, layer, "settings/prices-info", "About refreshing prices", &crate::prices::statement()))

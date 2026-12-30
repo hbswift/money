@@ -11,7 +11,7 @@
 //! `settings/book-backups` (This book) with `settings/book-backups/view`.
 
 use rune::{Cx, El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Menu, MenuItem, SegmentedControl};
+use rune_kit::{Kit, Menu, MenuItem, SegmentedControl};
 
 use super::state::{Copy, Failure, History, Status, count_words, destination_name, size_words, time_words};
 use crate::instant::PickNow;
@@ -36,6 +36,10 @@ pub struct Fit {
 }
 
 impl Fit {
+    fn row_height(compact: bool) -> f32 {
+        if compact { 32.0 } else { 40.0 }
+    }
+
     pub fn of(s: &App, cx: &Cx<App>, warning: bool) -> Fit {
         let (w, h) = cx.window_size();
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
@@ -43,8 +47,8 @@ impl Fit {
         let compact = width <= 681.0;
         // Eight rows in the default window (six under a warning), four in the smallest (two),
         // and more as the window grows taller.
-        let (base, rest, row) = if compact { (4.0, 560.0, 36.0) } else { (8.0, 760.0, 38.0) };
-        let more = ((h - rest) / row).floor().max(0.0);
+        let (base, rest) = if compact { (4.0, 560.0) } else { (8.0, 760.0) };
+        let more = ((h - rest) / Self::row_height(compact)).floor().max(0.0);
         let rows = (base + more - if warning { 2.0 } else { 0.0 }).max(2.0) as usize;
         Fit { compact, width, rows }
     }
@@ -77,34 +81,26 @@ pub fn folder_status(s: &App) -> Option<String> {
     })
 }
 
-fn small(label: &str, variant: ButtonVariant) -> Button {
-    Button::new(label).variant(variant).control_size(ControlSize::Small)
-}
-
-/// A label on the left (164 points, 121 compact), the value on the right, a hairline above.
+/// A label on the left (164 points, 120 compact), the value on the right, a hairline above.
 fn line(k: &Kit, fit: Fit, key: &str, label: &str, value: El) -> El {
-    let (w, gap, py) = if fit.compact { (121.0, 8.0, 8.0) } else { (164.0, 16.0, 12.0) };
+    let (w, gap, py) = if fit.compact { (120.0, 8.0, 8.0) } else { (164.0, 16.0, 12.0) };
     row()
         .key(key.to_owned())
         .w_full()
         .gap(gap)
         .py(py)
-        .items_start()
+        .items_center()
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
-        .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).w(w).mt(4.0))
+        .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).w(w))
         .child(value.grow(1.0).shrink().min_w(0.0))
-}
-
-fn mono(k: &Kit, fit: Fit) -> rune::TextStyle {
-    rune::TextStyle { size: if fit.compact { 11.7 } else { 12.0 }, ..k.ty.mono }
 }
 
 /// "Where backups go": always on here, and the extra folder.
 fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
-    let sub = |t: &str| text(t.to_owned()).font(rune::TextStyle { size: if fit.compact { 12.4 } else { k.ty.ui.size }, ..k.ty.ui }).color(k.c.text_muted).wrap();
+    let sub = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).wrap();
     let info = crate::ui::info::info_tip(k, layer, "backups/always-info", "About backups on this Mac", ABOUT_HISTORY, s.backups.info, |s: &mut App, open: bool| s.backups.info = open);
     let here = col()
-        .gap(2.0)
+        .gap(4.0)
         .child(row().gap(8.0).items_center().child(text("Always on").font(k.ty.ui_medium).color(k.c.text_base)).child(info))
         .child(sub("One copy a day for 30 days, then one a month for a year."));
     let folder = match &s.backups.state.folder {
@@ -114,21 +110,21 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(3.0)
+                .gap(4.0)
                 .child(
                     row()
                         .gap(8.0)
                         .items_center()
                         .child(icon(&icons::FOLDER, 16.0).color(k.c.icon_muted))
-                        .child(text(f.path.display().to_string()).font(mono(k, fit)).color(k.c.text_base).selectable(true).wrap().shrink().min_w(0.0)),
+                        .child(text(f.path.display().to_string()).font(k.ty.mono).color(k.c.text_base).selectable(true).wrap().shrink().min_w(0.0)),
                 )
-                .child(text(status).font(rune::TextStyle { size: if fit.compact { 11.7 } else { k.ty.small.size }, ..k.ty.small }).color(k.c.text_muted).wrap().key("backups/folder-status"));
-            let change = small("Change", ButtonVariant::Neutral).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/change");
+                .child(text(status).font(k.ty.small).color(k.c.text_muted).wrap().key("backups/folder-status"));
+            let change = buttons::section_action("Change").on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/change");
             let stop = buttons::build_danger(
                 buttons::section_danger("Stop").on_press(|s: &mut App, _: &mut Tx| s.backups.stopping = true),
                 k,
             ).key("backups/stop");
-            row().w_full().gap(if fit.compact { 6.0 } else { 8.0 }).items_center().flex_wrap().child(words).child(change).child(stop)
+            row().w_full().gap(8.0).items_center().flex_wrap().child(words).child(change).child(stop)
         }
         None => row()
             .w_full()
@@ -137,10 +133,9 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
             // The first folder, chosen and still being looked at: it isn't recorded yet.
             .child(text(if s.backups.checking { "Checking folder\u{2026}" } else { "No folder chosen" }).font(k.ty.ui).color(k.c.text_base).grow(1.0).shrink().min_w(0.0)
                 .role("status").key("backups/folder-status"))
-            .child(small("Choose folder", ButtonVariant::Neutral).icon(&icons::FOLDER).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/choose")),
+            .child(buttons::section_action("Choose folder").icon(&icons::FOLDER).on_press(|s: &mut App, tx: &mut Tx| s.choose_backup_folder(tx)).build(k).key("backups/choose")),
     };
-    let (pt, px, pb) = if fit.compact { (12.0, crate::ui::SECTION_PAD, 4.0) } else { (theme::GROUP_TOP, theme::GROUP_PAD, 10.0) };
-    let title = rune::TextStyle { size: if fit.compact { 16.0 } else { theme::SECTION_TITLE.size }, ..theme::SECTION_TITLE };
+    let (pt, px, pb) = if fit.compact { (12.0, crate::ui::SECTION_PAD, 4.0) } else { (theme::GROUP_TOP, theme::GROUP_PAD, 8.0) };
     card(k)
         .key("backups/where")
         .w_full()
@@ -150,13 +145,13 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
         .child(
             row()
                 .w_full()
-                .min_h(25.0)
-                .gap(10.0)
+                .min_h(24.0)
+                .gap(8.0)
                 .items_center()
-                .child(text("Where backups go").font(title).color(k.c.text_base).role("heading").grow(1.0).shrink().min_w(0.0))
-                .child(text("All books on this Mac").font(k.ty.ui).color(k.c.text_muted)),
+                .child(text("Where backups go").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0).shrink().min_w(0.0))
+                .child(text("All books on this Mac").font(k.ty.ui).color(k.c.text_muted))
+                .mb(if fit.compact { 8.0 } else { 12.0 }),
         )
-        .child(rune::el().h(if fit.compact { 7.0 } else { 12.0 }))
         .child(line(k, fit, "backups/here", "On this Mac", here))
         .child(line(k, fit, "backups/folder", "Another folder", folder))
 }
@@ -164,7 +159,7 @@ fn where_card(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
 /// An amber note with a heading, its words and an optional button (the folder that isn't
 /// there, a deleted book's deadline).
 pub fn warning(k: &Kit, key: &str, heading: String, words: String, action: Option<El>, compact: bool) -> El {
-    let body = rune::TextStyle { size: if compact { 12.4 } else { k.ty.ui.size }, line_height: if compact { 17.0 } else { 19.0 }, ..k.ty.ui };
+    let body = if compact { k.ty.small } else { k.ty.ui };
     crate::ui::Banner::Warning.row(k, compact).key(key.to_owned())
         .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
         .child(
@@ -172,8 +167,8 @@ pub fn warning(k: &Kit, key: &str, heading: String, words: String, action: Optio
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .gap(2.0)
-                .child(text(heading).font(rune::TextStyle { size: body.size, ..k.ty.ui_medium }).color(k.c.text_base).wrap())
+                .gap(4.0)
+                .child(text(heading).font(if compact { k.ty.small_medium } else { k.ty.ui_medium }).color(k.c.text_base).wrap())
                 .children((!words.is_empty()).then(|| text(words).font(body).color(k.c.text_base).wrap())),
         )
         .children(action)
@@ -186,7 +181,7 @@ fn folder_warning(s: &App, k: &Kit, fit: Fit) -> Option<El> {
         Failure::Unavailable => (format!("{name} is unavailable"), "Reconnect the disk to resume copying. Money is still saving on this Mac.".to_owned()),
         Failure::Failed => (format!("Couldn\u{2019}t copy to {name}"), "Check free space and access to the folder. Money is still saving on this Mac.".to_owned()),
     };
-    let retry = small("Try again", ButtonVariant::Neutral).disabled(s.backups.checking).on_press(|s: &mut App, _: &mut Tx| s.retry_backup_folder()).build(k).key("backups/retry");
+    let retry = buttons::section_action("Try again").disabled(s.backups.checking).on_press(|s: &mut App, _: &mut Tx| s.retry_backup_folder()).build(k).key("backups/retry");
     Some(warning(k, "backups/warning", heading, words, Some(retry), fit.compact))
 }
 
@@ -238,10 +233,10 @@ pub(super) fn book_menu(s: &App, k: &Kit, layer: &mut Vec<El>, list: &[Pick], at
     let name = label_of(pick, list);
     let trigger = row()
         .h(32.0)
-        .px(14.0)
-        .gap(9.0)
+        .px(12.0)
+        .gap(8.0)
         .items_center()
-        .radius(16.0)
+        .radius(k.radius.md)
         .fill(theme::card_fill(k))
         .border(1.0, k.c.border_base)
         .role("button")
@@ -250,9 +245,9 @@ pub(super) fn book_menu(s: &App, k: &Kit, layer: &mut Vec<El>, list: &[Pick], at
         .press_on_return()
         .expanded(s.backups.book_menu)
         .on_press(|s: &mut App, _: &mut Tx| s.backups.book_menu = !s.backups.book_menu)
-        .child(book_tile(k, pick.color, pick.icon, 21.0))
+        .child(book_tile(k, pick.color, pick.icon, 20.0))
         .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().max_w(220.0))
-        .child(icon(&icons::CHEVRON_DOWN, 13.0).color(k.c.icon_muted));
+        .child(icon(&icons::CHEVRON_DOWN, 16.0).color(k.c.icon_muted));
     let trigger = k.focus_ring(k.interactive(trigger.key("backups/book-button")), 2.0, 1.0);
     let mut menu = Menu::new("backups/book").trigger(trigger).open(s.backups.book_menu).min_width(220.0).on_close(|s: &mut App| s.backups.book_menu = false).group_label("Book for backup history");
     for (n, p) in list.iter().enumerate() {
@@ -283,9 +278,9 @@ pub fn copy_key(c: &Copy) -> String {
 /// The table's column widths at `width`: date, time, kept as, file, size, the button.
 fn tracks(width: f32, compact: bool) -> ([f32; 6], f32, f32) {
     let (fr, fixed, gap, inset): (&[f32], &[f32], f32, f32) = if compact {
-        (&[1.1, 0.76, 0.70, 0.96], &[66.0, 79.0], 4.0, 7.0)
+        (&[1.1, 0.76, 0.70, 0.96], &[66.0, 79.0], 4.0, 8.0)
     } else {
-        (&[1.1, 0.8, 0.85, 1.1, 0.65], &[95.0], 11.0, 10.0)
+        (&[1.1, 0.8, 0.85, 1.1, 0.65], &[95.0], 12.0, 12.0)
     };
     let spare = (width - 2.0 * inset - 5.0 * gap - fixed.iter().sum::<f32>()).max(0.0);
     let total: f32 = fr.iter().sum();
@@ -301,7 +296,7 @@ fn tracks(width: f32, compact: bool) -> ([f32; 6], f32, f32) {
 
 pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
     let (w, gap, inset) = tracks(fit.width, fit.compact);
-    let row_h = if fit.compact { 36.0 } else { 38.0 };
+    let row_h = Fit::row_height(fit.compact);
     let cell = |e: El, i: usize| e.w(w[i]).shrink().min_w(0.0);
     let end = |t: El, i: usize| row().w(w[i]).justify_end().items_center().child(t);
     let rule = |r: El| r.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
@@ -309,7 +304,7 @@ pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
     let header = rule(
         row()
             .w_full()
-            .h(31.0)
+            .h(32.0)
             .px(inset)
             .gap(gap)
             .items_center()
@@ -320,9 +315,6 @@ pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
             .child(end(head_text("Size"), 4))
             .child(row().w(w[5]).label("Actions")),
     );
-    let mut link = k.clone();
-    link.c.text_base = k.c.text_accent;
-    link.ty.small_medium = theme::body(13.1, 530.0, 18.0);
     let rows = h.copies.iter().map(|c: &Copy| {
         let day = Date::from_naive(c.at.date()).short();
         let time = time_words(c.at);
@@ -331,11 +323,11 @@ pub(super) fn table(k: &Kit, fit: Fit, h: &History) -> El {
         let restore = buttons::section_action("Restore")
             .help(restore_label.clone())
             .on_press(move |s: &mut App, _: &mut Tx| s.restore_backup(path.clone(), book.clone(), at))
-            .build(&link)
+            .build(k)
             .label(restore_label)
             .key(format!("backups/restore-{}", copy_key(c)));
         let (glyph, kind) = if c.encrypted { (&icons::LOCK, "Encrypted") } else { (&icons::FILE, "Readable") };
-        let file = row().gap(7.0).items_center().child(icon(glyph, 14.0).color(k.c.icon_muted)).child(text(kind).font(k.ty.ui).color(k.c.text_base).single_line());
+        let file = row().gap(8.0).items_center().child(icon(glyph, 16.0).color(k.c.icon_muted)).child(text(kind).font(k.ty.ui).color(k.c.text_base).single_line());
         rule(
             row()
                 .key(format!("backups/row-{}", copy_key(c)))
@@ -374,9 +366,9 @@ fn hint(k: &Kit) -> El {
     row()
         .key("backups/hint")
         .w_full()
-        .gap(7.0)
+        .gap(8.0)
         .items_start()
-        .child(icon(&icons::INFO, 14.0).color(k.c.icon_muted).mt(2.0).a11y_hidden())
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
         .child(text(RESTORE_HINT).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).shrink().min_w(0.0))
 }
 
@@ -393,16 +385,16 @@ fn history(s: &App, k: &Kit, layer: &mut Vec<El>, fit: Fit) -> El {
         .key("backups/scope");
     let head = row()
         .w_full()
-        .min_h(30.0)
+        .min_h(32.0)
         .gap(8.0)
         .items_center()
         .child(text("History on this Mac").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0).shrink().min_w(0.0))
         .child(row().child(scope));
-    let mut c = col().key("backups/history").w_full().gap(if fit.compact { 10.0 } else { 13.0 }).child(head);
+    let mut c = col().key("backups/history").w_full().gap(8.0).child(head);
     match &s.backups.state.status {
         Status::Loading => return c.child(text("Reading backups\u{2026}").font(k.ty.ui).color(k.c.text_muted).role("status").key("backups/loading")),
         Status::Failed(_) => {
-            let retry = small("Try again", ButtonVariant::Neutral).on_press(|s: &mut App, _: &mut Tx| s.refresh_backups()).build(k).key("backups/list-retry");
+            let retry = buttons::section_action("Try again").on_press(|s: &mut App, _: &mut Tx| s.refresh_backups()).build(k).key("backups/list-retry");
             c = c.child(warning(k, "backups/list-error", "Money couldn\u{2019}t read this backup history.".into(), String::new(), Some(retry), fit.compact));
             // The history's folder can still be shown, whatever couldn't be read in it.
             if let Some(dir) = s.books.folder().and_then(|f| f.parent().map(|p| p.join(super::history::BACKUPS_DIR))) {
