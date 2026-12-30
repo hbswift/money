@@ -134,7 +134,7 @@ impl<S: 'static> FormDialog<S> {
     /// For data entry, keep the destination book in view and the action bar
     /// pinned while the list of fields scrolls.
     pub fn in_book(mut self, s: &crate::app::App, k: &Kit) -> Self {
-        self.book = Some(row().gap(7.0).items_center().shrink().min_w(0.0)
+        self.book = Some(row().gap(8.0).items_center().shrink().min_w(0.0)
             .child(super::book::book_tile(k, s.book_color(), s.book_icon(), 20.0))
             .child(text(s.book_name().to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0)));
         self
@@ -237,12 +237,12 @@ impl<S: 'static> FormDialog<S> {
         let sheet = self.book.is_some();
         let cancel = cancel.key(format!("{}/cancel", self.key));
         let mut footer = row().gap(8.0).items_center();
-        let mut body = col().w_full().gap(if sheet { 17.0 } else { 14.0 });
+        let mut body = col().w_full().gap(if sheet { 16.0 } else { 12.0 });
         if let Some(book) = self.book {
             let head = row().w_full().items_center().gap(12.0)
-                .child(text(self.title.clone()).font(theme::display(19.0)).color(k.c.text_base).role("heading").single_line())
+                .child(text(self.title.clone()).font(theme::DIALOG_TITLE).color(k.c.text_base).role("heading").single_line())
                 .child(rune::el().grow(1.0)).child(book);
-            body = body.px(24.0).pt(24.0).pb(2.0).child(head);
+            body = body.px(24.0).pt(24.0).child(head);
             if let Some(d) = &self.description {
                 body = body.child(text(d.clone()).font(k.ty.small).color(k.c.text_muted).wrap());
             }
@@ -266,7 +266,7 @@ impl<S: 'static> FormDialog<S> {
                     .gap(8.0)
                     .items_start()
                     .role("status")
-                    .child(icon(&icons::CHECK, 16.0).color(ink).mt(1.0))
+                    .child(icon(&icons::CHECK, 16.0).color(ink))
                     .child(text(line).font(k.ty.ui).color(ink).wrap().grow(1.0).shrink().min_w(0.0)),
             );
         }
@@ -298,20 +298,14 @@ impl<S: 'static> FormDialog<S> {
             .child(body)
             .footer(footer);
         if sheet {
-            // Blur below the modal, leaving its own calendar and menus sharp.
+            // Keep the account table behind the sheet out of focus, but leave its pickers sharp.
             if self.open {
                 layer.insert(0, rune::el().key(format!("{}/frost", self.key)).absolute(0.0, 0.0)
-                    .w_full().h_full().backdrop_blur(2.1).a11y_hidden());
+                    .w_full().h_full().backdrop_blur(2.0).a11y_hidden());
             }
             let mut look = k.clone();
-            look.c.border_base = rune::Color::TRANSPARENT;
-            look.elevation.overlay = vec![
-                rune::Shadow { y: 4.0, blur: 10.0, color: k.c.black.alpha(0.13), ..Default::default() },
-                rune::Shadow { y: 20.0, blur: 58.0, color: k.c.black.alpha(if k.dark { 0.5 } else { 0.20 }), ..Default::default() },
-            ];
-            if let Some(m) = &mut look.metrics.dialog {
-                m.fill = Some(theme::pair(k, "#f6f7f9", "#2d3b50"));
-                m.border_color = Some(theme::pair(k, "#18243b", "#ffffff").alpha(0.16));
+            if !k.dark && let Some(m) = &mut look.metrics.dialog {
+                m.fill = Some(theme::tint(k));
             }
             closes(d, &self.cancel).build(&look, layer);
         } else {
@@ -481,7 +475,7 @@ impl<S: 'static> ConfirmDialog<S> {
             .child(confirm.key(format!("{}/confirm", self.key)))
             .child(rune::el().grow(1.0))
             .child(cancel.key(format!("{}/cancel", self.key)));
-        let mut body = col().w_full().gap(15.0);
+        let mut body = col().w_full().gap(16.0);
         let header = self.badge.is_none();
         if let Some(badge) = self.badge {
             body = body.child(
@@ -489,7 +483,7 @@ impl<S: 'static> ConfirmDialog<S> {
                     .w_full()
                     .gap(12.0)
                     .items_center()
-                    .child(text(self.title.clone()).font(theme::body(18.0, 640.0, 24.0)).color(k.c.text_base).role("heading").wrap().grow(1.0).shrink().min_w(0.0))
+                    .child(text(self.title.clone()).font(theme::DIALOG_TITLE).color(k.c.text_base).role("heading").wrap().grow(1.0).shrink().min_w(0.0))
                     .child(badge),
             );
         }

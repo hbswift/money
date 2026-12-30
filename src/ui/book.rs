@@ -30,7 +30,7 @@ pub fn book_tile(k: &Kit, color: BookColor, mark: BookIcon, side: f32) -> El {
     let front = row().absolute(0.0, 0.0).size(w, side * 0.90).radius(r)
         .gradient(top, base)
         .border_gradient(0.65, white.alpha(0.25), shade.alpha(0.08))
-        .center().pl(w * 0.09)
+        .center()
         .child(icon(glyph(mark), side * 0.56).color(white))
         .child(el().absolute(0.0, 0.0).size(w * 0.22, side * 0.90).radius(r)
             .linear_gradient(90f32.to_radians(), [
@@ -102,14 +102,14 @@ pub fn icon_choice<S: 'static>(
         let tile = if on {
             book_tile(k, color, i, 24.0)
         } else {
-            row().size(24.0, 24.0).radius(6.0).fill(Color { a: ink.a * 0.14, ..ink }).center().child(icon(glyph(i), 14.0).color(ink))
+            row().size(24.0, 24.0).radius(k.radius.sm).fill(Color { a: ink.a * 0.14, ..ink }).center().child(icon(glyph(i), 16.0).color(ink))
         };
         let pick = pick.clone();
         let off = super::edits::locked();
         let mut s = row()
             .key(format!("{key}/{}", i.id()))
             .size(30.0, 30.0)
-            .radius(9.0)
+            .radius(k.radius.md)
             .center()
             .role("radio")
             .label(i.name())

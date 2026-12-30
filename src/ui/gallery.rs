@@ -2,7 +2,7 @@
 //! `widgets-confirm` with the confirm dialog open). Not reachable from the sidebar.
 
 use rune::{Cx, El, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{Button, ButtonVariant, Kit, State};
 
 use super::{
     AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, DeltaBadge, EmptyState, LabeledInput, MoneyBarChart,
@@ -162,7 +162,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .child(choice("Icon", icon_choice(k, "gallery/book-icon", g.book_icon, g.book_color, |s: &mut App, i| s.gallery.book_icon = i)));
     let tiles = [16.0, 20.0, 22.0, 26.0, 40.0, 52.0].map(|side: f32| {
         row()
-            .gap(10.0)
+            .gap(8.0)
             .items_center()
             .child(text(format!("{side:.0}")).font(theme::tabular(k.ty.small)).color(k.c.text_muted).w(20.0))
             .children(BookIcon::ALL.into_iter().zip(BookColor::ALL).map(|(i, c)| row().size(52.0, side).center().child(book_tile(k, c, i, side))))
@@ -172,7 +172,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     // Tags as chips: plain, one as long as a tag can be (shortened), and one with its "x".
     let chips = row()
         .w_full()
-        .gap(6.0)
+        .gap(8.0)
         .items_center()
         .flex_wrap()
         .child(super::chip::chip(k, "reimbursable").key("gallery/chip-plain"))
@@ -188,7 +188,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     // Buttons: primary, secondary, section add, quiet row action, tinted danger, solid danger.
     let btns = row()
         .w_full()
-        .gap(10.0)
+        .gap(8.0)
         .items_center()
         .flex_wrap()
         .child(buttons::primary("Primary").build(k).key("gallery/btn-primary"))
@@ -198,6 +198,11 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .child(buttons::build_danger(buttons::row_danger("Delete"), k).key("gallery/btn-danger-row"))
         .child(buttons::build_danger(buttons::form_danger("Delete account"), k).key("gallery/btn-danger-form"))
         .child(buttons::build_danger_solid(Button::new("Replace snapshot"), k).key("gallery/btn-danger-solid"));
+
+    let states = row().w_full().gap(12.0).items_center().flex_wrap().children([
+        ("Hover", State::Hover), ("Pressed", State::Pressed), ("Focus", State::Focus), ("Disabled", State::Disabled),
+    ].map(|(label, state)| buttons::primary(label).state(state).build(k).key(format!("gallery/state-{label}"))));
+    let btns = col().w_full().gap(12.0).child(btns).child(states);
 
     let notices = col().w_full().gap(8.0)
         .child(super::Banner::Info.row(k, false).key("gallery/status")
@@ -217,7 +222,6 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     .on_cancel(|s: &mut App, _: &mut Tx| s.gallery.confirm = false)
     .build(k, layer);
 
-    let headline = text("Figure").font(theme::FIGURE).color(k.c.text_base);
     header.over(page(
         k,
         crate::ui::Layout::new(s, cx),
@@ -226,7 +230,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             stats,
             section(k, "gallery/buttons", "Buttons", None, btns),
             notices,
-            section(k, "gallery/money", "Amounts", Some(headline), money),
+            section(k, "gallery/money", "Amounts", None, money),
             section(k, "gallery/form", "Inputs", None, form),
             section(k, "gallery/charts", "Charts", None, charts),
             section(k, "gallery/book", "A book's marks", None, marks),

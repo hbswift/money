@@ -22,7 +22,7 @@ fn the_tiers_begin_where_they_say_and_smaller_windows_keep_every_size() {
     assert!(!of(1849.9, 1789.0).expansive());
     for (window, w, h) in [(860.0, 593.0, 560.0), (1180.0, 911.0, 760.0), (1800.0, 1380.0, 1400.0)] {
         let small = Layout { window, width: w, height: h };
-        assert_eq!((small.size(28.0, 44.0), small.gap()), (28.0, 20.0), "{w}x{h}");
+        assert_eq!((small.size(28.0, 44.0), small.gap()), (28.0, 24.0), "{w}x{h}");
     }
     // It grows with the window, both ways, and no further than its large size.
     let sizes: Vec<f32> = [(1470.0, 900.0), (1600.0, 1100.0), (2047.0, 1417.0), (2200.0, 3000.0)].iter().map(|(w, h)| at(*w, *h).size(100.0, 200.0)).collect();

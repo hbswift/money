@@ -15,11 +15,11 @@ impl Plot {
     }
 
     pub(super) fn legend(&self, k: &Kit) -> El {
-        row().key("end-legend").w_full().items_center().flex_wrap().gap(14.0).pt(6.0)
+        row().key("end-legend").w_full().items_center().flex_wrap().gap(16.0).pt(8.0)
             .children(self.lines.iter().map(|l| {
                 let value = l.words(l.values.len().saturating_sub(1), &self.symbol);
-                row().gap(5.0).items_center().max_w(280.0)
-                    .child(el().size(7.0, 7.0).radius(4.0).fill(l.color))
+                row().gap(4.0).items_center().max_w(280.0)
+                    .child(el().size(8.0, 8.0).radius(4.0).fill(l.color))
                     .child(text(l.name.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().min_w(0.0).single_line().truncate().help_when_truncated(l.name.clone()))
                     .child(text(value).font(tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
             }))
@@ -41,18 +41,18 @@ impl Plot {
             min_y = top + line;
         }
         let width = if expanded { 148.0 } else { 151.0 };
-        let gap = if expanded { 20.0 } else { 12.0 };
+        let gap = if expanded { 16.0 } else { 12.0 };
         let mut g = el().key("end-labels").w(width).h(h).ml(gap).a11y_hidden();
         for ((_, l, v), top) in ends.iter().zip(placed) {
             let name = text(l.name.clone()).font(if expanded { k.ty.ui } else { k.ty.small }).color(k.c.text_muted)
                 .single_line().truncate().help_when_truncated(l.name.clone()).shrink().min_w(0.0);
-            let dot = el().size(7.5, 7.5).radius(4.0).mt(if expanded { 6.0 } else { 0.0 }).fill(l.color);
+            let dot = el().size(8.0, 8.0).radius(4.0).mt(if expanded { 4.0 } else { 0.0 }).fill(l.color);
             let content = if expanded {
-                let amount = crate::ui::headline(k, *v, &self.symbol, width - 18.0, 17.4);
+                let amount = crate::ui::headline(k, *v, &self.symbol, width - 16.0, 18.0);
                 row().gap(8.0).items_start().pt(4.0).child(dot)
                     .child(col().w(0.0).grow(1.0).min_w(0.0).child(name).child(amount))
             } else {
-                row().gap(5.0).items_center().child(dot).child(name).child(el().grow(1.0))
+                row().gap(4.0).items_center().child(dot).child(name).child(el().grow(1.0))
                     .child(text(v.format_compact(&self.symbol)).font(tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
             };
             g = g.child(content.absolute(0.0, top).w(width).h(line));
@@ -62,22 +62,22 @@ impl Plot {
 
     /// Put the values on the side opposite the pointer.
     pub(super) fn forecast_readout(&self, k: &Kit, i: usize) -> El {
-        let mut rows = col().key("readout").w(213.0).padding(12.0).gap(5.0).radius(12.0)
-            .fill(theme::card_fill(k)).border(1.0, k.c.border_weak).shadow(3.0, 14.0, k.c.black.alpha(0.13));
+        let tip = col().key("readout").w(216.0).padding(12.0).gap(4.0);
+        let mut rows = tooltip(k, tip);
         if let Some(label) = self.labels.get(i) {
             rows = rows.child(text(label.clone()).font(k.ty.ui_medium).color(k.c.text_base));
         }
         for l in &self.lines {
             let Some(v) = l.values.get(i) else { continue };
             let dot = self.phases.as_ref().filter(|p| i > p.index).map_or(l.color, |p| p.after);
-            rows = rows.child(row().w_full().gap(6.0).items_center()
-                .child(el().size(7.0, 7.0).radius(3.5).fill(dot))
+            rows = rows.child(row().w_full().gap(8.0).items_center()
+                .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
                 .child(text(l.name.clone()).font(k.ty.small).color(k.c.text_muted)
                     .single_line().min_w(0.0).grow(1.0).w(0.0).truncate())
                 .child(crate::ui::MoneyText::new(*v, &self.symbol).whole().compact_if_huge()
                     .style(k.ty.small_medium).build(k)));
         }
-        let slot = row().absolute(0.0, 0.0).w_full().px(5.0).items_start();
+        let slot = row().absolute(0.0, 0.0).w_full().px(4.0).items_start();
         if 2 * i < self.points() { slot.justify_end() } else { slot }.child(rows)
     }
 
@@ -92,9 +92,9 @@ impl Plot {
             let v = l.words(i, &self.symbol);
             r = r.child(
                 row().max_w(300.0)
-                    .gap(5.0)
+                    .gap(4.0)
                     .items_center()
-                    .child(el().size(7.0, 7.0).radius(3.5).fill(l.color))
+                    .child(el().size(8.0, 8.0).radius(4.0).fill(l.color))
                     .child(text(format!("{} {v}", l.name)).font(tabular(k.ty.small)).color(k.c.text_base).single_line().truncate().shrink().min_w(0.0)),
             );
         }
@@ -111,4 +111,9 @@ impl Plot {
             .collect();
         format!("{head}: {}", values.join(", "))
     }
+}
+
+pub(super) fn tooltip(k: &Kit, tip: El) -> El {
+    let tip = tip.radius(k.radius.md).fill(theme::card_fill(k)).border(1.0, k.c.border_weak);
+    k.elevate(tip, &k.elevation.floating)
 }

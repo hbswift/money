@@ -58,7 +58,7 @@ impl Phases {
     }
 
     pub fn label(&self, k: &Kit, fraction: f32) -> El {
-        let chip = row().h(24.0).px(15.0).radius(12.0).items_center().shrink_by(0.0)
+        let chip = row().h(24.0).px(16.0).radius(12.0).items_center().shrink_by(0.0)
             .fill(theme::selected(k)).child(text(self.title.clone()).font(k.ty.small_medium)
                 .color(k.c.text_accent).single_line());
         let pin = row().w(0.0);

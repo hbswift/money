@@ -3,12 +3,6 @@
 
 use rune::Icon;
 
-pub static OVERVIEW: Icon = Icon {
-    name: "money-overview",
-    view: 16.0,
-    body: r#"<g fill="currentColor"><rect x="1.5" y="1.5" width="6" height="6" rx="1.6"/><rect x="8.5" y="1.5" width="6" height="6" rx="1.6"/><rect x="1.5" y="8.5" width="6" height="6" rx="1.6"/><rect x="8.5" y="8.5" width="6" height="6" rx="1.6"/></g>"#,
-};
-
 /// Outlines share a 24-point grid at a lighter weight than the small control glyphs.
 macro_rules! outline {
     ($id:ident, $body:literal) => {
@@ -20,6 +14,7 @@ macro_rules! outline {
     };
 }
 
+outline!(OVERVIEW, r#"<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>"#);
 outline!(NET_WORTH, r#"<path d="M2.5 8 12 2.8 21.5 8H2.5ZM5 10.5v7m4.7-7v7m4.6-7v7m4.7-7v7M2.5 20.5h19"/>"#);
 outline!(EXPENSES, r#"<path d="M4.5 3h15v18l-3.8-2-3.7 2-3.7-2-3.8 2zM8 7.5h8M8 11h8M8 14.5h5"/>"#);
 outline!(PROJECTIONS, r#"<path d="m2 18 7.5-8 4.5 4.5L22 5M15 5h7v7"/>"#);

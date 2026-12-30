@@ -68,7 +68,7 @@ pub fn info_tip_rows<S: 'static>(
         .key(key.to_owned());
     let para = |p: &String| text(p.clone()).font(k.ty.ui).color(k.c.text_base).wrap().w_full();
     let small = |p: &String| text(p.clone()).font(k.ty.small).color(k.c.text_muted).wrap().w_full();
-    let mut body = col().w(346.0).gap(11.0)
+    let mut body = col().w(346.0).gap(12.0)
         .child(text(about.to_owned()).font(super::theme::SECTION_TITLE).color(k.c.text_base).role("heading").wrap().w_full())
         .children(before.iter().map(para));
     if !rows.is_empty() {

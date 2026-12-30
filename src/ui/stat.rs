@@ -104,7 +104,7 @@ impl StatCard {
             foot = foot.child(text(c).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
         }
         let card = super::card(k)
-            .gap(6.0)
+            .gap(8.0)
             .padding(super::SECTION_PAD)
             .min_w(0.0)
             .label(format!("{}: {}", self.label, self.amount.format(&self.symbol)))
@@ -180,9 +180,9 @@ impl ChangeText {
         }
         let direction = if flat { "No change" } else if up { "Up" } else { "Down" };
         let style = self.style.unwrap_or(k.ty.ui_medium);
-        let mut r = row().gap(3.0).items_center().label(format!("{direction} {words}"));
+        let mut r = row().gap(4.0).items_center().label(format!("{direction} {words}"));
         if !flat {
-            r = r.child(icon(if up { &icons::RISE } else { &icons::FALL }, style.size + 1.5).color(ink));
+            r = r.child(icon(if up { &icons::RISE } else { &icons::FALL }, if style.size <= 12.0 { 12.0 } else { 16.0 }).color(ink));
         }
         r.child(text(words).font(tabular(style)).color(ink).single_line().a11y_hidden())
     }
