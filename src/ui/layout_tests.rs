@@ -377,6 +377,13 @@ fn half_a_page_of_pay_loses_no_words() {
 fn overview_month_and_lists_share_each_column_at_every_width() {
     for width in [860.0, 1180.0, 2316.0] {
         let rt = window("overview-month", (width, 1400.0), TextSize::Default);
+        let [left, top, full, height] = rect(&rt, "overview/tiles");
+        let cell = (full - 2.0) / 3.0;
+        for (i, key) in ["spending", "utilities", "outlook"].iter().enumerate() {
+            let [x, y, w, h] = rect(&rt, &format!("overview/{key}"));
+            assert!((x - left - i as f32 * (cell + 1.0)).abs() < 1.0 && (w - cell).abs() < 1.0, "{key} at {width}");
+            assert_eq!((y, h), (top, height), "{key} at {width}");
+        }
         for (line, list) in [("reminder", "changes"), ("cash", "bills")] {
             let a = rect(&rt, &format!("overview/month/{line}"));
             let b = rect(&rt, &format!("overview/{list}"));

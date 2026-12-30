@@ -7,6 +7,15 @@ worth in 10 years; this month's section (below); the accounts that moved most si
 snapshot; and the latest bills. Each block links to its screen. All bills opens the Bills tab
 at the latest year's bills. Spent and Utilities open this year's summaries at the top of
 Spending. All three clear earlier filters, including payees and temporary drills.
+
+Net worth leads with its balance date and the previous snapshot's date beside the change.
+The chart has its own range control. Spending, utilities and the ten-year forecast share a
+single row. Each has its own chevron, pointer target and Tab stop. Return or Space opens it.
+Spending comparisons show the prior dates covered, shortened to the year and “to date”
+in a narrow column when the comparison starts on January 1. Miniature charts give way
+to the amount first. Hover help and the accessible description give the monthly average
+and the range across scenarios.
+
 **This month's section**
 (B3, B2, B6) sits between the tiles and the lists, headed with the month and "through" today,
 and holds at most four rows in this order, each only when it applies: the earliest reminder
@@ -17,7 +26,8 @@ unfinished goal with a target month. Log bill has a plus. Review opens a possibl
 The month section uses two columns from 700 points of work area, and shares the lists' column
 edges once the lists sit side by side from 755 points. With no signals there is no month section. Pay puts
 nothing on the Overview. With no data (a new, empty book), it names the book, says nothing is shared with the others,
-gives the three first steps and says where the book's file is. You can enter a balance when
+gives the three first steps and says where the book's file is. The toolbar holds the one
+pair of actions, Add bill and Add account. You can enter a balance when
 adding an account and fill in missing amounts later. Until the first account or snapshot, the
 primary toolbar action is Add account, even if there are bills. With no book at all the
 first-launch screen asks for the first book's name, colour, icon and an optional password

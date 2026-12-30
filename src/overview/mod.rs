@@ -31,8 +31,9 @@ use crate::app::{App, Route};
 use crate::ui::{Screen, TopBar, buttons, icons};
 
 const TWO_LISTS: f32 = 755.0;
-const LIST_GAP: f32 = 36.0;
-const LABEL_INSET: f32 = 42.0;
+const LIST_GAP: f32 = 32.0;
+const MARK: f32 = 32.0;
+const MARK_GAP: f32 = 8.0;
 
 /// Overview's transient view state.
 #[derive(Default)]
@@ -67,7 +68,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
         blocks.push(reminder);
     }
     blocks.push(net_worth::block(s, k, layout, needs_accounts));
-    blocks.push(tiles::row_of_tiles(s, k, layout.width + crate::ui::theme::PAGE_PAD * 2.0 < 820.0, layout));
+    blocks.push(tiles::row_of_tiles(s, k, layout));
     blocks.extend(month::view(s, k, layout.width));
     blocks.extend(lists::view(s, k, layout));
     bar.over(layout.page(k, "overview", layout.gap(), blocks))
@@ -135,7 +136,7 @@ impl Destination {
 }
 
 /// Makes `card` a button that opens `route`: pointer, Space and Return, with the kit's focus
-/// ring and a hover border. `label` is what assistive technology reads.
+/// ring and pointer feedback. `label` is what assistive technology reads.
 fn link(k: &Kit, card: El, route: Destination, label: String) -> El {
     let card = card
         .role("button")
@@ -143,7 +144,9 @@ fn link(k: &Kit, card: El, route: Destination, label: String) -> El {
         .press_on_return()
         .label(label)
         .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| route.open(s, tx)))
-        .hover_border(k.c.border_strong)
+        .radius(k.radius.md)
+        .hover_fill(k.c.hover)
+        .press_fill(k.c.pressed)
         .cursor(rune::Cursor::Pointer);
     k.focus_ring(crate::ui::describe_row(card), 2.0, 2.0)
 }
@@ -153,7 +156,7 @@ fn heading(k: &Kit, title: String) -> El {
     row().w_full().gap(4.0).items_center()
         .child(rune::text(title).font(crate::ui::theme::CARD_LABEL).color(k.c.text_base)
             .single_line().truncate().grow(1.0).shrink().min_w(0.0))
-        .child(rune::icon(&icons::CHEVRON_RIGHT, 14.0).color(k.c.text_faint))
+        .child(rune::icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))
 }
 
 /// `up $534.93 (2.6%)`, `down $3,517.31 (0.8%)`, `no change`: a change for assistive technology.

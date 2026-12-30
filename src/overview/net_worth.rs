@@ -2,7 +2,7 @@
 //! liabilities are made of (a bar each), and the history chart beside them; and the reminder
 //! when the latest balances are old.
 
-use rune::{El, TextStyle, Tx, col, icon, row, text};
+use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use super::{change_words, link};
@@ -15,8 +15,7 @@ use crate::ui::plot::{self, Plot};
 use crate::ui::theme;
 use crate::ui::{ChangeText, EmptyState, MoneyText, headline, icons};
 
-const PART: TextStyle = theme::body(16.5, 630.0, 22.0);
-const CHART_H: f32 = 169.0;
+const CHART_H: f32 = 160.0;
 
 /// The net worth block, or what to do first when there is nothing to show yet.
 pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, needs_accounts: bool) -> El {
@@ -25,8 +24,7 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, needs_accounts: bool) 
         return prompt(
             k,
             "Add your accounts",
-            "Money works out your net worth from your accounts: bank accounts, investments, property \
-             and debts. Add them on the Net worth screen, then record what each holds.",
+            "Add savings, investments, property and debts to see your net worth.",
             "overview/add-accounts",
             "Add accounts",
             crate::menu::add_account,
@@ -35,8 +33,7 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, needs_accounts: bool) 
     let Some(now) = d.net_worth_now(s.today) else {
         let n = d.active_accounts().count();
         let msg = format!(
-            "You have {n} account{}. Record what each holds or owes today to see your net worth, \
-             and do it again each month to see it change.",
+            "You have {n} account{}. Enter today's balances to see your net worth.",
             if n == 1 { "" } else { "s" }
         );
         return prompt(k, "Record your first balances", &msg, "overview/record-balances", "Record balances", crate::menu::update_balances);
@@ -54,18 +51,18 @@ fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>
     let sym = s.symbol();
     let liability = kind == AccountKind::Liability;
     let label = if liability { "Liabilities" } else { "Assets" };
-    let figure = MoneyText::new(total, sym).whole().compact_if_huge().style(PART);
+    let figure = MoneyText::new(total, sym).whole().compact_if_huge().style(theme::SECTION_TITLE);
     let figure = if liability { figure.owed() } else { figure };
     let mut head = row().w_full().gap(8.0).items_center()
         .child(text(label).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
         .child(figure.build(k).shrink().truncate().min_w(0.0));
     if let Some(c) = change.filter(|c| !total.is_zero() || !c.is_zero()) {
-        let delta = MoneyText::new(c, sym).whole().change().compact_if_huge().style(theme::body(12.6, 490.0, 18.0));
+        let delta = MoneyText::new(c, sym).whole().change().compact_if_huge().style(k.ty.small_medium);
         let delta = if liability { delta.good_when_down() } else { delta };
         head = head.child(delta.build(k).min_w(68.0));
     }
     let parts = s.data.composition(kind);
-    let c = col().w_full().gap(7.0).child(head);
+    let c = col().w_full().gap(8.0).child(head);
     if parts.is_empty() {
         // Nothing to draw a bar of. With a total all the same (an overdrawn account as the
         // only asset), "nothing recorded" would be untrue: say nothing.
@@ -75,7 +72,7 @@ fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>
         let words = if liability { "Nothing owed" } else { "Nothing recorded" };
         return c.child(text(words).font(k.ty.small).color(k.c.text_muted));
     }
-    let base = if liability { theme::pair(k, "#7e8ca4", "#aab5c6") } else { theme::book_ink(k, s.book_color()) };
+    let base = if liability { theme::book_ink(k, crate::model::BookColor::Slate) } else { theme::book_ink(k, s.book_color()) };
     let shades = [1.0, 0.76, 0.53, 0.34, 0.18, 0.13];
     let bar: Vec<(f64, rune::Color)> =
         parts.iter().enumerate().map(|(i, p)| (p.ratio, base.alpha(shades[i.min(shades.len() - 1)]))).collect();
@@ -84,7 +81,7 @@ fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>
         .map(|p| format!("{} {}", share_label(p.category), whole_percent(p.ratio)))
         .collect::<Vec<_>>()
         .join(" \u{b7} ");
-    c.help(legend.clone()).description(legend).child(split_bar(&bar, 6.0))
+    c.help(legend.clone()).description(legend).child(split_bar(&bar, 4.0))
 }
 
 /// `0.6` → `60%`.
@@ -98,11 +95,11 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow, layout: crate::ui::Layout) -> El
     let t = now.totals;
     let change = now.change();
     let mut said = format!("Net worth {}", t.net_worth.format_whole(sym));
-    let mut line = row().gap(8.0).items_center().flex_wrap().min_h(22.0);
+    let mut line = row().gap(8.0).items_center().flex_wrap().min_h(20.0);
     match (change, now.previous) {
         (Some(c), Some((date, _))) => {
             line = line
-                .child(ChangeText::new(c.net_worth, now.ratio(), sym).style(theme::body(14.0, 565.0, 20.0)).build(k))
+                .child(ChangeText::new(c.net_worth, now.ratio(), sym).style(theme::CARD_LABEL).build(k))
                 .child(text(format!("since {}", brief(date, now.date))).font(k.ty.ui).color(k.c.text_muted).single_line());
             said += &format!(", {} since {}", change_words(c.net_worth, now.ratio(), sym), date.short());
         }
@@ -116,24 +113,24 @@ fn figures(s: &App, k: &Kit, now: &NetWorthNow, layout: crate::ui::Layout) -> El
     );
     let stacked = width < 645.0;
     let left_w = if layout.wide() { width * 0.31 } else if stacked { width } else { (width * 0.332).clamp(286.0, 380.0) };
-    let gap = if width >= 840.0 { 44.0 } else { 22.0 };
+    let gap = if width >= 840.0 { 48.0 } else { 24.0 };
     let when = format!("As of {}", brief(now.date, s.today));
-    let head = row().w_full().h(27.0).items_center().gap(6.0)
+    let head = row().w_full().h(32.0).items_center().gap(4.0)
         .child(text("Net worth").font(theme::SECTION_TITLE).color(k.c.text_base))
-        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_faint))
+        .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.text_faint))
         .child(rune::el().grow(1.0))
-        .child(text(when).font(theme::body(12.5, 450.0, 18.0)).color(k.c.text_muted));
-    let figure = headline(k, t.net_worth, sym, left_w, layout.size(49.0, 72.0));
+        .child(text(when).font(k.ty.small).color(k.c.text_muted));
+    let figure = headline(k, t.net_worth, sym, left_w, layout.size(48.0, 72.0));
     let left = col().w(left_w)
-        .child(head).child(figure.mt(layout.size(6.0, 20.0))).child(line.mt(4.0))
-        .child(side(s, k, AccountKind::Asset, t.assets, change.map(|c| c.assets)).mt(layout.size(21.0, 48.0)))
-        .child(side(s, k, AccountKind::Liability, t.liabilities, change.map(|c| c.liabilities)).mt(layout.size(15.0, 33.0)));
+        .child(head).child(figure.mt(if layout.expansive() { 16.0 } else { 4.0 })).child(line.mt(4.0))
+        .child(side(s, k, AccountKind::Asset, t.assets, change.map(|c| c.assets)).mt(if layout.expansive() { 48.0 } else { 24.0 }))
+        .child(side(s, k, AccountKind::Liability, t.liabilities, change.map(|c| c.liabilities)).mt(if layout.expansive() { 32.0 } else { 16.0 }));
     let left = link(k, left, super::Destination::NetWorth, said).key("overview/net-worth");
     let right = chart(s, k, !stacked && width - left_w - gap < 430.0, layout.size(CHART_H, 312.0));
     if stacked {
-        col().w_full().gap(18.0).child(left).child(right)
+        col().w_full().gap(16.0).child(left).child(right)
     } else {
-        row().w_full().min_h(245.0).gap(gap).items_start().child(left).child(right.w(0.0).grow(1.0))
+        row().w_full().gap(gap).items_start().child(left).child(right.w(0.0).grow(1.0))
     }
 }
 
@@ -146,7 +143,7 @@ fn brief(date: Date, latest: Date) -> String {
 fn chart(s: &App, k: &Kit, narrow: bool, height: f32) -> El {
     let all = s.data.history();
     if all.len() < 2 {
-        return col().w_full().h(CHART_H + 22.0).center().radius(k.radius.md).fill(theme::tint(k))
+        return col().w_full().h(height + 32.0).center().radius(k.radius.md).fill(theme::tint(k))
             .child(text("The chart starts with your second snapshot.").font(k.ty.ui).color(k.c.text_muted).wrap());
     }
     let history = s.overview.range.slice(&all, |h| h.date);
@@ -170,14 +167,14 @@ fn chart(s: &App, k: &Kit, narrow: bool, height: f32) -> El {
         .hovered(s.overview.hover)
         .on_hover(|s: &mut App, i| s.overview.hover = i)
         .build(k);
-    col().w_full().min_w(0.0).gap(10.0).child(head).child(chart)
+    col().w_full().min_w(0.0).gap(8.0).child(head).child(chart)
 }
 
 /// A gentle nudge when the latest balances are more than about a month old.
 pub fn stale_reminder(s: &App, k: &Kit) -> Option<El> {
     let now = s.data.net_worth_now(s.today).filter(NetWorthNow::is_stale)?;
     let msg = format!(
-        "Your balances are from {}, {}. Record today's to keep your net worth current.",
+        "Your balances are from {}, {}.",
         now.date.short(),
         age_words(now.age_days)
     );

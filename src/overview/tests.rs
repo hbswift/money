@@ -81,7 +81,7 @@ fn the_demo_dashboard_shows_the_models_figures() {
         for expected in [
             format!("{title}: {}", fig.to_date.format_whole(&sym)),
             format!("{} {}", if delta.is_positive() { "up" } else { "down" }, delta.abs().format(&sym)),
-            format!("vs {} to {}", year - 1, day(cmp.last.to)),
+            format!("vs. Jan 1 – {}, {}", day(cmp.last.to), year - 1),
             format!("{} a month on average over {months} months", average.format_whole(&sym)),
         ] {
             assert!(said.contains(&expected), "{key} says {said:?}, missing {expected:?}");
@@ -163,18 +163,18 @@ fn a_new_file_gets_the_welcome_and_the_first_step() {
     assert!(has(&tree, "overview/welcome"));
     assert!(shows_text(&tree, "today's balance"));
     assert!(shows_text(&tree, "missing balances"));
-    for words in ["Home is a new, empty book", "Add accounts", "Record balances", "Log bills", "First, add Home's accounts", "Home.json"] {
+    for words in ["Home is a new, empty book", "Add accounts", "Record balances", "Log bills", "Nothing is shared", "Home.json"] {
         assert!(shows_text(&tree, words), "{words}");
     }
     assert!(!has(&tree, "overview/net-worth") && !has(&tree, "overview/spending"), "no zeros");
     assert!(!shows_text(&tree, "$0"), "no zeros");
-    rt.click("overview/start");
+    rt.click("overview/add-account");
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::NetWorth);
     assert!(rt.state.networth.add.is_some(), "the Add account dialog opens");
     rt.update(|s, _| s.cancel_add_account());
     back_to_overview(&mut rt);
-    rt.click("overview/start-bills");
+    rt.click("overview/add-bill");
     frames(&mut rt, 2);
     assert_eq!(rt.state.route, Route::Expenses);
     assert!(rt.state.expenses.form.is_some(), "the Add bill dialog opens");

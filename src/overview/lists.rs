@@ -4,14 +4,14 @@
 //! Keys: `overview/changes` (link `overview/all-accounts`, rows `overview/change-{id}`),
 //! `overview/bills` (link `overview/all-bills`, rows `overview/bill-{id}`).
 
-use rune::{Align, El, Tx, col, icon, row, text};
+use rune::{Align, El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl};
 
 use super::Destination;
 use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::{AccountCategory, Date, Money};
-use crate::ui::{MoneyText, badges, icons, theme};
+use crate::ui::{MoneyText, badges, buttons, theme};
 
 pub(super) const ROWS: usize = 4;
 
@@ -34,35 +34,24 @@ pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> Option<El> {
 
 /// A list heading: its title and a link to the screen with the rest.
 fn head(k: &Kit, title: String, link: &str, key: &str, route: Destination) -> El {
-    let go = row()
-        .key(key.to_owned())
-        .gap(4.0)
-        .items_center()
-        .role("link")
-        .label(link.to_owned())
-        .focusable(true)
-        .press_on_return()
-        .cursor(rune::Cursor::Pointer)
-        .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| route.open(s, tx)))
-        .child(text(link.to_owned()).font(k.ty.ui).color(k.c.text_accent).a11y_hidden())
-        .child(icon(&icons::CHEVRON_RIGHT, 13.0).color(k.c.text_accent));
+    let go = buttons::link(k, key, link.to_owned(), crate::instant::switching(move |s: &mut App, tx: &mut Tx| route.open(s, tx)));
     let (main, since) = title.split_once(" since ").map_or((title.as_str(), None), |(a, b)| (a, Some(b)));
-    row().w_full().gap(8.0).h(35.0).pb(6.0).items_center().label(title.clone())
+    row().w_full().gap(8.0).pb(8.0).items_center().label(title.clone())
         .child(text(main.to_owned()).font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").single_line())
-        .children(since.map(|d| text(format!("since {d}")).font(k.ty.ui).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0)))
+        .children(since.map(|d| text(format!("since {d}")).font(k.ty.small).color(k.c.text_muted).single_line().truncate().shrink().min_w(0.0)))
         .child(rune::el().grow(1.0))
-        .child(k.focus_ring(go, 2.0, 2.0))
+        .child(go)
 }
 
 fn line(k: &Kit, key: String, mark: badges::Mark, name: &str, kind: &str, cells: Vec<El>, last: bool) -> El {
-    let mut who = col().grow(1.0).w(0.0).min_w(0.0).gap(1.0)
+    let mut who = col().grow(1.0).w(0.0).min_w(0.0)
         .child(text(name.to_owned()).font(theme::CARD_LABEL).color(k.c.text_base).single_line().truncate());
     if !kind.is_empty() {
         who = who.child(text(kind.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
     }
-    let content = row().grow(1.0).min_w(0.0).h_full().gap(10.0).items_center().child(who).children(cells);
-    row().key(key).w_full().h(53.0).gap(super::LABEL_INSET - 32.0).items_center()
-        .child(mark.disc(32.0)).child(theme::row_rule(k, content, last))
+    let content = row().grow(1.0).min_w(0.0).h_full().gap(12.0).items_center().child(who).children(cells);
+    row().key(key).w_full().h(52.0).gap(super::MARK_GAP).items_center()
+        .child(mark.disc(super::MARK)).child(theme::row_rule(k, content, last))
 }
 
 fn movement(k: &Kit, sym: &str, to: Money, change: Money, debt: bool) -> El {
@@ -125,7 +114,7 @@ fn changes(s: &App, k: &Kit, count: usize) -> Option<El> {
             .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.overview.changes_by_place = i == 1)
             .build(&theme::segments(k))
             .key("overview/changes-by");
-        c = c.child(row().w_full().pb(6.0).child(pick));
+        c = c.child(row().w_full().pb(8.0).child(pick));
     }
     Some(c.children(lines))
 }

@@ -9,38 +9,39 @@ use super::{change_words, heading, link};
 use super::Destination;
 use crate::app::App;
 use crate::model::Date;
-use crate::model::expenses::{Comparison, Period, Scope};
+use crate::model::expenses::{Period, Scope};
 use crate::model::overview::OUTLOOK_YEARS;
 use crate::ui::graphics::mini_bars;
 use crate::ui::theme::{self, TILE_FIGURE, book_ink};
-use crate::ui::{ChangeText, SECTION_PAD, card, headline, section_body_width};
+use crate::ui::{ChangeText, SECTION_PAD, headline, section_body_width};
 
-/// `narrow`: the window is near its smallest, so the figures step down a size.
-/// `layout`: the page's width, for whether a tile has room for its small chart.
-pub fn row_of_tiles(s: &App, k: &Kit, narrow: bool, layout: crate::ui::Layout) -> El {
-    let gap = layout.size(theme::TILE_GAP, 24.0);
-    let tile_w = (layout.width - 2.0 * gap) / 3.0;
-    let fig = if narrow { theme::display(21.0) } else if layout.wide() { theme::display(layout.size(TILE_FIGURE.size, 43.0)) } else { TILE_FIGURE };
-    let mut r = row().key("overview/tiles").w_full().gap(gap).items_stretch();
+/// One surface with a full keyboard and pointer target for each destination.
+pub fn row_of_tiles(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
+    let tile_w = (layout.width - 2.0) / 3.0;
+    let narrow = tile_w < 248.0;
+    let fig = theme::display(if narrow { 20.0 } else { layout.size(TILE_FIGURE.size, 40.0) });
+    let rule = || rune::el().w(1.0).my(SECTION_PAD).fill(k.c.border_weak).a11y_hidden();
+    let mut r = row().key("overview/tiles").w_full().items_stretch().radius(k.radius.lg).fill(theme::tint(k));
     if s.data.bills.is_empty() {
         r = r.child(no_bills(k).grow(2.0).w(0.0));
     } else {
         r = r
             .child(spending(s, k, Scope::All, fig, narrow, tile_w).grow(1.0).w(0.0))
+            .child(rule())
             .child(spending(s, k, Scope::Utilities, fig, narrow, tile_w).grow(1.0).w(0.0));
     }
-    r.child(outlook(s, k, fig, tile_w).grow(1.0).w(0.0))
+    r.child(rule()).child(outlook(s, k, fig, tile_w).grow(1.0).w(0.0))
 }
 
 /// A tile: heading, then `body`, on a card that opens `route`.
 fn tile(k: &Kit, key: &str, route: Destination, title: String, said: String, body: El) -> El {
-    let c = card(k).min_w(0.0).min_h(124.0).padding(SECTION_PAD).gap(8.0).child(heading(k, title)).child(body);
+    let c = col().min_w(0.0).padding(SECTION_PAD).gap(4.0).child(heading(k, title)).child(body);
     link(k, c, route, said).key(key.to_owned())
 }
 
 /// A muted line under a figure.
 fn caption(k: &Kit, words: String) -> El {
-    text(words.clone()).font(theme::body(12.5, 450.0, 18.0)).color(k.c.text_muted).single_line().shrink().min_w(0.0).truncate().help(words)
+    text(words.clone()).font(k.ty.small).color(k.c.text_muted).single_line().shrink().min_w(0.0).truncate().help(words)
 }
 
 /// What a tile with nothing to show yet says: a short headline and a sentence.
@@ -58,17 +59,6 @@ fn day(d: Date) -> String {
     format!("{} {}", d.month_short(), d.day())
 }
 
-/// What this year is compared with: "vs 2025 to Nov 20", "vs Dec 1 – Nov 20, 2025" (bills
-/// start partway through last year). Worded as the Expenses screen words it.
-fn versus(cmp: &Comparison) -> String {
-    let last = cmp.year - 1;
-    match (cmp.since, cmp.to_date) {
-        (Some(from), _) => format!("vs {} – {}, {last}", day(from), day(cmp.last.to)),
-        (None, true) => format!("vs {last} to {}", day(cmp.last.to)),
-        (None, false) => format!("vs {last}"),
-    }
-}
-
 /// Spending (or utilities) this year so far, against last year to the same date.
 fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool, tile_w: f32) -> El {
     let d = &s.data;
@@ -82,7 +72,7 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
     let cmp = d.comparison(year, s.today);
     // Through today, like the comparison beside it: a bill dated ahead isn't spent yet.
     let mut said = format!("{title}: {}", fig.to_date.format_whole(sym));
-    let mut foot = row().gap(5.0).items_center().min_h(20.0);
+    let mut foot = row().gap(4.0).items_center().min_h(20.0);
     // An empty year isn't a 100% saving: no comparison until something is logged.
     if !d.has_bills(Period::year_to_date(year, s.today), scope) {
         let words = match scope {
@@ -92,14 +82,11 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
         foot = foot.child(caption(k, if narrow { "Nothing logged yet" } else { words }.to_owned()));
         said += &format!(". {words}");
     } else if let Some((change, ratio)) = fig.change() {
-        let words = match (cmp.to_date, cmp.since, narrow) {
-            (true, None, false) => "vs. last year to date".to_owned(),
-            (true, None, true) => format!("vs. {} YTD", year - 1),
-            _ => versus(&cmp),
-        };
+        let dates = format!("vs. {} – {}, {}", day(cmp.last.from), day(cmp.last.to), year - 1);
+        said += &format!(", {} {dates}", change_words(change, ratio, sym));
+        let words = if narrow && cmp.since.is_none() { format!("vs. {} to date", year - 1) } else { dates };
         foot = foot.child(ChangeText::new(change, ratio, sym).good_when_down().percent_only()
-            .style(theme::body(12.5, 520.0, 18.0)).build(k)).child(caption(k, words));
-        said += &format!(", {} {}", change_words(change, ratio, sym), versus(&cmp));
+            .style(k.ty.small_medium).build(k)).child(caption(k, words));
     } else {
         let words = if cmp.to_date {
             format!("Nothing logged in {} by {}", year - 1, day(cmp.last.to))
@@ -113,15 +100,15 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
     let width = section_body_width(tile_w);
     let gap = 8.0;
     let figure = headline(k, fig.to_date, sym, width, style.size);
-    let mut top = row().w_full().gap(gap).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
+    let mut top = row().w_full().gap(gap).items_center().min_h(32.0).child(figure.grow(1.0).shrink());
     let room = width - rune::text::measure(&value, &[], style, None).0;
-    if !narrow && room >= 96.0 {
+    if !narrow && room >= 80.0 {
         let months: Vec<f64> = d.monthly_totals_to_date(year, s.today, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
         let ink = if scope == Scope::All { book_ink(k, s.book_color()) } else { theme::teal(k) };
         let scale = (style.size / TILE_FIGURE.size).max(1.0);
-        top = top.child(mini_bars(&months, ink, (93.0 * scale).min(room - gap), 35.0 * scale));
+        top = top.child(mini_bars(&months, ink, (72.0 * scale).min(room - gap), 24.0 * scale));
     }
-    let mut body = col().w_full().gap(6.0).child(top).child(foot);
+    let mut body = col().w_full().gap(4.0).child(top).child(foot);
     if let Some((shown, full)) = context(s, scope) {
         said += &format!(". {full}");
         body = body.help(shown);
@@ -130,7 +117,7 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
     tile(k, key, Destination::Spending(scope), title, said, body)
 }
 
-/// A second line under a spending figure (as shown, and in full for assistive technology): the
+/// Hover help and the full description for assistive technology give the
 /// average month of this year, or before anything is logged this year, last year's total.
 fn context(s: &App, scope: Scope) -> Option<(String, String)> {
     let d = &s.data;
@@ -154,7 +141,7 @@ fn no_bills(k: &Kit) -> El {
     let body = message(
         k,
         "No bills logged yet",
-        "Log bills as you pay them to see this year's spending and utilities against last year's.",
+        "Add a bill to start tracking spending and utilities.",
     );
     let said = "Spending: no bills logged yet. Opens Expenses.".to_owned();
     tile(k, "overview/spending", Destination::Spending(Scope::All), "Spending".into(), said, body)
@@ -184,7 +171,7 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
     let current = start.months_until(s.today) == 0;
     let title = if current { title } else { format!("{OUTLOOK_YEARS}-year projection from {}", start.short()) };
     // Reserve room for a disclosure arrow and both card insets.
-    let compact = tile_w < 211.0;
+    let compact = tile_w < 248.0;
     let scenario = if compact { format!("{} · {when}", o.name) }
         else { format!("{} scenario · {when}", o.name) };
     let mut said = format!("{title}: {} under the {} scenario", o.net_worth.format_whole(sym), o.name);
@@ -194,15 +181,15 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
     said += &format!(", ending in {when}");
     let words = o.net_worth.format_whole(sym);
     let width = section_body_width(tile_w);
-    let gap = 6.0;
+    let gap = 8.0;
     let figure = headline(k, o.net_worth, sym, width, style.size);
-    let mut top = row().w_full().gap(gap).items_center().min_h(37.0).child(figure.grow(1.0).shrink());
+    let mut top = row().w_full().gap(gap).items_center().min_h(32.0).child(figure.grow(1.0).shrink());
     let room = width - rune::text::measure(&words, &[], style, None).0;
-    if room > 86.0 {
-        let scale = (style.size / TILE_FIGURE.size).max(1.0).min((room - gap) / 80.0);
+    if tile_w >= 248.0 && room >= 80.0 {
+        let scale = (style.size / TILE_FIGURE.size).max(1.0).min((room - gap) / 72.0);
         top = top.child(crate::ui::graphics::fan(k, &o.annual, scale));
     }
-    let mut body = col().w_full().gap(6.0).child(top).child(row().min_h(20.0).items_center().child(caption(k, scenario)));
+    let mut body = col().w_full().gap(4.0).child(top).child(row().min_h(20.0).items_center().child(caption(k, scenario)));
     if o.has_range() {
         let (low, high) = (o.low.format_compact(sym), o.high.format_compact(sym));
         said += &format!(". From {low} to {high} across {} scenarios", o.scenarios);

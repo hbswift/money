@@ -1,86 +1,52 @@
 //! A book with nothing in it yet: it names the book, says nothing is shared with the others,
 //! gives the three first steps, and says where its file is.
-//!
-//! Keys: `overview/welcome`, the buttons `overview/start` (Add accounts) and
-//! `overview/start-bills`, `overview/reveal`.
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::Kit;
 
 use crate::app::App;
 use crate::books::folder::file_name;
 use crate::books::new_book::code;
 use crate::ui::book::book_tile;
-use crate::ui::theme::{self, SECTION_TITLE};
+use crate::ui::theme;
 use crate::ui::{card, icons, page};
 
 pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
     let name = s.book_name().to_owned();
-    let others: Vec<String> = s.books.list.iter().map(|b| b.name.clone()).filter(|n| *n != name).collect();
-    let shared = match others.as_slice() {
-        [] => "Everything here stays in this book's own file. Add another book whenever someone else's money needs keeping apart.".to_owned(),
-        [one] => format!("Nothing here is shared with {one}, and nothing you add here will show up in theirs."),
-        [rest @ .., last] => format!("Nothing here is shared with {} or {last}, and nothing you add here will show up in theirs.", rest.join(", ")),
-    };
-    let ink = theme::book_ink(k, s.book_color());
+    let shared = "This book has its own file. Nothing is shared with your other books.";
     let head = row()
         .w_full()
-        .gap(20.0)
+        .gap(16.0)
         .items_center()
         .pb(24.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-        .child(book_tile(k, s.book_color(), s.book_icon(), 52.0))
+        .child(book_tile(k, s.book_color(), s.book_icon(), 48.0))
         .child(
             col()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .gap(4.0)
-                .child(text(format!("{name} is a new, empty book")).font(rune::TextStyle { size: 22.0, line_height: 28.0, ..theme::WELCOME_TITLE }).color(k.c.text_base).role("heading").wrap())
+                .child(text(format!("{name} is a new, empty book")).font(theme::PAGE_TITLE).color(k.c.text_base).role("heading").wrap())
                 .child(text(shared).font(k.ty.ui).color(k.c.text_muted).wrap()),
         );
     let steps = [
-        ("Add accounts", format!("Add {name}'s savings accounts and loans with today's balances if you know them.")),
-        ("Record balances", "Fill in any missing balances. Update them next month to see what changed.".to_owned()),
-        ("Log bills", "Add bills as they're paid to see the year's spending and utilities build up.".to_owned()),
+        ("Add accounts", "Start with savings or a loan. Enter today's balance if you know it."),
+        ("Record balances", "Fill in missing balances later. Update them monthly to see what changed."),
+        ("Log bills", "You can also start with bills. Add each one as you pay it."),
     ];
-    let step = |(i, (title, line)): (usize, (&str, String))| {
-        col()
-            .grow(1.0)
-            .w(0.0)
-            .min_w(0.0)
-            .gap(6.0)
-            .child(row().size(24.0, 24.0).radius(12.0).center().fill(ink.alpha(0.14)).child(text((i + 1).to_string()).font(k.ty.small_medium).color(ink)))
-            .child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).mt(6.0))
+    let steps = row().w_full().gap(24.0).pt(24.0).children(steps.into_iter().map(|(title, line)| {
+        col().grow(1.0).w(0.0).min_w(0.0).gap(4.0)
+            .child(text(title).font(theme::CARD_LABEL).color(k.c.text_base).role("heading"))
             .child(text(line).font(k.ty.ui).color(k.c.text_muted).wrap())
-    };
-    let steps = row().w_full().gap(28.0).py(24.0).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak).children(steps.into_iter().enumerate().map(step));
-    let start = Button::new("Add accounts").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Contrast).on_press(crate::menu::add_account).build(k).key("overview/start");
-    let bills = Button::new("Start with bills").disabled(crate::ui::edits::locked()).variant(ButtonVariant::Neutral).on_press(crate::menu::add_bill).build(k).key("overview/start-bills");
-    let cta = row()
-        .w_full()
-        .gap(16.0)
-        .items_center()
-        .flex_wrap()
-        .pt(20.0)
-        .child(
-            col()
-                .grow(1.0)
-                .w(0.0)
-                .min_w(240.0)
-                .gap(2.0)
-                .child(text(format!("First, add {name}'s accounts")).font(SECTION_TITLE).color(k.c.text_base).role("heading"))
-                .child(text("Or skip straight to bills if that's all you want to track for now.").font(k.ty.ui).color(k.c.text_muted).wrap()),
-        )
-        .child(row().gap(8.0).items_center().child(bills).child(start));
-    let body = card(k).key("overview/welcome").padding(28.0).child(head).child(steps).child(cta);
+    }));
+    let body = card(k).key("overview/welcome").padding(24.0).child(head).child(steps);
     let created = s.books.created.as_deref() == Some(name.as_str());
     let mut file = row()
         .key("overview/file")
-        .px(4.0)
         .items_center()
         .flex_wrap()
-        .child(icon(&icons::FILE, 14.0).color(k.c.icon_muted).mr(8.0))
+        .child(icon(&icons::FILE, 16.0).color(k.c.icon_muted).mr(8.0))
         .child(text(format!("{name}'s file is ")).font(k.ty.ui).color(k.c.text_muted))
         .child(code(k, &file_name(&name)))
         .child(
