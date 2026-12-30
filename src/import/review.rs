@@ -345,7 +345,7 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
         .child(save_draft.build(k).key("import/footer/save-draft"));
     if preview.to_review > 0 {
         let mut next_btn = buttons::secondary("Next to review")
-            .trailing_with(|color| icon(&icons::ARROW_RIGHT, 16.0).color(color))
+            .trailing_with(move |color| icon(&icons::ARROW_RIGHT, if narrow { 12.0 } else { 16.0 }).color(color))
             .on_press(|s: &mut App, tx: &mut Tx| s.jump_next_to_review(tx));
         if narrow { next_btn = next_btn.control_size(rune_kit::ControlSize::Small); }
         actions = actions.child(next_btn.build(k).key("import/footer/next-review"));
