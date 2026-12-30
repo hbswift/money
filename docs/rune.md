@@ -81,6 +81,9 @@ Met moving to `1e8b886a0770` (December 2026):
 - **Plain-text edits and undo/redo clear `TextEdit::is_pristine()`** (upstream #13626).
 - **`TextInput::clear(true)` hides its clear button while the field is empty**
   (`crates/rune-kit-core/src/controls/text_input/input.rs`).
+- **A field's clear button takes its size from the theme's `icon_button`** (upstream #12396), 32
+  points in ours and no taller than the field; it was 28 whatever the theme said. In the two
+  searches of Expenses the ✕ sits 2 points further left, and its hover fills the field's end.
 
 Met moving to `60692252b953` (December 2026):
 
