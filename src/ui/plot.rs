@@ -27,7 +27,7 @@ use phases::Phases;
 
 pub use history::{Range, dates, period};
 pub use labels::every_nth;
-use labels::{history_range, rounded, tick_step};
+use labels::{CachedBands, CachedPlanes, cached_bands, cached_planes, history_range, rounded, tick_step};
 use std::rc::Rc;
 
 use rune::{Align, Color, El, LineCap, Shape, ShapeGradient, StrokeStyle, canvas, col, el, row, text};
@@ -263,8 +263,9 @@ impl Plot {
         let plane = |key, shape: Shape| canvas(shape.view_box(VIEW, VIEW))
             .key(key).absolute(0.0, 0.0).w_full().h_full().a11y_hidden();
 
-        let axis = rune::memo("y-axis", static_ver, || {
+        let cached = cached_planes(static_ver, || {
             let mut ticks = Vec::new();
+            let mut grid = Shape::new();
             let mut axis_w = if self.phases.is_some() { 34.0_f32 } else { 40.0 };
             for i in (first..=last).take(12) {
                 let t = i as f32 * step;
@@ -273,23 +274,6 @@ impl Plot {
                 axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil() + 2.0);
                 if ticks.last().is_none_or(|(prev, _): &(f32, String)| prev - at > 16.0) {
                     ticks.push((at, words));
-                }
-            }
-            let mut axis = el().w(axis_w).h(h).a11y_hidden();
-            for (at, words) in ticks {
-                axis = axis.child(text(words).font(font).color(c.text_muted).single_line().w(axis_w).align(Align::End).absolute(0.0, at - 8.0));
-            }
-            if self.area { axis.ml(12.0) } else { axis.mr(if self.phases.is_some() { 8.0 } else { 12.0 }) }
-        });
-
-        let planes = rune::memo(format!("{}/planes", self.key), static_ver, || {
-            let mut grid = Shape::new();
-            let mut prev_at: Option<f32> = None;
-            for i in (first..=last).take(12) {
-                let t = i as f32 * step;
-                let at = (1.0 - (t - lo) / (hi - lo)) * h;
-                if prev_at.is_none_or(|prev| prev - at > 16.0) {
-                    prev_at = Some(at);
                     let gy = at / h * VIEW;
                     grid = if gy > VIEW - 0.1 {
                         grid.line([0.0, gy], [VIEW, gy], 1.0, LineCap::Butt, c.border_weak)
@@ -386,15 +370,17 @@ impl Plot {
                 lines = dot(lines, point, 12.0, c.bg_base);
                 lines = dot(lines, point, 8.0, ink);
             }
-            let mut layer = el().absolute(0.0, 0.0).w_full().h_full().a11y_hidden()
-                .child(plane("grid", grid)).child(plane("under", under)).child(plane("lines", lines));
-            if let Some(split) = &self.phases {
-                layer = layer.child(split.label(k, x(split.index) / VIEW));
-            }
-            layer
+            CachedPlanes { ticks, axis_w, grid, under, lines }
         });
 
-        let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h).child(planes);
+        let mut axis = el().key("y-axis").w(cached.axis_w).h(h).a11y_hidden();
+        for (at, words) in &cached.ticks {
+            axis = axis.child(text(words.clone()).font(font).color(c.text_muted).single_line().w(cached.axis_w).align(Align::End).absolute(0.0, *at - 8.0));
+        }
+        let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
+            .child(plane("grid", cached.grid.clone()))
+            .child(plane("under", cached.under.clone()))
+            .child(plane("lines", cached.lines.clone()));
         if let Some(i) = self.hovered.filter(|&i| i < n) {
             let mut marks = Shape::new().line([x(i), 0.0], [x(i), VIEW], 1.0, LineCap::Butt, c.border_base);
             for l in &self.lines {
@@ -411,17 +397,21 @@ impl Plot {
             }
             plot = plot.child(plane("marks", marks));
         }
-        let hits = rune::memo(format!("{}/bands", self.key), self.bands_version(static_ver), || {
-            let mut hits = row().role("list").absolute(0.0, 0.0).w_full().h_full();
-            for i in 0..n {
-                let band = el().key(format!("{}-band-{i}", self.key)).role("listitem").label(self.item(i)).position_in_set(i + 1, n).w_frac(band_width(i)).h_full();
-                hits = hits.child(match &self.hover {
-                    Some(hv) => hv(band, Some(i)),
-                    None => band,
-                });
-            }
-            hits
+        if let Some(split) = &self.phases {
+            plot = plot.child(split.label(k, x(split.index) / VIEW));
+        }
+        let bands_data = cached_bands(self.bands_version(static_ver), || CachedBands {
+            keys: (0..n).map(|i| format!("{}-band-{i}", self.key)).collect(),
+            items: (0..n).map(|i| self.item(i)).collect(),
         });
+        let mut hits = row().key("bands").role("list").absolute(0.0, 0.0).w_full().h_full();
+        for i in 0..n {
+            let band = el().key(bands_data.keys[i].clone()).role("listitem").label(bands_data.items[i].clone()).position_in_set(i + 1, n).w_frac(band_width(i)).h_full();
+            hits = hits.child(match &self.hover {
+                Some(hv) => hv(band, Some(i)),
+                None => band,
+            });
+        }
         let forecast_tip = (self.forecast.is_some() || self.phases.is_some()) && self.lines.len() <= 6;
         if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
             plot = plot.child(self.forecast_readout(k, i));
@@ -431,29 +421,30 @@ impl Plot {
             plot = hv(plot, None);
         }
 
-        let xs = rune::memo("x-axis", static_ver, || {
-            let mut xs = el().w_full().h(24.0).a11y_hidden();
-            for &(i, ref words) in &self.x_labels {
-                if i >= n { continue; }
-                let pin = row().w(0.0);
-                let pin = if i == 0 { pin } else if i == n - 1 { pin.justify_end() } else { pin.justify_center() };
-                let emphasis = self.phases.as_ref().is_some_and(|p| p.index == i);
-                let ink = if emphasis { c.text_accent } else { c.text_muted };
-                let style = if emphasis { k.ty.small_medium } else { font };
-                let label = text(words.clone()).font(style).color(ink).single_line().shrink_by(0.0);
-                xs = xs.child(row().absolute(0.0, 8.0).w_full().child(el().w_frac(x(i) / VIEW)).child(pin.child(label)));
-            }
-            xs
-        });
+        let mut xs = el().key("x-axis").w_full().h(24.0).a11y_hidden();
+        for &(i, ref words) in &self.x_labels {
+            if i >= n { continue; }
+            let pin = row().w(0.0);
+            let pin = if i == 0 { pin } else if i == n - 1 { pin.justify_end() } else { pin.justify_center() };
+            let emphasis = self.phases.as_ref().is_some_and(|p| p.index == i);
+            let ink = if emphasis { c.text_accent } else { c.text_muted };
+            let style = if emphasis { k.ty.small_medium } else { font };
+            let label = text(words.clone()).font(style).color(ink).single_line().shrink_by(0.0);
+            xs = xs.child(row().absolute(0.0, 8.0).w_full().child(el().w_frac(x(i) / VIEW)).child(pin.child(label)));
+        }
         let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
         let mut frame = row().key("frame").w_full().items_start().pt(8.0);
-        frame = if self.area { frame.child(body).child(axis) } else { frame.child(axis).child(body) };
+        frame = if self.area {
+            frame.child(body).child(axis.ml(12.0))
+        } else {
+            frame.child(axis.mr(if self.phases.is_some() { 8.0 } else { 12.0 })).child(body)
+        };
         if self.end_labels && !self.stacked_legend() {
-            frame = frame.child(rune::memo(format!("{}/end-labels", self.key), static_ver, || self.gutter(k, h, &y)));
+            frame = frame.child(self.gutter(k, h, &y));
         }
         let mut root = col().key(self.key.clone()).role("group").w_full().child(frame);
         if self.stacked_legend() {
-            root = root.child(rune::memo(format!("{}/end-legend", self.key), static_ver, || self.legend(k)));
+            root = root.child(self.legend(k));
         }
         if let Some(l) = &self.label {
             root = root.label(l.clone());

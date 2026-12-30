@@ -28,6 +28,7 @@ pub fn parse_row_id(s: &str) -> Option<BillId> {
 }
 
 /// The selected bill, if it is in the list shown.
+#[cfg(test)]
 pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
     s.expenses.bills.cursor().filter(|id| s.expenses.bills.is_selected(id)).and_then(parse_row_id).filter(|id| shown.contains(id))
 }

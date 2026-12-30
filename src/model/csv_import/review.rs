@@ -16,7 +16,6 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::categories::CategoryIndex;
-use super::categories::CategorySuggestion;
 use super::classify::StatementKind;
 use super::index::HandledIndex;
 use super::index::collapse_whitespace_cow;
@@ -32,6 +31,7 @@ use super::matching::match_deposit_candidates;
 use super::parse::ParsedRow;
 use super::parse::RowError;
 use super::payee::tidy_payee_for_kind;
+use super::recompute::BillResolveCache;
 use super::recompute::BookLookup;
 use super::recompute::is_deposit_row;
 use super::recompute::resolve_bill_state;
@@ -409,8 +409,7 @@ impl ImportReview {
         // Pending rules apply to future imports only, never to other rows in this review.
         let cat_index = CategoryIndex::build(ctx.data, ctx.rules);
         let book = BookLookup::build(ctx);
-        let mut merchant_keys: HashMap<&str, String> = HashMap::new();
-        let mut bank_cats: HashMap<&str, CategorySuggestion> = HashMap::new();
+        let mut resolve_cache = BillResolveCache::default();
 
         for row in &mut self.rows {
             if let Some(st) = settled.remove(&row.id) {
@@ -429,7 +428,7 @@ impl ImportReview {
             } else {
                 let dup_candidates = bill_dups.remove(&row.id).unwrap_or_default();
                 let (state, debt) = resolve_bill_state(
-                    row, parsed, changed, dup_candidates, &cat_index, &book, &mut merchant_keys, &mut bank_cats,
+                    row, parsed, changed, dup_candidates, &cat_index, &book, &mut resolve_cache,
                 );
                 row.state = state;
                 row.debt = debt;
