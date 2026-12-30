@@ -75,22 +75,24 @@ Met moving to `1e8b886a0770` (December 2026):
   (upstream #12350 sorts `virtual_list_nodes` by slot order in `fill_fits`), so `Cargo.toml` no
   longer turns debug assertions off for that crate.
 - **Single-line non-secure fields join pasted lines with a space** (upstream #13442,
-  `crates/rune-edit/src/replace.rs`): leading and trailing line breaks are dropped and interior
-  runs become one ASCII space. Single-line secure fields still strip line breaks without inserting
-  spaces.
+  `crates/rune-edit/src/replace.rs`): leading and trailing line breaks are dropped, and an interior
+  run becomes one space unless a space is already beside it. So several lines pasted into an amount
+  are refused, not run together. Secure fields still strip line breaks and add no space.
 - **Plain-text edits and undo/redo clear `TextEdit::is_pristine()`** (upstream #13626).
-- **`TextInput::clear(true)` hides its clear button while the field is empty**
+- **`TextInput::clear_button()` shows nothing while the field is empty**
   (`crates/rune-kit-core/src/controls/text_input/input.rs`).
 - **A field's clear button takes its size from the theme's `icon_button`** (upstream #12396), 32
   points in ours and no taller than the field; it was 28 whatever the theme said. In the two
   searches of Expenses the ✕ sits 2 points further left, and its hover fills the field's end.
+- **On a Mac, Edit's Undo and Redo grey out** when the focused field has nothing to undo or redo,
+  and always in a password field (`crates/rune-host/src/app/menu/undo.rs`); they never did.
 
 Met moving to `60692252b953` (December 2026):
 
 - **Text inside a labelled button is not in the accessibility tree by default** (upstream #11121;
   it used to be, unless the label already said it). A row that is one button has to say its
   figures itself: `ui::describe_row` puts what it draws in its description. (`1e8b886a0770` also
-  adds opt-in `Cx::labelled_buttons_keep_text(true)`.)
+  adds opt-in `Cx::labelled_buttons_keep_text()`, set on every run of the view.)
 - **`rune::prefs` takes Rune's own JSON values, not serde types.** `ViewPrefs` goes through
   `serde_json` text, so `prefs.json` has the shape it always had.
 - **`rt.accessibility_json()` is a `rune::rune_json::Value`**: indexed like serde's, but
