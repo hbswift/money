@@ -13,7 +13,7 @@ use crate::ui::{card, icons, page};
 
 pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
     let name = s.book_name().to_owned();
-    let shared = "This book has its own file. Nothing is shared with your other books.";
+    let shared = "This book has its own file. Nothing is shared between books.";
     let head = row()
         .w_full()
         .gap(16.0)
@@ -50,7 +50,7 @@ pub fn view(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
         .child(text(format!("{name}'s file is ")).font(k.ty.ui).color(k.c.text_muted))
         .child(code(k, &file_name(&name)))
         .child(
-            text(if created { ", created just now beside your other books." } else { ", in Money's Books folder." })
+            text(if created { ", created just now in Money's Books folder." } else { ", in Money's Books folder." })
                 .font(k.ty.ui)
                 .color(k.c.text_muted),
         );

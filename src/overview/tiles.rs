@@ -21,16 +21,19 @@ pub fn row_of_tiles(s: &App, k: &Kit, layout: crate::ui::Layout) -> El {
     let narrow = tile_w < 248.0;
     let fig = theme::display(if narrow { 20.0 } else { layout.size(TILE_FIGURE.size, 40.0) });
     let rule = || rune::el().w(1.0).my(SECTION_PAD).fill(k.c.border_weak).a11y_hidden();
-    let mut r = row().key("overview/tiles").w_full().items_stretch().radius(k.radius.lg).fill(theme::tint(k));
+    let radius = k.radius.lg;
+    let left = [radius, 0.0, 0.0, radius];
+    let right = [0.0, radius, radius, 0.0];
+    let mut r = row().key("overview/tiles").w_full().items_stretch().radius(radius).fill(theme::tint(k));
     if s.data.bills.is_empty() {
-        r = r.child(no_bills(k).grow(2.0).w(0.0));
+        r = r.child(no_bills(k).corners(left).grow(2.0).w(0.0));
     } else {
         r = r
-            .child(spending(s, k, Scope::All, fig, narrow, tile_w).grow(1.0).w(0.0))
+            .child(spending(s, k, Scope::All, fig, narrow, tile_w).corners(left).grow(1.0).w(0.0))
             .child(rule())
-            .child(spending(s, k, Scope::Utilities, fig, narrow, tile_w).grow(1.0).w(0.0));
+            .child(spending(s, k, Scope::Utilities, fig, narrow, tile_w).radius(0.0).grow(1.0).w(0.0));
     }
-    r.child(rule()).child(outlook(s, k, fig, tile_w).grow(1.0).w(0.0))
+    r.child(rule()).child(outlook(s, k, fig, tile_w).corners(right).grow(1.0).w(0.0))
 }
 
 /// A tile: heading, then `body`, on a card that opens `route`.
