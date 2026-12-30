@@ -22,6 +22,7 @@ pub struct MonthRow {
 }
 
 /// The months of the period through today, newest first.
+#[cfg(test)]
 pub fn rows(s: &App) -> Vec<MonthRow> {
     let span = s.cashflow_span();
     let gaps = s.data.loan_gaps(span, s.today);

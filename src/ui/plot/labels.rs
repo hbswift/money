@@ -1,15 +1,61 @@
 //! Visible end labels and point descriptions shared by Money's line charts.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
+use std::fmt::Write;
 use std::hash::Hash;
 use std::hash::Hasher;
+use std::rc::Rc;
 
-use rune::{Color, El, col, el, row, text};
+use rune::{Color, El, Shape, col, el, row, text};
 use rune_kit::Kit;
 
 use super::{Line, Plot, VIEW};
 use crate::model::Money;
 use crate::ui::theme::{self, tabular};
+
+pub(super) struct CachedPlanes {
+    pub ticks: Vec<(f32, String)>,
+    pub axis_w: f32,
+    pub grid: Shape,
+    pub under: Shape,
+    pub lines: Shape,
+}
+
+pub(super) struct CachedBands {
+    pub keys: Vec<String>,
+    pub items: Vec<String>,
+}
+
+pub(super) fn cached_planes(ver: u64, build: impl FnOnce() -> CachedPlanes) -> Rc<CachedPlanes> {
+    thread_local! {
+        static CACHE: RefCell<Option<(u64, Rc<CachedPlanes>)>> = const { RefCell::new(None) };
+    }
+    CACHE.with(|c| {
+        let mut slot = c.borrow_mut();
+        if let Some((v, ref cached)) = *slot && v == ver {
+            return Rc::clone(cached);
+        }
+        let built = Rc::new(build());
+        *slot = Some((ver, Rc::clone(&built)));
+        built
+    })
+}
+
+pub(super) fn cached_bands(ver: u64, build: impl FnOnce() -> CachedBands) -> Rc<CachedBands> {
+    thread_local! {
+        static CACHE: RefCell<Option<(u64, Rc<CachedBands>)>> = const { RefCell::new(None) };
+    }
+    CACHE.with(|c| {
+        let mut slot = c.borrow_mut();
+        if let Some((v, ref cached)) = *slot && v == ver {
+            return Rc::clone(cached);
+        }
+        let built = Rc::new(build());
+        *slot = Some((ver, Rc::clone(&built)));
+        built
+    })
+}
 
 fn color_bits(c: Color) -> [u32; 4] {
     [c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()]
@@ -66,7 +112,7 @@ impl Plot {
     }
 
     pub(super) fn legend(&self, k: &Kit) -> El {
-        row().w_full().items_center().flex_wrap().gap(16.0).pt(8.0)
+        row().key("end-legend").w_full().items_center().flex_wrap().gap(16.0).pt(8.0)
             .children(self.lines.iter().map(|l| {
                 let value = l.words(l.values.len().saturating_sub(1), &self.symbol);
                 row().gap(4.0).items_center().max_w(280.0)
@@ -93,7 +139,7 @@ impl Plot {
         }
         let width = if expanded { 148.0 } else { 151.0 };
         let gap = if expanded { 16.0 } else { 12.0 };
-        let mut g = el().w(width).h(h).ml(gap).a11y_hidden();
+        let mut g = el().key("end-labels").w(width).h(h).ml(gap).a11y_hidden();
         for ((_, l, v), top) in ends.iter().zip(placed) {
             let name = text(l.name.clone()).font(if expanded { k.ty.ui } else { k.ty.small }).color(k.c.text_muted)
                 .single_line().truncate().help_when_truncated(l.name.clone()).shrink().min_w(0.0);
@@ -154,13 +200,21 @@ impl Plot {
 
     /// What assistive technology reads for point `i`: `Jun 2025: Net worth $412K`.
     pub(super) fn item(&self, i: usize) -> String {
-        let head = self.labels.get(i).cloned().unwrap_or_else(|| (i + 1).to_string());
-        let values: Vec<String> = self
-            .lines
-            .iter()
-            .map(|l| format!("{} {}", l.name, l.words(i, &self.symbol)))
-            .collect();
-        format!("{head}: {}", values.join(", "))
+        let mut out = String::with_capacity(24 + self.lines.len() * 24);
+        match self.labels.get(i) {
+            Some(head) => out.push_str(head),
+            None => { let _ = write!(out, "{}", i + 1); }
+        }
+        out.push_str(": ");
+        for (idx, l) in self.lines.iter().enumerate() {
+            if idx > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&l.name);
+            out.push(' ');
+            out.push_str(&l.words(i, &self.symbol));
+        }
+        out
     }
 }
 

@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use super::projection_rates::{MAX_RATE_BP, RateError, format_rate, format_rate_percent, parse_rate};
+#[cfg(test)]
+pub use super::projection_rates::RateError;
+pub use super::projection_rates::{MAX_RATE_BP, format_rate, format_rate_percent, parse_rate};
 use super::{Account, AccountCategory, AccountId, Data, Money, ScenarioId, Totals};
 
 /// One account's assumptions in a scenario.

@@ -309,6 +309,12 @@ impl BookLookup {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct BillResolveCache<'a> {
+    pub merchant_keys: HashMap<&'a str, String>,
+    pub bank_cats: HashMap<&'a str, CategorySuggestion>,
+}
+
 pub(crate) fn resolve_bill_state<'a>(
     row: &ReviewRow,
     parsed: &'a ParsedRow,
@@ -316,11 +322,11 @@ pub(crate) fn resolve_bill_state<'a>(
     dup_candidates: Vec<BillCandidate>,
     cat_index: &CategoryIndex<'_>,
     book: &BookLookup,
-    merchant_keys: &mut HashMap<&'a str, String>,
-    bank_cats: &mut HashMap<&'a str, CategorySuggestion>,
+    cache: &mut BillResolveCache<'a>,
 ) -> (RowState, Option<DebtLink>) {
     let is_refund = parsed.amount.is_negative();
-    let merchant_key = merchant_keys
+    let merchant_key = cache
+        .merchant_keys
         .entry(parsed.payee.as_str())
         .or_insert_with(|| payees::key(parsed.payee.as_str()))
         .as_str();
@@ -331,7 +337,8 @@ pub(crate) fn resolve_bill_state<'a>(
                 && parsed.statement_kind != StatementKind::Check
                 && !super::categories::is_payment_service(merchant_key)
             {
-                bank_cats
+                cache
+                    .bank_cats
                     .entry(raw)
                     .or_insert_with(|| cat_index.map_bank_category_cached(raw))
                     .clone()
@@ -357,7 +364,7 @@ pub(crate) fn resolve_bill_state<'a>(
         Some(DebtDecision::Cleared) => (None, None),
         None => (
             cat_index
-                .suggest_debt(&merchant_key, parsed.statement_kind, is_refund)
+                .suggest_debt(merchant_key, parsed.statement_kind, is_refund)
                 .map(|account| DebtLink { account, suggested: true }),
             None,
         ),
