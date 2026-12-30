@@ -213,7 +213,12 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
 /// open (push it to the layer after the dialog).
 pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
     let t = &f.tags;
-    let search = if !t.closed && t.typing.edit.focused { t.search(&s.data) } else { TagSearch::default() };
+    let search = if !t.closed && t.typing.edit.focused && !t.typed().trim().is_empty() {
+        let known = s.expenses.caches.tags.get_or_compute(s.data_revision, || s.data.tags());
+        crate::model::tags::search_tags_in(&known, t.typed(), &t.chips)
+    } else {
+        TagSearch::default()
+    };
     let open = !search.is_empty();
     let chosen = t.chosen(&search);
     let editing = t.typing.edit.focused || !t.typed().is_empty() || t.typing.error.is_some();

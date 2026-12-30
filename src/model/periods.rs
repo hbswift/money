@@ -30,7 +30,7 @@ use super::expenses::Period;
 use super::{Date, Money};
 
 /// What the Expenses period picker (and Cash flow's) is set to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Choice {
     Year(i32),
     Last12,

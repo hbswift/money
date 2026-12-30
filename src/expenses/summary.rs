@@ -6,12 +6,21 @@ use rune_kit::Kit;
 
 use crate::app::App;
 use crate::model::expenses::{Comparison, Scope};
-use crate::model::spending::{Figure, Window};
-use crate::model::{CategoryId, Data, Date};
-use crate::model::Money;
+use crate::model::spending::{Figure, SpendingBundle, Window};
+use crate::model::tags::TagInfo;
+use crate::model::{BillId, CategoryId, Data, Date, Money};
 use crate::ui::month_bars::{Month, MonthBars, legend_item};
 use crate::ui::theme;
 use crate::ui::{ChangeText, MoneyText, headline_label};
+
+/// Cached derived rollups for Expenses, keyed by `App::data_revision` and filter inputs.
+#[derive(Default)]
+pub(crate) struct Caches {
+    pub bundle: rune::Selector<SpendingBundle>,
+    pub bill_rows: rune::Selector<Vec<(BillId, usize)>>,
+    pub tags: rune::Selector<Vec<TagInfo>>,
+    pub any_tags: rune::Selector<bool>,
+}
 
 /// A category's name, marked when archived or unknown.
 pub fn category_label(d: &Data, id: CategoryId) -> String {
@@ -104,14 +113,15 @@ pub(super) fn figure(s: &App, k: &Kit, key: &str, value: Money, width: f32, size
 
 /// The figures strip. The totals include every bill in the period; a future bill must not be
 /// presented as spending "through today".
-pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) -> El {
+pub fn strip(s: &App, k: &Kit, b: &SpendingBundle, layout: crate::ui::Layout) -> El {
+    let w = &b.window;
     let width = layout.width;
     let sym = s.symbol();
     let scope = s.expenses.scope;
     let compact = width < 785.0;
     let caption = |words: String| text(words).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0);
-    let compared = |fig: Figure, scope: Scope| -> El {
-        if !d.has_bills(w.full, scope) { return caption("Nothing logged yet".into()); }
+    let compared = |fig: Figure, has: bool| -> El {
+        if !has { return caption("Nothing logged yet".into()); }
         match fig.change() {
             Some((change, ratio)) => {
                 let delta = ChangeText::new(change, ratio, sym).style(k.ty.small_medium).good_when_down();
@@ -146,33 +156,33 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) 
             .child(under)
     };
     let rule = || rune::el().w(1.0).mx(padding).fill(k.c.border_weak).a11y_hidden();
-    let (average, months) = d.average_in(w, s.today, scope);
+    let (average, months) = b.avg_scope;
     let mut over = format!("Average over {}", crate::model::book::plural(months as usize, "month"));
-    if !w.choice.is_calendar() && let Some(since) = d.tracked_since(w) {
+    if !w.choice.is_calendar() && let Some(since) = b.tracked_since {
         over = format!("{over}. Since {}", since.month_year());
     }
     let year_words = w.year().map(|y| format!("in {y}"));
     let mut strip = row().key("expenses/figures").w_full().items_stretch();
-    let util = d.figure_in(w, Scope::Utilities);
+    let util = b.figure_util;
     match scope {
         Scope::All => {
-            let total = d.figure_in(w, Scope::All);
+            let total = b.figure_all;
             let (title, label) = match w.year() {
-                Some(year) if w.to_date && !d.bills_in(w.full, scope).any(|b| b.date > s.today) => (format!("Spent through {}", day(s.today)), format!("Spent in {year}")),
+                Some(year) if w.to_date && !b.has_future_bills => (format!("Spent through {}", day(s.today)), format!("Spent in {year}")),
                 Some(year) => (format!("Spent in {year}"), format!("Spent in {year}")),
                 None => (super::period::spent_title(w.choice).to_owned(), super::period::spent_title(w.choice).to_owned()),
             };
             strip = strip
-                .child(stat("expenses/total", &title, &label, total.total, compared(total, Scope::All), 0))
+                .child(stat("expenses/total", &title, &label, total.total, compared(total, b.has_all), 0))
                 .child(rule())
-                .child(stat("expenses/utilities", "Utilities", "Of which utilities", util.total, compared(util, Scope::Utilities), 1))
+                .child(stat("expenses/utilities", "Utilities", "Of which utilities", util.total, compared(util, b.has_util), 1))
                 .child(rule());
             if let Some(tag) = s.expenses.tags.single() {
                 let all = s.data.tag_total(tag, Scope::All);
                 let under = caption(format!("{} tagged {tag}", crate::model::book::plural(all.bills, "bill")));
                 strip.child(stat("expenses/tag-total", "All years", &format!("“{tag}” in all years"), all.total, under, 2))
             } else {
-                let (util_avg, _) = d.average_in(w, s.today, Scope::Utilities);
+                let (util_avg, _) = b.avg_util;
                 let under = caption(format!("Including {} for utilities", rounded(util_avg, sym))).help(format!("{} for utilities. {over}", util_avg.format(sym)));
                 strip.child(stat("expenses/average", "Monthly average", "Average per month", average, under, 2).help(over))
             }
@@ -180,7 +190,7 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) 
         Scope::Utilities => {
             let title = format!("Utilities {}", year_words.unwrap_or_else(|| super::period::in_period(w.choice).to_owned()));
             let n = crate::model::book::plural(months as usize, "month");
-            strip.child(stat("expenses/utilities", &title, &title, util.total, compared(util, scope), 0)).child(rule())
+            strip.child(stat("expenses/utilities", &title, &title, util.total, compared(util, b.has_util), 0)).child(rule())
                 .child(stat("expenses/average", "Utilities per month", "Utilities per month", average, caption(format!("Over {n}")), 1).help(over))
         }
     }
@@ -188,10 +198,11 @@ pub fn strip(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout) 
 
 /// The month bars with the same days a year earlier as ticks: twelve for a calendar year,
 /// every month the period touches otherwise.
-pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32, side_by_side: bool) -> El {
+pub fn monthly(s: &App, d: &Data, k: &Kit, b: &SpendingBundle, room: f32, height: f32, side_by_side: bool) -> El {
+    let w = &b.window;
     let scope = s.expenses.scope;
     let sym = s.symbol();
-    let buckets = d.months_in(w, scope);
+    let buckets = &b.months;
     let has_last = buckets.iter().any(|m| m.prior.is_some());
     let ink = theme::teal(k);
     let other = theme::pair(k, "#a6caff", "#5174a2");
@@ -200,9 +211,9 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32, s
     let selected = s.expenses.hover.or(s.expenses.focused_month);
     // Keep the readout clear of the axes and out of the scrolling plot. When no bar
     // is active use the most recent month with bills, so the plot never jumps.
-    let shown = selected.and_then(|i| buckets.get(i)).or_else(|| {
-        let last = d.bills_in(w.full, scope).map(|b| b.date).max()?;
-        buckets.iter().find(|m| last >= m.from && last <= m.to)
+    let shown_idx = selected.filter(|&i| i < buckets.len()).or_else(|| {
+        let last = b.latest_bill_date?;
+        buckets.iter().position(|m| last >= m.from && last <= m.to)
     });
     let range = match w.year() { Some(y) => y.to_string(), None => crate::model::periods::range_words(w.full) };
     let mut chart = MonthBars::new("expenses/monthly", sym)
@@ -233,15 +244,15 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, w: &Window, room: f32, height: f32, s
         .child(text("By month").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(legend);
     col().key("expenses/by-month").min_w(0.0).gap(8.0).child(head)
-        .children(shown.map(|m| readout(s, d, k, m, room))).child(chart)
+        .children(shown_idx.map(|i| readout(s, d, k, &buckets[i], b.month_largest.get(i).copied().flatten(), room))).child(chart)
 }
 
-fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, room: f32) -> El {
+fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, largest_id: Option<BillId>, room: f32) -> El {
     let sym = s.symbol();
     let span = crate::model::expenses::Period { from: m.from, to: m.to };
     let whole = m.from.day() == 1 && m.to == m.to.last_of_month();
     let name = if whole { format!("{} {}", m.from.month_long(), m.from.year()) } else { crate::model::periods::range_words(span) };
-    let largest = d.bills_in(span, s.expenses.scope).max_by_key(|b| b.amount);
+    let largest = largest_id.and_then(|id| d.bill(id));
     let mut head = row().w_full().gap(8.0).items_center()
         .child(text(name).font(k.ty.ui_medium).color(k.c.text_base).single_line())
         .child(rune::el().grow(1.0));

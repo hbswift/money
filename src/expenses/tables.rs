@@ -10,7 +10,7 @@ use rune_kit::{Cell, Kit, Select, SelectOption, Table, TableColumn};
 use super::summary::{category_label, day, small};
 use crate::app::App;
 use crate::model::expenses::{Comparison, Scope};
-use crate::model::spending::{CategoryRow, Grid, Window};
+use crate::model::spending::{CategoryRow, Grid, SpendingBundle, Window};
 use crate::model::{Data, Money};
 use crate::ui::theme::{self, book_ink, card_fill};
 use crate::ui::{MoneyText, icons, percent};
@@ -85,9 +85,10 @@ impl Line {
 
 /// Rank comparable totals, grouping utility bills for the all-spending
 /// view. Expanding the group leaves the other categories in place.
-pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, layout: crate::ui::Layout) -> El {
+pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle, layout: crate::ui::Layout) -> El {
+    let w = &b.window;
     let scope = s.expenses.scope;
-    let (cats, has_last) = d.categories_in(w, scope);
+    let (cats, has_last) = (&b.categories, b.categories_has_last);
     let sym = s.symbol();
     let full = compared_over(w);
     let (now_words, then_words) = match w.year() {
@@ -175,7 +176,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Windo
             body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(8.0));
         }
         (Some(_), true) => {
-            if let (Some(_), Some(first)) = (w.since, d.first_bill_date()) {
+            if let (Some(_), Some(first)) = (w.since, b.first_bill) {
                 let msg = format!("Your bills start on {}, so both years are compared from {} on.", first.short(), w.this.from.month_long());
                 body = body.child(text(msg).font(k.ty.small).color(k.c.text_muted).wrap().pt(8.0));
             }

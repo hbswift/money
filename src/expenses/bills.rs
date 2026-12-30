@@ -2,7 +2,6 @@
 //! with thousands of bills), filterable by category, with Edit / Delete for the selected bill.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{Align, El, Tx, col, el, icon, row, text};
@@ -12,6 +11,7 @@ use super::summary::category_label;
 use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::expenses::Scope;
+use crate::model::spending::SpendingBundle;
 use crate::model::{BillId, CategoryId, Data};
 use crate::ui::{self, MoneyText, badges, icons, theme};
 
@@ -30,6 +30,10 @@ pub fn parse_row_id(s: &str) -> Option<BillId> {
 /// The selected bill, if it is in the list shown.
 pub fn selected(s: &App, shown: &[BillId]) -> Option<BillId> {
     s.expenses.bills.cursor().filter(|id| s.expenses.bills.is_selected(id)).and_then(parse_row_id).filter(|id| shown.contains(id))
+}
+
+fn selected_in(s: &App, shown: &[(BillId, usize)]) -> Option<BillId> {
+    s.expenses.bills.cursor().filter(|id| s.expenses.bills.is_selected(id)).and_then(parse_row_id).filter(|id| shown.iter().any(|(b, _)| b == id))
 }
 
 /// Show the first few bills and the controls above them, moving only as far as needed.
@@ -53,7 +57,8 @@ fn reveal_list_page(tx: &mut Tx) {
 
 /// The list and the grid share the year, scope and tag choices. Category
 /// and free-text filters are local to the list.
-pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window, width: f32, layout: crate::ui::Layout) -> El {
+pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle, width: f32, layout: crate::ui::Layout) -> El {
+    let w = &b.window;
     let within = w.in_words();
     let ui = &s.expenses;
     let compact = width < 682.0;
@@ -89,7 +94,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     // CSV buttons on the first line, the count and filters on the second (77), as they are beside
     // the charts when one line can't hold them.
     let beside = layout.wide() && !ui.flow.on;
-    let two_lines = compact || (beside && !ui.grid_tab && one_line_width(d, k, w, ui, &labels, tags.is_some()) > width);
+    let two_lines = compact || (beside && !ui.grid_tab && one_line_width(d, k, b.count, ui, &labels, tags.is_some()) > width);
     let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
             col().key("expenses/lower/head").w_full().gap(8.0)
@@ -109,22 +114,28 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
     if ui.payees_tab {
         let ranking = super::payees::ranking(s, d, w);
         let count = text(super::payees::count_words(&ranking)).font(k.ty.small).color(k.c.text_muted).single_line();
-        let head = lay(Some(count), None, vec![filter(s, d, k, layer, w), super::payees::search(s, k)]);
+        let head = lay(Some(count), None, vec![filter(s, d, k, layer, &b.used_categories), super::payees::search(s, k)]);
         let body = super::payees::list(s, d, k, w, ranking, width, layout);
         return lower(head, body);
     }
     let (head, body) = if ui.grid_tab {
         (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width, layout))
     } else {
-        let mut ids = d.matching_in(w.full, ui.scope, ui.category, &ui.search.text);
-        if let Some(key) = &ui.payee {
-            ids = super::payees::drill_ids(d, ids, key);
-        }
-        if ui.linked_only {
-            ids.retain(|id| d.bill(*id).is_some_and(|b| b.debt.is_some()));
-        }
-        let current = selected(s, &ids);
-        let count = crate::model::book::plural(ids.len(), "bill");
+        let rows = ui.caches.bill_rows.get_or_compute(
+            (s.data_revision, w.full, ui.scope, ui.tags.clone(), ui.category, ui.search.text.clone(), ui.payee.clone(), ui.linked_only),
+            || {
+                let tags_active = ui.tags.is_active();
+                let payee_key = ui.payee.as_deref();
+                let linked_only = ui.linked_only;
+                s.data.matching_bill_indices(w.full, ui.scope, ui.category, &ui.search.text, |bill| {
+                    (!tags_active || ui.tags.matches(bill))
+                        && (!linked_only || bill.debt.is_some())
+                        && payee_key.is_none_or(|k| crate::model::payees::key(&bill.payee) == k)
+                })
+            },
+        );
+        let current = selected_in(s, &rows);
+        let count = crate::model::book::plural(rows.len(), "bill");
         let order = if ui.bills.sort() == Some(("date", SortDir::Ascending)) { "oldest first" } else { "newest first" };
         let count_el = (ui.payee.is_none()).then(|| text(count.clone()).font(k.ty.small).color(k.c.text_muted)
             .label(format!("{count} {within} \u{b7} {order}")).single_line());
@@ -132,11 +143,12 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
         // the header they would wrap it, moving the rows from under a double-click.
         let under = layout.wide();
         let actions_el = (current.is_some() && !under).then(|| actions(k, current));
-        let mut controls = vec![filter(s, d, k, layer, w)];
+        let mut controls = vec![filter(s, d, k, layer, &b.used_categories)];
         controls.extend(tags);
         controls.push(search(s, k));
         let mut head = lay(count_el, actions_el, controls);
         if let Some(key) = &ui.payee {
+            let ids: Vec<BillId> = rows.iter().map(|(id, _)| *id).collect();
             head = col().w_full().gap(12.0).child(head).child(super::payees::drill_line(s, d, k, key, &ids));
         }
         if ui.linked_only {
@@ -144,10 +156,11 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
                 .child(crate::ui::chip::Chip::new("Linked loan bills").on_remove("expenses/linked-chip/remove", |s: &mut App, _: &mut Tx| s.expenses.linked_only = false).build(k).key("expenses/linked-chip")));
         }
         if let Some(drill) = &ui.drill {
+            let ids: Vec<BillId> = rows.iter().map(|(id, _)| *id).collect();
             head = col().w_full().gap(12.0).child(head).child(budget_line(s, d, k, drill, &ids));
         }
         let mut list = col().w_full().gap(8.0);
-        if ids.is_empty() {
+        if rows.is_empty() {
             let what = ui.category.and_then(|c| d.category(c)).map_or("bills".to_owned(), |c| format!("{} bills", c.name));
             let tagged = if ui.tags.is_active() { format!(" tagged {}", ui.tags.words()) } else { String::new() };
             let matching = if ui.search.text.is_empty() { String::new() } else { format!(" matching \u{201c}{}\u{201d}", ui.search.text.trim()) };
@@ -157,7 +170,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
             };
             list = list.child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().key("expenses/bills/none").py(16.0));
         } else {
-            list = list.child(table(s, k, &ids, width, layout));
+            list = list.child(table(s, k, &rows, current, b.has_tags_in_period, width, layout));
         }
         let mut hint = row().w_full().items_center().gap(8.0)
             .child(text("Double-click a bill or press Return to edit.")
@@ -172,9 +185,9 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::
 /// sizes, checked against the drawn ones in `wide_tests`). The count is measured at its widest
 /// for the period and a selected bill isn't in it, so neither typing a search nor choosing a
 /// bill moves the list.
-fn one_line_width(d: &Data, k: &Kit, w: &crate::model::spending::Window, ui: &super::Ui, tabs: &[&str], tags: bool) -> f32 {
+fn one_line_width(d: &Data, k: &Kit, bill_count: usize, ui: &super::Ui, tabs: &[&str], tags: bool) -> f32 {
     use crate::ui::layout::text_width;
-    let bills = d.bills_in(w.full, ui.scope).count().to_string().len();
+    let bills = bill_count.to_string().len();
     let count = match ui.payee {
         Some(_) if !ui.payees_tab => 0.0,
         _ => text_width(&format!("{} {}", "0".repeat(bills), if ui.payees_tab { "payees" } else { "bills" }), k.ty.small) + 12.0,
@@ -255,9 +268,8 @@ fn search(s: &App, k: &Kit) -> El {
 }
 
 /// The category filter: all categories, or one of those in scope with bills this year.
-fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spending::Window) -> El {
+fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, used: &[CategoryId]) -> El {
     let ui = &s.expenses;
-    let used: Vec<CategoryId> = d.bills_in(w.full, ui.scope).map(|b| b.category).collect();
     let mut options = vec![SelectOption::new("all", "All categories")];
     options.extend(
         d.categories
@@ -283,14 +295,13 @@ fn filter(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &crate::model::spe
 
 /// `width`: the room the table has, which the Tags column gives way to in a narrow window
 /// so the amounts stay in view.
-fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout) -> El {
-    let d = &s.data;
-    // Positions in `data.bills`, so cells look bills up without searching.
-    let pos: HashMap<BillId, usize> = d.bills.iter().enumerate().map(|(i, b)| (b.id, i)).collect();
-    let mut rows: Vec<usize> = ids.iter().filter_map(|id| pos.get(id).copied()).collect();
-    if s.expenses.bills.sort() == Some(("date", SortDir::Ascending)) { rows.reverse(); }
-    let rows = Rc::new(rows);
-    let count = rows.len();
+fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<BillId>, has_tags: bool, width: f32, layout: crate::ui::Layout) -> El {
+    let asc = s.expenses.bills.sort() == Some(("date", SortDir::Ascending));
+    let count = matched.len();
+    let idx_at = move |rows: &[(BillId, usize)], i: usize| -> Option<usize> {
+        let pos = if asc { count.checked_sub(i + 1)? } else { i };
+        rows.get(pos).map(|(_, j)| *j)
+    };
     let style = TableStyle {
         row_height: 44.0, header_height: 32.0, cell_pad: 4.0, font: k.ty.ui,
         header_font: k.ty.small_medium, text: k.c.text_base, selected: theme::selected(k),
@@ -300,22 +311,22 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     let height = style.header_height + style.row_height * visible as f32 + 2.0;
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
-    let picked = selected(s, ids);
-    let picked_idx = picked
-        .and_then(|id| rows.iter().position(|&j| d.bills.get(j).is_some_and(|b| b.id == id)));
+    let picked_idx = picked.and_then(|id| {
+        let pos = matched.iter().position(|(b, _)| *b == id)?;
+        Some(if asc { count - 1 - pos } else { pos })
+    });
     let symbol = s.symbol().to_owned();
-    let (cells, ids_of) = (rows.clone(), rows);
+    let (cells, ids_of) = (matched.clone(), matched.clone());
     // A tag from another year should still be manageable, without
     // reserving a whole column for empty cells. Keep columns stable
     // while typing in Search or narrowing to one category.
-    let tagged = width >= 545.0 && d.bills_in(s.expenses.choice(s.today).resolve(s.today), s.expenses.scope)
-        .any(|b| !b.tags.is_empty());
+    let tagged = width >= 545.0 && (has_tags || s.expenses.tags.is_active() && s.data.bills_in(s.expenses.choice(s.today).resolve(s.today), s.expenses.scope).any(|b| !b.tags.is_empty()));
     let category_weight = if width < 740.0 || tagged { 0.74 } else { 1.28 };
     let table = Table::new(
         |s: &App| &s.expenses.bills,
         |s: &mut App| &mut s.expenses.bills,
         move |_: &App| count,
-        move |s: &App, i| Cow::Owned(ids_of.get(i).and_then(|j| s.data.bills.get(*j)).map(|b| row_id(b.id)).unwrap_or_default()),
+        move |s: &App, i| Cow::Owned(idx_at(&ids_of, i).and_then(|j| s.data.bills.get(j)).map(|b| row_id(b.id)).unwrap_or_default()),
     )
     .name("Bills").style(style)
     .column(TableColumn::new("date", "Date").width(if width > 780.0 { 146.0 } else { 104.0 }).min(90.0).sortable())
@@ -332,7 +343,7 @@ fn table(s: &App, k: &Kit, ids: &[BillId], width: f32, layout: crate::ui::Layout
     .column(TableColumn::new("amount", "Amount").width(amount_w).min(amount_min).align(Align::End))
     .column(TableColumn::new("open", "").label("Edit bill").width(32.0).min(32.0).resizable(false))
     .cell(move |s: &App, i, column| {
-        let Some(b) = cells.get(i).and_then(|j| s.data.bills.get(*j)) else { return Cell::text("") };
+        let Some(b) = idx_at(&cells, i).and_then(|j| s.data.bills.get(j)) else { return Cell::text("") };
         match column {
             "date" => Cell::text(b.date.short()),
             "category" => Cell::text(category_label(&s.data, b.category)),

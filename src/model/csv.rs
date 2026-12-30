@@ -14,11 +14,17 @@
 //! a date (archived ones included). Kind is `Asset` or `Debt`; a debt's cell is what was
 //! owed, so a credit is negative. Nothing is invented for a balance that wasn't recorded.
 
+use std::collections::HashSet;
+
 use super::expenses::Period;
-use super::{Bill, Data, Date, Money};
+use super::Bill;
+use super::CategoryId;
+use super::Data;
+use super::Date;
+use super::Money;
 
 /// The file and how many rows it has (whether an apostrophe was added anywhere is
-/// [`bills_guarded`] / [`balances_guarded`], asked without building the file).
+/// [`bills_preview_summary`] / [`balances_guarded`], asked without building the file).
 pub struct Csv {
     pub text: String,
     pub rows: usize,
@@ -45,17 +51,93 @@ pub fn guarded(s: &str) -> String {
     if needs_guard(s) { format!("'{s}") } else { s.to_owned() }
 }
 
-/// Whether any text cell of the selected bills would be guarded (without building the file).
-pub fn bills_guarded(d: &Data, bills: &[&Bill], tags: bool, notes: bool) -> bool {
-    bills.iter().any(|b| {
-        needs_guard(&b.payee)
-            || d.category(b.category).is_some_and(|c| needs_guard(&c.name))
-            || (tags && needs_guard(&b.tags.join(", ")))
-            || (notes && needs_guard(&b.note))
-    })
+/// Summary of matching bills for the Export CSV preview, computed in one pass without sorting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BillsPreviewSummary {
+    pub count: usize,
+    pub total: Money,
+    /// Indices into `Data::bills` of the first three newest bills (same order as export).
+    pub sample: Vec<usize>,
+    pub guarded_base: bool,
+    pub guarded_tags: bool,
+    pub guarded_notes: bool,
 }
 
-/// [`bills_guarded`] for balances.
+/// Whether `tags.join(", ")` would need a formula guard, without allocating a joined string.
+pub fn tags_need_guard(tags: &[String]) -> bool {
+    tags.first().is_some_and(|first| needs_guard(first))
+}
+
+/// Computes preview count, total, top-3 newest indices and guard flags in one linear pass.
+pub fn bills_preview_summary(
+    d: &Data,
+    p: Period,
+    scope: super::expenses::Scope,
+    category: Option<CategoryId>,
+    search: &str,
+    keep: impl Fn(&Bill) -> bool,
+) -> BillsPreviewSummary {
+    let query = search.trim().to_lowercase();
+    let symbol = if query.is_empty() { String::new() } else { d.symbol().to_lowercase() };
+    let utilities: Option<HashSet<CategoryId>> = (scope == super::expenses::Scope::Utilities)
+        .then(|| d.categories.iter().filter(|c| c.utility).map(|c| c.id).collect());
+    let guarded_cats: HashSet<CategoryId> =
+        d.categories.iter().filter(|c| needs_guard(&c.name)).map(|c| c.id).collect();
+
+    let mut count = 0usize;
+    let mut total = Money::ZERO;
+    let mut top: Vec<(Date, super::BillId, usize)> = Vec::with_capacity(4);
+    let (mut guarded_base, mut guarded_tags, mut guarded_notes) = (false, false, false);
+
+    for (i, b) in d.bills.iter().enumerate() {
+        if !p.contains(b.date)
+            || utilities.as_ref().is_some_and(|u| !u.contains(&b.category))
+            || category.is_some_and(|c| b.category != c)
+            || !keep(b)
+        {
+            continue;
+        }
+        if !query.is_empty()
+            && !(b.payee.to_lowercase().contains(&query)
+                || b.note.to_lowercase().contains(&query)
+                || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
+                || d.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
+                || b.amount.format_plain().contains(&query)
+                || b.amount.format(&symbol).contains(&query)
+                || b.date.short().to_lowercase().contains(&query))
+        {
+            continue;
+        }
+        count += 1;
+        total += b.amount;
+        if !guarded_base && (needs_guard(&b.payee) || guarded_cats.contains(&b.category)) {
+            guarded_base = true;
+        }
+        if !guarded_tags && tags_need_guard(&b.tags) {
+            guarded_tags = true;
+        }
+        if !guarded_notes && needs_guard(&b.note) {
+            guarded_notes = true;
+        }
+        let key = (b.date, b.id, i);
+        if top.len() < 3 || (key.0, key.1) > (top[top.len() - 1].0, top[top.len() - 1].1) {
+            top.push(key);
+            top.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+            top.truncate(3);
+        }
+    }
+
+    BillsPreviewSummary {
+        count,
+        total,
+        sample: top.into_iter().map(|(_, _, i)| i).collect(),
+        guarded_base,
+        guarded_tags,
+        guarded_notes,
+    }
+}
+
+/// Whether any text cell of the selected balances would be guarded (without building the file).
 pub fn balances_guarded(rows: &[BalanceRow], notes: bool) -> bool {
     rows.iter().any(|r| needs_guard(&r.account) || (notes && needs_guard(&r.note)))
 }

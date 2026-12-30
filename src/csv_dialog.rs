@@ -33,10 +33,30 @@ fn filter_words(s: &App, f: &Filters) -> String {
 /// The Period list for the chosen dataset: all dates, the years from the latest record (or
 /// today) down to the one before the earliest, the two rolling periods, a custom range.
 fn period_select(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog) -> El {
-    let dates: Vec<Date> = if d.snapshots { s.data.snapshots.iter().filter(|x| !x.balances.is_empty()).map(|x| x.date).collect() } else { s.data.bills.iter().map(|b| b.date).collect() };
+    let dates = s.csv.dates_cache.get_or_compute((s.data_revision, d.snapshots), || {
+        let mut out = super::PeriodDates::default();
+        let iter: Box<dyn Iterator<Item = Date> + '_> = if d.snapshots {
+            Box::new(s.data.snapshots.iter().filter(|x| !x.balances.is_empty()).map(|x| x.date))
+        } else {
+            Box::new(s.data.bills.iter().map(|b| b.date))
+        };
+        for dt in iter {
+            out.first = Some(out.first.map_or(dt, |a| a.min(dt)));
+            out.last = Some(out.last.map_or(dt, |b| b.max(dt)));
+            out.max_by_year
+                .entry(dt.year())
+                .and_modify(|e| {
+                    if dt > *e {
+                        *e = dt;
+                    }
+                })
+                .or_insert(dt);
+        }
+        out
+    });
     let period = if d.snapshots { d.snap_period } else { d.period };
-    let first = dates.iter().min().copied();
-    let last = dates.iter().max().copied();
+    let first = dates.first;
+    let last = dates.last;
     let mut options = Vec::new();
     let all = match (first, last) {
         (Some(a), Some(b)) => format!("All dates  \u{b7}  {} \u{2013} {}", a.month_year(), b.month_year()),
@@ -46,7 +66,7 @@ fn period_select(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog) -> El {
     let top = last.map_or(s.today.year(), |l| l.year().max(s.today.year()));
     let bottom = first.map_or(s.today.year(), |f| (f.year() - 1).max(1));
     for y in (bottom..=top).rev() {
-        let inside = dates.iter().copied().filter(|d| d.year() == y).max();
+        let inside = dates.max_by_year.get(&y).copied();
         let label = match inside {
             Some(b) => {
                 let end = if y < s.today.year() { Date::new(y, 12, 31).unwrap_or(b) } else { b.max(s.today.min(Date::new(y, 12, 31).unwrap_or(s.today))) };
@@ -161,13 +181,13 @@ fn period_words(s: &App, period: Option<Choice>) -> String {
 
 /// Bills: options, preview. Returns how many rows would be written.
 fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &str) -> (FormDialog<App>, usize) {
-    let bills = s.csv_bills();
     if s.data.bills.is_empty() {
         return (form.field(crate::ui::EmptyState::new("No bills to export", "Log a bill in Expenses or choose Snapshots.").icon(&icons::FILE).short()
             .action("csv/choose-snapshots", "Choose Snapshots", |s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = true; })
             .build(k)), 0);
     }
-    if bills.is_empty() {
+    let summary = s.csv_bills_preview(d);
+    if summary.count == 0 {
         let title = format!("No bills in {}", period_words(s, d.period));
         let body = format!("Choose another period or export all {} in {}.", plural(s.data.bills.len(), "bill"), s.book_name());
         return (form.field(crate::ui::EmptyState::new(title, body).icon(&icons::FILE).short()
@@ -175,16 +195,15 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
             .build(k)), 0);
     }
     let sym = s.symbol();
-    let total: Money = bills.iter().map(|b| b.amount).sum();
+    let total = summary.total;
     form = form.field(row().w_full().gap(24.0)
         .child(Checkbox::new(d.tags).label("Include tags").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.tags = !d.tags; }).build(k).key("csv/tags"))
         .child(Checkbox::new(d.notes).label("Include notes").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.notes = !d.notes; }).build(k).key("csv/notes")));
-    // Whether any cell is guarded, without building the whole file every frame.
-    let guarded = crate::model::csv::bills_guarded(&s.data, &bills, d.tags, d.notes);
+    let guarded = summary.guarded_base || (d.tags && summary.guarded_tags) || (d.notes && summary.guarded_notes);
     let mut cols: Vec<(String, f32, bool)> = vec![("Date".into(), 1.0, false), ("Payee".into(), 1.27, false), ("Category".into(), 1.09, false), (format!("Amount ({code})"), 1.0, true)];
     if d.tags { cols.push(("Tags".into(), 1.0, false)); }
     if d.notes { cols.push(("Note".into(), 1.0, false)); }
-    let rows = bills.iter().take(3).map(|b| {
+    let rows = summary.sample.iter().filter_map(|&i| s.data.bills.get(i)).map(|b| {
         // Each cell as the file holds it (its apostrophe, if guarded), without the quoting.
         let g = crate::model::csv::guarded;
         let category = d_category(s, b.category);
@@ -193,11 +212,11 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
         if d.notes { vals.push(g(&b.note)); }
         vals
     }).collect();
-    let count = format!("{}  \u{b7}  {}", plural(bills.len(), "bill"), total.format(sym));
+    let count = format!("{}  \u{b7}  {}", plural(summary.count, "bill"), total.format(sym));
     let table = preview_table(k, format!("CSV preview, {count}"), &cols, rows);
     let mut lines = vec![format!("One row per bill. Amounts are in {code}. Refunds have a minus sign.")];
     if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
-    (form.field(privacy_note(s, k)).field(preview(k, count, table, lines)), bills.len())
+    (form.field(privacy_note(s, k)).field(preview(k, count, table, lines)), summary.count)
 }
 
 /// Snapshots: notes, preview. Returns how many rows would be written.

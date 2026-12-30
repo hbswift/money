@@ -15,7 +15,22 @@ pub const MAX_TAG_LEN: usize = 40;
 
 /// What tags are compared by.
 pub fn tag_key(tag: &str) -> String {
-    tag.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    let mut out = String::with_capacity(tag.len());
+    for word in tag.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        if word.is_ascii() {
+            for b in word.bytes() {
+                out.push(b.to_ascii_lowercase() as char);
+            }
+        } else {
+            for c in word.chars().flat_map(char::to_lowercase) {
+                out.push(c);
+            }
+        }
+    }
+    out
 }
 
 /// One tag as typed: trimmed, inner space collapsed. `Ok(None)`: nothing was typed. `Err`
@@ -92,7 +107,7 @@ pub struct TagInfo {
 }
 
 /// Which tags the Expenses screen shows: none chosen shows every bill.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TagFilter {
     /// The chosen tags, as spelled on the bills.
     pub tags: Vec<String>,
@@ -196,41 +211,7 @@ impl Data {
     /// the tags the bill has `already`. Compared as tags always are: ignoring case and inner
     /// and outer space. Nothing for an empty search.
     pub fn search_tags(&self, typed: &str, already: &[String]) -> TagSearch {
-        let key = tag_key(&typed.replace(',', " "));
-        if key.is_empty() {
-            return TagSearch::default();
-        }
-        let on_bill = |name: &str| already.iter().any(|a| tag_key(a) == tag_key(name));
-        // What is typed is a tag the bill has: nothing is offered (not a longer tag that
-        // starts the same), so Tab or a comma only clears it.
-        if on_bill(&key) {
-            return TagSearch::default();
-        }
-        let known = self.tags();
-        let exists = known.iter().any(|t| tag_key(&t.name) == key);
-        let mut starts: Vec<TagInfo> = Vec::new();
-        let mut contains: Vec<TagInfo> = Vec::new();
-        for t in known.into_iter().filter(|t| !on_bill(&t.name)) {
-            let k = tag_key(&t.name);
-            if k.starts_with(&key) {
-                starts.push(t);
-            } else if k.contains(&key) {
-                contains.push(t);
-            }
-        }
-        // Most used first; the sort is stable, so ties stay in name order.
-        starts.sort_by_key(|t| std::cmp::Reverse(t.bills));
-        contains.sort_by_key(|t| std::cmp::Reverse(t.bills));
-        // A tag typed in full comes first whatever its use.
-        starts.sort_by_key(|t| tag_key(&t.name) != key);
-        let mut matches = starts;
-        matches.extend(contains);
-        matches.truncate(MAX_MATCHES);
-        let create = match tidy_tag(typed) {
-            Ok(Some(tag)) if !exists && !on_bill(&tag) => Some(tag),
-            _ => None,
-        };
-        TagSearch { matches, create }
+        search_tags_in(&self.tags(), typed, already)
     }
 
     /// Renames a tag on every bill. Renaming onto a tag that exists merges the two (a bill
@@ -304,6 +285,52 @@ impl Data {
             ..Data::default()
         }
     }
+}
+
+/// Searches pre-collected `known` tags for `typed`, leaving out `already`.
+pub fn search_tags_in(known: &[TagInfo], typed: &str, already: &[String]) -> TagSearch {
+    let key = tag_key(&typed.replace(',', " "));
+    if key.is_empty() {
+        return TagSearch::default();
+    }
+    let already_keys: Vec<String> = already.iter().map(|a| tag_key(a)).collect();
+    if already_keys.iter().any(|a| a == &key) {
+        return TagSearch::default();
+    }
+    let mut exists = false;
+    let mut starts: Vec<(String, &TagInfo)> = Vec::new();
+    let mut contains: Vec<&TagInfo> = Vec::new();
+    for t in known {
+        let k = tag_key(&t.name);
+        if k == key {
+            exists = true;
+        }
+        if already_keys.iter().any(|a| a == &k) {
+            continue;
+        }
+        if k.starts_with(&key) {
+            starts.push((k, t));
+        } else if k.contains(&key) {
+            contains.push(t);
+        }
+    }
+    // Most used first; stable sort keeps ties in name order.
+    starts.sort_by_key(|(_, t)| std::cmp::Reverse(t.bills));
+    contains.sort_by_key(|t| std::cmp::Reverse(t.bills));
+    // A tag typed in full comes first whatever its use.
+    starts.sort_by_key(|(k, _)| k != &key);
+    let mut matches: Vec<TagInfo> = starts
+        .into_iter()
+        .map(|(_, t)| t.clone())
+        .chain(contains.into_iter().cloned())
+        .take(MAX_MATCHES)
+        .collect();
+    matches.truncate(MAX_MATCHES);
+    let create = match tidy_tag(typed) {
+        Ok(Some(tag)) if !exists && !already_keys.iter().any(|a| a == &tag_key(&tag)) => Some(tag),
+        _ => None,
+    };
+    TagSearch { matches, create }
 }
 
 #[cfg(test)]
