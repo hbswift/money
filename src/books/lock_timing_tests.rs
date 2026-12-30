@@ -252,3 +252,18 @@ fn a_file_picked_after_the_book_locked_opens_no_preview() {
     crate::testutil::frames(&mut rt, 2);
     assert!(rt.state.is_locked() && rt.state.books.import.is_some());
 }
+
+#[test]
+fn locking_a_book_clears_cached_plot_data() {
+    let vault = Vault::scripted(false);
+    let dir = with_private(&vault);
+    let mut rt = launch(&dir, Some("Private"), &vault);
+    rt.update(|s, _| s.navigate(crate::app::Route::Projections));
+    rt.frame(0.0);
+    assert_eq!(crate::ui::plot::caches_populated(), (true, true), "Projections populated both plot caches");
+    rt.update(|s, _| s.lock_now());
+    settle(&mut rt);
+    rt.frame(0.0);
+    assert!(rt.state.is_locked());
+    assert_eq!(crate::ui::plot::caches_populated(), (false, false), "locking clears both plot caches");
+}

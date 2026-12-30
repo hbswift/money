@@ -1,12 +1,14 @@
 //! Fast-path parsing and top-level inspection of book files without building a
 //! `serde_json::Value` (which cost more time and memory than the book itself).
 //!
-//! Valid current-format plain books are parsed straight into [`Data`](crate::model::Data) in a
-//! single pass ([`deserialize_current`]) that observes top-level keys alongside `serde_ignored`.
-//! Anything unusual falls back to [`top`], one pass over the top level that builds nothing (is it
-//! JSON, is it an object, does it claim to be an encrypted book, which version and level does it
-//! give, and which of Money's sections does it have), and then `folder::plain`, with the same
-//! errors.
+//! Valid version 2 plain books at or below this build's level are parsed straight into
+//! [`Data`](crate::model::Data) in a single pass ([`deserialize_current`]) that observes top-level
+//! keys alongside `serde_ignored` (raising an older level to this build's, as `folder::plain`
+//! does). Anything unusual—an encrypted file, an older or newer version, a newer level, a missing
+//! section, an unknown field, or a parse error—falls back to [`top`], one pass over the top level
+//! that builds nothing (is it JSON, is it an object, does it claim to be an encrypted book, which
+//! version and level does it give, and which of Money's sections does it have), and then
+//! `folder::plain`, with the same errors.
 //!
 //! [`top`] is as strict as reading into a `Value` was ([`Checked`]): a file is JSON here
 //! exactly when it was JSON there. That matters past this pass too, because `Data` skips the
@@ -144,12 +146,13 @@ pub fn top(bytes: &[u8]) -> Result<Option<Top>, serde_json::Error> {
     }
 }
 
-/// Fast single-pass deserialize for valid, current-format, unencrypted books.
+/// Fast single-pass deserialize for valid, unencrypted version 2 books at or below [`LEVEL`].
 ///
 /// Observes top-level keys during the single `serde_ignored` pass into [`Data`] so normal books
-/// skip the second full JSON walk in [`top`]. Returns `None` on anything unusual (non-object,
-/// encrypted envelope, older/newer version or level, missing section, unknown field, or parse
-/// error) so the caller falls back to [`top`] + `plain` with identical error classification.
+/// skip the second full JSON walk in [`top`]. An older level takes this path and is raised to
+/// [`LEVEL`], as `plain` does. Returns `None` on anything unusual (non-object, encrypted envelope,
+/// missing/older/newer version, newer level, missing section, unknown field, or parse error) so
+/// the caller falls back to [`top`] + `plain` with identical error classification.
 pub(super) fn deserialize_current(bytes: &[u8]) -> Option<Data> {
     let first = bytes.iter().find(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'));
     if first != Some(&b'{') {

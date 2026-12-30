@@ -20,6 +20,7 @@ pub(super) struct CachedPlanes {
     pub grid: Shape,
     pub under: Shape,
     pub lines: Shape,
+    pub crossing: Option<Shape>,
 }
 
 pub(super) struct CachedBands {
@@ -27,11 +28,13 @@ pub(super) struct CachedBands {
     pub items: Vec<String>,
 }
 
+thread_local! {
+    static PLANES_CACHE: RefCell<Option<(u64, Rc<CachedPlanes>)>> = const { RefCell::new(None) };
+    static BANDS_CACHE: RefCell<Option<(u64, Rc<CachedBands>)>> = const { RefCell::new(None) };
+}
+
 pub(super) fn cached_planes(ver: u64, build: impl FnOnce() -> CachedPlanes) -> Rc<CachedPlanes> {
-    thread_local! {
-        static CACHE: RefCell<Option<(u64, Rc<CachedPlanes>)>> = const { RefCell::new(None) };
-    }
-    CACHE.with(|c| {
+    PLANES_CACHE.with(|c| {
         let mut slot = c.borrow_mut();
         if let Some((v, ref cached)) = *slot && v == ver {
             return Rc::clone(cached);
@@ -43,10 +46,7 @@ pub(super) fn cached_planes(ver: u64, build: impl FnOnce() -> CachedPlanes) -> R
 }
 
 pub(super) fn cached_bands(ver: u64, build: impl FnOnce() -> CachedBands) -> Rc<CachedBands> {
-    thread_local! {
-        static CACHE: RefCell<Option<(u64, Rc<CachedBands>)>> = const { RefCell::new(None) };
-    }
-    CACHE.with(|c| {
+    BANDS_CACHE.with(|c| {
         let mut slot = c.borrow_mut();
         if let Some((v, ref cached)) = *slot && v == ver {
             return Rc::clone(cached);
@@ -55,6 +55,21 @@ pub(super) fn cached_bands(ver: u64, build: impl FnOnce() -> CachedBands) -> Rc<
         *slot = Some((ver, Rc::clone(&built)));
         built
     })
+}
+
+/// Drops cached chart planes and hover-band labels so a locked or closed book's figures do not
+/// stay in memory.
+pub fn clear_cache() {
+    PLANES_CACHE.with(|c| *c.borrow_mut() = None);
+    BANDS_CACHE.with(|c| *c.borrow_mut() = None);
+}
+
+#[cfg(test)]
+pub fn caches_populated() -> (bool, bool) {
+    (
+        PLANES_CACHE.with(|c| c.borrow().is_some()),
+        BANDS_CACHE.with(|c| c.borrow().is_some()),
+    )
 }
 
 fn color_bits(c: Color) -> [u32; 4] {

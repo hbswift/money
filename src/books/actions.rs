@@ -107,6 +107,7 @@ impl App {
     /// Makes `name` (holding `data`) the open book. The previous book's view state goes; the
     /// screen, the sidebar and the projection horizon stay.
     pub fn open_book(&mut self, name: String, data: Data) {
+        crate::ui::plot::clear_cache();
         // Whatever book was locked on screen is left; the store says what this one's lock is.
         self.books.locked = None;
         self.books.newer = None;
