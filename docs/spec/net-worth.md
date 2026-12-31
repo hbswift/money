@@ -28,7 +28,23 @@ into a second distinct class (with `Commodities` available as an asset class). W
 earlier snapshots, Overview clearly labels the latest snapshot's figures and repeats Total net
 worth on the latest snapshot alongside Liquid and Investable. **Accounts** is the compare view
 for any two snapshots (default: latest against the one before), listing each account's balance
-in both, the difference, and totals.
+in both, the difference, and totals. A **Compare / Balance dates** switch at the trailing edge
+of the view row switches Accounts to **Balance dates** for the chosen snapshot (default:
+latest): a summary bar and legend of how each account's balance was obtained (**Typed**,
+**Prices refreshed**, **Carried forward**, **Kept unchanged**, or **Not recorded**), a filter
+to focus on balances needing review (cleared by Escape), a **Review N balances** button that
+opens Update balances focused on those accounts while keeping every account in the saved
+snapshot, and a table showing each account's status in the snapshot, its **Balance as of**
+date (the last snapshot that typed or repriced that amount, so a balance carried forward by a
+price refresh or left untouched in Update balances keeps its earlier date), its **Last typed**
+date, and its balance (keeping a recorded `$0.00` apart from `—` Not recorded, and marking a
+retyped identical amount `Typed · unchanged` without ever claiming confirmation for a kept
+value). **Update balances** shows each account's **Balance as of** date and origin inline
+beside its previous balance, updates to `Typed` / `Typed · unchanged` / `Not recorded` live as
+fields are edited, and offers the **All / Review** toggle when opened from Balance dates. An
+account's own page uses its last meaningful balance date in the balance heading and states how
+the latest balance was obtained (omitting a redundant `$0.00` change line when carried forward
+or kept unchanged).
 
 **Credit limits.** A credit card may have a **Credit limit**, typed in Add account (beside
 Current balance) or Edit account; no other category has the field. Blank is none, anything else
