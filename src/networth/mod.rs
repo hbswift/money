@@ -23,6 +23,10 @@ mod account;
 mod actions;
 mod add_account;
 mod cells;
+pub(crate) mod change;
+mod change_chart;
+mod change_detail;
+mod change_rows;
 pub(super) mod choices;
 mod choices_view;
 mod credit;
@@ -85,6 +89,7 @@ use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
 pub use add_account::AddAccount;
+pub use change::SavedView;
 pub use edit_account::EditAccount;
 pub use freshness::{AccountsView, FreshnessFilter};
 pub use holding_form::HoldingForm;
@@ -151,6 +156,7 @@ pub struct ComparePick {
 }
 
 /// Net worth's transient view state.
+#[derive(Default)]
 pub struct Ui {
     pub tab: Tab,
     /// The "Add account" dialog's form, while it's open.
@@ -204,6 +210,12 @@ pub struct Ui {
     pub hover: Option<usize>,
     /// Money in and out (Saved vs grew), while open.
     pub saved: Option<saved_form::SavedForm>,
+    /// Which subview Saved vs grew shows (`Breakdown` or `By account`).
+    pub saved_view: SavedView,
+    /// Which parts of `What changed` are expanded in Saved vs grew › Breakdown.
+    pub change_open: std::collections::BTreeSet<crate::model::saved_change::ChangePartKind>,
+    /// Hovered bar index on the Breakdown waterfall chart.
+    pub change_hover: Option<usize>,
     /// An account's holdings listed as Cost and gain.
     pub cost_view: bool,
     /// Holdings across accounts.
@@ -221,50 +233,6 @@ pub struct Ui {
     pub(super) overview_cache: rune::Selector<Option<crate::model::tiers::OverviewReport>>,
     /// Cached short date labels for the history chart keyed by `data_revision`.
     pub(super) chart_labels_cache: rune::Selector<Vec<String>>,
-}
-
-impl Default for Ui {
-    fn default() -> Ui {
-        Ui {
-            tab: Tab::default(),
-            add: None,
-            edit: None,
-            delete_account: None,
-            update: None,
-            choices: None,
-            overview_page: None,
-            overview_tip: None,
-            account: None,
-            account_hover: None,
-            account_range: Default::default(),
-            holding_order: Default::default(),
-            order_menu: Default::default(),
-            holding: None,
-            delete_holding: None,
-            show_archived: false,
-            collapsed: Default::default(),
-            folded: [false; 2],
-            compare: ComparePick::default(),
-            accounts_view: AccountsView::default(),
-            freshness_filter: FreshnessFilter::default(),
-            freshness_snapshot: None,
-            freshness_snap_menu: SelectState::default(),
-            snapshots: TableState::new(),
-            delete_snapshot: None,
-            breakdown: false,
-            hover: None,
-            saved: None,
-            cost_view: false,
-            portfolio: Default::default(),
-            cost_menu: SelectState::default(),
-            choose: None,
-            link_question: None,
-            link_ok: None,
-            history_cache: rune::Selector::new(),
-            overview_cache: rune::Selector::new(),
-            chart_labels_cache: rune::Selector::new(),
-        }
-    }
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
@@ -321,7 +289,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         return header.over(page(k, layout, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
     }
     let width = layout.width;
-    let beside = layout.wide() && s.networth.tab != Tab::Overview;
+    let is_change_breakdown = s.networth.tab == Tab::Saved
+        && s.networth.saved_view == SavedView::Breakdown
+        && d.snapshots.len() >= 2;
+    let beside = layout.wide() && s.networth.tab != Tab::Overview && !is_change_breakdown;
     let table_width = if beside { width - summary::column(layout) - layout.gap() } else { width };
     let fit = table::Fit::for_width(table_width, layout);
     let overview_cached = (s.networth.tab == Tab::Overview)
@@ -330,7 +301,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let picked_to = table::picked(s).map(|(_, to)| to);
     let is_latest_overview = overview_report.is_some_and(|r| picked_to.is_none_or(|to| to == r.snapshot_id));
     let blank_latest_overview = is_latest_overview && overview_report.is_some_and(|r| r.recorded_count == 0);
-    let mut top_summary = (!blank_latest_overview).then(|| summary::block(s, k, layout, overview_report));
+    let mut top_summary = (!blank_latest_overview && !is_change_breakdown).then(|| summary::block(s, k, layout, overview_report));
     let mut ledger = match s.networth.tab {
         Tab::Overview => match overview_report {
             Some(rep) => overview::view(s, k, layer, layout, rep, &mut top_summary),
@@ -346,14 +317,17 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             AccountsView::Freshness => freshness::view(s, k, layer, table_width, layout),
         },
         Tab::Snapshots => history::view(s, cx, k, crate::ui::Layout { width: table_width, ..layout }),
-        Tab::Saved => {
-            let head = saved::controls(s, k, layer).map(|c| {
-                row().key("networth/saved-head").w_full().min_h(28.0).gap(12.0).items_center().justify_end().flex_wrap()
-                    .child(row().grow(1.0).child(rune::text("Saved vs grew").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
-                    .child(c)
-            });
-            rune::col().w_full().gap(8.0).children(head).child(saved::view(s, k, width < 682.0, layout))
-        }
+        Tab::Saved => match s.networth.saved_view {
+            SavedView::Breakdown => change::view(s, k, layer, table_width, layout),
+            SavedView::ByAccount => {
+                let head = saved::controls(s, k, layer).map(|c| {
+                    row().key("networth/saved-head").w_full().min_h(28.0).gap(12.0).items_center().justify_end().flex_wrap()
+                        .child(row().grow(1.0).child(rune::text("Saved vs grew").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
+                        .child(c)
+                });
+                rune::col().w_full().gap(8.0).children(head).child(saved::view(s, k, width < 682.0, layout))
+            }
+        },
         Tab::Holdings => portfolio::view(s, k, layer, width < 682.0, layout),
     };
     let banner = crate::prices::banner(s, k);
@@ -442,9 +416,17 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         })
         .build(&crate::ui::theme::segments(k))
         .key("networth/tabs");
-    let scope = (s.networth.tab == Tab::Accounts
-        && s.networth.account.and_then(|id| s.data.account(id)).is_none())
-        .then(|| freshness::mode_switch(s, k));
+    let on_detail = s.networth.account.and_then(|id| s.data.account(id)).is_some()
+        || s.networth.portfolio.group.is_some();
+    let scope = if on_detail {
+        None
+    } else if s.networth.tab == Tab::Accounts {
+        Some(freshness::mode_switch(s, k))
+    } else if s.networth.tab == Tab::Saved {
+        Some(change::mode_switch(s, k))
+    } else {
+        None
+    };
     crate::ui::view_row("networth/view-row", control, scope)
 }
 
@@ -454,12 +436,14 @@ pub(super) fn data_stamp(s: &App) -> (u64, u64, usize, usize) {
 }
 
 impl Ui {
-    /// Resets Compare and Balance dates back to the latest snapshot(s) with no attention filter.
+    /// Resets Compare, Balance dates and Breakdown back to the latest snapshot(s).
     pub(crate) fn reset_snapshot_picks(&mut self) {
         self.compare.from = None;
         self.compare.to = None;
         self.freshness_snapshot = None;
         self.freshness_filter = FreshnessFilter::All;
+        self.change_open.clear();
+        self.change_hover = None;
     }
 
     /// A dialog of Net worth's is open (menu commands wait for it).

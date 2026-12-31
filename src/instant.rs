@@ -55,6 +55,7 @@ struct Plain {
     account: Option<AccountId>,
     networth_tab: crate::networth::Tab,
     accounts_view: crate::networth::AccountsView,
+    saved_view: crate::networth::SavedView,
     overview_page: Option<crate::networth::OverviewPage>,
     holding_kind: Option<crate::model::portfolio::KindKey>,
     holdings_by: crate::model::portfolio::By,
@@ -92,6 +93,11 @@ impl App {
             networth_tab: self.networth.tab,
             accounts_view: if self.networth.tab == crate::networth::Tab::Accounts {
                 self.networth.accounts_view
+            } else {
+                Default::default()
+            },
+            saved_view: if self.networth.tab == crate::networth::Tab::Saved {
+                self.networth.saved_view
             } else {
                 Default::default()
             },

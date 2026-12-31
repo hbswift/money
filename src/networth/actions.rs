@@ -19,7 +19,41 @@ impl App {
         self.networth.portfolio.group = None;
         self.networth.overview_page = None;
         self.networth.overview_tip = None;
+        self.networth.change_open.clear();
+        self.networth.change_hover = None;
         self.reset_networth_scroll(tx);
+    }
+
+    /// Opens Net worth › Saved vs grew › Breakdown for the snapshot pair `(from, to)`.
+    pub fn open_change_breakdown(&mut self, from: SnapshotId, to: SnapshotId, tx: &mut rune::Tx) {
+        let (a, b) = match (self.data.snapshot(from), self.data.snapshot(to)) {
+            (Some(e), Some(l)) if e.date > l.date => (to, from),
+            (Some(_), Some(_)) => (from, to),
+            _ => return,
+        };
+        self.networth.compare.from = Some(a);
+        self.networth.compare.to = Some(b);
+        self.networth.tab = Tab::Saved;
+        self.networth.saved_view = super::SavedView::Breakdown;
+        self.networth.account = None;
+        self.networth.portfolio.group = None;
+        self.networth.overview_page = None;
+        self.networth.overview_tip = None;
+        self.networth.change_open.clear();
+        self.networth.change_hover = None;
+        self.reset_networth_scroll(tx);
+    }
+
+    /// Expands or collapses one part of Net worth › Saved vs grew › Breakdown.
+    pub fn toggle_change_part(&mut self, kind: crate::model::saved_change::ChangePartKind) {
+        if !self.networth.change_open.remove(&kind) {
+            self.networth.change_open.insert(kind);
+        }
+    }
+
+    /// Collapses every open part of Net worth › Saved vs grew › Breakdown.
+    pub fn close_change_parts(&mut self) {
+        self.networth.change_open.clear();
     }
 
     /// Back from a page under Overview (a tier, a class, Review accounts).
@@ -333,6 +367,8 @@ impl App {
                 self.networth.compare.from = None;
                 self.networth.compare.to = None;
             }
+            self.networth.change_open.clear();
+            self.networth.change_hover = None;
             if was_inspected {
                 self.networth.freshness_snapshot = None;
                 self.networth.freshness_filter = super::FreshnessFilter::All;

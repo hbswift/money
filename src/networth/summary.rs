@@ -43,9 +43,39 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     let mut change = row().w_full().gap(8.0).items_center().flex_wrap().min_h(20.0);
     if let Some(first) = from_entry {
         let old = first.totals.net_worth;
-        change = change
-            .child(ChangeText::new(now.net_worth - old, old.change_ratio(now.net_worth), sym).build(k))
-            .child(text(format!("since {}", brief(first.date, to_entry.date))).font(k.ty.ui).color(k.c.text_muted).single_line());
+        let delta = now.net_worth - old;
+        let ratio = old.change_ratio(now.net_worth);
+        let since = format!("since {}", brief(first.date, to_entry.date));
+        if first.id != to_entry.id {
+            let (from_id, to_id) = (first.id, to_entry.id);
+            let btn = row()
+                .key("networth/explain-change")
+                .gap(8.0)
+                .items_center()
+                .flex_wrap()
+                .min_h(24.0)
+                .px(4.0)
+                .mx(-4.0)
+                .radius(k.radius.sm)
+                .hover_fill(k.c.hover)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .focusable(true)
+                .press_on_return()
+                .label(format!("Explain net worth change: {} {since}", delta.format_signed(sym)))
+                .help("Explain what drove this change")
+                .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
+                    s.open_change_breakdown(from_id, to_id, tx);
+                }))
+                .child(ChangeText::new(delta, ratio, sym).build(k))
+                .child(text(since).font(k.ty.ui).color(k.c.text_muted).single_line())
+                .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden());
+            change = change.child(k.focus_ring(crate::ui::describe_row(btn), 2.0, 2.0));
+        } else {
+            change = change
+                .child(ChangeText::new(delta, ratio, sym).build(k))
+                .child(text(since).font(k.ty.ui).color(k.c.text_muted).single_line());
+        }
     } else {
         change = change.child(text("First snapshot").font(k.ty.ui).color(k.c.text_muted));
     }
