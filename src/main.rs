@@ -55,6 +55,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(networth::SCENES);
     all.extend_from_slice(networth::scenes_overview::SCENES);
     all.extend_from_slice(networth::scenes_freshness::SCENES);
+    all.extend_from_slice(networth::scenes_change::SCENES);
     all.extend_from_slice(expenses::scenes::SCENES);
     all.extend_from_slice(expenses::scenes_flow::SCENES);
     all.extend_from_slice(expenses::scenes_more::SCENES);

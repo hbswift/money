@@ -63,10 +63,13 @@ fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor
         }
         ChangePartKind::Unexplained => match c.gap {
             Some(GapReason::NoPaidIn { missing_pairs: 1 }) => {
-                "No amount entered (unknown, not $0)".to_owned()
+                format!("No amount entered (unknown, not {})", Money::ZERO.format_whole(sym))
             }
             Some(GapReason::NoPaidIn { missing_pairs }) => {
-                format!("Missing entries in {missing_pairs} intervals (unknown, not $0)")
+                format!(
+                    "Missing entries in {missing_pairs} intervals (unknown, not {})",
+                    Money::ZERO.format_whole(sym),
+                )
             }
             Some(GapReason::MissingEarlierBalance) => {
                 format!("Not recorded on {}", b.from_date.short())
@@ -172,8 +175,7 @@ pub(super) fn contributor_block(
                     .grow(1.45)
                     .w(0.0)
                     .min_w(0.0)
-                    .single_line()
-                    .truncate(),
+                    .wrap(),
             )
             .child(amt);
     }

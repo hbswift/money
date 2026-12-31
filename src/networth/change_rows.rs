@@ -33,6 +33,15 @@ fn part_title(kind: ChangePartKind) -> &'static str {
     }
 }
 
+fn signed_compact(m: Money, sym: &str) -> String {
+    let body = m.format_compact(sym);
+    if m.is_positive() && body != format!("{sym}0") {
+        format!("+{body}")
+    } else {
+        body
+    }
+}
+
 fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
     let n = part.items.len();
     match part.kind {
@@ -40,12 +49,12 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
             let zeros = part.items.iter().filter(|c| c.recorded_zero).count();
             if zeros > 0 {
                 format!(
-                    "Deposits, purchases and withdrawals across {n} {} ({zeros} recorded as {})",
+                    "{n} {} ({zeros} recorded as {})",
                     plural(n, "asset", "assets"),
-                    Money::ZERO.format(sym),
+                    Money::ZERO.format_whole(sym),
                 )
             } else {
-                format!("Deposits, purchases and withdrawals across {n} {}", plural(n, "asset", "assets"))
+                format!("Deposits less withdrawals across {n} {}", plural(n, "asset", "assets"))
             }
         }
         ChangePartKind::DebtPayments => {
@@ -68,16 +77,16 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
         ChangePartKind::Growth => {
             let mut bits = Vec::new();
             if !b.investment_growth.is_zero() {
-                bits.push(format!("Investments {}", b.investment_growth.format_signed(sym)));
+                bits.push(format!("Investments {}", signed_compact(b.investment_growth, sym)));
             }
             if !b.other_asset_growth.is_zero() {
-                bits.push(format!("other assets {}", b.other_asset_growth.format_signed(sym)));
+                bits.push(format!("other assets {}", signed_compact(b.other_asset_growth, sym)));
             }
             if !b.debt_growth.is_zero() {
-                bits.push(format!("debt interest & costs {}", b.debt_growth.format_signed(sym)));
+                bits.push(format!("debt costs {}", signed_compact(b.debt_growth, sym)));
             }
             if bits.is_empty() {
-                format!("Market changes, interest, fees and adjustments across {n} {}", plural(n, "account", "accounts"))
+                format!("Market changes, interest and costs across {n} {}", plural(n, "account", "accounts"))
             } else {
                 bits.join(" \u{b7} ")
             }
@@ -95,10 +104,12 @@ pub fn what_changed(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, layout: c
     let sym = s.symbol();
     let narrow = width < 560.0;
     let amt_w = (if width >= 760.0 { 142.0 } else if narrow { 114.0 } else { 128.0 }) + layout.size(0.0, 17.0);
-    let can_edit_amounts = !s.read_only() && (b.explained_count > 0 || b.missing_entry_count > 0);
+    // When the missing-inputs warning banner already offers Edit/Enter amounts directly above,
+    // omit the duplicate heading button so there is one clear action.
+    let banner_has_edit = b.unexplained_count > 0 && b.missing_entry_count > 0;
+    let can_edit_amounts = !s.read_only() && !banner_has_edit && b.explained_count > 0;
     let edit_btn = can_edit_amounts.then(|| {
-        let label = if b.explained_count == 0 { "Enter amounts" } else { "Edit amounts" };
-        buttons::section_action(label)
+        buttons::section_action("Edit amounts")
             .on_press(|s: &mut App, _: &mut Tx| s.open_saved_amounts())
             .build(k)
             .key("networth/change/edit-amounts")
@@ -238,8 +249,7 @@ fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: 
                     .grow(1.45)
                     .w(0.0)
                     .min_w(0.0)
-                    .single_line()
-                    .truncate(),
+                    .wrap(),
             )
             .child(amt);
     }
@@ -257,7 +267,7 @@ fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: 
     for item in &part.items {
         details = details.child(contributor_block(s, k, b, kind, item, narrow, amt_w));
     }
-    if is_missing && !s.read_only() && b.missing_entry_count > 0 {
+    if is_missing && b.missing_entry_count > 0 {
         details = details.child(
             row()
                 .w_full()
@@ -268,19 +278,16 @@ fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: 
                 .items_center()
                 .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
                 .child(
-                    text("Unknown entries stay distinct from a recorded $0 until you enter them.")
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .wrap()
-                        .grow(1.0)
-                        .w(0.0)
-                        .min_w(0.0),
-                )
-                .child(
-                    buttons::section_action("Enter amounts")
-                        .on_press(|s: &mut App, _: &mut Tx| s.open_saved_amounts())
-                        .build(k)
-                        .key("networth/change/missing-enter"),
+                    text(format!(
+                        "Unknown entries stay distinct from a recorded {} until you enter them.",
+                        Money::ZERO.format_whole(sym),
+                    ))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .grow(1.0)
+                    .w(0.0)
+                    .min_w(0.0),
                 ),
         );
     }
@@ -289,17 +296,18 @@ fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: 
 
 fn subtotal_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f32) -> El {
     let note = format!(
-        "{} {} explained (net payments {} \u{b7} growth {})",
+        "{} {} (paid {} \u{b7} growth {})",
         b.explained_count,
         plural(b.explained_count, "account", "accounts"),
-        b.net_paid.format_signed(sym),
-        b.growth_total.format_signed(sym),
+        signed_compact(b.net_paid, sym),
+        signed_compact(b.growth_total, sym),
     );
     let mut r = row()
         .key("networth/change/explained-subtotal")
         .w_full()
         .px(PAD)
-        .h(36.0)
+        .py(8.0)
+        .min_h(36.0)
         .gap(12.0)
         .items_center()
         .fill(theme::tint(k))
@@ -321,8 +329,7 @@ fn subtotal_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f3
                 .grow(1.45)
                 .w(0.0)
                 .min_w(0.0)
-                .single_line()
-                .truncate(),
+                .wrap(),
         );
     }
     r.child(
@@ -347,7 +354,8 @@ fn total_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f32) 
         .key("networth/change/total")
         .w_full()
         .px(PAD)
-        .h(40.0)
+        .py(8.0)
+        .min_h(40.0)
         .mt(4.0)
         .gap(12.0)
         .items_center()
@@ -371,8 +379,7 @@ fn total_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f32) 
                 .grow(1.45)
                 .w(0.0)
                 .min_w(0.0)
-                .single_line()
-                .truncate(),
+                .wrap(),
         );
     }
     r.child(

@@ -200,6 +200,22 @@ impl ChangeBreakdown {
     pub fn debt_payments_total(&self) -> Money {
         self.debt_payments.as_ref().map_or(Money::ZERO, |p| p.total)
     }
+
+    fn empty_same(id: SnapshotId, date: Date, balance: Money) -> Self {
+        Self {
+            from: id, to: id, from_date: date, to_date: date,
+            same_snapshot: true, adjacent: false, pair_count: 0,
+            start: balance, end: balance, change: Money::ZERO,
+            deposits: None, debt_payments: None, growth: None, unexplained: None,
+            net_paid: Money::ZERO, growth_total: Money::ZERO,
+            explained_total: Money::ZERO, unexplained_total: Money::ZERO,
+            explained_count: 0, unexplained_count: 0, total_accounts: 0,
+            missing_entry_count: 0, missing_balance_count: 0,
+            linked_bill_count: 0, linked_bill_total: Money::ZERO,
+            debt_balance_change: Money::ZERO, investment_growth: Money::ZERO,
+            other_asset_growth: Money::ZERO, debt_growth: Money::ZERO,
+        }
+    }
 }
 
 fn sort_contributors(items: &mut [Contributor]) {
@@ -241,37 +257,7 @@ impl Data {
         let end = b.totals(&self.accounts).net_worth;
         let change = end - start;
         if a.id == b.id {
-            return Some(ChangeBreakdown {
-                from: a.id,
-                to: b.id,
-                from_date: a.date,
-                to_date: b.date,
-                same_snapshot: true,
-                adjacent: false,
-                pair_count: 0,
-                start,
-                end,
-                change,
-                deposits: None,
-                debt_payments: None,
-                growth: None,
-                unexplained: None,
-                net_paid: Money::ZERO,
-                growth_total: Money::ZERO,
-                explained_total: Money::ZERO,
-                unexplained_total: Money::ZERO,
-                explained_count: 0,
-                unexplained_count: 0,
-                total_accounts: 0,
-                missing_entry_count: 0,
-                missing_balance_count: 0,
-                linked_bill_count: 0,
-                linked_bill_total: Money::ZERO,
-                debt_balance_change: Money::ZERO,
-                investment_growth: Money::ZERO,
-                other_asset_growth: Money::ZERO,
-                debt_growth: Money::ZERO,
-            });
+            return Some(ChangeBreakdown::empty_same(a.id, a.date, start));
         }
         let i = self.snapshots.iter().position(|s| s.id == a.id)?;
         let j = self.snapshots.iter().position(|s| s.id == b.id)?;
@@ -298,27 +284,9 @@ impl Data {
         for row in &split.rows {
             let Some(acc) = self.account(row.account) else { continue };
             let effect = match (row.earlier, row.later) {
-                (Some(x), Some(y)) => {
-                    if row.liability {
-                        x - y
-                    } else {
-                        y - x
-                    }
-                }
-                (Some(x), None) => {
-                    if row.liability {
-                        x
-                    } else {
-                        -x
-                    }
-                }
-                (None, Some(y)) => {
-                    if row.liability {
-                        -y
-                    } else {
-                        y
-                    }
-                }
+                (Some(x), Some(y)) => if row.liability { x - y } else { y - x },
+                (Some(x), None) => if row.liability { x } else { -x },
+                (None, Some(y)) => if row.liability { -y } else { y },
                 (None, None) => Money::ZERO,
             };
 

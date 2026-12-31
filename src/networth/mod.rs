@@ -27,6 +27,8 @@ pub(crate) mod change;
 mod change_chart;
 mod change_detail;
 mod change_rows;
+#[cfg(test)]
+mod change_tests;
 pub(super) mod choices;
 mod choices_view;
 mod credit;
@@ -66,6 +68,7 @@ mod saved_tests;
 mod scenes;
 pub mod scenes_overview;
 pub mod scenes_freshness;
+pub mod scenes_change;
 pub mod scenes_saved;
 pub mod scenes_holdings;
 pub mod scenes_credit;
