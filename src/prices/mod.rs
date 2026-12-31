@@ -229,8 +229,7 @@ impl App {
         self.prices.rest_until = self.vault_now() + REST;
         self.prices.state = State::Done(Box::new(report));
         // The headline and the table follow the newest snapshot again.
-        self.networth.compare.from = None;
-        self.networth.compare.to = None;
+        self.networth.reset_snapshot_picks();
         self.close_empty_class_page();
         true
     }
@@ -250,6 +249,7 @@ impl App {
         if let Some(undo) = self.prices.undo.take() {
             self.edit(|d| d.undo_prices(undo));
             self.prices.state = State::Idle;
+            self.networth.reset_snapshot_picks();
             self.close_empty_class_page();
         }
     }

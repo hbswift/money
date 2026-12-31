@@ -115,7 +115,7 @@ impl UpdateBalances {
             .into_iter()
             .filter(|id| form.lines.iter().any(|l| l.account == *id))
             .collect();
-        let on_or_after_latest = form.source.is_some() || data.latest_snapshot().is_none_or(|s| today >= s.date);
+        let on_or_after_latest = data.latest_snapshot().is_none_or(|s| today >= s.date);
         if on_or_after_latest && !kept.is_empty() && kept.len() < form.lines.len() {
             form.review_ids = kept;
             form.review_label = review_label;
@@ -425,9 +425,12 @@ fn line_row(
         .or_else(|| before.map(|snap| snap.id))
         .and_then(|sid| s.data.account_freshness_at(sid, id));
     let prior = s.data.previous_balance_before(ref_date, id, f.editing);
+    let offered_matches_baseline =
+        f.source.is_some() || value.is_none() || (before.is_some() && (old.is_none() || old == value));
     let (meta_status, meta_short, meta_full) = super::freshness_copy::update_meta(
         fresh.as_ref(),
         f.source.is_some(),
+        offered_matches_baseline,
         ref_date,
         edited,
         blank,

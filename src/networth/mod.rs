@@ -41,6 +41,8 @@ mod credit_tests;
 #[cfg(test)]
 mod freshness_tests;
 #[cfg(test)]
+mod freshness_more_tests;
+#[cfg(test)]
 mod link_question_tests;
 mod overview;
 mod overview_breakdown;
@@ -452,6 +454,14 @@ pub(super) fn data_stamp(s: &App) -> (u64, u64, usize, usize) {
 }
 
 impl Ui {
+    /// Resets Compare and Balance dates back to the latest snapshot(s) with no attention filter.
+    pub(crate) fn reset_snapshot_picks(&mut self) {
+        self.compare.from = None;
+        self.compare.to = None;
+        self.freshness_snapshot = None;
+        self.freshness_filter = FreshnessFilter::All;
+    }
+
     /// A dialog of Net worth's is open (menu commands wait for it).
     pub fn dialog_open(&self) -> bool {
         self.add.is_some() || self.edit.is_some() || self.choices.is_some() || self.update.is_some() || self.delete_account.is_some() || self.delete_snapshot.is_some()

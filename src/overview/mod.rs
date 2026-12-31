@@ -93,14 +93,19 @@ impl Destination {
                 s.navigate(Route::NetWorth);
                 s.reset_networth_scroll(tx);
                 s.networth.compare = Default::default();
+                s.networth.freshness_snapshot = None;
+                s.networth.freshness_filter = crate::networth::FreshnessFilter::All;
             }
             Self::Accounts => {
                 s.navigate(Route::NetWorth);
                 s.reset_networth_scroll(tx);
                 s.networth.tab = crate::networth::Tab::Accounts;
+                s.networth.accounts_view = crate::networth::AccountsView::Compare;
                 s.networth.folded = [false; 2];
                 s.networth.collapsed.clear();
                 s.networth.compare = Default::default();
+                s.networth.freshness_snapshot = None;
+                s.networth.freshness_filter = crate::networth::FreshnessFilter::All;
             }
             Self::Spending(_) | Self::LatestBills => {
                 let (scope, year) = match self {

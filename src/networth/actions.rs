@@ -107,6 +107,9 @@ impl App {
             }
             id
         });
+        if balance.is_some() {
+            self.networth.reset_snapshot_picks();
+        }
         match &mut self.networth.add {
             Some(f) if stay => {
                 f.added.push(id);
@@ -205,9 +208,6 @@ impl App {
     pub fn confirm_delete_account(&mut self) {
         if let Some(id) = self.networth.delete_account.take() {
             self.edit(|d| d.delete_account(id));
-            if self.networth.account == Some(id) && self.data.account(id).is_none() {
-                self.networth.account = None;
-            }
             self.clear_stale_holding_kind();
             self.close_empty_class_page();
         }
@@ -306,10 +306,7 @@ impl App {
         self.close_update_balances();
         self.close_empty_class_page();
         // Show what changed: Compare, Balance dates and the cards default to the latest again.
-        self.networth.compare.from = None;
-        self.networth.compare.to = None;
-        self.networth.freshness_snapshot = None;
-        self.networth.freshness_filter = super::FreshnessFilter::All;
+        self.networth.reset_snapshot_picks();
         Some(id)
     }
 
@@ -327,6 +324,7 @@ impl App {
     /// Deletes the snapshot awaiting confirmation.
     pub fn confirm_delete_snapshot(&mut self) {
         if let Some(id) = self.networth.delete_snapshot.take() {
+            let was_inspected = super::freshness::inspected_snapshot(self) == Some(id);
             self.edit(|d| {
                 d.delete_snapshot(id);
                 d.prune_paid_in();
@@ -335,7 +333,7 @@ impl App {
                 self.networth.compare.from = None;
                 self.networth.compare.to = None;
             }
-            if self.networth.freshness_snapshot == Some(id) {
+            if was_inspected {
                 self.networth.freshness_snapshot = None;
                 self.networth.freshness_filter = super::FreshnessFilter::All;
             }

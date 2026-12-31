@@ -85,6 +85,9 @@ pub struct AccountFreshness {
     pub meaningful_by: Option<MeaningfulBy>,
     /// The newest date on or before `snapshot_date` when this account was `By::Typed`.
     pub last_typed: Option<Date>,
+    /// Whether any earlier snapshot before `snapshot_date` recorded a balance for this account
+    /// (by any origin, including `Priced` with no prior `Typed` entry).
+    pub has_earlier_balance: bool,
     /// True only when `status == Typed` and the immediately preceding recorded balance for
     /// this account had the exact same amount (checked and re-entered unchanged).
     pub confirmed_unchanged: bool,
@@ -210,6 +213,7 @@ fn evaluate_at(snapshots: &[Snapshot], index: usize, account: &Account) -> Accou
         meaningful_date,
         meaningful_by,
         last_typed,
+        has_earlier_balance: prev_amount.is_some(),
         confirmed_unchanged,
     }
 }

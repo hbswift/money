@@ -316,8 +316,7 @@ impl App {
         let today = self.today;
         self.edit(|d| d.set_balance_to_holdings(account, today));
         // The headline and the table follow the newest snapshot again.
-        self.networth.compare.from = None;
-        self.networth.compare.to = None;
+        self.networth.reset_snapshot_picks();
     }
 }
 
