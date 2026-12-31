@@ -20,6 +20,7 @@ pub mod demo_more;
 pub mod expenses;
 pub mod flow;
 pub mod forecast;
+pub mod freshness;
 pub mod holdings;
 pub mod household;
 pub mod income;
