@@ -514,6 +514,7 @@ fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
                     "View archived accounts".into(),
                     crate::instant::switching(|s: &mut App, _: &mut Tx| {
                         s.networth.tab = Tab::Accounts;
+                        s.networth.accounts_view = super::AccountsView::Compare;
                         s.networth.show_archived = true;
                     }),
                 ),

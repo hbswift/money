@@ -229,7 +229,7 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        Net worth choices editor (choices.rs, choices_view.rs: direct and Add/Edit child modal),
                        accounts/compare table (table.rs),
                        balance dates (freshness.rs, freshness_copy.rs, scenes_freshness.rs,
-                       freshness_tests.rs),
+                       freshness_tests.rs, freshness_more_tests.rs),
                        place headings + the "Held at" field (places.rs), the credit card band,
                        a card's figures and the "Credit limit" field (credit.rs), snapshots (history.rs),
                        an account's own page (account.rs) and what it holds (holdings.rs,

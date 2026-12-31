@@ -131,6 +131,7 @@ pub(super) fn provenance_line(r: &AccountFreshness) -> String {
         },
         BalanceOrigin::Missing => match r.last_typed {
             Some(t) => format!("Not recorded in {} snapshot \u{b7} last typed {}", r.snapshot_date.short(), t.short()),
+            None if r.has_earlier_balance => format!("Not recorded in {} snapshot", r.snapshot_date.short()),
             None => "No balance recorded yet".to_owned(),
         },
     }
@@ -157,9 +158,11 @@ pub(super) fn compact_provenance(r: &AccountFreshness, ref_date: Date) -> String
 }
 
 /// Live provenance cell data `(dot_status, short_label, full_tooltip)` for one Update balances row.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update_meta(
     fresh: Option<&AccountFreshness>,
     from_source: bool,
+    offered_matches_baseline: bool,
     ref_date: Date,
     edited: bool,
     blank: bool,
@@ -176,9 +179,12 @@ pub(super) fn update_meta(
         let words = if same_as_prior { "Typed \u{b7} unchanged" } else { "Typed" };
         return (Some(BalanceOrigin::Typed), words.to_owned(), words.to_owned());
     }
+    if !offered_matches_baseline {
+        return (None, "\u{2014}".to_owned(), "Prefilled from latest balance".to_owned());
+    }
     match fresh {
         Some(r) if r.status == BalanceOrigin::Missing && !from_source => {
-            let short = if r.last_typed.is_some() {
+            let short = if r.last_typed.is_some() || r.has_earlier_balance {
                 let brief = if r.snapshot_date.year() == ref_date.year() {
                     format!("{} {}", r.snapshot_date.month_short(), r.snapshot_date.day())
                 } else {
