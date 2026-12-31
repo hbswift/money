@@ -110,8 +110,8 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
             .w_full()
             .gap(8.0)
             .items_center()
-            .child(super::freshness::dot(k, f.status))
-            .child(text(super::freshness::provenance_line(f)).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
+            .child(super::freshness_copy::dot(k, f.status))
+            .child(text(super::freshness_copy::provenance_line(f)).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
     });
     let stacked = width < 618.0;
     let left_w = if stacked { width } else { (width * 0.31).clamp(242.0, 366.0) };
