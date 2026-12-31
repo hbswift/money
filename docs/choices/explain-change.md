@@ -4,12 +4,14 @@ Choices made while building Net worth › Saved vs grew › Breakdown without ch
 format (`model::LEVEL` stays 2).
 
 - **Derived purely from existing Saved vs grew arithmetic (`model::saved_change`).**
-  `Data::change_breakdown` calls `Data::split`, `Data::paid_pair`, and `Data::linked_between`
-  directly rather than re-implementing Saved vs grew. Every account recorded in either
-  snapshot contributes `later_nw − earlier_nw` (assets positive, liabilities negated, unrecorded
-  side zero), so `deposits + debt_payments + growth + unexplained == end − start` to the exact
-  cent in every case, including missing entries and accounts absent from one or an intervening
-  snapshot.
+  `Data::change_breakdown` shares `model::saved::SpanIndex` and `Data::split_with_index`
+  with `Data::split`, indexing the span's linked bills and `paid_in` entries once rather than
+  re-implementing Saved vs grew or rescanning every bill per account and interval, and the
+  view caches the derived breakdown in `networth::Ui::change_cache`. Every account recorded in
+  either snapshot contributes `later_nw − earlier_nw` (assets positive, liabilities negated,
+  unrecorded side zero), so `deposits + debt_payments + growth + unexplained == end − start`
+  to the exact cent in every case, including missing entries and accounts absent from one or
+  an intervening snapshot.
 - **Issue text decomposition over mockup netting.** The issue specifies starting from the
   earlier balance and showing net deposits and withdrawals, debt payments, and growth and
   costs, with the October sample's net payments and contributions (`$4,283.13`) plus growth
