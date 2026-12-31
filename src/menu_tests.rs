@@ -169,6 +169,7 @@ fn add_bill_keeps_each_expenses_view_and_closes_its_menu() {
         (View::Budgets, "expenses/budget-year-button"),
         (View::Recurring, "expenses/reminder-filter-trigger"),
         (View::Spending, "expenses/period-button"),
+        (View::WhatChanged, "expenses/period-button"),
     ] {
         let mut app = App::scene(crate::model::household::household(), Route::Expenses);
         app.set_expenses_view(view);

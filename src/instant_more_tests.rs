@@ -283,3 +283,25 @@ fn net_worth_explain_change_and_saved_mode_switch_land_at_once() {
     assert_eq!(rt.state.networth.saved_view, crate::networth::SavedView::Breakdown);
     assert_lands(&mut rt, "Saved By account to Breakdown");
 }
+
+#[test]
+fn expenses_what_changed_and_unit_switches_land_at_once() {
+    let app = App::scene(crate::model::household::household(), Route::Expenses);
+    let mut rt = start_with(app);
+
+    click_then_release(&mut rt, "expenses/view/segment3");
+    assert_eq!(rt.state.expenses.view, crate::expenses::View::WhatChanged);
+    assert_lands(&mut rt, "Spending to What changed?");
+
+    click_then_release(&mut rt, "expenses/change/unit/segment1");
+    assert_eq!(rt.state.expenses.what_changed.unit, crate::model::spending_change::ChangeUnit::Percent);
+    assert_lands(&mut rt, "What changed? Amount to Percent");
+
+    click_then_release(&mut rt, "expenses/change/unit/segment0");
+    assert_eq!(rt.state.expenses.what_changed.unit, crate::model::spending_change::ChangeUnit::Amount);
+    assert_lands(&mut rt, "What changed? Percent to Amount");
+
+    click_then_release(&mut rt, "expenses/view/segment0");
+    assert_eq!(rt.state.expenses.view, crate::expenses::View::Spending);
+    assert_lands(&mut rt, "What changed? back to Spending");
+}

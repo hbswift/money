@@ -113,6 +113,7 @@ impl App {
         let Some(b) = self.data.bill(id).cloned() else { return };
         let year = b.date.year();
         self.set_spending_period(crate::model::periods::Choice::Year(year));
+        self.expenses.view = super::View::Spending;
         let utility = self.data.category(b.category).is_some_and(|c| c.utility);
         let ui = &mut self.expenses;
         if ui.scope == Scope::Utilities && !utility {
@@ -171,6 +172,49 @@ impl App {
         {
             self.expenses.category = None;
         }
+        // Keep What changed?'s selected group aligned with utility grouping across scope switches.
+        match (scope, self.expenses.what_changed.selected_group) {
+            (Scope::All, Some(crate::model::spending_change::ChangeGroup::Category(c)))
+                if self.data.category(c).is_some_and(|cat| cat.utility) =>
+            {
+                self.expenses.what_changed.selected_group = Some(crate::model::spending_change::ChangeGroup::Utilities);
+                self.expenses.what_changed.selected_payee = None;
+            }
+            (Scope::Utilities, Some(crate::model::spending_change::ChangeGroup::Utilities)) => {
+                self.expenses.what_changed.selected_group = None;
+                self.expenses.what_changed.selected_payee = None;
+            }
+            (Scope::Utilities, Some(crate::model::spending_change::ChangeGroup::Category(c)))
+                if !self.data.category(c).is_some_and(|cat| cat.utility) =>
+            {
+                self.expenses.what_changed.selected_group = None;
+                self.expenses.what_changed.selected_payee = None;
+            }
+            _ => {}
+        }
+    }
+
+    /// Selects a category group in What changed?, resetting the payee selection to lead with
+    /// the new category's top-changed payee.
+    pub fn select_what_changed_group(&mut self, group: crate::model::spending_change::ChangeGroup, tx: &mut Tx) {
+        if self.expenses.what_changed.selected_group != Some(group) {
+            self.expenses.what_changed.selected_group = Some(group);
+            self.expenses.what_changed.selected_payee = None;
+            tx.instant();
+        }
+    }
+
+    /// Selects a payee inside the currently selected category in What changed?.
+    pub fn select_what_changed_payee(&mut self, key: String, tx: &mut Tx) {
+        if self.expenses.what_changed.selected_payee.as_deref() != Some(key.as_str()) {
+            self.expenses.what_changed.selected_payee = Some(key);
+            tx.instant();
+        }
+    }
+
+    /// Switches What changed? between Amount and Percent.
+    pub fn set_what_changed_unit(&mut self, unit: crate::model::spending_change::ChangeUnit) {
+        self.expenses.what_changed.unit = unit;
     }
 
     /// Opens the "Add bill" dialog dated today, on the bill list's filtered category if any.
@@ -300,9 +344,12 @@ impl App {
                 if let Some((rid, i)) = from {
                     self.answer_reminder(rid, i, id, amount, debt);
                 }
-                // Added on Spending outside its period: the period stays, and says so.
+                // Added on Spending or What changed? outside its period: the period stays, and says so.
                 let shown = self.expenses.choice(self.today).resolve(self.today);
-                self.expenses.outside = (self.route == crate::app::Route::Expenses && self.expenses.view == super::View::Spending && !shown.contains(date)).then_some(id);
+                self.expenses.outside = (self.route == crate::app::Route::Expenses
+                    && matches!(self.expenses.view, super::View::Spending | super::View::WhatChanged)
+                    && !shown.contains(date))
+                .then_some(id);
                 if self.expenses.outside.is_some()
                     && let Some(tx) = tx
                 {
