@@ -231,7 +231,7 @@ fn snapshot_picker_inspects_oldest_snapshot_hides_review_and_preserves_compare()
     assert_eq!(rt.state.networth.freshness_snapshot, Some(nov1));
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "2 balances kept unchanged"));
-    assert!(shows_text(&tree, "Recorded from an earlier snapshot without a new entry."));
+    assert!(shows_text(&tree, "Recorded without entering a new amount."));
     assert!(node(&tree, "networth/freshness/review").is_none(), "no Review on historical snapshot");
     assert!(node(&tree, "networth/freshness/filter").is_some());
 

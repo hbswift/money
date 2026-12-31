@@ -94,19 +94,38 @@ fn overview_all_accounts_and_view_archived_switch_back_to_compare() {
 #[test]
 fn missing_priced_only_account_and_backdated_prefill_labels_stay_honest() {
     // 1. Brokerage recorded only by Priced (typed origin deleted), omitted on Nov 10 -> never "No balance yet".
+    // Also: Savings first appears on Nov 10 ($500), and Card had $100 on Sep 1, omitted on Oct 1, $120 on Nov 10.
     let mut d = Data::new_file();
     let checking = d.add_account("Checking", AccountCategory::Cash);
     let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
-    let s1 = d.upsert_snapshot(day(2026, 9, 1), "", vec![bal(checking, 100_000, By::Typed), bal(brokerage, 6_000_000, By::Typed)]);
+    let savings = d.add_account("Savings", AccountCategory::Cash);
+    let card = d.add_account("Card", AccountCategory::CreditCard);
+    let s0 = d.upsert_snapshot(
+        day(2026, 9, 1),
+        "",
+        vec![bal(checking, 100_000, By::Typed), bal(brokerage, 6_000_000, By::Typed), bal(card, 10_000, By::Typed)],
+    );
     d.upsert_snapshot(day(2026, 10, 1), "", vec![bal(checking, 100_000, By::Carried), bal(brokerage, 6_817_685, By::Priced)]);
-    d.delete_snapshot(s1);
-    d.upsert_snapshot(day(2026, 11, 10), "", vec![bal(checking, 120_000, By::Typed)]);
+    d.delete_snapshot(s0);
+    // Re-add a Sep 1 snapshot for Card alone so Card has an earlier recorded balance ($100) before Oct 1
+    // while Brokerage still has no Typed history on record.
+    d.upsert_snapshot(day(2026, 9, 1), "", vec![bal(card, 10_000, By::Typed)]);
+    d.upsert_snapshot(
+        day(2026, 11, 10),
+        "",
+        vec![bal(checking, 120_000, By::Typed), bal(savings, 50_000, By::Typed), bal(card, 12_000, By::Typed)],
+    );
 
     let mut app = App::scene(d, Route::NetWorth);
     app.networth.tab = Tab::Accounts;
     app.networth.accounts_view = AccountsView::Freshness;
     let mut rt = runtime(app);
     rt.frame(0.0);
+    // In Balance dates, Brokerage has no typed date on record (never claims "never typed").
+    let tree = rt.accessibility_json();
+    let brk_row = node(&tree, &format!("networth/freshness/account-{brokerage}")).unwrap();
+    assert!(shows_text(brk_row, "no typed date on record"), "{brk_row}");
+
     rt.click("networth/freshness/review");
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
@@ -115,9 +134,10 @@ fn missing_priced_only_account_and_backdated_prefill_labels_stay_honest() {
     assert!(!shows_text(brk, "No balance yet"), "{brk}");
     assert!(!shows_text(brk, "No balance recorded yet"), "{brk}");
 
-    // 2. Backdating between Oct 1 ($1,000) and Nov 10 ($1,200) to Oct 15: Checking is prefilled
-    // $1,200 while baseline Oct 1 is $1,000 -> must NOT label $1,200 as "Carried · unknown" from Oct 1.
-    // Blank/earlier date before first snapshot also shows "—" rather than "No balance yet".
+    // 2. Backdating between Oct 1 and Nov 10 to Oct 15:
+    // - Checking ($1,200 prefilled vs Oct 1 $1,000) -> neutral prefill label.
+    // - Savings ($500 prefilled, first recorded Nov 10, absent Oct 1) -> neutral prefill label, NOT "No balance yet".
+    // - Card ($120 prefilled from Nov 10, omitted Oct 1, $100 on Sep 1) -> neutral prefill label, NOT "Not in Oct 1".
     rt.update(|s, _| {
         let d = s.data.clone();
         if let Some(f) = &mut s.networth.update {
@@ -130,7 +150,14 @@ fn missing_priced_only_account_and_backdated_prefill_labels_stay_honest() {
     let chk = node(&tree, &format!("networth/update/line-{checking}")).unwrap();
     assert!(!shows_text(chk, "Carried"), "mismatched prefill must not claim baseline origin: {chk}");
     assert!(shows_text(chk, "Prefilled from latest balance"), "{chk}");
+    let sav = node(&tree, &format!("networth/update/line-{savings}")).unwrap();
+    assert!(!shows_text(sav, "No balance yet"), "prefilled Savings must not say No balance yet: {sav}");
+    assert!(shows_text(sav, "Prefilled from latest balance"), "{sav}");
+    let crd = node(&tree, &format!("networth/update/line-{card}")).unwrap();
+    assert!(!shows_text(crd, "Not in Oct 1"), "mismatched prefilled Card must not say Not in Oct 1: {crd}");
+    assert!(shows_text(crd, "Prefilled from latest balance"), "{crd}");
 
+    // 3. Date before the first snapshot also shows neutral prefill label rather than "No balance yet".
     rt.update(|s, _| {
         let d = s.data.clone();
         if let Some(f) = &mut s.networth.update {

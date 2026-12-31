@@ -80,7 +80,7 @@ pub(super) fn summary_copy(active: FreshnessCounts, all: FreshnessCounts) -> (St
         (title, sub)
     } else if active.kept == att {
         let title = format!("{att} {} kept unchanged", if att == 1 { "balance" } else { "balances" });
-        (title, "Recorded from an earlier snapshot without a new entry.")
+        (title, "Recorded without entering a new amount.")
     } else if active.missing == att {
         let title = format!("{att} {} not recorded", if att == 1 { "account" } else { "accounts" });
         let sub = if att == 1 {
