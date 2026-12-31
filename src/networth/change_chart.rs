@@ -415,7 +415,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
                             let part_key = format!("networth/change/part-{slug}");
                             tx.scroll_into_view_in("networth/page", format!("networth/change/group-{slug}"));
                             tx.scroll_into_view_in("networth/page", part_key.clone());
-                            tx.focus(part_key, true);
+                            tx.focus(part_key, tx.by_keys());
                         }
                     }),
                 2.0,
