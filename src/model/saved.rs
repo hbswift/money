@@ -78,8 +78,9 @@ pub struct Split {
 }
 
 /// Pre-indexed linked bills and `paid_in` entries over a sorted snapshot slice `span`, so
-/// [`Data::split`] and [`Data::change_breakdown`] run in `O(B log S + P + A × S)` instead of
-/// rescanning every bill and entry for each account and interval.
+/// [`Data::split`] and [`Data::change_breakdown`] scan bills and `paid_in` entries once per span
+/// (and sort only the matched bill buckets) instead of repeating those scans for every account and
+/// interval.
 pub(super) struct SpanIndex<'a> {
     bills: HashMap<(AccountId, usize), Vec<&'a Bill>>,
     entries: HashMap<(AccountId, usize), &'a PaidIn>,
