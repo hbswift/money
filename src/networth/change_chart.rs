@@ -160,6 +160,18 @@ fn pick_bar_label(whole: &str, compact: &str, style: rune::TextStyle, max_w: f32
     (chosen, s)
 }
 
+fn huge(m: Money) -> bool {
+    m.abs() >= Money::from_cents(1_000_000_000_000)
+}
+
+fn bar_whole(m: Money, sym: &str) -> String {
+    if huge(m) { m.format_compact(sym) } else { m.format_whole(sym) }
+}
+
+fn bar_signed_whole(m: Money, sym: &str) -> String {
+    if huge(m) { signed_compact(m, sym) } else { signed_whole(m, sym) }
+}
+
 /// Renders the net worth change waterfall chart.
 pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32) -> El {
     let sym = s.symbol();
@@ -182,7 +194,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
     bars.push(Bar {
         kind: BarKind::Total,
         x_label: brief_date(b.from_date, b.to_date),
-        value_whole: b.start.format_whole(sym),
+        value_whole: bar_whole(b.start, sym),
         value_compact: b.start.format_compact(sym),
         spoken: format!("{}: {}", b.from_date.short(), b.start.format(sym)),
         low: anchor.min(start_u),
@@ -209,7 +221,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
         bars.push(Bar {
             kind: BarKind::Step(p.kind),
             x_label: step_short_label(p.kind).to_owned(),
-            value_whole: signed_whole(p.total, sym),
+            value_whole: bar_signed_whole(p.total, sym),
             value_compact: signed_compact(p.total, sym),
             spoken: format!("{}: {}", step_spoken_label(p.kind), p.total.format_signed(sym)),
             low: a.min(z),
@@ -226,7 +238,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
     bars.push(Bar {
         kind: BarKind::Total,
         x_label: brief_date(b.to_date, b.from_date),
-        value_whole: b.end.format_whole(sym),
+        value_whole: bar_whole(b.end, sym),
         value_compact: b.end.format_compact(sym),
         spoken: format!("{}: {}", b.to_date.short(), b.end.format(sym)),
         low: anchor.min(end_u),
@@ -421,12 +433,13 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
         });
 
     let mut xs = row().key("x-axis").w_full().pt(8.0).a11y_hidden();
+    let x_pad = if slot_w < 105.0 { 8.0 } else { 4.0 };
     for (i, bar) in bars.iter().enumerate() {
         let ink = if hovered == Some(i) { k.c.text_base } else { k.c.text_muted };
         xs = xs.child(
             row()
                 .w_frac(1.0 / n as f32)
-                .px(4.0)
+                .px(x_pad)
                 .justify_center()
                 .child(text(bar.x_label.clone()).font(font).color(ink).align(Align::Center).wrap().max_lines(2)),
         );

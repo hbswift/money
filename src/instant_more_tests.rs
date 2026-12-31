@@ -264,3 +264,22 @@ fn net_worth_compare_and_balance_dates_switch_lands_at_once() {
     assert_eq!(rt.state.networth.accounts_view, crate::networth::AccountsView::Compare);
     assert_lands(&mut rt, "Accounts Balance dates to Compare");
 }
+
+#[test]
+fn net_worth_explain_change_and_saved_mode_switch_land_at_once() {
+    let app = App::scene(crate::model::household::with_paid_in(crate::model::household::household()), Route::NetWorth);
+    let mut rt = start_with(app);
+
+    click_then_release(&mut rt, "networth/explain-change");
+    assert_eq!(rt.state.networth.tab, crate::networth::Tab::Saved);
+    assert_eq!(rt.state.networth.saved_view, crate::networth::SavedView::Breakdown);
+    assert_lands(&mut rt, "Headline change to Breakdown");
+
+    click_then_release(&mut rt, "networth/saved-mode/segment1");
+    assert_eq!(rt.state.networth.saved_view, crate::networth::SavedView::ByAccount);
+    assert_lands(&mut rt, "Saved Breakdown to By account");
+
+    click_then_release(&mut rt, "networth/saved-mode/segment0");
+    assert_eq!(rt.state.networth.saved_view, crate::networth::SavedView::Breakdown);
+    assert_lands(&mut rt, "Saved By account to Breakdown");
+}

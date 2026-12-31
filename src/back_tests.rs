@@ -474,3 +474,17 @@ fn balance_dates_filter_clears_on_escape_without_leaving_the_view() {
     assert_eq!(rt.state.networth.freshness_filter, crate::networth::FreshnessFilter::All);
     assert_eq!(rt.state.networth.accounts_view, crate::networth::AccountsView::Freshness);
 }
+
+#[test]
+fn change_breakdown_open_parts_collapse_on_escape_without_leaving_view() {
+    let d = crate::model::household::with_paid_in(crate::model::household::household());
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Saved;
+    app.networth.saved_view = crate::networth::SavedView::Breakdown;
+    app.networth.change_open.insert(crate::model::saved_change::ChangePartKind::DebtPayments);
+    let mut rt = start(app);
+    undoes(&mut rt, &[Step::ChangeParts]);
+    assert!(rt.state.networth.change_open.is_empty());
+    assert_eq!(rt.state.networth.tab, Tab::Saved);
+    assert_eq!(rt.state.networth.saved_view, crate::networth::SavedView::Breakdown);
+}
