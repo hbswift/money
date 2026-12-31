@@ -22,8 +22,8 @@ year and the utilities switch do (any of them by default, or all of them); one c
 shows its total across all years in place of the monthly average. Tags are tidied in the
 Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
 
-**Expenses' three views** (phase 2 of item 14): a fixed row under the toolbar holds the
-switch **Spending / Budgets / Recurring bills** and the view's scope at its end (All spending
+**Expenses' four views** (phase 2 of item 14, plus What changed? from issue #24): a fixed row under the toolbar holds the
+switch **Spending / Budgets / Recurring bills / What changed?** and the view's scope at its end (All spending
 / Utilities only; This month / This year / Grid). **Periods**: the year picker is a menu of
 calendar years, the last 12 months, the last 12 full months, **Month** (a submenu of months
 that have bills plus the current month, newest first, scrolling in small windows) and Choose
@@ -63,7 +63,21 @@ invalid. The first invalid amount gets focus, with the whole row and its error i
 **Recurring bills**: reminders that a bill is usually logged by now (one at a time, with
 Skip once, Use existing or Review, and Log bill opening the ordinary bill form
 prefilled). A duplicate brings the warning and Show reminder action into view above the
-fields. A reminder never counts as a bill or adds one. **Pays debt**: a bill (and a
+fields. A reminder never counts as a bill or adds one.
+**What changed?**: explains which categories and payees drove the spending difference over the
+same period, comparison rules, utility scope and tag filter as Spending (via shared
+`model::spending::BillSelection` and `Data::window_for`), showing both matched date ranges
+alongside the totals. Categories (grouping utilities under **Utilities** in All spending, or
+splitting each utility category in Utilities only) are ranked by change magnitude in either
+direction on a diverging bar chart around zero (decreases left in green, increases right in
+red), with an **Amount / Percent** switch using the book's currency. Refunds stay in the
+comparison; where a percentage would be undefined (no prior spending or a prior net refund),
+plain language (`New`, `New refund`, `Prior refund`) is shown without inventing a percent bar.
+Category differences add up to the overall change to the cent, and each category's payee
+differences add up to that category's. Selecting a category shows its prior and current totals,
+its ranked payees, and the selected payee's individual bills (clickable to open Edit bill in
+writable books; non-editable in read-only newer books). Returning from editing a bill or
+switching views keeps the selected category, payee, unit and filters. **Pays debt**: a bill (and a
 reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
 the filters exports the list's bills.

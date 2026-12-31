@@ -129,10 +129,13 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        is typed (TagSearch), the filter, rename/merge/delete            (expenses)
   periods.rs           Expenses' periods (B10): the choices, the matched comparison, month
                        buckets, the average's months (the rules in its header)          (expenses)
-  spending.rs          Expenses' figures over any period: the window, figures, months,
-                       categories, grid and list; `bill_months` for the Month picker     (expenses)
+  spending.rs          Expenses' figures over any period: `BillSelection`, the window,
+                       figures, months, categories, grid and list; `bill_months` for the
+                       Month picker                                                       (expenses)
   spending_bundle.rs   single-pass rollup (`SpendingBundle`) of all Spending figures,
                        chart buckets, YoY categories and filter metadata                 (expenses)
+  spending_change.rs   What changed? derivation (issue #24): matched category/payee/bill
+                       diffs, Amount/Percent ranking, refund & undefined-percent rules   (expenses)
   flow.rs              Spending Flow arithmetic: signed category sums, net refunds,
                        largest-remainder shares summing to 100.0%, overflow folding and
                        single-scale ribbon packing (`flow_tests.rs`)                     (expenses)
@@ -245,7 +248,7 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        scenes_credit.rs, credit_tests.rs,
                        tests.rs, overview_tests.rs, overview_more_tests.rs, update_tests.rs,
                        places_tests.rs, holdings_tests.rs, saved_tests.rs
-src/expenses/          three views under a fixed row (mod.rs: View, the switch, the scope):
+src/expenses/          four views under a fixed row (mod.rs: View, the switch, the scope):
                        Spending: the period (period.rs: the picker with Month submenu, Choose
                        dates, the date line and "Which dates are compared?"), stat strip +
                        monthly bars (summary.rs), by category + grid (tables.rs), Flow view
@@ -255,10 +258,14 @@ src/expenses/          three views under a fixed row (mod.rs: View, the switch, 
                        CSV, the payee and budget drills), Payees (payees.rs); Budgets
                        (budgets.rs, budget_grid.rs, budget_editor.rs); Recurring bills
                        (recurring.rs: the well, the reminders, suggestions; reminder_form.rs:
-                       the reminder form, the match review, delete); the bill dialog (with
-                       "Pays debt"), categories dialog, tags (tag_input.rs, tags.rs),
-                       actions.rs, scenes_flow.rs, tests.rs, flow_tests.rs, flow_nav_tests.rs,
-                       flow_scroll_tests.rs, tags_tests.rs, budget_tests.rs, recurring_tests.rs
+                       the reminder form, the match review, delete); What changed? (change.rs:
+                       headline, period/tag filters, no-prior/empty states; change_chart.rs:
+                       diverging bar chart and Amount/Percent toggle; change_detail.rs:
+                       category detail card, payees and bills; scenes_change.rs;
+                       change_tests.rs); the bill dialog (with "Pays debt"), categories
+                       dialog, tags (tag_input.rs, tags.rs), actions.rs, scenes_flow.rs,
+                       tests.rs, flow_tests.rs, flow_nav_tests.rs, flow_scroll_tests.rs,
+                       tags_tests.rs, budget_tests.rs, recurring_tests.rs
 src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 months): mod.rs
                        (4-tab fixed view row, Ui, period picker), months.rs (By month: figures,
                        months table, month detail, Choose dates), income.rs (Income list with
