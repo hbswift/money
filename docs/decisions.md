@@ -171,9 +171,10 @@ What the owner decided, when, and what it replaced. Change none of it without as
   `LEVEL` from 7 to 8, `VERSION` stays 2):
   1. **Placement.** **Overview** is the first tab in Net worth's fixed view row (`Overview /
      Accounts / Snapshots / Saved vs grew / Holdings`) and is what Net worth opens on. The
-     existing summary block and net-worth history chart stay above all five main tabs; in a
-     large window (`Layout::wide`) they stand beside the tab's contents instead (on Overview
-     the chart sits over the rings, beside the figures).
+     existing summary block and net-worth history chart stay above all five main tabs — except
+     on **Saved vs grew › Breakdown** (issue #28), whose own waterfall layout omits them when
+     at least two snapshots exist — and in a large window (`Layout::wide`) they stand beside
+     the tab's contents instead (on Overview the chart sits over the rings, beside the figures).
   2. **Membership.** Each account starts from its category's default group (`Tier::Liquid`,
      `Investable`, `Total`) and any single account can be overridden.
   3. **Debts.** Credit cards come off all three figures; mortgages, loans and other
