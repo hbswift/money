@@ -7,10 +7,9 @@
 //! same place headings as the accounts table, each with the sum of what is typed under it.
 
 use rune::{Align, El, Tx, col, icon, row, text};
-use rune_kit::{Kit, SegmentedControl, TextInput};
+use rune_kit::{Kit, TextInput};
 
 use crate::app::App;
-use crate::instant::PickNow;
 use crate::model::places::group_by_place;
 use crate::model::prices::By;
 use crate::model::{AccountId, AccountKind, Data, Date, Money, Snapshot, SnapshotId, Totals};
@@ -64,9 +63,11 @@ pub struct UpdateBalances {
     /// Opened from this goal's page: saved or cancelled, the owner is taken back to it.
     pub back_to: Option<crate::model::GoalId>,
     /// Accounts selected for focused review (from Balance dates). All accounts stay in `lines`
-    /// so saving never omits hidden accounts; `review_only` only narrows what is displayed.
+    /// so saving never omits hidden accounts; `review_only` only narrows what is displayed
+    /// while on `review_date` (edited lines always stay visible).
     pub review_ids: Vec<AccountId>,
     pub review_label: &'static str,
+    pub review_date: Option<Date>,
     pub review_only: bool,
 }
 
@@ -114,12 +115,32 @@ impl UpdateBalances {
             .into_iter()
             .filter(|id| form.lines.iter().any(|l| l.account == *id))
             .collect();
-        if !kept.is_empty() && kept.len() < form.lines.len() {
+        let on_or_after_latest = form.source.is_some() || data.latest_snapshot().is_none_or(|s| today >= s.date);
+        if on_or_after_latest && !kept.is_empty() && kept.len() < form.lines.len() {
             form.review_ids = kept;
             form.review_label = review_label;
+            form.review_date = form.date.date();
             form.review_only = true;
         }
         form
+    }
+
+    /// Whether the form is still on the date its review filter applies to.
+    fn review_active(&self) -> bool {
+        self.review_date.is_some() && self.date.date() == self.review_date
+    }
+
+    fn active_review_count(&self) -> usize {
+        self.lines.iter().filter(|l| self.review_ids.contains(&l.account)).count()
+    }
+
+    /// Whether `l` is displayed in the form (edited lines always stay visible so a filtered
+    /// save can never apply hidden edits or omissions).
+    pub(super) fn is_line_shown(&self, l: &BalanceLine) -> bool {
+        !self.review_only
+            || !self.review_active()
+            || self.review_ids.contains(&l.account)
+            || !untouched(&l.amount.edit, &l.offered)
     }
 
     fn rows(data: &Data, snap: Option<&Snapshot>) -> Vec<BalanceLine> {
@@ -132,6 +153,9 @@ impl UpdateBalances {
     /// archived balances, but never replace a hand edit, even one to an archived account.
     pub(super) fn follow_date(&mut self, data: &Data) {
         let Some(date) = self.date.date() else { return };
+        if self.review_date.is_some() && Some(date) != self.review_date {
+            self.review_only = false;
+        }
         let snap = data.snapshot_on(date);
         let source = snap.map(|s| s.id);
         if self.editing.is_some() || self.source == source {
@@ -151,8 +175,8 @@ impl UpdateBalances {
         }
         self.lines = rows;
         self.source = source;
-        self.review_ids.retain(|id| self.lines.iter().any(|l| l.account == *id));
-        if self.review_ids.is_empty() || self.review_ids.len() >= self.lines.len() {
+        let active_review = self.active_review_count();
+        if active_review == 0 || active_review >= self.lines.len() {
             self.review_only = false;
         }
     }
@@ -162,10 +186,14 @@ impl UpdateBalances {
         if self.date.error.is_some() {
             return Some(("networth/update/top".into(), "networth/update/date-month".into()));
         }
+        let filtered = self.review_only && self.review_active();
         for kind in [AccountKind::Asset, AccountKind::Liability] {
-            let lines: Vec<&BalanceLine> =
-                self.lines.iter().filter(|l| data.account(l.account).is_some_and(|a| a.kind() == kind)).collect();
-            if !data.uses_places() {
+            let lines: Vec<&BalanceLine> = self
+                .lines
+                .iter()
+                .filter(|l| self.is_line_shown(l) && data.account(l.account).is_some_and(|a| a.kind() == kind))
+                .collect();
+            if !data.uses_places() || filtered {
                 if let Some(bad) = lines.into_iter().find(|l| l.amount.error.is_some()) {
                     return Some((format!("networth/update/line-{}", bad.account), format!("networth/update/amount-{}", bad.account)));
                 }
@@ -226,23 +254,26 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(col().w(0.0).grow(1.0).min_w(0.0).child(note));
     let replaced = f.date.date().and_then(|on| d.snapshot_replaced(f.editing, on));
     let ref_date = f.date.date().unwrap_or(s.today);
+    let stamp = before.map(|b| if f.date.date().is_some_and(|d| d.year() == b.date.year()) {
+        format!("{} {}", b.date.month_short(), b.date.day())
+    } else { b.date.short() }).unwrap_or_else(|| "Previous".to_owned());
     let heading = |label: &str| text(label.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).align(Align::End).single_line();
     let headers = row().w_full().gap(GAP).px(PAD).h(32.0).items_center()
         .child(heading("Account").align(Align::Start).grow(1.0))
         .child(heading("Balance as of").align(Align::Start).w(AS_OF_WIDTH))
-        .child(heading("Previous").w(PREV_WIDTH))
+        .child(heading(&stamp).w(PREV_WIDTH))
         .child(heading("New balance").w(FIELD).pr(8.0))
         .child(heading("Change").w(CHANGE_WIDTH));
     let mut list = col().key("networth/update/lines").w_full()
         .fill(theme::card_fill(k)).radius(k.radius.lg).border(1.0, k.c.border_weak).pb(8.0).child(headers);
     let first_error = f.first_invalid(d);
     let mut first = true;
-    let show_line = |l: &BalanceLine| !f.review_only || f.review_ids.contains(&l.account);
+    let filtered = f.review_only && f.review_active();
     for kind in [AccountKind::Asset, AccountKind::Liability] {
         let lines: Vec<&BalanceLine> = f
             .lines
             .iter()
-            .filter(|l| show_line(l) && d.account(l.account).is_some_and(|a| a.kind() == kind))
+            .filter(|l| f.is_line_shown(l) && d.account(l.account).is_some_and(|a| a.kind() == kind))
             .collect();
         if lines.is_empty() {
             continue;
@@ -255,9 +286,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             group = group.child(text("Amounts owed").font(k.ty.small).color(k.c.text_muted));
         }
         list = list.child(group);
-        if !d.uses_places() || f.review_only {
+        if !d.uses_places() || filtered {
             for l in lines {
-                list = list.child(line_row(s, k, f.source, ref_date, before, l, first && first_error.is_none()));
+                list = list.child(line_row(s, k, f, ref_date, before, l, first && first_error.is_none()));
                 first = false;
             }
             continue;
@@ -285,7 +316,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     }),
             );
             for l in lines.iter().filter(of_group) {
-                list = list.child(line_row(s, k, f.source, ref_date, before, l, first && first_error.is_none()));
+                list = list.child(line_row(s, k, f, ref_date, before, l, first && first_error.is_none()));
                 first = false;
             }
         }
@@ -306,8 +337,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if let Some(r) = replaced {
         dialog = dialog.field(replace_warning(k, r.date));
     }
-    if !f.review_ids.is_empty() && f.review_ids.len() < f.lines.len() {
-        dialog = dialog.field(review_bar(k, f));
+    let active_review = f.active_review_count();
+    if f.review_active() && active_review > 0 && active_review < f.lines.len() {
+        let extra = f.lines.iter()
+            .filter(|l| !f.review_ids.contains(&l.account) && !untouched(&l.amount.edit, &l.offered))
+            .count();
+        dialog = dialog.field(super::freshness_copy::review_bar(
+            k, f.review_only, f.review_label, active_review, extra, f.lines.len(), f.source.is_some(),
+        ));
     }
     dialog
         .field(list)
@@ -341,41 +378,10 @@ const CHANGE_WIDTH: f32 = 96.0;
 const GAP: f32 = 12.0;
 const PAD: f32 = 12.0;
 
-fn review_bar(k: &Kit, f: &UpdateBalances) -> El {
-    let total = f.lines.len();
-    let review = f.review_ids.len();
-    let note = if f.review_only {
-        format!("Showing {review} of {total} accounts. Other balances stay unchanged when saved.")
-    } else {
-        format!("Showing all {total} accounts.")
-    };
-    let all_label = format!("All \u{b7} {total}");
-    let rev_label = format!("{} \u{b7} {review}", f.review_label);
-    let labels = [all_label.as_str(), rev_label.as_str()];
-    let toggle = SegmentedControl::new(&labels, Some(usize::from(f.review_only)))
-        .width(Some(theme::segments_width(k, &labels)))
-        .label("Filter accounts to update")
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
-            if let Some(f) = &mut s.networth.update {
-                f.review_only = i == 1;
-            }
-        })
-        .build(&theme::segments(k))
-        .key("networth/update/review-filter");
-    row()
-        .key("networth/update/review-bar")
-        .w_full()
-        .gap(12.0)
-        .items_center()
-        .flex_wrap()
-        .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).min_w(0.0))
-        .child(toggle)
-}
-
 fn line_row(
     s: &App,
     k: &Kit,
-    source: Option<SnapshotId>,
+    f: &UpdateBalances,
     ref_date: Date,
     before: Option<&Snapshot>,
     l: &BalanceLine,
@@ -411,30 +417,29 @@ fn line_row(
         let old = MoneyText::new(amount, sym).muted().compact_if_huge();
         if a.is_liability() { old.owed() } else { old }.build(k)
     });
-    let change = match delta {
-        Some(amount) => {
-            let change = MoneyText::new(amount, sym).change().compact_if_huge().style(k.ty.ui_medium);
-            if a.is_liability() { change.good_when_down() } else { change }.build(k)
-        }
-        None if edited && blank && old.is_some() => {
-            text("Not recorded").font(k.ty.small).color(k.c.text_muted).align(Align::End)
-        }
-        None if edited && value.is_some() => {
-            text("Typed").font(k.ty.small_medium).color(theme::blue(k)).align(Align::End)
-        }
-        None => dash(),
-    };
-    let fresh = source
-        .and_then(|sid| s.data.account_freshness_at(sid, id))
-        .or_else(|| s.data.latest_account_freshness(id));
-    let (meta_status, meta_short, meta_full) =
-        super::freshness_copy::update_meta(fresh.as_ref(), ref_date, edited, blank, value.is_some() && value == old);
+    let change = delta.map_or_else(dash, |amount| {
+        let change = MoneyText::new(amount, sym).change().compact_if_huge().style(k.ty.ui_medium);
+        if a.is_liability() { change.good_when_down() } else { change }.build(k)
+    });
+    let fresh = f.source
+        .or_else(|| before.map(|snap| snap.id))
+        .and_then(|sid| s.data.account_freshness_at(sid, id));
+    let prior = s.data.previous_balance_before(ref_date, id, f.editing);
+    let (meta_status, meta_short, meta_full) = super::freshness_copy::update_meta(
+        fresh.as_ref(),
+        f.source.is_some(),
+        ref_date,
+        edited,
+        blank,
+        value.is_some(),
+        value.is_some() && value == prior,
+    );
     let as_of = row()
         .w(AS_OF_WIDTH)
         .gap(8.0)
         .items_center()
-        .child(super::freshness_copy::dot(k, meta_status))
-        .child(text(meta_short).font(k.ty.small).color(k.c.text_muted).single_line().truncate().grow(1.0).w(0.0).min_w(0.0).help(meta_full));
+        .children(meta_status.map(|st| super::freshness_copy::dot(k, st)))
+        .child(text(meta_short).font(k.ty.small).color(if meta_status.is_some() { k.c.text_muted } else { k.c.text_faint }).single_line().truncate().grow(1.0).w(0.0).min_w(0.0).help(meta_full));
     let name = if a.archived { format!("{} · archived", a.name) } else { a.name.clone() };
     let fields = row().w_full().gap(GAP).items_center()
         .child(row().w(0.0).grow(1.0).min_w(0.0).items_center().gap(8.0)

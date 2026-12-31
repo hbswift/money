@@ -354,6 +354,7 @@ const MENUS: &[OnPage] = &[
         ("networth/compare/from-trigger", |s| s.networth.compare.from_menu.is_open()),
         ("networth/compare/to-trigger", |s| s.networth.compare.to_menu.is_open()),
     ]),
+    ("Balance dates", || scene("networth-balance-dates"), &[("networth/freshness/snap-trigger", |s| s.networth.freshness_snap_menu.is_open())]),
     ("Holdings", || scene("networth-holdings"), &[("networth/portfolio/by-trigger", |s| s.networth.portfolio.by_menu.is_open())]),
     ("An account", || scene("networth-account"), &[
         ("networth/holdings/order-trigger", |s| s.networth.order_menu.is_open()),

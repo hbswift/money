@@ -1,9 +1,11 @@
 //! Shared balance-freshness wording, colours and markers used by Balance dates, an account's
 //! own page, and Update balances. Never claims confirmation for `Kept` or `Carried` balances.
 
-use rune::{Color, El, el};
-use rune_kit::Kit;
+use rune::{Color, El, Tx, el, row, text};
+use rune_kit::{Kit, SegmentedControl};
 
+use crate::app::App;
+use crate::instant::PickNow;
 use crate::model::freshness::{AccountFreshness, BalanceOrigin, FreshnessCounts, MeaningfulBy};
 use crate::model::{BookColor, Date};
 use crate::ui::theme;
@@ -41,23 +43,34 @@ pub(super) fn attention_label(c: FreshnessCounts) -> &'static str {
 }
 
 /// Headline and subtitle for Balance dates' summary block.
-pub(super) fn summary_copy(c: FreshnessCounts) -> (String, &'static str) {
-    let att = c.attention();
+pub(super) fn summary_copy(active: FreshnessCounts, all: FreshnessCounts) -> (String, &'static str) {
+    if all.total() == 0 {
+        return (
+            "No balances in this snapshot".to_owned(),
+            "None of your accounts have a balance recorded here.",
+        );
+    }
+    let att = active.attention();
     if att == 0 {
-        if c.priced > 0 {
+        if all.attention() > 0 {
+            (
+                "No active balances to review".to_owned(),
+                "Every active account in this snapshot was typed or refreshed from prices.",
+            )
+        } else if all.priced > 0 {
             (
                 "No balances carried forward".to_owned(),
                 "Every account in this snapshot was typed or refreshed from prices.",
             )
         } else {
-            let title = if c.typed == 1 {
+            let title = if all.typed == 1 {
                 "1 balance typed".to_owned()
             } else {
-                format!("All {} balances typed", c.typed)
+                format!("All {} balances typed", all.typed)
             };
             (title, "Every account in this snapshot was entered by hand.")
         }
-    } else if c.carried == att {
+    } else if active.carried == att {
         let title = format!("{att} {} carried forward", if att == 1 { "balance" } else { "balances" });
         let sub = if att == 1 {
             "This account kept a balance from an earlier snapshot."
@@ -65,12 +78,17 @@ pub(super) fn summary_copy(c: FreshnessCounts) -> (String, &'static str) {
             "These accounts kept a balance from an earlier snapshot."
         };
         (title, sub)
-    } else if c.kept == att {
+    } else if active.kept == att {
         let title = format!("{att} {} kept unchanged", if att == 1 { "balance" } else { "balances" });
-        (title, "Left at the prefilled amount in Update balances without re-entering.")
-    } else if c.missing == att {
+        (title, "Recorded from an earlier snapshot without a new entry.")
+    } else if active.missing == att {
         let title = format!("{att} {} not recorded", if att == 1 { "account" } else { "accounts" });
-        (title, "No balance was recorded for these accounts in this snapshot.")
+        let sub = if att == 1 {
+            "No balance was recorded for this account in this snapshot."
+        } else {
+            "No balance was recorded for these accounts in this snapshot."
+        };
+        (title, sub)
     } else {
         let title = format!("{att} {} to review", if att == 1 { "balance" } else { "balances" });
         (title, "Carried forward, kept unchanged, or not recorded in this snapshot.")
@@ -138,23 +156,100 @@ pub(super) fn compact_provenance(r: &AccountFreshness, ref_date: Date) -> String
     }
 }
 
-/// Live provenance cell data `(status, short_label, full_tooltip)` for one Update balances row.
+/// Live provenance cell data `(dot_status, short_label, full_tooltip)` for one Update balances row.
 pub(super) fn update_meta(
     fresh: Option<&AccountFreshness>,
+    from_source: bool,
     ref_date: Date,
     edited: bool,
     blank: bool,
-    same_as_old: bool,
-) -> (BalanceOrigin, String, String) {
+    valid: bool,
+    same_as_prior: bool,
+) -> (Option<BalanceOrigin>, String, String) {
     if edited && blank {
-        return (BalanceOrigin::Missing, "Not recorded".to_owned(), "Not recorded in this snapshot".to_owned());
+        return (Some(BalanceOrigin::Missing), "Not recorded".to_owned(), "Not recorded in this snapshot".to_owned());
     }
-    if edited && !blank {
-        let words = if same_as_old { "Typed \u{b7} unchanged" } else { "Typed" };
-        return (BalanceOrigin::Typed, words.to_owned(), words.to_owned());
+    if edited && !valid {
+        return (None, "\u{2014}".to_owned(), "Enter a valid balance".to_owned());
+    }
+    if edited {
+        let words = if same_as_prior { "Typed \u{b7} unchanged" } else { "Typed" };
+        return (Some(BalanceOrigin::Typed), words.to_owned(), words.to_owned());
     }
     match fresh {
-        Some(r) => (r.status, compact_provenance(r, ref_date), provenance_line(r)),
-        None => (BalanceOrigin::Missing, "No balance yet".to_owned(), "No balance recorded yet".to_owned()),
+        Some(r) if r.status == BalanceOrigin::Missing && !from_source => {
+            let short = if r.last_typed.is_some() {
+                let brief = if r.snapshot_date.year() == ref_date.year() {
+                    format!("{} {}", r.snapshot_date.month_short(), r.snapshot_date.day())
+                } else {
+                    r.snapshot_date.short()
+                };
+                format!("Not in {brief}")
+            } else {
+                "No balance yet".to_owned()
+            };
+            (Some(BalanceOrigin::Missing), short, provenance_line(r))
+        }
+        Some(r) => (Some(r.status), compact_provenance(r, ref_date), provenance_line(r)),
+        None => (Some(BalanceOrigin::Missing), "No balance yet".to_owned(), "No balance recorded yet".to_owned()),
+    }
+}
+
+/// Filter bar shown inside Update balances when opened from Balance dates' Review button.
+pub(super) fn review_bar(
+    k: &Kit,
+    review_only: bool,
+    review_label: &'static str,
+    review: usize,
+    extra_edited: usize,
+    total: usize,
+    replacing_source: bool,
+) -> El {
+    let note = review_bar_note(review_only, review, extra_edited, total, replacing_source);
+    let all_label = format!("All \u{b7} {total}");
+    let rev_label = format!("{review_label} \u{b7} {review}");
+    let labels = [all_label.as_str(), rev_label.as_str()];
+    let toggle = SegmentedControl::new(&labels, Some(usize::from(review_only)))
+        .width(Some(theme::segments_width(k, &labels)))
+        .label("Filter accounts to update")
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
+            if let Some(f) = &mut s.networth.update {
+                f.review_only = i == 1;
+            }
+        })
+        .build(&theme::segments(k))
+        .key("networth/update/review-filter");
+    row()
+        .key("networth/update/review-bar")
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .flex_wrap()
+        .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).min_w(0.0))
+        .child(toggle)
+}
+
+/// Note shown beside Update balances' `All / Review` toggle.
+fn review_bar_note(
+    review_only: bool,
+    review: usize,
+    extra_edited: usize,
+    total: usize,
+    replacing_source: bool,
+) -> String {
+    if !review_only {
+        return format!("Showing all {total} accounts.");
+    }
+    let rest = if replacing_source {
+        "Other balances stay unchanged when saved."
+    } else {
+        "Other accounts are kept from their latest balances."
+    };
+    if extra_edited == 0 {
+        format!("Showing {review} of {total} accounts. {rest}")
+    } else if review + extra_edited >= total {
+        format!("Showing {review} to review and {extra_edited} edited (all {total} accounts).")
+    } else {
+        format!("Showing {review} to review and {extra_edited} edited ({} of {total}). {rest}", review + extra_edited)
     }
 }

@@ -28,7 +28,14 @@ pub fn column(layout: crate::ui::Layout) -> f32 {
 pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&OverviewReport>) -> El {
     let d = &s.data;
     let sym = s.symbol();
-    let Some((from, to)) = picked(s) else { return col() };
+    let pair = if s.networth.tab == super::Tab::Accounts
+        && s.networth.accounts_view == super::AccountsView::Freshness
+    {
+        super::freshness::inspected_pair(s)
+    } else {
+        picked(s)
+    };
+    let Some((from, to)) = pair else { return col() };
     let history = s.networth.history_cache.get_or_compute(super::data_stamp(s), || d.history());
     let Some(to_entry) = history.iter().find(|h| h.id == to) else { return col() };
     let from_entry = from.and_then(|f| history.iter().find(|h| h.id == f));

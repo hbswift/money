@@ -63,15 +63,6 @@ pub enum MeaningfulBy {
     Priced,
 }
 
-impl MeaningfulBy {
-    pub fn label(self) -> &'static str {
-        match self {
-            MeaningfulBy::Typed => "typed",
-            MeaningfulBy::Priced => "prices refreshed",
-        }
-    }
-}
-
 /// What the book's snapshots establish about one account's balance at a snapshot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountFreshness {
@@ -104,8 +95,10 @@ impl AccountFreshness {
         self.category.kind() == AccountKind::Liability
     }
 
+    /// Active accounts whose balance in this snapshot was carried, kept, or not recorded.
+    /// Archived accounts are closed and never flagged for review.
     pub fn needs_attention(&self) -> bool {
-        self.status.needs_attention()
+        !self.archived && self.status.needs_attention()
     }
 }
 
@@ -151,9 +144,19 @@ pub struct SnapshotFreshness {
 }
 
 impl SnapshotFreshness {
-    /// Ids of the accounts needing attention, in display order.
+    /// Ids of the active accounts needing attention, in display order.
     pub fn attention_ids(&self) -> Vec<AccountId> {
         self.rows.iter().filter(|r| r.needs_attention()).map(|r| r.account).collect()
+    }
+
+    /// Origin counts for active accounts only (drives the actionable headline, filter count
+    /// and Review button so archived accounts never inflate review counts).
+    pub fn attention_counts(&self) -> FreshnessCounts {
+        let mut c = FreshnessCounts::default();
+        for r in self.rows.iter().filter(|r| !r.archived) {
+            c.record(r.status);
+        }
+        c
     }
 }
 
@@ -230,9 +233,13 @@ fn trace_origin(earlier: &[Snapshot], account: AccountId, amount: Money) -> (Opt
     (None, None)
 }
 
-/// Sort key placing attention-needed accounts first (Missing, then Carried/Kept oldest first),
-/// then Prices refreshed (oldest `last_typed` first), then Typed in creation order.
+/// Sort key placing active attention-needed accounts first (Missing, then Carried/Kept oldest
+/// first), then Prices refreshed (oldest `last_typed` first), then Typed in creation order,
+/// and archived accounts last.
 fn sort_key(r: &AccountFreshness, order: usize) -> (u8, Option<Date>, Option<Date>, usize) {
+    if r.archived {
+        return (4, r.meaningful_date, r.last_typed, order);
+    }
     match r.status {
         BalanceOrigin::Missing => (0, r.last_typed, None, order),
         BalanceOrigin::Carried | BalanceOrigin::Kept => (1, r.meaningful_date, r.last_typed, order),
@@ -242,17 +249,25 @@ fn sort_key(r: &AccountFreshness, order: usize) -> (u8, Option<Date>, Option<Dat
 }
 
 impl Data {
-    /// Freshness of every active account (plus any archived account recorded in `snapshot`)
-    /// for `snapshot`, sorted with accounts needing attention first.
+    /// Freshness of accounts for `snapshot`, sorted with active accounts needing attention
+    /// first. For the latest snapshot every active account is included (plus any archived
+    /// account recorded in it). For an earlier snapshot, active accounts first recorded only
+    /// in later snapshots (or never yet) are omitted so they don't show as missing in history.
     pub fn snapshot_freshness(&self, snapshot: SnapshotId) -> Option<SnapshotFreshness> {
         let index = self.snapshots.iter().position(|s| s.id == snapshot)?;
         let snap = &self.snapshots[index];
+        let is_latest = index + 1 == self.snapshots.len();
         let mut counts = FreshnessCounts::default();
         let mut keyed: Vec<(usize, AccountFreshness)> = self
             .accounts
             .iter()
             .enumerate()
-            .filter(|(_, a)| !a.archived || snap.balance(a.id).is_some())
+            .filter(|(_, a)| {
+                if snap.balance(a.id).is_some() {
+                    return true;
+                }
+                !a.archived && (is_latest || self.snapshots[..index].iter().any(|s| s.balance(a.id).is_some()))
+            })
             .map(|(order, a)| {
                 let row = evaluate_at(&self.snapshots, index, a);
                 counts.record(row.status);
@@ -262,6 +277,17 @@ impl Data {
         keyed.sort_by_key(|(order, r)| sort_key(r, *order));
         let rows = keyed.into_iter().map(|(_, r)| r).collect();
         Some(SnapshotFreshness { snapshot, date: snap.date, rows, counts })
+    }
+
+    /// Most recent recorded balance for `account` strictly before `date` (ignoring `exclude`,
+    /// such as a snapshot being moved to `date`). Matches `evaluate_at`'s `prev_amount` check
+    /// for `confirmed_unchanged`.
+    pub fn previous_balance_before(&self, date: Date, account: AccountId, exclude: Option<SnapshotId>) -> Option<Money> {
+        self.snapshots
+            .iter()
+            .rev()
+            .filter(|s| s.date < date && Some(s.id) != exclude)
+            .find_map(|s| s.balance(account))
     }
 
     /// Freshness of one account in `snapshot`.

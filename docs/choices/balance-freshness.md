@@ -21,15 +21,33 @@ book format (`model::LEVEL` stays 2).
 - **Compare / Balance dates sits in Net worth's fixed view row.** When on `Accounts` (and not
   on an account's detail page), `Compare | Balance dates` sits at the trailing edge of
   `networth/view-row`, switches instantly (`instant::Plain::accounts_view`), and shares the
-  summary block and chart above (or beside on `Layout::wide()`). Pressing Escape clears the
-  attention filter back to `All` without leaving Balance dates.
+  summary block and chart above (or beside on `Layout::wide()`). Balance dates keeps its own
+  selected snapshot (`networth.freshness_snapshot`, defaulting to latest) so picking any
+  historical snapshot — including the oldest — updates Balance dates and the summary block
+  without rewriting Compare's pair. Earlier snapshots omit accounts first recorded only later
+  and hide **Review N balances** (shown only on the latest snapshot for active accounts).
+  Archived accounts recorded in a snapshot stay visible in the list but are excluded from
+  attention counts and Review. Pressing Escape clears the attention filter back to `All`
+  without leaving Balance dates.
 - **Non-destructive review filter in Update balances.** Clicking **Review N balances** opens
-  the existing Update balances dialog pre-filtered to the accounts needing attention, while
-  keeping every account in `UpdateBalances::lines` and in the live `New net worth` preview so
-  saving never drops hidden accounts. Provenance sits in a single-line **Balance as of**
-  column (dialog widened from 660 to 780 pt) so normal 11-account books still fit without
-  scrolling and account labels remain level with their amount fields.
+  the existing Update balances dialog pre-filtered to the active accounts needing attention,
+  while keeping every account in `UpdateBalances::lines` and in the live `New net worth`
+  preview so saving never drops hidden accounts. Any line edited (or cleared) always stays
+  visible even when switching back to the review filter, and changing the date away from the
+  review date expands to all accounts so backdating never hides defaults. Provenance sits in
+  a single-line **Balance as of** column (dialog widened from 660 to 780 pt) beside the
+  dated baseline column so normal 11-account books still fit without scrolling and account
+  labels remain level with their amount fields; live `Typed · unchanged` compares against
+  the last recorded balance strictly before the chosen date, matching Balance dates after
+  saving.
 - **Carried/kept account page.** An account's own page uses `meaningful_date` for its balance
-  heading (`Balance on Nov 19, 2026`), displays the full provenance note underneath, and omits
-  the redundant `$0.00 (0.0%)` change line when the newest entry is a carried or kept copy of
-  the previous balance.
+  heading (`Balance on Nov 19, 2026`, or `Balance in Nov 20, 2026 snapshot` when the earlier
+  origin snapshot was deleted and `meaningful_date` is unknown), displays the full provenance
+  note underneath, and omits the redundant `$0.00 (0.0%)` change line when the newest entry
+  is a carried or kept copy of the previous balance.
+- **Known trade-off (later-day review).** Because Money stores one snapshot per calendar day
+  with no extra per-account confirmation field or age threshold, clicking **Review N balances**
+  on a day after the latest snapshot records a new snapshot on today where the untouched
+  accounts are honestly marked `Kept unchanged` (retaining yesterday's `Balance as of` date).
+  The review bar states that other accounts are kept from their latest balances. Introducing
+  an age-based staleness threshold is left to the owner.

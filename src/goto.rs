@@ -218,7 +218,7 @@ impl App {
         self.backups.info = false;
         self.settings.info = None;
         for list in [
-            &mut n.compare.from_menu, &mut n.compare.to_menu, &mut n.portfolio.by_menu, &mut n.order_menu, &mut n.cost_menu,
+            &mut n.compare.from_menu, &mut n.compare.to_menu, &mut n.freshness_snap_menu, &mut n.portfolio.by_menu, &mut n.order_menu, &mut n.cost_menu,
             &mut e.filter_menu, &mut e.comparison_menu, &mut e.budget_month_menu, &mut e.pending_menu, &mut e.reminder_filter_menu,
             &mut c.source_menu, &mut c.schedules_month_menu, &mut c.schedules_source_menu,
             &mut p.scenario_menu, &mut p.invest.cadence_menu,

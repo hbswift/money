@@ -108,8 +108,29 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
             None => line = line.child(text("First balance").font(k.ty.ui).color(k.c.text_muted)),
         }
     }
-    let shown_date = freshness.as_ref().and_then(|f| f.meaningful_date).unwrap_or(on);
-    let label = if a.is_liability() { format!("Owed on {}", shown_date.short()) } else { format!("Balance on {}", shown_date.short()) };
+    let label = match freshness.as_ref() {
+        Some(f)
+            if f.meaningful_date.is_none()
+                && matches!(
+                    f.status,
+                    crate::model::freshness::BalanceOrigin::Carried | crate::model::freshness::BalanceOrigin::Kept
+                ) =>
+        {
+            if a.is_liability() {
+                format!("Owed in {} snapshot", on.short())
+            } else {
+                format!("Balance in {} snapshot", on.short())
+            }
+        }
+        _ => {
+            let shown_date = freshness.as_ref().and_then(|f| f.meaningful_date).unwrap_or(on);
+            if a.is_liability() {
+                format!("Owed on {}", shown_date.short())
+            } else {
+                format!("Balance on {}", shown_date.short())
+            }
+        }
+    };
     let provenance = freshness.as_ref().map(|f| {
         row()
             .key("networth/account/freshness")
