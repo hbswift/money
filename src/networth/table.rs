@@ -82,6 +82,8 @@ pub fn choose(s: &mut App, earlier: bool, id: SnapshotId) {
     let (a, b) = if date(a) > date(b) { (b, a) } else { (a, b) };
     s.networth.compare.from = Some(a);
     s.networth.compare.to = Some(b);
+    s.networth.change_open.clear();
+    s.networth.change_hover = None;
 }
 
 /// The snapshot dates are the column headings. The two menus use the same

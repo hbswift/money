@@ -18,10 +18,11 @@ fn acct(d: &Data, name: &str) -> Option<crate::model::AccountId> {
     d.accounts.iter().find(|a| a.name == name).map(|a| a.id)
 }
 
-/// Saved vs grew over Oct 1 – Nov 1, 2026 on `data`.
+/// Saved vs grew (By account) over Oct 1 – Nov 1, 2026 on `data`.
 fn saved(s: &mut App, data: Data) {
     *s = App::scene(data, Route::NetWorth);
     s.networth.tab = Tab::Saved;
+    s.networth.saved_view = super::SavedView::ByAccount;
     s.networth.compare.from = snap(s, 2026, 10);
     s.networth.compare.to = snap(s, 2026, 11);
 }

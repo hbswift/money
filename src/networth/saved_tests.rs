@@ -27,6 +27,7 @@ fn a_loan_bill_logged_from_its_reminder_shows_up_without_any_entry() {
     assert_eq!((p.amount, p.bills), (Some(Money::from_cents(31_000)), 1));
     assert!(app.data.paid_in.is_empty(), "nothing typed: the bill is the figure");
     app.networth.tab = super::Tab::Saved;
+    app.networth.saved_view = super::SavedView::ByAccount;
     let mut rt = runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 2);

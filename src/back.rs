@@ -58,6 +58,7 @@ pub enum Step {
     ScheduleMonth,
     Account,
     FreshnessFilter,
+    ChangeParts,
     Holding,
     OverviewPage,
     HoldingKind,
@@ -121,6 +122,9 @@ impl App {
         }
         if crate::networth::freshness::filter_shown(self) {
             return Some(Step::FreshnessFilter);
+        }
+        if crate::networth::change::has_open_parts(self) {
+            return Some(Step::ChangeParts);
         }
         (ui.tab == Tab::Holdings && ui.portfolio.kind.is_some() && self.data.has_portfolio()).then_some(Step::HoldingKind)
     }
@@ -236,6 +240,7 @@ impl App {
             Step::ScheduleMonth => self.show_all_schedule_dates(),
             Step::Account => self.close_account(),
             Step::FreshnessFilter => self.clear_freshness_filter(),
+            Step::ChangeParts => self.close_change_parts(),
             Step::Holding => self.close_holding_group(),
             Step::OverviewPage => self.close_overview_page(),
             Step::HoldingKind => self.clear_holding_kind(),
