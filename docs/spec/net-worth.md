@@ -11,7 +11,7 @@ Update balances): an overdrawn account, or a debt in credit (a card paid over). 
 below zero is the lender owing you: it is written as a credit ("$120.00 credit") in the
 ordinary ink, never with a minus or in the loss colour, and it raises net worth.
 The screen shows current assets, liabilities and net worth; the change since the previous snapshot
-(amount and percent) in total and per account; a net-worth-over-time line chart above what its
+(amount and percent, clickable to open **Saved vs grew › Breakdown** for that snapshot pair) in total and per account; a net-worth-over-time line chart above what its
 five tabs show, or beside it in a large window (**Overview**, **Accounts**, **Snapshots**,
 **Saved vs grew**, **Holdings**); and the
 snapshot history with edit and delete (ten rows before it scrolls, or as many as fit a taller
@@ -131,14 +131,27 @@ The result banner pairs the outcome with a mark. A tick means the refresh succee
 a warning flags partial results, a cross marks failure and an information symbol marks
 a stopped refresh. The text identifies the affected holdings.
 
-**Saved vs grew** (B4). A tab of Net worth: for two snapshots (adjacent by default, in either
-order), each account's net paid in, its growth and costs (the change less what was paid in)
-and the change to net worth, with totals. What was paid in between two adjacent snapshots
-is typed once per account in "Money in and out" (blank is unknown, never zero), or, for a
-debt, read from the bills linked to it with "Pays debt" in [earlier, later), plus an
-optional adjustment (a debt's payments dialog: Link a bill, each bill opens its form). A
-bill logged from a reminder counts with no entry at all. A span of several snapshots adds
-its pairs; an account with any unknown pair shows its change only. Recording a snapshot
+**Saved vs grew** (B4). A tab of Net worth with a **Breakdown / By account** switch at the
+trailing edge of the view row (default: **Breakdown**). **Breakdown** explains the net worth
+change between the two picked snapshots (also opened by clicking the change line beneath the
+headline balance on any Net worth tab): a waterfall chart from the earlier balance through
+**Net deposits & withdrawals**, **Debt payments**, **Growth & costs**, and any **Missing
+inputs** to the later balance, paired with an expandable **What changed** table whose parts
+sum to the exact cent change. Opening a part shows its contributing accounts (each linking to
+its account page), recorded `$0.00` entries kept distinct from unknown ones, and under **Debt
+payments** each debt's balance change and linked debt payment bills (counted once, clickable
+to open Edit bill in writable books). Changes with missing Money in and out entries or
+missing balances on a snapshot date are separated under **Missing inputs** with **Edit
+amounts** / **Enter amounts** opening the existing Money in and out editor (omitted in
+read-only newer books). Both snapshot dates remain visible (since the span can differ from
+Cash flow's calendar month), and pressing Escape collapses open parts without leaving
+Breakdown. **By account** shows each account's net paid in, its growth and costs (the change
+less what was paid in) and the change to net worth, with totals. What was paid in between two
+adjacent snapshots is typed once per account in "Money in and out" (blank is unknown, never
+zero), or, for a debt, read from the bills linked to it with "Pays debt" in [earlier, later),
+plus an optional adjustment (a debt's payments dialog: Link a bill, each bill opens its
+form). A bill logged from a reminder counts with no entry at all. A span of several snapshots
+adds its pairs; an account with any unknown pair shows its change only. Recording a snapshot
 inside a span that has amounts asks first ("Change these snapshots?") and removes them.
 
 **Holdings across accounts** (B8). A tab of Net worth: every holding in the book grouped by

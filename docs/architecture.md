@@ -193,6 +193,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   places.rs            where accounts are held: groups, subtotals, the places that moved  (net worth)
   saved.rs             saved versus grew (B4): amounts between snapshots (`PaidIn`), the bills
                        that pay a debt, the split of a change into paid in and grew  (net worth)
+  saved_change.rs      change breakdown between two snapshots (issue #28): waterfall parts,
+                       contributors, linked debt bills and missing-input reconciliation (net worth)
   portfolio.rs         holdings across accounts (B8): by holding or by kind, weights, the
                        balances to review                                             (net worth)
   inflation.rs         today's money (B5): the rate, a projection converted, the calculator's
@@ -234,8 +236,10 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        a card's figures and the "Credit limit" field (credit.rs), snapshots (history.rs),
                        an account's own page (account.rs) and what it holds (holdings.rs,
                        holding_form.rs, holding_cost.rs: the cost basis and Cost and gain),
-                       Saved vs grew (saved.rs: the tab; saved_form.rs: Money in and out, a
-                       debt's payments, Choose an interval), Holdings (portfolio.rs: the tab, a
+                       Saved vs grew (saved.rs: By account tab; saved_form.rs: Money in and out, a
+                       debt's payments, Choose an interval; change.rs, change_chart.rs,
+                       change_rows.rs, change_detail.rs: Breakdown waterfall and What changed;
+                       scenes_change.rs, change_tests.rs), Holdings (portfolio.rs: the tab, a
                        holding's page, Review balances, Where is the holding?), dialogs,
                        actions.rs, scenes_overview.rs, scenes_saved.rs, scenes_holdings.rs,
                        scenes_credit.rs, credit_tests.rs,
