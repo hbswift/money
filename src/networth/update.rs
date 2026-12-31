@@ -426,7 +426,7 @@ fn line_row(
         .and_then(|sid| s.data.account_freshness_at(sid, id));
     let prior = s.data.previous_balance_before(ref_date, id, f.editing);
     let offered_matches_baseline =
-        f.source.is_some() || value.is_none() || (before.is_some() && (old.is_none() || old == value));
+        f.source.is_some() || value.is_none() || (before.is_some() && prior == value);
     let (meta_status, meta_short, meta_full) = super::freshness_copy::update_meta(
         fresh.as_ref(),
         f.source.is_some(),

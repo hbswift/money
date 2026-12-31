@@ -355,7 +355,7 @@ fn account_row(s: &App, k: &Kit, r: &AccountFreshness, c: Cols, last: bool) -> E
     });
     let typed_words = match r.last_typed {
         Some(d) => format!("last typed {}", d.short()),
-        None => "never typed".to_owned(),
+        None => "no typed date on record".to_owned(),
     };
     let mut line = row()
         .key(format!("networth/freshness/account-{id}"))
@@ -378,7 +378,7 @@ fn account_row(s: &App, k: &Kit, r: &AccountFreshness, c: Cols, last: bool) -> E
     if c.last_typed {
         let last_typed_cell = match r.last_typed {
             Some(d) => text(d.short()).font(k.ty.ui).color(k.c.text_muted).w(c.date).single_line(),
-            None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).w(c.date).label("Never typed"),
+            None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).w(c.date).label("No typed date on record"),
         };
         line = line.child(last_typed_cell);
     }
