@@ -455,4 +455,35 @@ fn small_window_waterfall_bar_is_focusable_and_reveals_opened_row() {
     assert!(rt.state.networth.change_open.contains(&ChangePartKind::DebtPayments));
     let after_y = rt.find("networth/change/part-debt-payments").map(|p| p.1).unwrap_or(999.0);
     assert!(after_y < 560.0, "opening offscreen part from chart should scroll it into view, got {after_y}");
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/change/part-debt-payments"));
+    press(&mut rt, rune::Key::Tab);
+    frames(&mut rt, 2);
+    let next = focused_key(&rt).unwrap_or_default();
+    assert!(next.starts_with("networth/change/debt-payments-acct-"), "Tab should enter Debt payments contributors, got {next}");
+}
+
+#[test]
+fn link_bill_prunes_disappeared_breakdown_part() {
+    let mut d = with_paid_in(household());
+    let mortgage = d.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
+    let bill = d.bills.iter_mut().find(|b| b.payee == "Cedar Mortgage" && b.date == on(2026, 10, 5)).unwrap_or_else(|| panic!("bill"));
+    let bill_id = bill.id;
+    bill.debt = None;
+
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Saved;
+    app.networth.saved_view = SavedView::Breakdown;
+    app.networth.change_open.insert(ChangePartKind::Unexplained);
+    let (from, to) = (snap(&app.data, 2026, 10), snap(&app.data, 2026, 11));
+    app.open_saved_pair(from, to);
+    app.open_link_bill_span(mortgage, on(2026, 10, 1), on(2026, 11, 1));
+    if let Some(link) = &mut app.cashflow.link {
+        link.chosen = Some(bill_id);
+    }
+    app.link_bill();
+    app.networth.saved = None;
+    assert!(!app.networth.change_open.contains(&ChangePartKind::Unexplained), "linking bill must prune vanished Missing inputs");
+    // Unlinking the bill brings Missing inputs back collapsed rather than spontaneously expanded.
+    app.edit(|d| if let Some(b) = d.bills.iter_mut().find(|b| b.id == bill_id) { b.debt = None; });
+    assert!(!app.networth.change_open.contains(&ChangePartKind::Unexplained));
 }

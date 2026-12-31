@@ -412,8 +412,10 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
                         s.toggle_change_part(kind);
                         if opening {
                             let slug = super::change_rows::part_slug(kind);
+                            let part_key = format!("networth/change/part-{slug}");
                             tx.scroll_into_view_in("networth/page", format!("networth/change/group-{slug}"));
-                            tx.scroll_into_view_in("networth/page", format!("networth/change/part-{slug}"));
+                            tx.scroll_into_view_in("networth/page", part_key.clone());
+                            tx.focus(part_key, true);
                         }
                     }),
                 2.0,

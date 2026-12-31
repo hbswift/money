@@ -199,6 +199,7 @@ impl App {
         });
         self.cashflow.link = None;
         self.settle_loan_reviews();
+        self.prune_change_state();
     }
 }
 
