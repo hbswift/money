@@ -451,3 +451,26 @@ fn it_works_in_a_newer_moneys_book() {
     press(&mut rt, Key::Escape);
     assert!(rt.state.networth.account.is_none());
 }
+
+#[test]
+fn balance_dates_filter_clears_on_escape_without_leaving_the_view() {
+    let mut d = Data::new_file();
+    let a = d.add_account("Checking", crate::model::AccountCategory::Cash);
+    let b = d.add_account("Savings", crate::model::AccountCategory::Cash);
+    d.upsert_snapshot(day(11, 1), "", vec![
+        crate::model::Balance { account: a, amount: crate::model::Money::from_units(100), by: crate::model::prices::By::Typed },
+        crate::model::Balance { account: b, amount: crate::model::Money::from_units(200), by: crate::model::prices::By::Typed },
+    ]);
+    d.upsert_snapshot(day(11, 20), "", vec![
+        crate::model::Balance { account: a, amount: crate::model::Money::from_units(100), by: crate::model::prices::By::Carried },
+        crate::model::Balance { account: b, amount: crate::model::Money::from_units(220), by: crate::model::prices::By::Typed },
+    ]);
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = crate::networth::AccountsView::Freshness;
+    app.networth.freshness_filter = crate::networth::FreshnessFilter::Attention;
+    let mut rt = start(app);
+    undoes(&mut rt, &[Step::FreshnessFilter]);
+    assert_eq!(rt.state.networth.freshness_filter, crate::networth::FreshnessFilter::All);
+    assert_eq!(rt.state.networth.accounts_view, crate::networth::AccountsView::Freshness);
+}

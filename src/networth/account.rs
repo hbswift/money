@@ -89,19 +89,25 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
             .children(super::credit::rows(s, k, a));
         return card(k).key("networth/account/summary").px(24.0).py(16.0).child(none);
     };
-    let mut line = row().w_full().gap(8.0).items_center().flex_wrap().min_h(20.0);
-    match history.len().checked_sub(2).and_then(|i| history.get(i)) {
-        Some((before, was)) => {
-            let mut change = ChangeText::new(balance - *was, was.change_ratio(balance), sym).cents();
-            if a.is_liability() {
-                change = change.good_when_down();
-            }
-            let since = if before.year() == on.year() { format!("{} {}", before.month_short(), before.day()) } else { before.short() };
-            line = line.child(change.build(k)).child(text(format!("since {since}")).font(k.ty.ui).color(k.c.text_muted));
-        }
-        None => line = line.child(text("First balance").font(k.ty.ui).color(k.c.text_muted)),
-    }
     let freshness = d.latest_account_freshness(a.id);
+    let carried_zero = freshness.as_ref().is_some_and(|f| {
+        matches!(f.status, crate::model::freshness::BalanceOrigin::Carried | crate::model::freshness::BalanceOrigin::Kept)
+            && history.len().checked_sub(2).and_then(|i| history.get(i)).is_some_and(|(_, was)| *was == balance)
+    });
+    let mut line = row().w_full().gap(8.0).items_center().flex_wrap().min_h(20.0);
+    if !carried_zero {
+        match history.len().checked_sub(2).and_then(|i| history.get(i)) {
+            Some((before, was)) => {
+                let mut change = ChangeText::new(balance - *was, was.change_ratio(balance), sym).cents();
+                if a.is_liability() {
+                    change = change.good_when_down();
+                }
+                let since = if before.year() == on.year() { format!("{} {}", before.month_short(), before.day()) } else { before.short() };
+                line = line.child(change.build(k)).child(text(format!("since {since}")).font(k.ty.ui).color(k.c.text_muted));
+            }
+            None => line = line.child(text("First balance").font(k.ty.ui).color(k.c.text_muted)),
+        }
+    }
     let shown_date = freshness.as_ref().and_then(|f| f.meaningful_date).unwrap_or(on);
     let label = if a.is_liability() { format!("Owed on {}", shown_date.short()) } else { format!("Balance on {}", shown_date.short()) };
     let provenance = freshness.as_ref().map(|f| {
@@ -109,8 +115,8 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
             .key("networth/account/freshness")
             .w_full()
             .gap(8.0)
-            .items_center()
-            .child(super::freshness_copy::dot(k, f.status))
+            .items_start()
+            .child(super::freshness_copy::dot(k, f.status).mt(4.0))
             .child(text(super::freshness_copy::provenance_line(f)).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
     });
     let stacked = width < 618.0;
@@ -123,7 +129,7 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
         .child(text(label.clone()).font(theme::CARD_LABEL).color(k.c.text_muted))
         .child(headline_label(k, Some(balance), &said, &short, left_w, theme::HEADLINE.size)
             .key("networth/account/balance").label(format!("{label}: {said}")).mt(4.0))
-        .child(line.mt(4.0))
+        .children((!carried_zero).then(|| line.mt(4.0)))
         .children(provenance.map(|p| p.mt(4.0)))
         .child(rune::el().h(12.0).a11y_hidden())
         .children(super::credit::rows(s, k, a));

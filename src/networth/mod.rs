@@ -39,6 +39,8 @@ mod approval_tests;
 #[cfg(test)]
 mod credit_tests;
 #[cfg(test)]
+mod freshness_tests;
+#[cfg(test)]
 mod link_question_tests;
 mod overview;
 mod overview_breakdown;
@@ -57,6 +59,7 @@ mod saved_form;
 mod saved_tests;
 mod scenes;
 pub mod scenes_overview;
+pub mod scenes_freshness;
 pub mod scenes_saved;
 pub mod scenes_holdings;
 pub mod scenes_credit;
