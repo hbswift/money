@@ -48,28 +48,7 @@ impl Data {
     /// in a single pass over `self.bills`.
     pub fn spending_bundle(&self, choice: Choice, today: Date, scope: Scope) -> SpendingBundle {
         let first_bill = self.first_bill_date();
-        let w = match choice {
-            Choice::Year(year) => {
-                let mut cmp = expenses::comparison(year, today);
-                if let Some(first) = first_bill
-                    && cmp.last.from < first.first_of_month()
-                    && first <= cmp.last.to
-                {
-                    let from = first.first_of_month();
-                    cmp.last.from = from;
-                    cmp.this.from = from.with_year(year);
-                    cmp.since = Some(from);
-                }
-                Window { choice, full: Period::year(year), this: cmp.this, last: Some(cmp.last), to_date: cmp.to_date, since: cmp.since }
-            }
-            _ => {
-                let full = choice.resolve(today);
-                match periods::matched(full, first_bill) {
-                    Some(m) => Window { choice, full, this: m.current, last: Some(m.prior), to_date: false, since: m.clipped },
-                    None => Window { choice, full, this: full, last: None, to_date: false, since: None },
-                }
-            }
-        };
+        let w = super::spending::window_with_first(choice, today, first_bill);
         let utilities: HashSet<CategoryId> = self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect();
         let buckets = periods::buckets(w.full);
         let n_buckets = buckets.len();
