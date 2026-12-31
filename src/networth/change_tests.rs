@@ -327,6 +327,10 @@ fn waterfall_bar_toggles_part_close_menus_closes_pickers_and_currency_respected(
     rt.click("networth/change/bar-4");
     frames(&mut rt, 2);
     assert!(rt.state.networth.change_open.contains(&ChangePartKind::Unexplained));
+    assert!(
+        !rt.elements().iter().any(|e| e.key.as_deref() == Some("networth/change/part-missing") && e.focus_visible),
+        "pointer click on waterfall bar should not draw a keyboard focus ring on the row",
+    );
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "unknown, not \u{20ac}0"), "expected euro zero: {tree}");
 }
