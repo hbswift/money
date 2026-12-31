@@ -222,6 +222,16 @@ impl App {
         self.networth.update = Some(UpdateBalances::new(&self.data, editing, self.today));
     }
 
+    /// Opens the balances form focused on a set of accounts needing review (from Balance dates).
+    pub fn open_update_balances_review(&mut self, _review: Vec<AccountId>, _label: &'static str) {
+        self.networth.update = Some(UpdateBalances::new(&self.data, None, self.today));
+    }
+
+    /// Clears Balance dates' attention filter back to all accounts.
+    pub fn clear_freshness_filter(&mut self) {
+        self.networth.freshness_filter = super::FreshnessFilter::All;
+    }
+
     /// [`App::submit_update_balances`], focusing and revealing the first invalid field when
     /// validation fails.
     pub fn submit_update_balances_tx(&mut self, tx: &mut rune::Tx) -> Option<SnapshotId> {

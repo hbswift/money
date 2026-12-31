@@ -101,7 +101,18 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
         }
         None => line = line.child(text("First balance").font(k.ty.ui).color(k.c.text_muted)),
     }
-    let label = if a.is_liability() { format!("Owed on {}", on.short()) } else { format!("Balance on {}", on.short()) };
+    let freshness = d.latest_account_freshness(a.id);
+    let shown_date = freshness.as_ref().and_then(|f| f.meaningful_date).unwrap_or(on);
+    let label = if a.is_liability() { format!("Owed on {}", shown_date.short()) } else { format!("Balance on {}", shown_date.short()) };
+    let provenance = freshness.as_ref().map(|f| {
+        row()
+            .key("networth/account/freshness")
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(super::freshness::dot(k, f.status))
+            .child(text(super::freshness::provenance_line(f)).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
+    });
     let stacked = width < 618.0;
     let left_w = if stacked { width } else { (width * 0.31).clamp(242.0, 366.0) };
     let gap = if width < 825.0 { 24.0 } else { 48.0 };
@@ -112,7 +123,9 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
         .child(text(label.clone()).font(theme::CARD_LABEL).color(k.c.text_muted))
         .child(headline_label(k, Some(balance), &said, &short, left_w, theme::HEADLINE.size)
             .key("networth/account/balance").label(format!("{label}: {said}")).mt(4.0))
-        .child(line.mt(4.0).mb(16.0))
+        .child(line.mt(4.0))
+        .children(provenance.map(|p| p.mt(4.0)))
+        .child(rune::el().h(12.0).a11y_hidden())
         .children(super::credit::rows(s, k, a));
     let al = d.allocation(a.id);
     if al.holdings > 0 {

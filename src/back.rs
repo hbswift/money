@@ -57,6 +57,7 @@ pub enum Step {
     ScheduleDrill,
     ScheduleMonth,
     Account,
+    FreshnessFilter,
     Holding,
     OverviewPage,
     HoldingKind,
@@ -117,6 +118,9 @@ impl App {
         });
         if page {
             return Some(Step::OverviewPage);
+        }
+        if crate::networth::freshness::filter_shown(self) {
+            return Some(Step::FreshnessFilter);
         }
         (ui.tab == Tab::Holdings && ui.portfolio.kind.is_some() && self.data.has_portfolio()).then_some(Step::HoldingKind)
     }
@@ -231,6 +235,7 @@ impl App {
             Step::ScheduleDrill => self.return_to_ahead(tx),
             Step::ScheduleMonth => self.show_all_schedule_dates(),
             Step::Account => self.close_account(),
+            Step::FreshnessFilter => self.clear_freshness_filter(),
             Step::Holding => self.close_holding_group(),
             Step::OverviewPage => self.close_overview_page(),
             Step::HoldingKind => self.clear_holding_kind(),
