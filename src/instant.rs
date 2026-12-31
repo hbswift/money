@@ -54,6 +54,7 @@ struct Plain {
     newer: bool,
     account: Option<AccountId>,
     networth_tab: crate::networth::Tab,
+    accounts_view: crate::networth::AccountsView,
     overview_page: Option<crate::networth::OverviewPage>,
     holding_kind: Option<crate::model::portfolio::KindKey>,
     holdings_by: crate::model::portfolio::By,
@@ -89,6 +90,11 @@ impl App {
             // page goes when it is deleted, the id left as it was), the person Pay shows.
             account,
             networth_tab: self.networth.tab,
+            accounts_view: if self.networth.tab == crate::networth::Tab::Accounts {
+                self.networth.accounts_view
+            } else {
+                Default::default()
+            },
             overview_page: self.networth.overview_page,
             holding_kind: self.networth.portfolio.kind.filter(|_| {
                 self.route == Route::NetWorth

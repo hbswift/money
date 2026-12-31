@@ -27,6 +27,7 @@ pub(super) mod choices;
 mod choices_view;
 mod credit;
 mod edit_account;
+pub(crate) mod freshness;
 mod history;
 mod holding_cost;
 mod holding_form;
@@ -79,6 +80,7 @@ use rune_kit::{Kit, SegmentedControl, SelectState, TableState};
 
 pub use add_account::AddAccount;
 pub use edit_account::EditAccount;
+pub use freshness::{AccountsView, FreshnessFilter};
 pub use holding_form::HoldingForm;
 pub use scenes::SCENES;
 pub use update::UpdateBalances;
@@ -177,6 +179,12 @@ pub struct Ui {
     /// Fold Assets and Liabilities independently of their place groups.
     pub folded: [bool; 2],
     pub compare: ComparePick,
+    /// Which subview Accounts shows (`Compare` or `Balance dates`).
+    pub accounts_view: AccountsView,
+    /// Filter inside Balance dates (`All` or accounts needing review).
+    pub freshness_filter: FreshnessFilter,
+    /// Snapshot picker inside Balance dates.
+    pub freshness_snap_menu: SelectState,
     /// The snapshot list's selection and cursor.
     pub snapshots: TableState,
     /// A snapshot waiting for "Delete snapshot?" to be confirmed.
@@ -228,6 +236,9 @@ impl Default for Ui {
             collapsed: Default::default(),
             folded: [false; 2],
             compare: ComparePick::default(),
+            accounts_view: AccountsView::default(),
+            freshness_filter: FreshnessFilter::default(),
+            freshness_snap_menu: SelectState::default(),
             snapshots: TableState::new(),
             delete_snapshot: None,
             breakdown: false,
@@ -315,12 +326,15 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             Some(rep) => overview::view(s, k, layer, layout, rep, &mut top_summary),
             None => rune::col(),
         },
-        Tab::Accounts => {
-            let head = row().key("networth/accounts-head").w_full().min_h(28.0).gap(4.0).items_center().justify_end().flex_wrap()
-                .child(row().grow(1.0).child(rune::text("Accounts").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
-                .children(table::pickers(s, k, layer, fit));
-            rune::col().w_full().gap(8.0).child(head).child(table::view(s, k, fit))
-        }
+        Tab::Accounts => match s.networth.accounts_view {
+            AccountsView::Compare => {
+                let head = row().key("networth/accounts-head").w_full().min_h(28.0).gap(4.0).items_center().justify_end().flex_wrap()
+                    .child(row().grow(1.0).child(rune::text("Accounts").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading")))
+                    .children(table::pickers(s, k, layer, fit));
+                rune::col().w_full().gap(8.0).child(head).child(table::view(s, k, fit))
+            }
+            AccountsView::Freshness => freshness::view(s, k, layer, table_width, layout),
+        },
         Tab::Snapshots => history::view(s, cx, k, crate::ui::Layout { width: table_width, ..layout }),
         Tab::Saved => {
             let head = saved::controls(s, k, layer).map(|c| {
@@ -418,7 +432,8 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         })
         .build(&crate::ui::theme::segments(k))
         .key("networth/tabs");
-    crate::ui::view_row("networth/view-row", control, None)
+    let scope = (s.networth.tab == Tab::Accounts && s.networth.account.is_none()).then(|| freshness::mode_switch(s, k));
+    crate::ui::view_row("networth/view-row", control, scope)
 }
 
 /// Cache key for Net worth selectors: bumps on `App::edit` and on direct `Data` mutations in tests.
