@@ -118,10 +118,18 @@ fn axis_bounds(levels: &[f64]) -> (f64, f64, f64) {
         .into_iter()
         .find(|m| raw_step / p <= *m)
         .unwrap_or(10.0);
-    // Keep visible height under the lowest bar (matching the fitted waterfall look) and small
-    // headroom at the top.
-    let mut lo = ((min_e - span * 0.22) / step).floor() * step;
-    let mut hi = ((max_e + span * 0.08) / step).ceil() * step;
+    // Keep visible height between the baseline and the nearest bar, plus small outer headroom.
+    let (mut lo, mut hi) = if max_e <= 0.0 {
+        (
+            ((min_e - span * 0.08) / step).floor() * step,
+            ((max_e + span * 0.22) / step).ceil() * step,
+        )
+    } else {
+        (
+            ((min_e - span * 0.22) / step).floor() * step,
+            ((max_e + span * 0.08) / step).ceil() * step,
+        )
+    };
     if min_e >= 0.0 {
         lo = lo.max(0.0);
     }
@@ -186,8 +194,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
         levels.push(running.to_units_f64());
     }
     let (lo, hi, step) = axis_bounds(&levels);
-    let crosses_zero = lo < 0.0 && hi > 0.0;
-    let anchor = if crosses_zero { 0.0 } else { lo };
+    let anchor = 0.0_f64.clamp(lo, hi);
 
     let mut bars = Vec::with_capacity(parts.len() + 2);
     let start_u = b.start.to_units_f64();
@@ -210,13 +217,13 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
         let next = cur + p.total;
         let (a, z) = (cur.to_units_f64(), next.to_units_f64());
         let (fill, label_ink) = if p.kind == ChangePartKind::Unexplained {
-            (k.c.warning.fg.alpha(if k.dark { 0.85 } else { 0.78 }), k.c.warning.fg)
+            (k.c.warning.fg, k.c.warning.fg)
+        } else if p.total.reads_zero_whole() {
+            (k.c.border_strong, k.c.text_muted)
         } else if p.total.is_positive() {
             (theme::gain(k), theme::gain(k))
-        } else if p.total.is_negative() {
-            (theme::loss(k), theme::loss(k))
         } else {
-            (k.c.border_strong, k.c.text_muted)
+            (theme::loss(k), theme::loss(k))
         };
         bars.push(Bar {
             kind: BarKind::Step(p.kind),
@@ -269,7 +276,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
         axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil() + 2.0);
         ticks.push((at, words));
         let gy = y_vb(t);
-        grid = if (t.abs() < 1e-6 && crosses_zero) || gy > VIEW - 0.1 {
+        grid = if (t - anchor).abs() < step * 1e-4 {
             grid.line([0.0, gy], [VIEW, gy], 1.0, LineCap::Butt, k.c.border_base)
         } else {
             grid.stroke_styled(
@@ -286,10 +293,10 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
     let mut connectors = Shape::new();
     let slot_vb = VIEW / n as f32;
     let bar_half_vb = slot_vb * BAR_FRAC * 0.5;
-    for i in 0..n.saturating_sub(1) {
+    for (i, bar) in bars.iter().enumerate().take(n.saturating_sub(1)) {
         let x1 = (i as f32 + 0.5) * slot_vb + bar_half_vb;
         let x2 = ((i + 1) as f32 + 0.5) * slot_vb - bar_half_vb;
-        let cy = y_vb(bars[i].connector);
+        let cy = y_vb(bar.connector);
         connectors = connectors.stroke_styled(
             vec![[x1, cy], [x2, cy]],
             false,
@@ -335,7 +342,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
             top_y
         };
         let corners = if bar.is_total {
-            if crosses_zero && bar.high <= 0.0 {
+            if bar.low < anchor && bar.high <= anchor {
                 [0.0, 0.0, 4.0, 4.0]
             } else {
                 [4.0, 4.0, 0.0, 0.0]
@@ -361,7 +368,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
                     .w_frac(0.92)
                     .h_full()
                     .radius(k.radius.md)
-                    .fill(k.c.hover.alpha(0.6))
+                    .fill(k.c.hover)
             }))
             .child(row().absolute(0.0, 0.0).w_full().h_full().justify_center().child(el().w_frac(BAR_FRAC).h_full().child(bar_rect)))
             .child(
@@ -378,7 +385,7 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
 
     let mut hits = row()
         .key("bands")
-        .role("list")
+        .role("group")
         .label("Net worth waterfall steps")
         .absolute(0.0, 0.0)
         .w_full()
@@ -388,18 +395,30 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
             .key(format!("networth/change/bar-{i}"))
             .w_frac(1.0 / n as f32)
             .h_full()
+            .radius(k.radius.md)
             .label(bar.spoken.clone())
             .help(bar.spoken.clone())
             .on_hover(move |s: &mut App| s.networth.change_hover = Some(i));
         if let BarKind::Step(kind) = bar.kind {
             let open = s.networth.change_open.contains(&kind);
-            band = band
-                .role("button")
-                .expanded(open)
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut App, _: &mut Tx| s.toggle_change_part(kind));
-        } else {
-            band = band.role("listitem").position_in_set(i + 1, n);
+            band = k.focus_ring(
+                band.role("button")
+                    .expanded(open)
+                    .focusable(true)
+                    .press_on_return()
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |s: &mut App, tx: &mut Tx| {
+                        let opening = !s.networth.change_open.contains(&kind);
+                        s.toggle_change_part(kind);
+                        if opening {
+                            let slug = super::change_rows::part_slug(kind);
+                            tx.scroll_into_view_in("networth/page", format!("networth/change/group-{slug}"));
+                            tx.scroll_into_view_in("networth/page", format!("networth/change/part-{slug}"));
+                        }
+                    }),
+                2.0,
+                1.0,
+            );
         }
         hits = hits.child(band);
     }
@@ -441,7 +460,16 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
                 .w_frac(1.0 / n as f32)
                 .px(x_pad)
                 .justify_center()
-                .child(text(bar.x_label.clone()).font(font).color(ink).align(Align::Center).wrap().max_lines(2)),
+                .child(
+                    text(bar.x_label.clone())
+                        .font(font)
+                        .color(ink)
+                        .align(Align::Center)
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap()
+                        .max_lines(2),
+                ),
         );
     }
 

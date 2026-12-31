@@ -150,6 +150,8 @@ pub struct ChangeBreakdown {
     pub missing_entry_count: usize,
     /// Unexplained accounts missing a balance on the earlier, later, or an intervening snapshot.
     pub missing_balance_count: usize,
+    /// Subset of `missing_balance_count` whose gap is only in an intervening snapshot.
+    pub missing_between_balance_count: usize,
     /// Total linked debt bills counted across explained debts.
     pub linked_bill_count: usize,
     /// Sum of linked debt bills across explained debts (before adjustments).
@@ -210,7 +212,7 @@ impl ChangeBreakdown {
             net_paid: Money::ZERO, growth_total: Money::ZERO,
             explained_total: Money::ZERO, unexplained_total: Money::ZERO,
             explained_count: 0, unexplained_count: 0, total_accounts: 0,
-            missing_entry_count: 0, missing_balance_count: 0,
+            missing_entry_count: 0, missing_balance_count: 0, missing_between_balance_count: 0,
             linked_bill_count: 0, linked_bill_total: Money::ZERO,
             debt_balance_change: Money::ZERO, investment_growth: Money::ZERO,
             other_asset_growth: Money::ZERO, debt_growth: Money::ZERO,
@@ -264,7 +266,8 @@ impl Data {
         let span = &self.snapshots[i..=j];
         let pair_count = j - i;
         let adjacent = pair_count == 1;
-        let split = self.split(a.id, b.id)?;
+        let index = super::saved::SpanIndex::new(self, span);
+        let split = self.split_with_index(a, b, span, Some(&index));
 
         let mut deposit_items = Vec::new();
         let mut debt_items = Vec::new();
@@ -274,6 +277,7 @@ impl Data {
         let mut explained_count = 0usize;
         let mut missing_entry_count = 0usize;
         let mut missing_balance_count = 0usize;
+        let mut missing_between_balance_count = 0usize;
         let mut linked_bill_count = 0usize;
         let mut linked_bill_total = Money::ZERO;
         let mut debt_balance_change = Money::ZERO;
@@ -299,10 +303,12 @@ impl Data {
                     let mut has_adjustment = false;
                     let mut entered_sum = Money::ZERO;
                     let mut has_entered = false;
-                    for w in span.windows(2) {
-                        let p = self.paid_pair(row.account, w[0].id, w[1].id);
+                    let mut all_zero_entries = true;
+                    for k in 0..pair_count {
+                        let p = index.paid_pair(row.account, k);
                         if p.bills > 0 {
-                            for bill in self.linked_between(row.account, w[0].date, w[1].date) {
+                            all_zero_entries = false;
+                            for bill in index.linked(row.account, k) {
                                 bills_sum += bill.amount;
                                 linked_bills.push(LinkedPayment {
                                     bill: bill.id,
@@ -316,15 +322,19 @@ impl Data {
                                 has_adjustment = true;
                             }
                         } else if let Some(amt) = p.amount {
+                            if !amt.is_zero() {
+                                all_zero_entries = false;
+                            }
                             entered_sum += amt;
                             has_entered = true;
+                        } else {
+                            all_zero_entries = false;
                         }
                     }
                     linked_bill_count += linked_bills.len();
                     linked_bill_total += bills_sum;
                     debt_balance_change += effect;
                     debt_growth += growth;
-                    let recorded_zero = paid.is_zero() && linked_bills.is_empty() && !has_adjustment;
                     debt_items.push(Contributor {
                         account: acc.id,
                         name: acc.name.clone(),
@@ -336,7 +346,7 @@ impl Data {
                         later: row.later,
                         change: effect,
                         paid: Some(paid),
-                        recorded_zero,
+                        recorded_zero: all_zero_entries,
                         linked_bills,
                         adjustments: has_adjustment.then_some(adjustments_sum),
                         entered: has_entered.then_some(entered_sum),
@@ -348,6 +358,11 @@ impl Data {
                     } else {
                         other_asset_growth += growth;
                     }
+                    let recorded_zero = paid.is_zero()
+                        && (0..pair_count).all(|k| {
+                            let p = index.paid_pair(row.account, k);
+                            p.bills == 0 && p.adjustment.is_none() && p.amount == Some(Money::ZERO)
+                        });
                     deposit_items.push(Contributor {
                         account: acc.id,
                         name: acc.name.clone(),
@@ -359,7 +374,7 @@ impl Data {
                         later: row.later,
                         change: effect,
                         paid: Some(paid),
-                        recorded_zero: paid.is_zero(),
+                        recorded_zero,
                         linked_bills: Vec::new(),
                         adjustments: None,
                         entered: Some(paid),
@@ -393,12 +408,12 @@ impl Data {
                     GapReason::MissingLaterBalance
                 } else if span[1..span.len() - 1].iter().any(|s| s.balance(row.account).is_none()) {
                     missing_balance_count += 1;
+                    missing_between_balance_count += 1;
                     GapReason::MissingBetweenBalance
                 } else {
                     missing_entry_count += 1;
-                    let missing_pairs = span
-                        .windows(2)
-                        .filter(|w| self.paid_pair(row.account, w[0].id, w[1].id).amount.is_none())
+                    let missing_pairs = (0..pair_count)
+                        .filter(|&k| index.paid_pair(row.account, k).amount.is_none())
                         .count()
                         .max(1);
                     GapReason::NoPaidIn { missing_pairs }
@@ -460,6 +475,7 @@ impl Data {
             total_accounts,
             missing_entry_count,
             missing_balance_count,
+            missing_between_balance_count,
             linked_bill_count,
             linked_bill_total,
             debt_balance_change,

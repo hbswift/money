@@ -6,7 +6,7 @@ use crate::model::prices::{Ask, Price, Quote};
 use crate::model::saved_change::ChangePartKind;
 use crate::model::{AccountCategory, Balance, Data, Date, Money};
 use crate::networth::{AccountsView, SavedView, Tab};
-use crate::testutil::{frames, node, runtime, shows_text};
+use crate::testutil::{boxed_runtime_at, focused_key, frames, node, press, runtime, shows_text};
 
 fn on(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("valid date"))
@@ -170,6 +170,7 @@ fn missing_inputs_separated_and_money_in_and_out_resolves_gaps() {
     let tree = rt.accessibility_json();
     assert!(node(&tree, "networth/change/missing-banner").is_none());
     assert!(node(&tree, "networth/change/part-missing").is_none());
+    assert!(!rt.state.networth.change_open.contains(&ChangePartKind::Unexplained), "disappeared part must be pruned from change_open");
     assert!(shows_text(&tree, "\u{2212}$3,517.31"), "total change unchanged");
 }
 
@@ -196,11 +197,24 @@ fn read_only_newer_book_hides_editing_actions_and_bill_edit_buttons() {
     let tree = rt.accessibility_json();
     assert!(node(&tree, "networth/change/edit-amounts").is_none());
     assert!(node(&tree, "networth/change/banner-edit").is_none());
-    assert!(node(&tree, "networth/change/missing-enter").is_none());
     // Linked bill row still displays text, but is NOT an editable button.
     let bill_node = node(&tree, &format!("networth/change/bill-{mortgage_bill}"));
     assert!(bill_node.and_then(|n| n.get("role")).and_then(|r| r.as_str()) != Some("button"));
     assert!(shows_text(&tree, "Cedar Mortgage"));
+
+    // Read-only book with zero explained accounts does not tell the person to "Enter amounts".
+    let mut ro_empty = household();
+    for bill in ro_empty.bills.iter_mut().filter(|b| b.date >= on(2026, 10, 1) && b.date < on(2026, 11, 1)) {
+        bill.debt = None;
+    }
+    ro_empty.level = crate::model::LEVEL + 1;
+    let mut app_empty = App::scene(ro_empty, Route::NetWorth);
+    app_empty.networth.tab = Tab::Saved;
+    app_empty.networth.saved_view = SavedView::Breakdown;
+    let mut rt_empty = runtime(app_empty);
+    rt_empty.frame(0.0);
+    frames(&mut rt_empty, 2);
+    assert!(!shows_text(&rt_empty.accessibility_json(), "Enter amounts"));
 }
 
 #[test]
@@ -239,6 +253,13 @@ fn stale_breakdown_state_clears_across_mutations_and_book_switch() {
     app.networth.change_open.insert(ChangePartKind::Growth);
     app.undo_refresh();
     assert!(app.networth.change_open.is_empty());
+
+    // Navigate away clears change_open and change_hover.
+    app.networth.change_open.insert(ChangePartKind::Growth);
+    app.networth.change_hover = Some(1);
+    app.navigate(Route::Overview);
+    assert!(app.networth.change_open.is_empty());
+    assert_eq!(app.networth.change_hover, None);
 
     // Book switch resets saved_view, change_open, and change_hover.
     app.networth.saved_view = SavedView::ByAccount;
@@ -294,13 +315,6 @@ fn waterfall_bar_toggles_part_close_menus_closes_pickers_and_currency_respected(
     rt.frame(0.0);
     frames(&mut rt, 2);
 
-    // Click the Missing inputs waterfall bar (index 4: Start, Deposits, DebtPayments, Growth, Missing).
-    rt.click("networth/change/bar-4");
-    frames(&mut rt, 2);
-    assert!(rt.state.networth.change_open.contains(&ChangePartKind::Unexplained));
-    let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "unknown, not \u{20ac}0"), "expected euro zero: {tree}");
-
     // Date pickers open via their trigger and close via App::close_menus().
     rt.click("networth/change/from-trigger");
     frames(&mut rt, 2);
@@ -308,4 +322,137 @@ fn waterfall_bar_toggles_part_close_menus_closes_pickers_and_currency_respected(
     rt.update(|s, _| s.close_menus());
     assert!(!rt.state.networth.compare.from_menu.is_open());
     assert!(!rt.state.networth.compare.to_menu.is_open());
+
+    // Click the Missing inputs waterfall bar (index 4: Start, Deposits, DebtPayments, Growth, Missing).
+    rt.click("networth/change/bar-4");
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.change_open.contains(&ChangePartKind::Unexplained));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "unknown, not \u{20ac}0"), "expected euro zero: {tree}");
+}
+
+#[test]
+fn keyboard_expand_keeps_focus_and_tab_enters_revealed_contributors() {
+    let mut app = App::scene(with_paid_in(household()), Route::NetWorth);
+    app.networth.tab = Tab::Saved;
+    app.networth.saved_view = SavedView::Breakdown;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+
+    rt.update(|_, tx| tx.focus("networth/change/part-debt-payments", true));
+    frames(&mut rt, 2);
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/change/part-debt-payments"));
+
+    // Return opens Debt payments and keeps focus on the trigger (does not jump to Growth).
+    press(&mut rt, rune::Key::Enter);
+    frames(&mut rt, 2);
+    assert!(rt.state.networth.change_open.contains(&ChangePartKind::DebtPayments));
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/change/part-debt-payments"));
+
+    // Tab enters the first revealed contributor inside Debt payments.
+    press(&mut rt, rune::Key::Tab);
+    frames(&mut rt, 2);
+    let next = focused_key(&rt).unwrap_or_default();
+    assert!(next.starts_with("networth/change/debt-payments-acct-"), "Tab should enter Debt payments contributors, got {next}");
+
+    // Returning focus to the trigger and pressing Enter closes it and keeps focus on the trigger.
+    rt.update(|_, tx| tx.focus("networth/change/part-debt-payments", true));
+    frames(&mut rt, 2);
+    press(&mut rt, rune::Key::Enter);
+    frames(&mut rt, 2);
+    assert!(!rt.state.networth.change_open.contains(&ChangePartKind::DebtPayments));
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/change/part-debt-payments"));
+}
+
+#[test]
+fn multi_interval_credit_and_positive_debt_growth_wording_are_honest() {
+    let mut d = Data::new_file();
+    let cash = d.add_account("Checking", AccountCategory::Cash);
+    let gapped = d.add_account("Mid Gap", AccountCategory::Cash);
+    let partial = d.add_account("Partial", AccountCategory::Cash);
+    let card = d.add_account("Card", AccountCategory::CreditCard);
+
+    let s1 = d.upsert_snapshot(
+        on(2026, 9, 1),
+        "",
+        vec![
+            Balance { account: cash, amount: Money::from_units(1_000), by: Default::default() },
+            Balance { account: gapped, amount: Money::from_units(200), by: Default::default() },
+            Balance { account: partial, amount: Money::from_units(300), by: Default::default() },
+            Balance { account: card, amount: Money::from_units(100), by: Default::default() },
+        ],
+    );
+    let s2 = d.upsert_snapshot(
+        on(2026, 10, 1),
+        "",
+        vec![
+            Balance { account: cash, amount: Money::from_units(1_500), by: Default::default() },
+            Balance { account: partial, amount: Money::from_units(350), by: Default::default() },
+            Balance { account: card, amount: Money::from_units(50), by: Default::default() },
+        ],
+    );
+    let s3 = d.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: cash, amount: Money::from_units(1_050), by: Default::default() },
+            Balance { account: gapped, amount: Money::from_units(220), by: Default::default() },
+            Balance { account: partial, amount: Money::from_units(400), by: Default::default() },
+            Balance { account: card, amount: Money::from_units(-20), by: Default::default() },
+        ],
+    );
+    // Cash: +$500 then -$500 (net $0, NOT recorded $0).
+    d.set_paid_in(cash, s1, s2, Some(Money::from_units(500)), None);
+    d.set_paid_in(cash, s2, s3, Some(Money::from_units(-500)), None);
+    // Partial: only first interval entered.
+    d.set_paid_in(partial, s1, s2, Some(Money::from_units(50)), None);
+    // Card: paid $80 total, balance moved $100 owed -> $20 credit (+$120 change => +$40 debt growth).
+    d.set_paid_in(card, s1, s2, Some(Money::from_units(40)), None);
+    d.set_paid_in(card, s2, s3, Some(Money::from_units(40)), None);
+
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Saved;
+    app.networth.saved_view = SavedView::Breakdown;
+    app.networth.compare.from = Some(s1);
+    app.networth.compare.to = Some(s3);
+    app.networth.change_open.insert(ChangePartKind::Deposits);
+    app.networth.change_open.insert(ChangePartKind::DebtPayments);
+    app.networth.change_open.insert(ChangePartKind::Growth);
+    app.networth.change_open.insert(ChangePartKind::Unexplained);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Net $0.00"), "offsetting entries should say Net $0.00: {tree}");
+    assert!(!shows_text(&tree, "Recorded as $0.00"), "offsetting entries must not say Recorded as $0.00");
+    assert!(shows_text(&tree, "Missing entry in 1 of 2 intervals"), "partial span wording missing: {tree}");
+    assert!(shows_text(&tree, "missing a balance in an intervening snapshot"), "intervening gap wording missing: {tree}");
+    assert!(!shows_text(&tree, "missing a balance on one of these dates"), "intervening gap must not blame endpoint dates");
+    assert!(shows_text(&tree, "$100.00 \u{2192} $20.00 credit"), "credit balance wording missing: {tree}");
+    assert!(shows_text(&tree, "Other assets"), "Growth summary should start capitalized: {tree}");
+    assert!(!shows_text(&tree, "debt costs +"), "positive debt growth must not say debt costs");
+}
+
+#[test]
+fn small_window_waterfall_bar_is_focusable_and_reveals_opened_row() {
+    let mut app = App::scene(with_paid_in(household()), Route::NetWorth);
+    app.networth.tab = Tab::Saved;
+    app.networth.saved_view = SavedView::Breakdown;
+    let mut rt = boxed_runtime_at(app, (860.0, 560.0));
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+
+    let before_y = rt.find("networth/change/part-debt-payments").map(|p| p.1).unwrap_or(0.0);
+    assert!(before_y > 560.0, "precondition: Debt payments starts below 560pt viewport, got {before_y}");
+    rt.update(|_, tx| tx.focus("networth/change/bar-2", true));
+    frames(&mut rt, 2);
+    assert_eq!(focused_key(&rt).as_deref(), Some("networth/change/bar-2"));
+
+    press(&mut rt, rune::Key::Enter);
+    frames(&mut rt, 4);
+    assert!(rt.state.networth.change_open.contains(&ChangePartKind::DebtPayments));
+    let after_y = rt.find("networth/change/part-debt-payments").map(|p| p.1).unwrap_or(999.0);
+    assert!(after_y < 560.0, "opening offscreen part from chart should scroll it into view, got {after_y}");
 }

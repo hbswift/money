@@ -301,6 +301,8 @@ impl App {
         self.networth.overview_page = None;
         self.networth.overview_tip = None;
         self.networth.hover = None;
+        self.networth.change_open.clear();
+        self.networth.change_hover = None;
         // The same for the other screens' pages: Expenses opens on Spending, Cash flow on By
         // month, Holdings on its list, Goals on its list. (What opens a page sets it after.)
         self.set_expenses_view(crate::expenses::View::Spending);

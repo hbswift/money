@@ -48,6 +48,17 @@ pub(super) fn mode_switch(s: &App, k: &Kit) -> El {
         .key("networth/saved-mode")
 }
 
+/// Cached breakdown for `(from, to)`, keyed by data stamp and pair so hovering, expanding,
+/// or pressing Escape never recomputes the model.
+pub(super) fn cached_breakdown(
+    s: &App,
+    from: crate::model::SnapshotId,
+    to: crate::model::SnapshotId,
+) -> std::rc::Rc<Option<ChangeBreakdown>> {
+    let key = (super::data_stamp(s), s.data.bills.len(), s.data.paid_in.len(), from, to);
+    s.networth.change_cache.get_or_compute(key, || s.data.change_breakdown(from, to))
+}
+
 /// Whether at least one currently visible breakdown part is expanded (used by Escape).
 pub(crate) fn has_open_parts(s: &App) -> bool {
     if s.networth.tab != super::Tab::Saved
@@ -61,8 +72,9 @@ pub(crate) fn has_open_parts(s: &App) -> bool {
     if from == to {
         return false;
     }
-    s.data
-        .change_breakdown(from, to)
+    cached_breakdown(s, from, to)
+        .as_ref()
+        .as_ref()
         .is_some_and(|b| s.networth.change_open.iter().any(|k| b.has_part(*k)))
 }
 
@@ -138,9 +150,10 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui
         .key("networth/change/same");
         return col().key("networth/change").w_full().gap(16.0).child(head).child(empty);
     }
-    let Some(b) = d.change_breakdown(from, to) else { return col() };
+    let cached = cached_breakdown(s, from, to);
+    let Some(b) = cached.as_ref().as_ref() else { return col() };
     if b.total_accounts == 0 {
-        let head = header_block(s, k, layer, &b, width, layout);
+        let head = header_block(s, k, layer, b, width, layout);
         let mut empty = EmptyState::new(
             "No balances recorded",
             "Neither snapshot has a recorded account balance to compare.",
@@ -166,14 +179,14 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui
         let left = col()
             .w_full()
             .gap(24.0)
-            .child(header_block(s, k, layer, &b, left_w, layout))
-            .child(waterfall(s, k, &b, left_w, 232.0))
-            .child(footer_note(s, k, &b));
+            .child(header_block(s, k, layer, b, left_w, layout))
+            .child(waterfall(s, k, b, left_w, 232.0))
+            .child(footer_note(s, k, b));
         let mut right = col().w_full().gap(16.0);
-        if let Some(banner) = missing_banner(s, k, &b, right_w < 680.0) {
+        if let Some(banner) = missing_banner(s, k, b, right_w < 680.0) {
             right = right.child(banner);
         }
-        right = right.child(what_changed(s, k, &b, right_w, layout));
+        right = right.child(what_changed(s, k, b, right_w, layout));
         return col()
             .key("networth/change")
             .w_full()
@@ -185,13 +198,13 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui
         .key("networth/change")
         .w_full()
         .gap(24.0)
-        .child(header_block(s, k, layer, &b, width, layout))
-        .child(waterfall(s, k, &b, width, if compact { 168.0 } else { 192.0 }));
-    if let Some(banner) = missing_banner(s, k, &b, compact) {
+        .child(header_block(s, k, layer, b, width, layout))
+        .child(waterfall(s, k, b, width, if compact { 168.0 } else { 192.0 }));
+    if let Some(banner) = missing_banner(s, k, b, compact) {
         out = out.child(banner);
     }
-    out.child(what_changed(s, k, &b, width, layout))
-        .child(footer_note(s, k, &b))
+    out.child(what_changed(s, k, b, width, layout))
+        .child(footer_note(s, k, b))
 }
 
 fn header_block(s: &App, k: &Kit, layer: &mut Vec<El>, b: &ChangeBreakdown, width: f32, layout: crate::ui::Layout) -> El {
@@ -264,43 +277,107 @@ fn header_block(s: &App, k: &Kit, layer: &mut Vec<El>, b: &ChangeBreakdown, widt
     col().key("networth/change/header").w_full().gap(8.0).child(top).child(sub)
 }
 
+pub(super) fn missing_balance_phrase(b: &ChangeBreakdown) -> &'static str {
+    if b.missing_between_balance_count == 0 {
+        "missing a balance on one of these dates"
+    } else if b.missing_between_balance_count == b.missing_balance_count {
+        "missing a balance in an intervening snapshot"
+    } else {
+        "missing a balance in this span"
+    }
+}
+
 fn missing_banner(s: &App, k: &Kit, b: &ChangeBreakdown, compact: bool) -> Option<El> {
     if b.unexplained_count == 0 {
         return None;
     }
     let sym = s.symbol();
+    let ro = s.read_only();
+    let bal = missing_balance_phrase(b);
+    let bal_explain = if b.missing_between_balance_count == 0 {
+        "Accounts without balances at both dates can\u{2019}t be split into contributions and growth."
+    } else {
+        "Accounts missing a balance in a snapshot in this span can\u{2019}t be split into contributions and growth."
+    };
     let msg = match (b.explained_count, b.missing_entry_count, b.missing_balance_count) {
-        (0, e, 0) if e > 0 => format!(
-            "No Money in and out amounts are recorded for this span ({e} {}). Enter amounts to separate contributions and debt payments from growth and costs.",
-            plural(e, "account", "accounts"),
-        ),
-        (0, e, mb) if e > 0 => format!(
-            "{e} {} need Money in and out entries and {mb} {} missing a balance on one of these dates. Enter amounts to explain the accounts recorded on both dates.",
-            plural(e, "account", "accounts"),
-            if mb == 1 { "is" } else { "are" },
-        ),
-        (_, e, 0) if e > 0 => format!(
-            "{e} {} {} no Money in and out entry ({}). Missing inputs are kept separate from explained changes.",
-            plural(e, "account", "accounts"),
-            if e == 1 { "has" } else { "have" },
-            b.unexplained_total.format_signed(sym),
-        ),
-        (_, e, mb) if e > 0 => format!(
-            "{e} {} {} no Money in and out entry and {mb} {} missing a balance on one of these dates ({} combined). Missing inputs are kept separate from explained changes.",
-            plural(e, "account", "accounts"),
-            if e == 1 { "has" } else { "have" },
-            if mb == 1 { "is" } else { "are" },
-            b.unexplained_total.format_signed(sym),
-        ),
+        (0, e, 0) if e > 0 => {
+            let lead = if b.adjacent {
+                format!(
+                    "No Money in and out amounts are recorded for this span ({e} {}).",
+                    plural(e, "account", "accounts"),
+                )
+            } else {
+                format!(
+                    "Every account recorded across this span is missing at least one Money in and out entry ({e} {}).",
+                    plural(e, "account", "accounts"),
+                )
+            };
+            if ro {
+                lead
+            } else {
+                format!("{lead} Enter amounts to separate contributions and debt payments from growth and costs.")
+            }
+        }
+        (0, e, mb) if e > 0 => {
+            let lead = format!(
+                "{e} {} {} Money in and out entries and {mb} {} {bal}.",
+                plural(e, "account", "accounts"),
+                if e == 1 { "needs" } else { "need" },
+                if mb == 1 { "is" } else { "are" },
+            );
+            if ro {
+                lead
+            } else {
+                format!("{lead} Enter amounts to explain the accounts recorded across this span.")
+            }
+        }
+        (_, e, 0) if e > 0 => {
+            let lead = if b.adjacent {
+                format!(
+                    "{e} {} {} no Money in and out entry ({}).",
+                    plural(e, "account", "accounts"),
+                    if e == 1 { "has" } else { "have" },
+                    b.unexplained_total.format_signed(sym),
+                )
+            } else {
+                format!(
+                    "{e} {} {} missing a Money in and out entry in this span ({}).",
+                    plural(e, "account", "accounts"),
+                    if e == 1 { "is" } else { "are" },
+                    b.unexplained_total.format_signed(sym),
+                )
+            };
+            format!("{lead} Missing inputs are kept separate from explained changes.")
+        }
+        (_, e, mb) if e > 0 => {
+            let entry_part = if b.adjacent {
+                format!(
+                    "{e} {} {} no Money in and out entry",
+                    plural(e, "account", "accounts"),
+                    if e == 1 { "has" } else { "have" },
+                )
+            } else {
+                format!(
+                    "{e} {} {} missing a Money in and out entry",
+                    plural(e, "account", "accounts"),
+                    if e == 1 { "is" } else { "are" },
+                )
+            };
+            format!(
+                "{entry_part} and {mb} {} {bal} ({} combined). Missing inputs are kept separate from explained changes.",
+                if mb == 1 { "is" } else { "are" },
+                b.unexplained_total.format_signed(sym),
+            )
+        }
         (_, 0, mb) => format!(
-            "{mb} {} {} missing a balance on one of these dates ({}). Accounts without balances at both dates can\u{2019}t be split into contributions and growth.",
+            "{mb} {} {} {bal} ({}). {bal_explain}",
             plural(mb, "account", "accounts"),
             if mb == 1 { "is" } else { "are" },
             b.unexplained_total.format_signed(sym),
         ),
         _ => return None,
     };
-    let action = (!s.read_only() && b.missing_entry_count > 0).then(|| {
+    let action = (!ro && b.missing_entry_count > 0).then(|| {
         let label = if b.explained_count == 0 { "Enter amounts" } else { "Edit amounts" };
         buttons::section_action(label)
             .on_press(|s: &mut App, _: &mut Tx| s.open_saved_amounts())
@@ -328,7 +405,7 @@ fn footer_note(s: &App, k: &Kit, b: &ChangeBreakdown) -> El {
         words.push_str(" A lower debt balance raises net worth, and each linked debt payment counts once.");
         if b.linked_bill_count > 0 {
             words.push_str(&format!(
-                " Linked debt bills in this span total {} across {} {}.",
+                " Linked bills counted in Debt payments total {} across {} {}.",
                 b.linked_bill_total.format(sym),
                 b.linked_bill_count,
                 plural(b.linked_bill_count, "bill", "bills"),

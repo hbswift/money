@@ -236,6 +236,8 @@ pub struct Ui {
     pub(super) overview_cache: rune::Selector<Option<crate::model::tiers::OverviewReport>>,
     /// Cached short date labels for the history chart keyed by `data_revision`.
     pub(super) chart_labels_cache: rune::Selector<Vec<String>>,
+    /// Cached Breakdown explanation keyed by data stamp and selected pair.
+    pub(super) change_cache: rune::Selector<Option<crate::model::saved_change::ChangeBreakdown>>,
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
