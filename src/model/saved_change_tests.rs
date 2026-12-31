@@ -267,6 +267,7 @@ fn missing_balances_in_earlier_later_and_intermediate_snapshots_reconcile() {
     assert_eq!(b.explained_count, 1);
     assert_eq!(b.unexplained_count, 3);
     assert_eq!(b.missing_balance_count, 3);
+    assert_eq!(b.missing_between_balance_count, 1);
     assert_eq!(b.missing_entry_count, 0);
 
     let miss = b.unexplained.as_ref().unwrap_or_else(|| panic!("unexplained"));
@@ -330,4 +331,70 @@ fn asset_only_debt_only_negative_net_worth_and_future_snapshot() {
     assert_eq!(b.change, cents(150_000));
     assert_eq!(b.debt_payments_total(), cents(200_000));
     assert_eq!(b.growth_total, cents(-50_000));
+}
+
+#[test]
+fn offsetting_multi_interval_entries_are_not_marked_recorded_zero() {
+    let mut d = Data::new_file();
+    let cash = d.add_account("Checking", AccountCategory::Cash);
+    let zero_cash = d.add_account("Zero Cash", AccountCategory::Cash);
+    let card = d.add_account("Card", AccountCategory::CreditCard);
+    let zero_card = d.add_account("Zero Card", AccountCategory::CreditCard);
+
+    let s1 = d.upsert_snapshot(
+        on(2026, 9, 1),
+        "",
+        vec![
+            Balance { account: cash, amount: cents(100_000), by: Default::default() },
+            Balance { account: zero_cash, amount: cents(50_000), by: Default::default() },
+            Balance { account: card, amount: cents(20_000), by: Default::default() },
+            Balance { account: zero_card, amount: cents(10_000), by: Default::default() },
+        ],
+    );
+    let s2 = d.upsert_snapshot(
+        on(2026, 10, 1),
+        "",
+        vec![
+            Balance { account: cash, amount: cents(150_000), by: Default::default() },
+            Balance { account: zero_cash, amount: cents(50_000), by: Default::default() },
+            Balance { account: card, amount: cents(10_000), by: Default::default() },
+            Balance { account: zero_card, amount: cents(10_000), by: Default::default() },
+        ],
+    );
+    let s3 = d.upsert_snapshot(
+        on(2026, 11, 1),
+        "",
+        vec![
+            Balance { account: cash, amount: cents(105_000), by: Default::default() },
+            Balance { account: zero_cash, amount: cents(50_000), by: Default::default() },
+            Balance { account: card, amount: cents(20_000), by: Default::default() },
+            Balance { account: zero_card, amount: cents(10_000), by: Default::default() },
+        ],
+    );
+    // +$500 then -$500 cancels to $0.00 net, NOT explicitly recorded $0.00.
+    d.set_paid_in(cash, s1, s2, Some(cents(50_000)), None);
+    d.set_paid_in(cash, s2, s3, Some(cents(-50_000)), None);
+    d.set_paid_in(card, s1, s2, Some(cents(10_000)), None);
+    d.set_paid_in(card, s2, s3, Some(cents(-10_000)), None);
+    // Explicitly recorded $0.00 in every interval stays recorded_zero.
+    d.set_paid_in(zero_cash, s1, s2, Some(Money::ZERO), None);
+    d.set_paid_in(zero_cash, s2, s3, Some(Money::ZERO), None);
+    d.set_paid_in(zero_card, s1, s2, Some(Money::ZERO), None);
+    d.set_paid_in(zero_card, s2, s3, Some(Money::ZERO), None);
+
+    let b = d.change_breakdown(s1, s3).unwrap_or_else(|| panic!("breakdown"));
+    assert_reconciles(&b);
+    let dep = b.deposits.as_ref().unwrap_or_else(|| panic!("deposits"));
+    let cash_row = dep.items.iter().find(|c| c.account == cash).unwrap_or_else(|| panic!("cash"));
+    let zero_cash_row = dep.items.iter().find(|c| c.account == zero_cash).unwrap_or_else(|| panic!("zero_cash"));
+    assert_eq!(cash_row.amount, Money::ZERO);
+    assert!(!cash_row.recorded_zero, "offsetting asset entries must not read as recorded $0");
+    assert!(zero_cash_row.recorded_zero, "explicit $0 in every interval stays recorded_zero");
+
+    let debt = b.debt_payments.as_ref().unwrap_or_else(|| panic!("debt"));
+    let card_row = debt.items.iter().find(|c| c.account == card).unwrap_or_else(|| panic!("card"));
+    let zero_card_row = debt.items.iter().find(|c| c.account == zero_card).unwrap_or_else(|| panic!("zero_card"));
+    assert_eq!(card_row.amount, Money::ZERO);
+    assert!(!card_row.recorded_zero, "offsetting debt entries must not read as recorded $0");
+    assert!(zero_card_row.recorded_zero, "explicit $0 in every interval stays recorded_zero");
 }

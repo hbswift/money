@@ -16,6 +16,8 @@
 //! $394,828.92, so C = +$580.57; the Oct 5 bill of $2,640.00 pays it, so P = +$2,640.00 and G
 //! = −$2,059.43. An adjustment of −$100 makes P $2,540.00 and G −$1,959.43.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use super::expenses::Bill;
@@ -75,6 +77,83 @@ pub struct Split {
     pub unrecorded: usize,
 }
 
+/// Pre-indexed linked bills and `paid_in` entries over a sorted snapshot slice `span`, so
+/// [`Data::split`] and [`Data::change_breakdown`] run in `O(B log S + P + A × S)` instead of
+/// rescanning every bill and entry for each account and interval.
+pub(super) struct SpanIndex<'a> {
+    bills: HashMap<(AccountId, usize), Vec<&'a Bill>>,
+    entries: HashMap<(AccountId, usize), &'a PaidIn>,
+}
+
+impl<'a> SpanIndex<'a> {
+    pub(super) fn new(data: &'a Data, span: &[super::Snapshot]) -> Self {
+        let mut bills: HashMap<(AccountId, usize), Vec<&'a Bill>> = HashMap::new();
+        let mut entries: HashMap<(AccountId, usize), &'a PaidIn> = HashMap::new();
+        if span.len() < 2 {
+            return Self { bills, entries };
+        }
+        let first = span[0].date;
+        let last = span[span.len() - 1].date;
+        for bill in &data.bills {
+            let Some(acc) = bill.debt else { continue };
+            if bill.date < first || bill.date >= last {
+                continue;
+            }
+            let idx = span.partition_point(|s| s.date <= bill.date).saturating_sub(1);
+            if idx + 1 < span.len() {
+                bills.entry((acc, idx)).or_default().push(bill);
+            }
+        }
+        for list in bills.values_mut() {
+            list.sort_by(|a, b| a.date.cmp(&b.date).then(a.id.cmp(&b.id)));
+        }
+        let pair_idx: HashMap<(SnapshotId, SnapshotId), usize> = span
+            .windows(2)
+            .enumerate()
+            .map(|(k, w)| ((w[0].id, w[1].id), k))
+            .collect();
+        for p in &data.paid_in {
+            if let Some(&k) = pair_idx.get(&(p.from, p.to)) {
+                entries.entry((p.account, k)).or_insert(p);
+            }
+        }
+        Self { bills, entries }
+    }
+
+    pub(super) fn linked(&self, account: AccountId, pair: usize) -> &[&'a Bill] {
+        self.bills.get(&(account, pair)).map_or(&[], Vec::as_slice)
+    }
+
+    pub(super) fn paid_pair(&self, account: AccountId, pair: usize) -> Paid {
+        let bills = self.linked(account, pair);
+        let entry = self.entries.get(&(account, pair)).copied();
+        if !bills.is_empty() {
+            let adjustment = entry.and_then(|p| p.adjustment);
+            let sum: Money = bills.iter().map(|b| b.amount).sum::<Money>() + adjustment.unwrap_or_default();
+            return Paid { amount: Some(sum), bills: bills.len(), adjustment };
+        }
+        Paid { amount: entry.and_then(|p| p.amount), bills: 0, adjustment: None }
+    }
+
+    pub(super) fn paid_span(&self, span: &[super::Snapshot], account: AccountId) -> (Option<Money>, usize) {
+        if span.len() < 2 {
+            return (None, 0);
+        }
+        let mut total = Some(Money::ZERO);
+        let mut bills = 0;
+        for (k, w) in span.windows(2).enumerate() {
+            let both = w[0].balance(account).is_some() && w[1].balance(account).is_some();
+            let p = self.paid_pair(account, k);
+            bills += p.bills;
+            total = match (total, p.amount, both) {
+                (Some(t), Some(a), true) => Some(t + a),
+                _ => None,
+            };
+        }
+        (total, bills)
+    }
+}
+
 impl Data {
     /// The snapshot right after `id`, if any.
     pub fn snapshot_after(&self, id: SnapshotId) -> Option<&super::Snapshot> {
@@ -132,6 +211,23 @@ impl Data {
         if a.date > b.date {
             std::mem::swap(&mut a, &mut b);
         }
+        if a.id == b.id {
+            return Some(self.split_with_index(a, b, &[], None));
+        }
+        let i = self.snapshots.iter().position(|s| s.id == a.id)?;
+        let j = self.snapshots.iter().position(|s| s.id == b.id)?;
+        let span = &self.snapshots[i..=j];
+        let index = SpanIndex::new(self, span);
+        Some(self.split_with_index(a, b, span, Some(&index)))
+    }
+
+    pub(super) fn split_with_index(
+        &self,
+        a: &super::Snapshot,
+        b: &super::Snapshot,
+        span: &[super::Snapshot],
+        index: Option<&SpanIndex<'_>>,
+    ) -> Split {
         let mut rows = Vec::new();
         for acc in &self.accounts {
             let (earlier, later) = (a.balance(acc.id), b.balance(acc.id));
@@ -143,12 +239,15 @@ impl Data {
                 (Some(x), Some(y)) => Some(if liability { x - y } else { y - x }),
                 _ => None,
             };
-            let (paid, bills) = if change.is_some() && a.id != b.id { self.paid_span(acc.id, a.id, b.id) } else { (None, 0) };
+            let (paid, bills) = match (change, index) {
+                (Some(_), Some(idx)) => idx.paid_span(span, acc.id),
+                _ => (None, 0),
+            };
             let growth = change.zip(paid).map(|(c, p)| c - p);
             rows.push(SplitRow { account: acc.id, liability, earlier, later, change, paid, growth, bills });
         }
         let known: Vec<&SplitRow> = rows.iter().filter(|r| r.growth.is_some()).collect();
-        Some(Split {
+        Split {
             paid: known.iter().filter_map(|r| r.paid).sum(),
             growth: known.iter().filter_map(|r| r.growth).sum(),
             change: known.iter().filter_map(|r| r.change).sum(),
@@ -156,7 +255,7 @@ impl Data {
             unknown: rows.iter().filter(|r| r.change.is_some() && r.paid.is_none()).count(),
             unrecorded: rows.iter().filter(|r| r.change.is_none()).count(),
             rows,
-        })
+        }
     }
 
     /// Records what was entered for an adjacent pair (both `None`: the entry goes).

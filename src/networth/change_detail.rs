@@ -1,6 +1,6 @@
 //! Expanded account and linked-bill detail rows inside Net worth › Saved vs grew › Breakdown.
 
-use rune::{Cursor, El, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 use rune_kit::Kit;
 
 use super::change::plural;
@@ -8,15 +8,37 @@ use super::change_rows::part_slug;
 use crate::app::App;
 use crate::model::saved_change::{ChangeBreakdown, ChangePartKind, Contributor, GapReason};
 use crate::model::Money;
-use crate::ui::{MoneyText, badges, icons};
+use crate::ui::{MoneyText, badges, icons, owed_words};
 
 const PAD: f32 = 12.0;
+
+fn debt_balance_words(c: &Contributor, sym: &str, noun: &str) -> String {
+    if let (Some(e), Some(l)) = (c.earlier, c.later)
+        && (e.is_negative() || l.is_negative())
+    {
+        return format!("{} \u{2192} {}", owed_words(e, sym), owed_words(l, sym));
+    }
+    if c.change.is_positive() {
+        format!("{noun} fell {}", c.change.format(sym))
+    } else if c.change.is_negative() {
+        format!("{noun} rose {}", c.change.abs().format(sym))
+    } else {
+        format!("{noun} unchanged")
+    }
+}
 
 fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor, sym: &str) -> String {
     match kind {
         ChangePartKind::Deposits => {
             if c.recorded_zero {
                 format!("Recorded as {}", Money::ZERO.format(sym))
+            } else if c.amount.is_zero() {
+                match (c.earlier, c.later) {
+                    (Some(e), Some(l)) => {
+                        format!("Net {} \u{b7} {} \u{2192} {}", Money::ZERO.format(sym), e.format(sym), l.format(sym))
+                    }
+                    _ => format!("Net {}", Money::ZERO.format(sym)),
+                }
             } else {
                 match (c.earlier, c.later) {
                     (Some(e), Some(l)) => format!("{} \u{2192} {}", e.format(sym), l.format(sym)),
@@ -25,22 +47,21 @@ fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor
             }
         }
         ChangePartKind::DebtPayments => {
-            let bal = if c.change.is_positive() {
-                format!("Balance fell {}", c.change.format(sym))
-            } else if c.change.is_negative() {
-                format!("Balance rose {}", c.change.abs().format(sym))
-            } else {
-                "Balance unchanged".to_owned()
-            };
+            let bal = debt_balance_words(c, sym, "Balance");
             let src = if !c.linked_bills.is_empty() {
                 let n = c.linked_bills.len();
+                let mut parts = vec![format!("{n} linked {}", plural(n, "bill", "bills"))];
                 if c.adjustments.is_some() {
-                    format!("{n} linked {} + adjustment", plural(n, "bill", "bills"))
-                } else {
-                    format!("{n} linked {}", plural(n, "bill", "bills"))
+                    parts.push("adjustment".to_owned());
                 }
+                if c.entered.is_some() {
+                    parts.push("entered amounts".to_owned());
+                }
+                parts.join(" + ")
             } else if c.recorded_zero {
                 format!("Recorded as {}", Money::ZERO.format(sym))
+            } else if c.amount.is_zero() {
+                format!("Net {} entered in Money in and out", Money::ZERO.format(sym))
             } else {
                 "Entered in Money in and out".to_owned()
             };
@@ -49,25 +70,21 @@ fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor
         ChangePartKind::Growth => {
             let paid = c.paid.unwrap_or_default();
             if c.liability {
-                let bal = if c.change.is_positive() {
-                    format!("Debt fell {}", c.change.format(sym))
-                } else if c.change.is_negative() {
-                    format!("Debt rose {}", c.change.abs().format(sym))
-                } else {
-                    "Debt unchanged".to_owned()
-                };
+                let bal = debt_balance_words(c, sym, "Debt");
                 format!("{bal} \u{b7} Paid {}", paid.format_signed(sym))
             } else {
                 format!("Change {} \u{b7} Paid in {}", c.change.format_signed(sym), paid.format_signed(sym))
             }
         }
         ChangePartKind::Unexplained => match c.gap {
-            Some(GapReason::NoPaidIn { missing_pairs: 1 }) => {
+            Some(GapReason::NoPaidIn { missing_pairs }) if b.adjacent && missing_pairs == 1 => {
                 format!("No amount entered (unknown, not {})", Money::ZERO.format_whole(sym))
             }
             Some(GapReason::NoPaidIn { missing_pairs }) => {
                 format!(
-                    "Missing entries in {missing_pairs} intervals (unknown, not {})",
+                    "Missing {} in {missing_pairs} of {} intervals (unknown, not {})",
+                    plural(missing_pairs, "entry", "entries"),
+                    b.pair_count,
                     Money::ZERO.format_whole(sym),
                 )
             }
@@ -137,8 +154,7 @@ pub(super) fn contributor_block(
     let mut acct_row = row()
         .key(format!("networth/change/{}-acct-{acc_id}", part_slug(kind)))
         .w_full()
-        .pl(32.0)
-        .pr(PAD)
+        .px(PAD)
         .py(8.0)
         .min_h(36.0)
         .gap(12.0)
@@ -160,6 +176,7 @@ pub(super) fn contributor_block(
                     .grow(1.0)
                     .w(0.0)
                     .min_w(0.0)
+                    .pl(24.0)
                     .gap(4.0)
                     .child(name)
                     .child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap()),
@@ -167,7 +184,13 @@ pub(super) fn contributor_block(
             .child(amt);
     } else {
         acct_row = acct_row
-            .child(name.grow(1.0).w(0.0))
+            .child(
+                row()
+                    .grow(1.0)
+                    .w(0.0)
+                    .min_w(0.0)
+                    .child(name.pl(24.0).grow(1.0).w(0.0)),
+            )
             .child(
                 text(detail)
                     .font(k.ty.small)
@@ -195,13 +218,12 @@ pub(super) fn contributor_block(
             .muted()
             .column(k, amt_w)
             .help(bill.amount.format(sym));
-        let mut sub = row()
-            .key(format!("networth/change/bill-{bill_id}"))
-            .w_full()
+        let mut title = row()
+            .grow(1.0)
+            .w(0.0)
+            .min_w(0.0)
             .pl(48.0)
-            .pr(PAD)
-            .h(28.0)
-            .gap(8.0)
+            .gap(4.0)
             .items_center()
             .child(
                 text(line_text.clone())
@@ -209,15 +231,24 @@ pub(super) fn contributor_block(
                     .color(k.c.text_muted)
                     .single_line()
                     .truncate()
-                    .grow(1.0)
-                    .w(0.0)
+                    .shrink()
                     .min_w(0.0)
                     .help_when_truncated(line_text),
-            )
+            );
+        if !s.read_only() {
+            title = title.child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden());
+        }
+        let mut sub = row()
+            .key(format!("networth/change/bill-{bill_id}"))
+            .w_full()
+            .px(PAD)
+            .h(28.0)
+            .gap(12.0)
+            .items_center()
+            .child(title)
             .child(bill_amt);
         if !s.read_only() {
             sub = sub
-                .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden())
                 .hover_fill(k.c.hover)
                 .cursor(Cursor::Pointer)
                 .role("button")
@@ -229,13 +260,13 @@ pub(super) fn contributor_block(
                     bill.date.short(),
                     bill.amount.format(sym),
                 ))
-                .on_press(move |s: &mut App, _: &mut Tx| s.open_edit_bill(bill_id));
+                .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_bill_focused(bill_id, tx));
             sub = k.focus_ring(crate::ui::describe_row(sub), 2.0, 1.0);
         }
         out = out.child(sub);
     }
     if let Some(adj) = c.adjustments {
-        out = out.child(debt_sub_note(k, sym, "Adjustment in Money in and out", adj, amt_w, s.read_only()));
+        out = out.child(debt_sub_note(k, sym, "Adjustment in Money in and out", adj, amt_w));
     }
     if let Some(ent) = c.entered {
         out = out.child(debt_sub_note(
@@ -244,19 +275,17 @@ pub(super) fn contributor_block(
             "Entered in Money in and out (intervals without linked bills)",
             ent,
             amt_w,
-            s.read_only(),
         ));
     }
     out
 }
 
-fn debt_sub_note(k: &Kit, sym: &str, label: &str, amount: Money, amt_w: f32, read_only: bool) -> El {
-    let mut r = row()
+fn debt_sub_note(k: &Kit, sym: &str, label: &str, amount: Money, amt_w: f32) -> El {
+    row()
         .w_full()
-        .pl(48.0)
-        .pr(PAD)
+        .px(PAD)
         .h(28.0)
-        .gap(8.0)
+        .gap(12.0)
         .items_center()
         .child(
             text(label.to_owned())
@@ -264,6 +293,7 @@ fn debt_sub_note(k: &Kit, sym: &str, label: &str, amount: Money, amt_w: f32, rea
                 .color(k.c.text_muted)
                 .single_line()
                 .truncate()
+                .pl(48.0)
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0),
@@ -275,9 +305,5 @@ fn debt_sub_note(k: &Kit, sym: &str, label: &str, amount: Money, amt_w: f32, rea
                 .style(k.ty.small)
                 .column(k, amt_w)
                 .help(amount.format_signed(sym)),
-        );
-    if !read_only {
-        r = r.child(el().w(12.0));
-    }
-    r
+        )
 }

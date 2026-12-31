@@ -283,6 +283,7 @@ impl App {
                 });
                 self.expenses.form = None;
                 self.settle_saved_adjust();
+                self.prune_change_state();
                 if let Some((rid, date)) = reopened.first() {
                     let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                     self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
@@ -295,6 +296,7 @@ impl App {
                     d.resolve_link_changes(&links);
                     id
                 });
+                self.prune_change_state();
                 if let Some((rid, i)) = from {
                     self.answer_reminder(rid, i, id, amount, debt);
                 }
@@ -348,6 +350,7 @@ impl App {
                 r
             });
             self.settle_saved_adjust();
+            self.prune_change_state();
             if let Some((rid, date)) = reopened.first() {
                 let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                 self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));

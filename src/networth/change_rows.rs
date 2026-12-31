@@ -5,7 +5,7 @@
 use rune::{Align, Cursor, El, Tx, col, icon, row, text};
 use rune_kit::Kit;
 
-use super::change::plural;
+use super::change::{missing_balance_phrase, plural};
 use super::change_detail::contributor_block;
 use crate::app::App;
 use crate::model::saved_change::{ChangeBreakdown, ChangePart, ChangePartKind};
@@ -36,9 +36,18 @@ fn part_title(kind: ChangePartKind) -> &'static str {
 fn signed_compact(m: Money, sym: &str) -> String {
     let body = m.format_compact(sym);
     if m.is_positive() && body != format!("{sym}0") {
-        format!("+{body}")
+        format!("+\u{2060}{body}")
+    } else if let Some(rest) = body.strip_prefix('\u{2212}') {
+        format!("\u{2212}\u{2060}{rest}")
     } else {
         body
+    }
+}
+
+fn capitalize_first(s: &mut String) {
+    if let Some(ch) = s.chars().next() {
+        let upper: String = ch.to_uppercase().collect();
+        s.replace_range(..ch.len_utf8(), &upper);
     }
 }
 
@@ -58,8 +67,7 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
             }
         }
         ChangePartKind::DebtPayments => {
-            let linked = part.items.iter().filter(|c| !c.linked_bills.is_empty()).count();
-            let entered = n.saturating_sub(linked);
+            let entered = part.items.iter().filter(|c| c.entered.is_some()).count();
             match (b.linked_bill_count, entered) {
                 (0, _) => format!("Entered amounts across {n} {}", plural(n, "debt", "debts")),
                 (bills, 0) => format!(
@@ -67,8 +75,8 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
                     plural(bills, "bill", "bills"),
                     plural(n, "debt", "debts"),
                 ),
-                (bills, ent) => format!(
-                    "{bills} linked {} and {ent} entered across {n} {}",
+                (bills, _) => format!(
+                    "{bills} linked {} and entered amounts across {n} {}",
                     plural(bills, "bill", "bills"),
                     plural(n, "debt", "debts"),
                 ),
@@ -77,32 +85,46 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
         ChangePartKind::Growth => {
             let mut bits = Vec::new();
             if !b.investment_growth.is_zero() {
-                bits.push(format!("Investments {}", signed_compact(b.investment_growth, sym)));
+                bits.push(format!("investments {}", signed_compact(b.investment_growth, sym)));
             }
             if !b.other_asset_growth.is_zero() {
                 bits.push(format!("other assets {}", signed_compact(b.other_asset_growth, sym)));
             }
             if !b.debt_growth.is_zero() {
-                bits.push(format!("debt costs {}", signed_compact(b.debt_growth, sym)));
+                let label = if b.debt_growth.is_negative() { "debt costs" } else { "debts" };
+                bits.push(format!("{label} {}", signed_compact(b.debt_growth, sym)));
             }
-            if bits.is_empty() {
-                format!("Market changes, interest and costs across {n} {}", plural(n, "account", "accounts"))
-            } else {
+            if let Some(first) = bits.first_mut() {
+                capitalize_first(first);
                 bits.join(" \u{b7} ")
+            } else {
+                format!("Market changes, interest and costs across {n} {}", plural(n, "account", "accounts"))
             }
         }
-        ChangePartKind::Unexplained => match (b.missing_entry_count, b.missing_balance_count) {
-            (e, 0) => format!("{e} {} with no Money in and out entry", plural(e, "account", "accounts")),
-            (0, mb) => format!("{mb} {} missing a balance on one of these dates", plural(mb, "account", "accounts")),
-            (e, mb) => format!("{e} {} without entries \u{b7} {mb} missing a balance", plural(e, "account", "accounts")),
-        },
+        ChangePartKind::Unexplained => {
+            let bal = missing_balance_phrase(b);
+            match (b.missing_entry_count, b.missing_balance_count) {
+                (e, 0) if b.adjacent => {
+                    format!("{e} {} with no Money in and out entry", plural(e, "account", "accounts"))
+                }
+                (e, 0) => {
+                    format!("{e} {} missing a Money in and out entry", plural(e, "account", "accounts"))
+                }
+                (0, mb) => format!("{mb} {} {bal}", plural(mb, "account", "accounts")),
+                (e, mb) => format!(
+                    "{e} {} {} \u{b7} {mb} {bal}",
+                    plural(e, "account", "accounts"),
+                    if b.adjacent { "without entries" } else { "missing entries" },
+                ),
+            }
+        }
     }
 }
 
 /// Renders the "What changed" section (heading, table of expandable parts, and total).
 pub fn what_changed(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, layout: crate::ui::Layout) -> El {
     let sym = s.symbol();
-    let narrow = width < 560.0;
+    let narrow = width < 660.0;
     let amt_w = (if width >= 760.0 { 142.0 } else if narrow { 114.0 } else { 128.0 }) + layout.size(0.0, 17.0);
     // When the missing-inputs warning banner already offers Edit/Enter amounts directly above,
     // omit the duplicate heading button so there is one clear action.
@@ -255,43 +277,46 @@ fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: 
     }
 
     let trigger = k.focus_ring(crate::ui::describe_row(row_el), 2.0, 1.0);
-    if !open {
-        return trigger;
-    }
-
-    let mut details = col()
-        .key(format!("networth/change/details-{}", part_slug(kind)))
+    let details = open.then(|| {
+        let mut details = col()
+            .key(format!("networth/change/details-{}", part_slug(kind)))
+            .w_full()
+            .fill(theme::tint(k))
+            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
+        for item in &part.items {
+            details = details.child(contributor_block(s, k, b, kind, item, narrow, amt_w));
+        }
+        if is_missing && b.missing_entry_count > 0 {
+            details = details.child(
+                row()
+                    .w_full()
+                    .px(PAD)
+                    .py(8.0)
+                    .pl(32.0)
+                    .gap(12.0)
+                    .items_center()
+                    .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
+                    .child(
+                        text(format!(
+                            "Unknown entries stay distinct from a recorded {} until you enter them.",
+                            Money::ZERO.format_whole(sym),
+                        ))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .grow(1.0)
+                        .w(0.0)
+                        .min_w(0.0),
+                    ),
+            );
+        }
+        details
+    });
+    col()
+        .key(format!("networth/change/group-{}", part_slug(kind)))
         .w_full()
-        .fill(theme::tint(k))
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-    for item in &part.items {
-        details = details.child(contributor_block(s, k, b, kind, item, narrow, amt_w));
-    }
-    if is_missing && b.missing_entry_count > 0 {
-        details = details.child(
-            row()
-                .w_full()
-                .px(PAD)
-                .py(8.0)
-                .pl(32.0)
-                .gap(12.0)
-                .items_center()
-                .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
-                .child(
-                    text(format!(
-                        "Unknown entries stay distinct from a recorded {} until you enter them.",
-                        Money::ZERO.format_whole(sym),
-                    ))
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .wrap()
-                    .grow(1.0)
-                    .w(0.0)
-                    .min_w(0.0),
-                ),
-        );
-    }
-    col().w_full().child(trigger).child(details)
+        .child(trigger)
+        .children(details)
 }
 
 fn subtotal_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f32) -> El {

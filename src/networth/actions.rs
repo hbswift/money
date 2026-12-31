@@ -56,6 +56,23 @@ impl App {
         self.networth.change_open.clear();
     }
 
+    /// Clears stale Breakdown hover and drops any expanded part that no longer exists.
+    pub(crate) fn prune_change_state(&mut self) {
+        self.networth.change_hover = None;
+        if self.networth.change_open.is_empty() {
+            return;
+        }
+        let Some((from, to)) = super::saved::pair(self).filter(|(f, t)| f != t) else {
+            self.networth.change_open.clear();
+            return;
+        };
+        let cached = super::change::cached_breakdown(self, from, to);
+        match cached.as_ref().as_ref() {
+            Some(b) => self.networth.change_open.retain(|k| b.has_part(*k)),
+            None => self.networth.change_open.clear(),
+        }
+    }
+
     /// Back from a page under Overview (a tier, a class, Review accounts).
     pub fn close_overview_page(&mut self) {
         self.networth.overview_tip = None;
@@ -200,6 +217,7 @@ impl App {
             });
             self.clear_stale_holding_kind();
             self.close_empty_class_page();
+            self.prune_change_state();
         }
         self.networth.edit = None;
         true
@@ -230,6 +248,7 @@ impl App {
         self.edit(|d| d.set_archived(id, archived));
         self.clear_stale_holding_kind();
         self.close_empty_class_page();
+        self.prune_change_state();
         self.networth.edit = None;
     }
 
@@ -244,6 +263,7 @@ impl App {
             self.edit(|d| d.delete_account(id));
             self.clear_stale_holding_kind();
             self.close_empty_class_page();
+            self.prune_change_state();
         }
     }
 

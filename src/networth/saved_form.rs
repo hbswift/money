@@ -137,6 +137,7 @@ impl App {
         }
         self.networth.saved = None;
         self.edit(|d| for (a, amount, adj) in entries { d.set_paid_in(a, from, to, amount, adj) });
+        self.prune_change_state();
     }
 
     /// {account} payments: the adjustment draft for a debt's linked bills.
