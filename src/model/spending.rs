@@ -8,12 +8,14 @@
 
 use std::collections::HashMap;
 
+use super::expenses;
 use super::expenses::Bill;
 use super::expenses::Period;
 use super::expenses::Scope;
 use super::periods;
 use super::periods::Bucket;
 use super::periods::Choice;
+use super::tags::TagFilter;
 use super::BillId;
 use super::CategoryId;
 use super::Data;
@@ -21,6 +23,43 @@ use super::Date;
 use super::Money;
 
 pub use super::spending_bundle::SpendingBundle;
+
+/// Shared bill selection criteria used by Spending, What changed?, and spending trends:
+/// the utility scope and active tag filter applied on top of a period.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct BillSelection {
+    pub scope: Scope,
+    pub tags: TagFilter,
+}
+
+impl BillSelection {
+    pub fn new(scope: Scope, tags: TagFilter) -> Self {
+        Self { scope, tags }
+    }
+}
+
+/// Resolves `choice` on `today` given the earliest bill date in the tag-filtered book.
+/// Single source of truth shared by `Data::window`, `Data::window_for`, and `Data::spending_bundle`.
+pub(crate) fn window_with_first(choice: Choice, today: Date, first_bill: Option<Date>) -> Window {
+    if let Choice::Year(year) = choice {
+        let mut cmp = expenses::comparison(year, today);
+        if let Some(first) = first_bill
+            && cmp.last.from < first.first_of_month()
+            && first <= cmp.last.to
+        {
+            let from = first.first_of_month();
+            cmp.last.from = from;
+            cmp.this.from = from.with_year(year);
+            cmp.since = Some(from);
+        }
+        return Window { choice, full: Period::year(year), this: cmp.this, last: Some(cmp.last), to_date: cmp.to_date, since: cmp.since };
+    }
+    let full = choice.resolve(today);
+    match periods::matched(full, first_bill) {
+        Some(m) => Window { choice, full, this: m.current, last: Some(m.prior), to_date: false, since: m.clipped },
+        None => Window { choice, full, this: full, last: None, to_date: false, since: None },
+    }
+}
 
 /// What a period is compared over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,15 +170,39 @@ impl Data {
 
     /// The window `choice` stands for on `today`.
     pub fn window(&self, choice: Choice, today: Date) -> Window {
-        if let Choice::Year(year) = choice {
-            let cmp = self.comparison(year, today);
-            return Window { choice, full: Period::year(year), this: cmp.this, last: Some(cmp.last), to_date: cmp.to_date, since: cmp.since };
+        window_with_first(choice, today, self.first_bill_date())
+    }
+
+    /// Earliest bill date matching `tags` (equivalent to `self.tagged(tags).first_bill_date()`
+    /// without cloning the book).
+    pub fn first_bill_date_for(&self, tags: &TagFilter) -> Option<Date> {
+        if !tags.is_active() {
+            return self.first_bill_date();
         }
-        let full = choice.resolve(today);
-        match periods::matched(full, self.first_bill_date()) {
-            Some(m) => Window { choice, full, this: m.current, last: Some(m.prior), to_date: false, since: m.clipped },
-            None => Window { choice, full, this: full, last: None, to_date: false, since: None },
-        }
+        self.bills.iter().filter(|b| tags.matches(b)).map(|b| b.date).min()
+    }
+
+    /// The comparison window for `choice` on `today` under `tags` (matches Spending's
+    /// `self.tagged(tags).window(choice, today)` without cloning the book).
+    pub fn window_for(&self, choice: Choice, today: Date, tags: &TagFilter) -> Window {
+        window_with_first(choice, today, self.first_bill_date_for(tags))
+    }
+
+    /// Bills in `period` matching `selection` (utility scope and active tag filter).
+    /// Shared by Spending, What changed?, and future spending trends so they never disagree.
+    pub fn selected_bills<'a>(&'a self, period: Period, selection: &'a BillSelection) -> impl Iterator<Item = &'a Bill> + 'a {
+        let utilities = (selection.scope == Scope::Utilities).then(|| self.utility_set());
+        let tags_active = selection.tags.is_active();
+        self.bills.iter().filter(move |b| {
+            period.contains(b.date)
+                && utilities.as_ref().is_none_or(|u| u.contains(&b.category))
+                && (!tags_active || selection.tags.matches(b))
+        })
+    }
+
+    /// Whether any bill in `period` matches `selection`.
+    pub fn has_selected_bills(&self, period: Period, selection: &BillSelection) -> bool {
+        self.selected_bills(period, selection).next().is_some()
     }
 
     /// The headline figure for `scope` over `w`.
