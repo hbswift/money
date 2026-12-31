@@ -158,6 +158,7 @@ impl App {
             // The payee search is over the bills to repeat: with no bill it isn't there.
             View::Recurring if self.data.reminders.is_empty() => (!ui.suggest_search.text.is_empty() && !self.data.bills.is_empty()).then_some(Step::ReminderSearch),
             View::Recurring => (ui.reminder_filter != Filter::Active).then_some(Step::ReminderStatus),
+            View::WhatChanged => (ui.tags.is_active() && !self.data.bills.is_empty()).then_some(Step::Tags),
         }
     }
 

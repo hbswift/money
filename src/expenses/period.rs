@@ -301,6 +301,30 @@ pub fn no_bills(s: &App, k: &Kit, w: &Window) -> El {
         .key("expenses/period-empty")
 }
 
+/// In place of the chart and tables for a year with no bills (in scope).
+pub(super) fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
+    let scope = s.expenses.scope;
+    let (title, mut message) = match scope {
+        Scope::All => (format!("No bills in {year}"), format!("Bills you log dated {year} show up here.")),
+        Scope::Utilities => (
+            format!("No utility bills in {year}"),
+            format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest."),
+        ),
+    };
+    let cmp = s.data.comparison(year, s.today);
+    let last = s.data.total(cmp.last, scope);
+    if cmp.to_date && s.data.has_bills(cmp.last, scope) {
+        let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
+        message = format!("{message} By {} you had logged {} of {what}.", cmp.last.to.short(), last.format(s.symbol()));
+    }
+    crate::ui::EmptyState::new(title, message)
+        .icon(&icons::EXPENSES)
+        .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
+        .action("expenses/year-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
+        .build(k)
+        .key("expenses/year-empty")
+}
+
 /// `Spent in 12 months`, `Spent in this period`: the strip's first title off the calendar.
 pub fn spent_title(choice: Choice) -> &'static str {
     match choice {

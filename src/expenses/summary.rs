@@ -17,6 +17,7 @@ use crate::ui::{ChangeText, MoneyText, headline_label};
 #[derive(Default)]
 pub(crate) struct Caches {
     pub bundle: rune::Selector<SpendingBundle>,
+    pub changes: rune::Selector<crate::model::spending_change::SpendingChanges>,
     pub bill_rows: rune::Selector<Vec<(BillId, usize)>>,
     pub tags: rune::Selector<Vec<TagInfo>>,
     pub any_tags: rune::Selector<bool>,

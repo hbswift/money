@@ -61,6 +61,7 @@ struct Plain {
     holdings_by: crate::model::portfolio::By,
     cost_view: bool,
     expenses: crate::expenses::View,
+    what_changed_unit: crate::model::spending_change::ChangeUnit,
     import_open: bool,
     import_view: crate::import::ImportView,
     expenses_flow: bool,
@@ -113,6 +114,11 @@ impl App {
             holdings_by: self.networth.portfolio.by,
             cost_view: self.networth.cost_view,
             expenses: self.expenses.view,
+            what_changed_unit: if self.route == Route::Expenses && self.expenses.view == crate::expenses::View::WhatChanged {
+                self.expenses.what_changed.unit
+            } else {
+                Default::default()
+            },
             import_open: self.route == Route::Expenses && self.import.open && self.has_import_draft(),
             import_view: self.import.view,
             expenses_flow: in_flow,

@@ -67,6 +67,10 @@ pub const PLACES: &[Place] = &[
         s.navigate(Route::Expenses);
         s.set_expenses_view(expenses::View::Recurring);
     }),
+    tab("expenses-what-changed", "What changed?", &EXPENSES, |s, _| {
+        s.navigate(Route::Expenses);
+        s.set_expenses_view(expenses::View::WhatChanged);
+    }),
     tab("expenses-import", "Import transactions", &EXPENSES, |s, _| {
         s.open_import_from_goto();
     }),

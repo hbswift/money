@@ -14,6 +14,9 @@ mod bill_form;
 #[cfg(test)] mod figure_tests;
 mod bills;
 pub(crate) use bills::reveal_list;
+mod change;
+mod change_chart;
+mod change_detail;
 mod flow;
 mod budget_editor;
 #[cfg(test)] mod budget_tests;
@@ -26,6 +29,7 @@ mod reminder_form;
 mod payees;
 pub mod period;
 pub mod scenes;
+pub mod scenes_change;
 pub mod scenes_flow;
 pub mod scenes_more;
 #[cfg(test)] mod flow_tests;
@@ -74,13 +78,14 @@ use crate::model::periods::Choice;
 use crate::model::{BillId, CategoryId, Data, Date};
 use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 
-/// Expenses' three views, behind the switch under the toolbar.
+/// Expenses' four views, behind the switch under the toolbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
     #[default]
     Spending,
     Budgets,
     Recurring,
+    WhatChanged,
 }
 
 /// Bills shown on Spending for another screen (B1 workflow 5, B2 workflow 2): a budget's
@@ -192,6 +197,8 @@ pub struct Ui {
     pub hover: Option<usize>,
     /// By category › Flow view state.
     pub flow: flow::State,
+    /// What changed? view state.
+    pub what_changed: change::State,
     /// Under the charts: the bill list, or the month-by-category grid.
     pub grid_tab: bool,
     /// Under the charts: the payee ranking (takes the place of both).
@@ -258,6 +265,7 @@ impl Default for Ui {
             focused_month: None,
             hover: None,
             flow: flow::State::default(),
+            what_changed: change::State::default(),
             grid_tab: false,
             payees_tab: false,
             payee: None,
@@ -295,19 +303,21 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         View::Spending => spending(s, cx, k, layer, add(true)),
         View::Budgets => budgets::view(s, cx, k, layer, add(!s.data.has_targets(s.budget_place().year)), |scope| view_row(s, k, scope)),
         View::Recurring => recurring::view(s, cx, k, layer, add(false), |scope| view_row(s, k, scope)),
+        View::WhatChanged => change::view(s, cx, k, layer, add(true), |scope| view_row(s, k, scope)),
     }
 }
 
 /// The fixed row under the toolbar: the view switch at the leading edge and the view's own
 /// scope at the trailing edge.
 fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
-    let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2 };
-    let switch = SegmentedControl::new(&["Spending", "Budgets", "Recurring bills"], Some(index))
+    let labels = ["Spending", "Budgets", "Recurring bills", "What changed?"];
+    let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2, View::WhatChanged => 3 };
+    let switch = SegmentedControl::new(&labels, Some(index))
         .label("Expenses view")
         .as_tabs()
         .scrolls(false)
-        .width(Some(crate::ui::theme::segments_width(k, &["Spending", "Budgets", "Recurring bills"])))
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, _ => View::Spending }))
+        .width(Some(crate::ui::theme::segments_width(k, &labels)))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, 3 => View::WhatChanged, _ => View::Spending }))
         .build(&crate::ui::theme::segments(k))
         .key("expenses/view");
     crate::ui::view_row("expenses/view-row", switch, scope)
@@ -396,7 +406,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
             } else if ui.tags.is_active() {
                 sections.push(tags::nothing_tagged(s, k, w));
             } else {
-                sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
+                sections.push(period::no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
             }
         }
         let gap = if compact { 16.0 } else { crate::ui::theme::SECTION_GAP };
@@ -435,7 +445,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     } else if ui.tags.is_active() {
         sections.push(tags::nothing_tagged(s, k, w));
     } else {
-        sections.push(no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
+        sections.push(period::no_bills_in_year(s, k, w.year().unwrap_or(s.today.year())));
     }
     let gap = if compact || !w.choice.is_calendar() { 16.0 } else { crate::ui::theme::SECTION_GAP };
     header.over(crate::ui::page_gapped(k, layout, "expenses", gap, sections))
@@ -443,7 +453,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
 
 /// All spending / Utilities only, at the trailing end of the view row: it sets what
 /// everything below shows.
-fn scope_switch(s: &App, k: &Kit) -> El {
+pub(super) fn scope_switch(s: &App, k: &Kit) -> El {
     SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(s.expenses.scope == Scope::Utilities)))
         .label("Show")
         .width(Some(crate::ui::theme::segments_width(k, &["All spending", "Utilities only"])))
@@ -454,33 +464,8 @@ fn scope_switch(s: &App, k: &Kit) -> El {
         .key("expenses/scope")
 }
 
-/// In place of the chart and tables for a year with no bills (in scope).
-fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
-    let scope = s.expenses.scope;
-    let (title, mut message) = match scope {
-        Scope::All => (format!("No bills in {year}"), format!("Bills you log dated {year} show up here.")),
-        Scope::Utilities => (
-            format!("No utility bills in {year}"),
-            format!("Bills in utility categories dated {year} show up here. Switch to All spending to see the rest."),
-        ),
-    };
-    // What last year had come to by the same date, for a sense of what's still to log.
-    let cmp = s.data.comparison(year, s.today);
-    let last = s.data.total(cmp.last, scope);
-    if cmp.to_date && s.data.has_bills(cmp.last, scope) {
-        let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
-        message = format!("{message} By {} you had logged {} of {what}.", cmp.last.to.short(), last.format(s.symbol()));
-    }
-    EmptyState::new(title, message)
-        .icon(&icons::EXPENSES)
-        .before_edit_action("expenses/import-csv", "Import CSV", |s: &mut App, _: &mut Tx| s.open_csv_import(false))
-        .action("expenses/year-empty-add", "Add bill", |s: &mut App, tx: &mut Tx| s.open_add_bill_focused(tx))
-        .build(k)
-        .key("expenses/year-empty")
-}
-
 /// `1 bill`, `2 bills`.
-fn plural(n: usize, noun: &str) -> String {
+pub(super) fn plural(n: usize, noun: &str) -> String {
     if n == 1 { format!("1 {noun}") } else { format!("{} {noun}s", crate::model::group_thousands(n as u64)) }
 }
 

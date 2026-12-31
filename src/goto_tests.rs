@@ -44,7 +44,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     assert_eq!(screens, ["Overview", "Net worth", "Expenses", "Cash flow", "Projections", "Pay", "Retirement", "Settings"]);
     let of = |page: &str| PLACES.iter().filter(|p| p.page == Some(page)).map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
-    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Budgets", "Recurring bills", "Import transactions"]);
+    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Budgets", "Recurring bills", "What changed?", "Import transactions"]);
     assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Next 12 months"]);
     assert_eq!(of("Projections"), ["Scenarios", "Regular investment", "Goals"]);
     assert_eq!(of("Settings"), ["Backups"]);
@@ -189,6 +189,7 @@ fn showing(s: &App) -> &'static str {
             E::Spending => "expenses-bills",
             E::Budgets => "expenses-budgets",
             E::Recurring => "expenses-recurring",
+            E::WhatChanged => "expenses-what-changed",
         },
         Route::CashFlow => match s.cashflow.view {
             C::Months => "cashflow-months",

@@ -52,9 +52,11 @@ fn the_year_sits_in_the_same_place_on_spending_and_budgets() {
         let mut rt = runtime(size, text, sidebar);
         let spending = shown(&mut rt, View::Spending);
         let budgets = shown(&mut rt, View::Budgets);
+        let changed = shown(&mut rt, View::WhatChanged);
         let what = format!("{size:?} at {text:?}, sidebar {}", if sidebar { "shown" } else { "hidden" });
         assert!(spending.iter().any(|l| l.contains("\"2026\"")), "{what}: Spending shows its year: {spending:#?}");
         assert_eq!(spending, budgets, "{what}: the title, the divider and the year are drawn alike");
+        assert_eq!(spending, changed, "{what}: What changed? shares the exact toolbar period control");
         // Recurring bills has no year; the title stays where it was.
         let recurring = shown(&mut rt, View::Recurring);
         let heading = |rows: &[String]| rows.iter().find(|l| l.contains("\"Expenses\"")).cloned();
