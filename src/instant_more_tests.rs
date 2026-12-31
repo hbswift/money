@@ -249,3 +249,18 @@ fn csv_import_review_and_view_switches_land_at_once() {
     assert!(!rt.state.import.open);
     assert_lands(&mut rt, "Import transactions back to Expenses");
 }
+
+#[test]
+fn net_worth_compare_and_balance_dates_switch_lands_at_once() {
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    app.networth.tab = crate::networth::Tab::Accounts;
+    let mut rt = start_with(app);
+
+    click_then_release(&mut rt, "networth/accounts-mode/segment1");
+    assert_eq!(rt.state.networth.accounts_view, crate::networth::AccountsView::Freshness);
+    assert_lands(&mut rt, "Accounts Compare to Balance dates");
+
+    click_then_release(&mut rt, "networth/accounts-mode/segment0");
+    assert_eq!(rt.state.networth.accounts_view, crate::networth::AccountsView::Compare);
+    assert_lands(&mut rt, "Accounts Balance dates to Compare");
+}
