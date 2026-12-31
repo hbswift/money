@@ -57,10 +57,21 @@ pub(super) fn mode_switch(s: &App, k: &Kit) -> El {
         .key("networth/accounts-mode")
 }
 
-/// The snapshot Balance dates currently inspects (follows the later compared snapshot,
-/// defaulting to the latest).
+/// The snapshot Balance dates currently inspects (default: latest). Kept separate from
+/// Compare so choosing any snapshot — including the oldest — never rewrites Compare's pair.
 pub(super) fn inspected_snapshot(s: &App) -> Option<SnapshotId> {
-    super::table::picked(s).map(|(_, to)| to)
+    s.networth
+        .freshness_snapshot
+        .filter(|id| s.data.snapshot(*id).is_some())
+        .or_else(|| s.data.latest_snapshot().map(|x| x.id))
+}
+
+/// The `(previous, inspected)` snapshot pair for Net worth's summary block while viewing
+/// Balance dates.
+pub(super) fn inspected_pair(s: &App) -> Option<(Option<SnapshotId>, SnapshotId)> {
+    let to = inspected_snapshot(s)?;
+    let from = s.data.snapshot_before(to).map(|x| x.id);
+    Some((from, to))
 }
 
 /// Whether the attention filter is visibly active on Balance dates (used by Escape).
@@ -73,7 +84,7 @@ pub(crate) fn filter_shown(s: &App) -> bool {
     }
     inspected_snapshot(s)
         .and_then(|id| s.data.snapshot_freshness(id))
-        .is_some_and(|r| r.counts.attention() > 0)
+        .is_some_and(|r| r.attention_counts().attention() > 0)
 }
 
 #[derive(Clone, Copy)]
@@ -98,13 +109,15 @@ impl Cols {
 pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui::Layout) -> El {
     let Some(snap_id) = inspected_snapshot(s) else { return col() };
     let Some(report) = s.data.snapshot_freshness(snap_id) else { return col() };
+    let is_latest = s.data.latest_snapshot().is_some_and(|x| x.id == report.snapshot);
     let counts = report.counts;
-    let att = counts.attention();
+    let active = report.attention_counts();
+    let att = active.attention();
     let active_filter = if att > 0 { s.networth.freshness_filter } else { FreshnessFilter::All };
     let cols = Cols::for_width(width, layout);
 
-    let summary_block = summary(s, k, counts, report.attention_ids());
-    let list_head = table_head(s, k, layer, report.date, counts, active_filter);
+    let summary_block = summary(s, k, is_latest, active, counts, report.attention_ids());
+    let list_head = table_head(s, k, layer, report.date, active, counts.total(), active_filter);
     let table_rows = table(s, k, &report.rows, active_filter, cols);
     let footer = footer_note(k, counts);
 
@@ -116,18 +129,25 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui
         .child(col().key("networth/freshness/list").w_full().gap(8.0).child(list_head).child(table_rows).child(footer))
 }
 
-fn summary(s: &App, k: &Kit, counts: FreshnessCounts, attention_ids: Vec<crate::model::AccountId>) -> El {
-    let att = counts.attention();
-    let (headline, subtitle) = summary_copy(counts);
+fn summary(
+    s: &App,
+    k: &Kit,
+    is_latest: bool,
+    active: FreshnessCounts,
+    counts: FreshnessCounts,
+    attention_ids: Vec<crate::model::AccountId>,
+) -> El {
+    let att = active.attention();
+    let (headline, subtitle) = summary_copy(active, counts);
     let title = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(4.0)
         .child(text(headline).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").wrap())
         .child(text(subtitle).font(k.ty.ui).color(k.c.text_muted).wrap());
-    let review = (att > 0 && !s.read_only()).then(|| {
+    let review = (is_latest && att > 0 && !s.read_only()).then(|| {
         let label = format!("Review {att} {}", if att == 1 { "balance" } else { "balances" });
-        let filter_name = attention_label(counts);
+        let filter_name = attention_label(active);
         buttons::secondary(label)
             .on_press(move |s: &mut App, _: &mut Tx| {
                 s.open_update_balances_review(attention_ids.clone(), filter_name);
@@ -178,7 +198,8 @@ fn table_head(
     k: &Kit,
     layer: &mut Vec<El>,
     date: crate::model::Date,
-    counts: FreshnessCounts,
+    active: FreshnessCounts,
+    total: usize,
     active_filter: FreshnessFilter,
 ) -> El {
     let mut left = row()
@@ -200,8 +221,8 @@ fn table_head(
             .open_state(&s.networth.freshness_snap_menu, |s: &mut App| &mut s.networth.freshness_snap_menu)
             .on_choose(|s: &mut App, chosen: &str, _: &mut Tx| {
                 if let Some(id) = s.data.snapshots.iter().find(|x| x.date.short() == chosen).map(|x| x.id) {
-                    s.networth.compare.to = Some(id);
-                    s.networth.compare.from = s.data.snapshot_before(id).map(|x| x.id);
+                    s.networth.freshness_snapshot = Some(id);
+                    s.networth.freshness_filter = FreshnessFilter::All;
                 }
             })
             .build(&look, layer)
@@ -211,10 +232,10 @@ fn table_head(
         left = left.child(text(date.short()).font(k.ty.small).color(k.c.text_muted).single_line());
     }
 
-    let att = counts.attention();
+    let att = active.attention();
     let filter = (att > 0).then(|| {
-        let all_label = format!("All \u{b7} {}", counts.total());
-        let att_label = format!("{} \u{b7} {att}", attention_label(counts));
+        let all_label = format!("All \u{b7} {total}");
+        let att_label = format!("{} \u{b7} {att}", attention_label(active));
         let labels = [all_label.as_str(), att_label.as_str()];
         let current = match active_filter {
             FreshnessFilter::All => 0,

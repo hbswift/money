@@ -222,11 +222,16 @@ fn sort_order_puts_missing_then_oldest_carried_then_priced_then_typed() {
     let car = d.add_account("Subaru Outback", AccountCategory::Vehicle);
     let visa = d.add_account("Visa Signature", AccountCategory::CreditCard);
     let mortgage = d.add_account("Mortgage", AccountCategory::Mortgage);
+    let missing = d.add_account("Travel Card", AccountCategory::CreditCard);
 
     d.upsert_snapshot(day(2026, 6, 1), "", vec![bal(home, 53_251_000, By::Typed)]);
     d.upsert_snapshot(day(2026, 9, 1), "", vec![bal(car, 2_601_756, By::Typed)]);
     d.upsert_snapshot(day(2026, 10, 1), "", vec![bal(brokerage, 6_500_000, By::Typed)]);
-    d.upsert_snapshot(day(2026, 11, 1), "", vec![bal(visa, 134_499, By::Typed), bal(roth, 4_600_000, By::Typed)]);
+    d.upsert_snapshot(
+        day(2026, 11, 1),
+        "",
+        vec![bal(visa, 134_499, By::Typed), bal(roth, 4_600_000, By::Typed), bal(missing, 80_000, By::Typed)],
+    );
     let latest = d.upsert_snapshot(
         day(2026, 11, 20),
         "",
@@ -247,6 +252,7 @@ fn sort_order_puts_missing_then_oldest_carried_then_priced_then_typed() {
     assert_eq!(
         names,
         [
+            "Travel Card",
             "Home",
             "Subaru Outback",
             "Visa Signature",
@@ -257,20 +263,64 @@ fn sort_order_puts_missing_then_oldest_carried_then_priced_then_typed() {
             "Mortgage",
         ]
     );
-    assert_eq!(f.attention_ids(), vec![home, car, visa]);
+    assert_eq!(f.attention_ids(), vec![missing, home, car, visa]);
 }
 
 #[test]
-fn archived_accounts_included_only_when_recorded_in_the_snapshot() {
+fn archived_accounts_excluded_from_attention_and_later_accounts_omitted_from_earlier_snapshots() {
     let mut d = Data::new_file();
     let active = d.add_account("Checking", AccountCategory::Cash);
     let closed = d.add_account("Closed Savings", AccountCategory::Cash);
     let s1 = d.upsert_snapshot(day(2026, 10, 1), "", vec![bal(active, 100_000, By::Typed), bal(closed, 50_000, By::Typed)]);
+    let added_later = d.add_account("New Brokerage", AccountCategory::Investment);
+    let s2 = d.upsert_snapshot(
+        day(2026, 11, 1),
+        "",
+        vec![
+            bal(active, 120_000, By::Typed),
+            bal(closed, 50_000, By::Carried),
+            bal(added_later, 500_000, By::Typed),
+        ],
+    );
     d.set_archived(closed, true);
-    let s2 = d.upsert_snapshot(day(2026, 11, 1), "", vec![bal(active, 120_000, By::Typed)]);
 
-    assert_eq!(d.snapshot_freshness(s1).unwrap().rows.len(), 2);
+    // Earlier snapshot s1 does not flag New Brokerage (first recorded on Nov 1) as Missing.
+    let f1 = d.snapshot_freshness(s1).unwrap();
+    assert_eq!(f1.rows.len(), 2);
+    assert!(!f1.rows.iter().any(|r| r.account == added_later));
+    assert_eq!(f1.counts.missing, 0);
+
+    // Latest snapshot s2 lists archived Closed Savings (carried), but excludes it from attention.
     let f2 = d.snapshot_freshness(s2).unwrap();
-    assert_eq!(f2.rows.len(), 1);
-    assert_eq!(f2.rows[0].account, active);
+    assert_eq!(f2.rows.len(), 3);
+    assert_eq!(f2.counts.carried, 1);
+    assert_eq!(f2.attention_counts().attention(), 0);
+    assert!(f2.attention_ids().is_empty());
+    // Archived row sorts last.
+    assert_eq!(f2.rows.last().unwrap().account, closed);
+    assert!(!f2.rows.last().unwrap().needs_attention());
+
+    // An account recorded before an earlier snapshot and omitted in it STILL shows as Missing.
+    let s3 = d.upsert_snapshot(day(2026, 11, 20), "", vec![bal(active, 130_000, By::Typed)]);
+    let f3 = d.snapshot_freshness(s3).unwrap();
+    assert_eq!(f3.rows.len(), 2);
+    assert_eq!(f3.attention_ids(), vec![added_later]);
+    // Deleting s3's omission check on an intermediate snapshot: add s4 and check s3 still flags added_later.
+    let _s4 = d.upsert_snapshot(day(2026, 12, 1), "", vec![bal(active, 140_000, By::Typed), bal(added_later, 510_000, By::Typed)]);
+    let f3_mid = d.snapshot_freshness(s3).unwrap();
+    assert_eq!(f3_mid.attention_ids(), vec![added_later]);
+}
+
+#[test]
+fn previous_balance_before_ignores_target_date_and_excluded_snapshot() {
+    let mut d = Data::new_file();
+    let checking = d.add_account("Checking", AccountCategory::Cash);
+    let oct = d.upsert_snapshot(day(2026, 10, 1), "", vec![bal(checking, 100_000, By::Typed)]);
+    let nov1 = d.upsert_snapshot(day(2026, 11, 1), "", vec![bal(checking, 200_000, By::Typed)]);
+    let _nov20 = d.upsert_snapshot(day(2026, 11, 20), "", vec![bal(checking, 300_000, By::Typed)]);
+
+    assert_eq!(d.previous_balance_before(day(2026, 11, 20), checking, None), Some(Money::from_cents(200_000)));
+    assert_eq!(d.previous_balance_before(day(2026, 11, 20), checking, Some(nov1)), Some(Money::from_cents(100_000)));
+    assert_eq!(d.previous_balance_before(day(2026, 10, 1), checking, None), None);
+    assert_eq!(d.previous_balance_before(day(2026, 11, 1), checking, Some(oct)), None);
 }

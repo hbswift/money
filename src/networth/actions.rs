@@ -205,6 +205,9 @@ impl App {
     pub fn confirm_delete_account(&mut self) {
         if let Some(id) = self.networth.delete_account.take() {
             self.edit(|d| d.delete_account(id));
+            if self.networth.account == Some(id) && self.data.account(id).is_none() {
+                self.networth.account = None;
+            }
             self.clear_stale_holding_kind();
             self.close_empty_class_page();
         }
@@ -273,7 +276,7 @@ impl App {
         let date = date?;
         if !ok {
             if form.review_only
-                && form.lines.iter().any(|l| l.amount.error.is_some() && !form.review_ids.contains(&l.account))
+                && form.lines.iter().any(|l| l.amount.error.is_some() && !form.is_line_shown(l))
             {
                 form.review_only = false;
             }
@@ -302,9 +305,11 @@ impl App {
         });
         self.close_update_balances();
         self.close_empty_class_page();
-        // Show what changed: Compare and the cards default to the latest two again.
+        // Show what changed: Compare, Balance dates and the cards default to the latest again.
         self.networth.compare.from = None;
         self.networth.compare.to = None;
+        self.networth.freshness_snapshot = None;
+        self.networth.freshness_filter = super::FreshnessFilter::All;
         Some(id)
     }
 
@@ -329,6 +334,10 @@ impl App {
             if self.networth.compare.from == Some(id) || self.networth.compare.to == Some(id) {
                 self.networth.compare.from = None;
                 self.networth.compare.to = None;
+            }
+            if self.networth.freshness_snapshot == Some(id) {
+                self.networth.freshness_snapshot = None;
+                self.networth.freshness_filter = super::FreshnessFilter::All;
             }
             self.networth.snapshots.clear_selection();
             self.close_empty_class_page();

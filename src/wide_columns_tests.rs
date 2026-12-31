@@ -15,7 +15,7 @@ const LONG: &str = "of the long and winding kind";
 
 /// Every view with a list beside something else.
 const SCENES: &[&str] = &[
-    "overview-month", "networth-overview", "networth-cards-partial", "networth-compare-year", "networth-places", "networth-snapshots", "networth-saved",
+    "overview-month", "networth-overview", "networth-cards-partial", "networth-compare-year", "networth-balance-dates", "networth-balance-dates-mixed", "networth-places", "networth-snapshots", "networth-saved",
     "networth-holdings", "networth-holdings-kind", "networth-holdings-metals", "expenses-spending", "expenses-flow", "expenses-payees",
     "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
 ];

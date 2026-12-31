@@ -187,6 +187,9 @@ pub struct Ui {
     pub accounts_view: AccountsView,
     /// Filter inside Balance dates (`All` or accounts needing review).
     pub freshness_filter: FreshnessFilter,
+    /// The snapshot Balance dates inspects (`None`: latest snapshot). Kept apart from Compare
+    /// so choosing any snapshot — including the oldest — never rewrites Compare's pair.
+    pub freshness_snapshot: Option<SnapshotId>,
     /// Snapshot picker inside Balance dates.
     pub freshness_snap_menu: SelectState,
     /// The snapshot list's selection and cursor.
@@ -242,6 +245,7 @@ impl Default for Ui {
             compare: ComparePick::default(),
             accounts_view: AccountsView::default(),
             freshness_filter: FreshnessFilter::default(),
+            freshness_snapshot: None,
             freshness_snap_menu: SelectState::default(),
             snapshots: TableState::new(),
             delete_snapshot: None,
@@ -436,7 +440,9 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         })
         .build(&crate::ui::theme::segments(k))
         .key("networth/tabs");
-    let scope = (s.networth.tab == Tab::Accounts && s.networth.account.is_none()).then(|| freshness::mode_switch(s, k));
+    let scope = (s.networth.tab == Tab::Accounts
+        && s.networth.account.and_then(|id| s.data.account(id)).is_none())
+        .then(|| freshness::mode_switch(s, k));
     crate::ui::view_row("networth/view-row", control, scope)
 }
 
