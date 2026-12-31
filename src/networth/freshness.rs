@@ -8,13 +8,14 @@
 //! `networth/freshness/review`, `networth/freshness/snap-trigger`,
 //! `networth/freshness/filter`, `networth/freshness/account-{id}`.
 
-use rune::{Align, Color, Cursor, El, Tx, col, el, row, text};
+use rune::{Align, Color, Cursor, El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl, Select};
 
+use super::freshness_copy::{attention_label, dot, origin_color, summary_copy};
 use crate::app::App;
 use crate::instant::PickNow;
-use crate::model::freshness::{AccountFreshness, BalanceOrigin, FreshnessCounts, MeaningfulBy};
-use crate::model::{BookColor, SnapshotId};
+use crate::model::freshness::{AccountFreshness, BalanceOrigin, FreshnessCounts};
+use crate::model::SnapshotId;
 use crate::ui::graphics::split_bar;
 use crate::ui::theme::{self, tabular};
 use crate::ui::{MoneyText, badges, buttons};
@@ -54,84 +55,6 @@ pub(super) fn mode_switch(s: &App, k: &Kit) -> El {
         })
         .build(&theme::segments(k))
         .key("networth/accounts-mode")
-}
-
-/// Colour for each balance origin (paired with words everywhere it appears).
-pub(super) fn origin_color(k: &Kit, status: BalanceOrigin) -> Color {
-    match status {
-        BalanceOrigin::Typed => theme::blue(k),
-        BalanceOrigin::Priced => theme::teal(k),
-        BalanceOrigin::Carried => theme::amber(k),
-        BalanceOrigin::Kept => theme::book_ink(k, BookColor::Slate),
-        BalanceOrigin::Missing => k.c.text_faint,
-    }
-}
-
-/// Small 8-point status marker matching [`origin_color`]; hollow ring for Missing.
-pub(super) fn dot(k: &Kit, status: BalanceOrigin) -> El {
-    let c = origin_color(k, status);
-    let base = el().size(8.0, 8.0).radius(4.0).a11y_hidden();
-    if status == BalanceOrigin::Missing {
-        base.border(1.5, c)
-    } else {
-        base.fill(c)
-    }
-}
-
-/// Short label for the attention filter and Update balances review toggle.
-pub(super) fn attention_label(c: FreshnessCounts) -> &'static str {
-    let att = c.attention();
-    if att > 0 && c.carried == att {
-        "Carried forward"
-    } else if att > 0 && c.kept == att {
-        "Kept unchanged"
-    } else if att > 0 && c.missing == att {
-        "Not recorded"
-    } else {
-        "To review"
-    }
-}
-
-/// Plain-language summary for one account's freshness (used on the account page and in Update
-/// balances). Never claims confirmation for a `Kept` or `Carried` balance.
-pub(super) fn provenance_line(r: &AccountFreshness) -> String {
-    match r.status {
-        BalanceOrigin::Typed => {
-            if r.confirmed_unchanged {
-                format!("Typed unchanged on {}", r.snapshot_date.short())
-            } else {
-                format!("Typed on {}", r.snapshot_date.short())
-            }
-        }
-        BalanceOrigin::Priced => match r.last_typed {
-            Some(t) if t != r.snapshot_date => {
-                format!("Prices refreshed on {} \u{b7} last typed {}", r.snapshot_date.short(), t.short())
-            }
-            _ => format!("Prices refreshed on {}", r.snapshot_date.short()),
-        },
-        BalanceOrigin::Carried => match (r.meaningful_date, r.meaningful_by) {
-            (Some(d), Some(MeaningfulBy::Priced)) => {
-                format!("Carried forward in {} snapshot \u{b7} prices refreshed {}", r.snapshot_date.short(), d.short())
-            }
-            (Some(d), _) => {
-                format!("Carried forward in {} snapshot \u{b7} typed {}", r.snapshot_date.short(), d.short())
-            }
-            (None, _) => format!("Carried forward in {} snapshot \u{b7} earlier date unknown", r.snapshot_date.short()),
-        },
-        BalanceOrigin::Kept => match (r.meaningful_date, r.meaningful_by) {
-            (Some(d), Some(MeaningfulBy::Priced)) => {
-                format!("Kept unchanged in {} snapshot \u{b7} prices refreshed {}", r.snapshot_date.short(), d.short())
-            }
-            (Some(d), _) => {
-                format!("Kept unchanged in {} snapshot \u{b7} typed {}", r.snapshot_date.short(), d.short())
-            }
-            (None, _) => format!("Kept unchanged in {} snapshot \u{b7} earlier date unknown", r.snapshot_date.short()),
-        },
-        BalanceOrigin::Missing => match r.last_typed {
-            Some(t) => format!("Not recorded in {} snapshot \u{b7} last typed {}", r.snapshot_date.short(), t.short()),
-            None => "No balance recorded yet".to_owned(),
-        },
-    }
 }
 
 /// The snapshot Balance dates currently inspects (follows the later compared snapshot,
@@ -248,42 +171,6 @@ fn summary(s: &App, k: &Kit, counts: FreshnessCounts, attention_ids: Vec<crate::
         block = block.child(split_bar(&parts, 8.0)).child(legend);
     }
     block
-}
-
-fn summary_copy(c: FreshnessCounts) -> (String, &'static str) {
-    let att = c.attention();
-    if att == 0 {
-        if c.priced > 0 {
-            (
-                "No balances carried forward".to_owned(),
-                "Every account in this snapshot was typed or refreshed from prices.",
-            )
-        } else {
-            let title = if c.typed == 1 {
-                "1 balance typed".to_owned()
-            } else {
-                format!("All {} balances typed", c.typed)
-            };
-            (title, "Every account in this snapshot was entered by hand.")
-        }
-    } else if c.carried == att {
-        let title = format!("{att} {} carried forward", if att == 1 { "balance" } else { "balances" });
-        let sub = if att == 1 {
-            "This account kept a balance from an earlier snapshot."
-        } else {
-            "These accounts kept a balance from an earlier snapshot."
-        };
-        (title, sub)
-    } else if c.kept == att {
-        let title = format!("{att} {} kept unchanged", if att == 1 { "balance" } else { "balances" });
-        (title, "Left at the prefilled amount in Update balances without re-entering.")
-    } else if c.missing == att {
-        let title = format!("{att} {} not recorded", if att == 1 { "account" } else { "accounts" });
-        (title, "No balance was recorded for these accounts in this snapshot.")
-    } else {
-        let title = format!("{att} {} to review", if att == 1 { "balance" } else { "balances" });
-        (title, "Carried forward, kept unchanged, or not recorded in this snapshot.")
-    }
 }
 
 fn table_head(

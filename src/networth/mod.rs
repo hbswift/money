@@ -28,6 +28,7 @@ mod choices_view;
 mod credit;
 mod edit_account;
 pub(crate) mod freshness;
+mod freshness_copy;
 mod history;
 mod holding_cost;
 mod holding_form;

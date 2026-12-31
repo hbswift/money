@@ -223,8 +223,8 @@ impl App {
     }
 
     /// Opens the balances form focused on a set of accounts needing review (from Balance dates).
-    pub fn open_update_balances_review(&mut self, _review: Vec<AccountId>, _label: &'static str) {
-        self.networth.update = Some(UpdateBalances::new(&self.data, None, self.today));
+    pub fn open_update_balances_review(&mut self, review: Vec<AccountId>, label: &'static str) {
+        self.networth.update = Some(UpdateBalances::review(&self.data, self.today, review, label));
     }
 
     /// Clears Balance dates' attention filter back to all accounts.
@@ -272,6 +272,11 @@ impl App {
         }
         let date = date?;
         if !ok {
+            if form.review_only
+                && form.lines.iter().any(|l| l.amount.error.is_some() && !form.review_ids.contains(&l.account))
+            {
+                form.review_only = false;
+            }
             return None;
         }
         let (editing, note) = (form.editing, form.note.value().to_owned());
