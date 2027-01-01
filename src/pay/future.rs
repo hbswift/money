@@ -158,7 +158,7 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout
                 None => "now".to_owned(),
             };
             let own = y.raise_bp.is_some() && p.raises.iter().any(|r| r.year == y.year);
-            r = r.child(text(words).font(tabular(k.ty.ui)).color(if own { k.c.text_base } else { k.c.text_muted }).align(Align::End).w(64.0));
+            r = r.child(text(words).key(format!("pay/year-{}/raise", y.year)).font(tabular(k.ty.ui)).color(if own { k.c.text_base } else { k.c.text_muted }).align(Align::End).w(64.0));
         }
         r = r.child(whole(y.salary, false).build(k).w(cols[0]));
         if bonus {

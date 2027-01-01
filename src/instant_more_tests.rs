@@ -351,3 +351,17 @@ fn cashflow_calendar_switches_land_at_once() {
     assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Months);
     assert_lands(&mut rt, "Next 12 months to By month");
 }
+
+#[test]
+fn privacy_toggle_lands_at_once() {
+    let app = App::scene(crate::model::demo::data(), Route::Overview);
+    let mut rt = start_with(app);
+
+    click_then_release(&mut rt, "privacy/toggle");
+    assert!(rt.state.hide_amounts);
+    assert_lands(&mut rt, "Hide amounts");
+
+    click_then_release(&mut rt, "privacy/toggle");
+    assert!(!rt.state.hide_amounts);
+    assert_lands(&mut rt, "Show amounts");
+}

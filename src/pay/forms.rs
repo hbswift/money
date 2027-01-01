@@ -275,7 +275,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         } else {
             let salary = AmountField::new(&f.salary, sym)
                 .label("Salary")
-                .placeholder("85,000")
+                .placeholder(if s.hide_amounts { "Amount" } else { "85,000" })
                 .help("A year, before anything comes off.")
                 .key("pay/person-form/salary")
                 .build(k, |s: &mut App| &mut person_form(s).salary);

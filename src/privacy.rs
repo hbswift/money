@@ -5,8 +5,35 @@
 
 use rune::Tx;
 
-use crate::app::App;
-use crate::model::MoneyFmt;
+use crate::app::{App, Route, Scene};
+use crate::model::{MoneyFmt, demo};
+
+/// Reads `MONEY_HIDE_AMOUNTS` for headless scene rendering (`--snap` with privacy mode on).
+pub fn scene_hide_amounts(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    env("MONEY_HIDE_AMOUNTS")
+        .and_then(|v| v.into_string().ok())
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+}
+
+/// Scenes showcasing privacy mode across key screens and dialogs.
+pub const SCENES: &[Scene] = &[
+    ("privacy-overview", |a| mask_route(a, Route::Overview)),
+    ("privacy-networth", |a| mask_route(a, Route::NetWorth)),
+    ("privacy-expenses", |a| mask_route(a, Route::Expenses)),
+    ("privacy-cashflow", |a| mask_route(a, Route::CashFlow)),
+    ("privacy-projections", |a| mask_route(a, Route::Projections)),
+    ("privacy-pay", |a| mask_route(a, Route::Pay)),
+    ("privacy-retirement", |a| mask_route(a, Route::Retirement)),
+    ("privacy-settings", |a| mask_route(a, Route::Settings)),
+    ("privacy-add-bill", |a| { mask_route(a, Route::Expenses); a.open_add_bill(); }),
+    ("privacy-csv", |a| { mask_route(a, Route::Settings); a.open_csv_export(None); }),
+    ("privacy-switcher", |a| { mask_route(a, Route::Overview); a.books.switcher_open = true; }),
+];
+
+fn mask_route(a: &mut App, route: Route) {
+    *a = App::scene(demo::data(), route);
+    a.hide_amounts = true;
+}
 
 impl App {
     /// Display formatting context for the open book: carries its currency symbol and whether
@@ -65,3 +92,11 @@ impl App {
         self.gallery.hover = None;
     }
 }
+
+#[cfg(test)]
+#[path = "privacy_leak_tests.rs"]
+mod leak_tests;
+
+#[cfg(test)]
+#[path = "privacy_tests.rs"]
+mod tests;

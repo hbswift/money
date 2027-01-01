@@ -253,6 +253,7 @@ impl App {
         app.route = route;
         app.books.list = crate::books::scenes::listed(&app);
         app.text_size = scene_text_size(|k| std::env::var_os(k));
+        app.hide_amounts = crate::privacy::scene_hide_amounts(|k| std::env::var_os(k));
         app
     }
 

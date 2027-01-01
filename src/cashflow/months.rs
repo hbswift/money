@@ -259,7 +259,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
             .child(cell(2, figure(f.spent_shown()), true));
         if !compact {
             let bar = match (income, kept) {
-                (Some(i), Some(kp)) if sym.is_hidden() && i.is_positive() && !f.spent.is_negative() && !kp.is_negative() && peak.is_positive() => {
+                (Some(_), Some(_)) if sym.is_hidden() => {
                     crate::ui::privacy::neutral_bar(k, layout.size(8.0, 12.0))
                 }
                 (Some(i), Some(kp)) if i.is_positive() && !f.spent.is_negative() && !kp.is_negative() && peak.is_positive() => {

@@ -80,6 +80,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(books::scenes::SCENES);
     all.extend_from_slice(goto::SCENES);
     all.extend_from_slice(updates::scenes::SCENES);
+    all.extend_from_slice(privacy::SCENES);
     all.extend_from_slice(ui::gallery::SCENES);
     all
 }
