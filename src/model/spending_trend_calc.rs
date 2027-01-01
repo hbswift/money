@@ -1,0 +1,410 @@
+//! Single-pass trend derivation for `Data::spending_trend`.
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+
+use super::super::expenses::Bill;
+use super::super::expenses::Period;
+use super::super::payees;
+use super::super::periods;
+use super::super::periods::Choice;
+use super::super::spending::BillSelection;
+use super::super::spending_change::PercentChange;
+use super::super::BillId;
+use super::super::CategoryId;
+use super::super::Data;
+use super::super::Date;
+use super::super::Money;
+use super::IncompleteKind;
+use super::MonthStatus;
+use super::RollingPoint;
+use super::SpendingTrend;
+use super::TrendBill;
+use super::TrendBreakdownRow;
+use super::TrendCategory;
+use super::TrendMonth;
+use super::TrendSubject;
+use super::category_display;
+
+#[derive(Default)]
+struct BreakAcc {
+    full: Money,
+    bills: usize,
+    current: Money,
+    prior: Money,
+    prior_bills: usize,
+    latest: Option<(Date, BillId, String, CategoryId)>,
+}
+
+fn median_money(amounts: &mut [Money]) -> Option<Money> {
+    if amounts.is_empty() {
+        return None;
+    }
+    amounts.sort_unstable();
+    let mid = amounts.len() / 2;
+    if amounts.len() % 2 == 1 {
+        Some(amounts[mid])
+    } else {
+        Some(periods::average(amounts[mid - 1] + amounts[mid], 2))
+    }
+}
+
+fn matches_subject(b: &Bill, subject: &TrendSubject, utilities: &HashSet<CategoryId>) -> bool {
+    match subject {
+        TrendSubject::Category(TrendCategory::Category(id)) => b.category == *id,
+        TrendSubject::Category(TrendCategory::Utilities) => utilities.contains(&b.category),
+        TrendSubject::Payee(pk) => payees::key(&b.payee) == *pk,
+    }
+}
+
+fn classify_bucket(
+    from: Date,
+    to: Date,
+    today: Date,
+    first_book_month: Option<Date>,
+    book_count: usize,
+) -> MonthStatus {
+    let month_start = from.first_of_month();
+    let month_end = from.last_of_month();
+    if from > today {
+        return MonthStatus::Incomplete(IncompleteKind::Future);
+    }
+    if today < month_end {
+        return MonthStatus::Incomplete(IncompleteKind::InProgress);
+    }
+    if first_book_month.is_none_or(|first| month_end < first) {
+        return MonthStatus::BeforeRecords;
+    }
+    if from > month_start || to < month_end {
+        return MonthStatus::Incomplete(IncompleteKind::PartialRange);
+    }
+    if book_count == 0 {
+        return MonthStatus::RecordGap;
+    }
+    MonthStatus::Complete
+}
+
+impl Data {
+    /// Derives the complete spending trend for `subject` over `choice` on `today` under `selection`.
+    pub fn spending_trend(
+        &self,
+        choice: Choice,
+        today: Date,
+        selection: &BillSelection,
+        subject: TrendSubject,
+    ) -> SpendingTrend {
+        let window = self.window_for(choice, today, &selection.tags);
+        let first_book_bill = self.first_bill_date();
+        let first_tagged_bill = self.first_bill_date_for(&selection.tags);
+        let utilities = self.utility_id_set();
+        let buckets = periods::buckets(window.full);
+        let bucket_n = buckets.len();
+
+        let mut bucket_index: HashMap<(i32, u32), usize> = HashMap::with_capacity(bucket_n);
+        for (i, b) in buckets.iter().enumerate() {
+            bucket_index.insert((b.from.year(), b.from.month()), i);
+        }
+
+        let mut book_counts = vec![0usize; bucket_n];
+        let mut month_totals = vec![Money::ZERO; bucket_n];
+        let mut month_bills: Vec<Vec<TrendBill>> = vec![Vec::new(); bucket_n];
+        let mut month_refunds = vec![0usize; bucket_n];
+        let mut has_unnamed_in_selection = false;
+        let mut has_unnamed_in_subject = false;
+        let mut any_prior_in_selection = false;
+
+        let (mut full_total, mut full_bills, mut full_refunds) = (Money::ZERO, 0usize, 0usize);
+        let mut full_amounts: Vec<Money> = Vec::new();
+        let (mut current_total, mut current_bills) = (Money::ZERO, 0usize);
+        let (mut prior_total, mut prior_bills) = (Money::ZERO, 0usize);
+        let mut subject_latest: Option<(Date, BillId, String, CategoryId)> = None;
+        let mut breakdown_payees: HashMap<String, BreakAcc> = HashMap::new();
+        let mut breakdown_cats: HashMap<CategoryId, BreakAcc> = HashMap::new();
+
+        let prior_cuts: Vec<Option<Period>> = buckets
+            .iter()
+            .map(|b| {
+                let last = window.last?;
+                if window.year().is_some() {
+                    let from = b.from.with_year(b.from.year() - 1);
+                    let to = from.last_of_month().min(last.to);
+                    let from = from.max(last.from);
+                    (from <= to).then_some(Period { from, to })
+                } else {
+                    let before = b.year_before();
+                    let cut = Period { from: before.from.max(last.from), to: before.to.min(last.to) };
+                    (cut.from <= cut.to).then_some(cut)
+                }
+            })
+            .collect();
+        let mut prior_month_sums = vec![Money::ZERO; bucket_n];
+
+        for b in &self.bills {
+            if window.full.contains(b.date)
+                && let Some(&idx) = bucket_index.get(&(b.date.year(), b.date.month()))
+            {
+                book_counts[idx] += 1;
+            }
+            if !selection.matches(b, &utilities) {
+                continue;
+            }
+            let in_full = window.full.contains(b.date);
+            let in_this = window.this.contains(b.date);
+            let in_last = window.last.is_some_and(|p| p.contains(b.date));
+            if in_last {
+                any_prior_in_selection = true;
+            }
+            if (in_full || in_last) && b.payee.trim().is_empty() {
+                has_unnamed_in_selection = true;
+            }
+            if !matches_subject(b, &subject, &utilities) || (!in_full && !in_this && !in_last) {
+                continue;
+            }
+            let pk = payees::key(&b.payee);
+            if pk.is_empty() {
+                has_unnamed_in_subject = true;
+            }
+            let tie = (b.date, b.id);
+            if subject_latest.as_ref().is_none_or(|(d, id, ..)| tie > (*d, *id)) {
+                subject_latest = Some((b.date, b.id, b.payee.clone(), b.category));
+            }
+            if in_full {
+                full_total += b.amount;
+                full_bills += 1;
+                full_amounts.push(b.amount);
+                if b.amount.is_negative() {
+                    full_refunds += 1;
+                }
+                if let Some(&idx) = bucket_index.get(&(b.date.year(), b.date.month())) {
+                    month_totals[idx] += b.amount;
+                    if b.amount.is_negative() {
+                        month_refunds[idx] += 1;
+                    }
+                    let (cat_label, _) = category_display(self, b.category);
+                    month_bills[idx].push(TrendBill {
+                        id: b.id,
+                        date: b.date,
+                        amount: b.amount,
+                        category: b.category,
+                        category_label: cat_label,
+                        payee_key: pk.clone(),
+                        payee_label: b.payee.clone(),
+                        note: b.note.clone(),
+                    });
+                }
+            }
+            if in_this {
+                current_total += b.amount;
+                current_bills += 1;
+            }
+            if in_last {
+                prior_total += b.amount;
+                prior_bills += 1;
+                for (i, cut) in prior_cuts.iter().enumerate() {
+                    if cut.is_some_and(|p| p.contains(b.date)) {
+                        prior_month_sums[i] += b.amount;
+                    }
+                }
+            }
+            match &subject {
+                TrendSubject::Category(_) => {
+                    let acc = breakdown_payees.entry(pk).or_default();
+                    if in_full { acc.full += b.amount; acc.bills += 1; }
+                    if in_this { acc.current += b.amount; }
+                    if in_last { acc.prior += b.amount; acc.prior_bills += 1; }
+                    if acc.latest.as_ref().is_none_or(|(d, id, ..)| tie > (*d, *id)) {
+                        acc.latest = Some((b.date, b.id, b.payee.clone(), b.category));
+                    }
+                }
+                TrendSubject::Payee(_) => {
+                    let acc = breakdown_cats.entry(b.category).or_default();
+                    if in_full { acc.full += b.amount; acc.bills += 1; }
+                    if in_this { acc.current += b.amount; }
+                    if in_last { acc.prior += b.amount; acc.prior_bills += 1; }
+                }
+            }
+        }
+
+        let has_prior = window.last.is_some() && any_prior_in_selection;
+        let keep_len = buckets
+            .iter()
+            .enumerate()
+            .rposition(|(i, b)| b.from <= today || !month_bills[i].is_empty())
+            .map_or(0, |last| last + 1);
+
+        let first_book_month = first_book_bill.map(Date::first_of_month);
+        let mut months: Vec<TrendMonth> = Vec::with_capacity(keep_len);
+        let mut complete_totals: Vec<Money> = Vec::new();
+        let (mut has_incomplete, mut has_record_gaps, mut has_before_records) = (false, false, false);
+
+        for i in 0..keep_len {
+            let b = buckets[i];
+            let status = classify_bucket(b.from, b.to, today, first_book_month, book_counts[i]);
+            match status {
+                MonthStatus::Complete => complete_totals.push(month_totals[i]),
+                MonthStatus::Incomplete(_) => has_incomplete = true,
+                MonthStatus::RecordGap => has_record_gaps = true,
+                MonthStatus::BeforeRecords => has_before_records = true,
+            }
+            let mut bills = std::mem::take(&mut month_bills[i]);
+            for bill in &mut bills {
+                bill.payee_label = payees::label(&payees::tidy(&bill.payee_label), &bill.payee_key, has_unnamed_in_subject);
+            }
+            bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+            let bill_count = bills.len();
+            months.push(TrendMonth {
+                year: b.from.year(),
+                month: b.from.month(),
+                from: b.from,
+                to: b.to,
+                status,
+                total: month_totals[i],
+                prior: (has_prior && prior_cuts[i].is_some()).then_some(prior_month_sums[i]),
+                rolling_avg: None,
+                bill_count,
+                refund_count: month_refunds[i],
+                average_bill: (bill_count > 0).then(|| periods::average(month_totals[i], bill_count as i64)),
+                bills,
+            });
+        }
+
+        let complete_months = complete_totals.len();
+        let rolling_window = if complete_months >= 2 { complete_months.min(3) } else { 0 };
+        let complete_monthly_avg = (complete_months > 0)
+            .then(|| periods::average(complete_totals.iter().copied().sum(), complete_months as i64));
+        if rolling_window >= 2 {
+            let mut seen_complete: Vec<Money> = Vec::with_capacity(complete_months);
+            for pt in &mut months {
+                if pt.status == MonthStatus::Complete {
+                    seen_complete.push(pt.total);
+                    let w = seen_complete.len().min(rolling_window);
+                    let sum: Money = seen_complete[seen_complete.len() - w..].iter().copied().sum();
+                    pt.rolling_avg = Some(RollingPoint { amount: periods::average(sum, w as i64), months: w });
+                }
+            }
+        }
+
+        let peak_complete_month = (complete_months >= 2).then(|| {
+            months
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.status == MonthStatus::Complete && m.total.is_positive())
+                .max_by(|(ia, a), (ib, b)| a.total.cmp(&b.total).then(ib.cmp(ia)))
+                .map(|(i, _)| i)
+        }).flatten();
+
+        let effective_prior = if has_prior { prior_total } else { Money::ZERO };
+        let effective_prior_bills = if has_prior { prior_bills } else { 0 };
+        let diff = current_total - effective_prior;
+        let percent = PercentChange::from_totals(effective_prior, current_total, has_prior && effective_prior_bills > 0);
+
+        let (label, match_name) = match &subject {
+            TrendSubject::Category(TrendCategory::Utilities) => ("Utilities".to_owned(), "Utilities".to_owned()),
+            TrendSubject::Category(TrendCategory::Category(id)) => category_display(self, *id),
+            TrendSubject::Payee(pk) => {
+                let (raw, cat) = subject_latest.as_ref().map_or(("", CategoryId(0)), |(_, _, s, c)| (s.as_str(), *c));
+                let lbl = payees::label(&payees::tidy(raw), pk, has_unnamed_in_selection);
+                let (_, mname) = category_display(self, cat);
+                (lbl, mname)
+            }
+        };
+
+        let breakdown = build_breakdown(self, &subject, breakdown_payees, breakdown_cats, has_prior, has_unnamed_in_subject);
+
+        SpendingTrend {
+            window,
+            subject,
+            label,
+            match_name,
+            first_book_bill,
+            first_tagged_bill,
+            has_prior,
+            full_total,
+            full_bills,
+            full_refunds,
+            average_bill: (full_bills > 0).then(|| periods::average(full_total, full_bills as i64)),
+            median_bill: median_money(&mut full_amounts),
+            current_total,
+            current_bills,
+            current_average_bill: (current_bills > 0).then(|| periods::average(current_total, current_bills as i64)),
+            prior_total: effective_prior,
+            prior_bills: effective_prior_bills,
+            prior_average_bill: (effective_prior_bills > 0).then(|| periods::average(effective_prior, effective_prior_bills as i64)),
+            diff,
+            percent,
+            complete_months,
+            complete_monthly_avg,
+            rolling_window,
+            has_incomplete,
+            has_record_gaps,
+            has_before_records,
+            peak_complete_month,
+            months,
+            breakdown,
+        }
+    }
+}
+
+fn build_breakdown(
+    data: &Data,
+    subject: &TrendSubject,
+    breakdown_payees: HashMap<String, BreakAcc>,
+    breakdown_cats: HashMap<CategoryId, BreakAcc>,
+    has_prior: bool,
+    has_unnamed: bool,
+) -> Vec<TrendBreakdownRow> {
+    let mut rows: Vec<TrendBreakdownRow> = match subject {
+        TrendSubject::Category(_) => breakdown_payees
+            .into_iter()
+            .filter(|(_, acc)| acc.bills > 0 || (has_prior && acc.prior_bills > 0))
+            .map(|(pk, acc)| {
+                let (raw, cat) = acc.latest.as_ref().map_or(("", CategoryId(0)), |(_, _, s, c)| (s.as_str(), *c));
+                let lbl = payees::label(&payees::tidy(raw), &pk, has_unnamed);
+                let (_, mname) = category_display(data, cat);
+                make_breakdown_row(TrendSubject::Payee(pk), lbl, mname, acc, has_prior)
+            })
+            .collect(),
+        TrendSubject::Payee(_) => breakdown_cats
+            .into_iter()
+            .filter(|(_, acc)| acc.bills > 0 || (has_prior && acc.prior_bills > 0))
+            .map(|(cat_id, acc)| {
+                let (lbl, mname) = category_display(data, cat_id);
+                make_breakdown_row(TrendSubject::Category(TrendCategory::Category(cat_id)), lbl, mname, acc, has_prior)
+            })
+            .collect(),
+    };
+    rows.sort_by(|a, b| {
+        let primary = if has_prior {
+            b.diff.abs().cmp(&a.diff.abs()).then_with(|| b.full_total.abs().cmp(&a.full_total.abs()))
+        } else {
+            b.full_total.abs().cmp(&a.full_total.abs())
+        };
+        primary.then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
+    });
+    rows
+}
+
+fn make_breakdown_row(
+    subject: TrendSubject,
+    label: String,
+    match_name: String,
+    acc: BreakAcc,
+    has_prior: bool,
+) -> TrendBreakdownRow {
+    let prior = if has_prior { acc.prior } else { Money::ZERO };
+    let prior_bills = if has_prior { acc.prior_bills } else { 0 };
+    let diff = acc.current - prior;
+    TrendBreakdownRow {
+        subject,
+        label,
+        match_name,
+        bills: acc.bills,
+        prior_bills,
+        full_total: acc.full,
+        average_bill: (acc.bills > 0).then(|| periods::average(acc.full, acc.bills as i64)),
+        current: acc.current,
+        prior,
+        diff,
+        percent: PercentChange::from_totals(prior, acc.current, has_prior && prior_bills > 0),
+    }
+}
