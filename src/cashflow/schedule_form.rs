@@ -219,16 +219,13 @@ impl App {
         let f = form(self);
         f.source = TextDraft::new(&name);
         f.source_closed = true;
-        f.amount = AmountDraft::grouped(link.map(|l| l.amount));
-        let n = f.amount.edit.text.len();
-        f.amount.edit.set_selection(0, n);
+        if link.is_some() || f.amount.edit.text.is_empty() {
+            f.amount = AmountDraft::grouped(link.map(|l| l.amount));
+            f.amount.edit.set_selection(0, f.amount.edit.text.len());
+        }
         if f.kind != cad.kind() {
-            f.kind = cad.kind();
-            f.last_day = cad.is_last_day();
-            if let Cadence::TwiceAMonth { first, second } = cad {
-                f.twice_first = first;
-                f.twice_second = second;
-            }
+            (f.kind, f.last_day) = (cad.kind(), cad.is_last_day());
+            if let Cadence::TwiceAMonth { first, second } = cad { (f.twice_first, f.twice_second) = (first, second); }
         }
         f.pay_link = link;
         f.first_date.error = None;

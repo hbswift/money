@@ -270,7 +270,7 @@ fn headline_strip(s: &App, k: &Kit, trend: &SpendingTrend, layout: crate::ui::La
 
     let bills_str = crate::model::group_thousands(trend.full_bills as u64);
     let bills_fig = headline_label(k, None, &bills_str, &bills_str, col_unit * weights[1], fig_size);
-    let bills_caption = bills_subline(trend);
+    let bills_caption = bills_subline(trend, sym.is_hidden());
 
     let (avg_exact, avg_fig) = match trend.average_bill {
         Some(avg) => {
@@ -368,7 +368,7 @@ fn delta_caption(k: &Kit, trend: &SpendingTrend, sym: crate::model::MoneyFmt<'_>
         .child(muted(format!("vs. {prior_span}")))
 }
 
-fn bills_subline(trend: &SpendingTrend) -> String {
+fn bills_subline(trend: &SpendingTrend, hidden: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
     let matched_same = trend.current_bills == trend.full_bills && trend.current_total == trend.full_total;
     if trend.has_prior {
@@ -396,7 +396,7 @@ fn bills_subline(trend: &SpendingTrend) -> String {
         let active_months = trend.months.iter().filter(|m| m.bill_count > 0).count();
         parts.push(format!("Across {}", plural(active_months, "month")));
     }
-    if trend.full_refunds > 0 {
+    if !hidden && trend.full_refunds > 0 {
         parts.push(format!("includes {}", plural(trend.full_refunds, "refund")));
     }
     parts.join(" \u{b7} ")

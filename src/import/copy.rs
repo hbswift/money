@@ -107,10 +107,13 @@ pub fn status_pill(k: &Kit, state: &RowState, hidden: bool) -> El {
     } else {
         k.c.text_muted
     };
-    let label = if hidden && matches!(state, RowState::Ready(ReadyKind::Bill { is_refund: true, .. })) {
-        "Ready"
-    } else {
-        state.label()
+    let label = match state {
+        RowState::Ready(ReadyKind::Bill { suggestion, is_refund: true, .. }) if hidden => match suggestion {
+            Some(SuggestionSource::MerchantRule) => "Rule",
+            Some(SuggestionSource::PastPayee | SuggestionSource::BankCategory) => "Mapped",
+            None => "Ready",
+        },
+        _ => state.label(),
     };
     row()
         .gap(4.0)
@@ -151,9 +154,17 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
                     Some(SuggestionSource::PastPayee) => format!("Matched from past {payee} bills in {book}."),
                     Some(SuggestionSource::BankCategory) => match &parsed.bank_category {
                         Some(bc) => format!("{} maps to {cat} in {book}.", super::mapping_view::mask_if_amount(bc, sym)),
-                        None => format!("Mapped to {cat} in {book}."),
+                        None => if sym.is_hidden() {
+                        format!("You chose {cat}.")
+                    } else {
+                        format!("You chose {cat} for this purchase.")
                     },
-                    None => format!("Mapped to {cat} in {book}."),
+                    },
+                    None => if sym.is_hidden() {
+                        format!("You chose {cat}.")
+                    } else {
+                        format!("You chose {cat} for this purchase.")
+                    },
                 }
             }
         }
@@ -207,7 +218,11 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
         RowState::Skipped(SkipReason::AlreadyImported { handled_on, .. }) => {
             format!("This exact transaction was imported on {}.", handled_on.short())
         }
-        RowState::Skipped(SkipReason::ZeroAmount) => "Zero-amount rows are left out of the import.".into(),
+        RowState::Skipped(SkipReason::ZeroAmount) => if sym.is_hidden() {
+            "This row is left out of the import.".into()
+        } else {
+            "Zero-amount rows are left out of the import.".into()
+        },
         RowState::Skipped(SkipReason::Transfer { counterpart: Some(_), other_account: Some(other) }) => {
             format!(
                 "{} and {} show opposite sides of this transfer.",

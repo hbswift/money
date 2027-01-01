@@ -39,20 +39,37 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
     if crate::model::Money::parse(inner, sym_str).is_ok() {
         return true;
     }
-    // Case-insensitively strip leading/trailing currency codes, symbols, CR/DR tags, and signs.
-    let upper = inner.to_ascii_uppercase();
+    // Case-insensitively strip leading/trailing currency codes/symbols (all supported currencies
+    // plus common shorthands), CR/DR tags, and signs.
+    let upper = inner.to_uppercase();
+    let book_sym = sym_str.trim().to_uppercase();
     let mut s = upper.as_str();
+    fn strip_tok<'a>(text: &'a str, tok: &str) -> Option<&'a str> {
+        if tok.is_empty() { return None; }
+        text.strip_prefix(tok).or_else(|| text.strip_suffix(tok))
+    }
     for _ in 0..3 {
-        let next = s.trim();
-        let next = [
-            "US$", "C$", "A$", "NZ$", "HK$", "S$", "R$", "KR",
-            "USD", "EUR", "GBP", "CAD", "AUD", "CHF", "JPY", "INR", "BRL", "SEK", "NOK", "DKK",
-            "CR", "DR",
-        ]
-        .into_iter()
-        .find_map(|tok| next.strip_prefix(tok).or_else(|| next.strip_suffix(tok)))
-        .unwrap_or(next)
-        .trim_matches(|c: char| matches!(c, '$' | '€' | '£' | '¥' | '₹' | '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
+        let trimmed = s.trim_matches(|c: char| matches!(c, '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
+        let mut best: Option<(usize, &str)> = None;
+        let mut consider = |tok: &str| {
+            if let Some(rest) = strip_tok(trimmed, tok)
+                && best.is_none_or(|(len, _)| tok.len() > len)
+            {
+                best = Some((tok.len(), rest));
+            }
+        };
+        consider(&book_sym);
+        for tok in ["US$", "C$", "A$", "NZ$", "HK$", "S$", "CR", "DR"] {
+            consider(tok);
+        }
+        for cur in crate::model::currency::CURRENCIES {
+            consider(cur.code);
+            let sym_up = cur.symbol.to_uppercase();
+            consider(&sym_up);
+        }
+        let next = best
+            .map_or(trimmed, |(_, rest)| rest)
+            .trim_matches(|c: char| matches!(c, '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
         if next == s {
             break;
         }

@@ -90,9 +90,11 @@ impl App {
         if amount.is_none() && !self.hide_amounts { return; }
         let name = p.name.clone();
         let f = form(self);
-        f.amount = AmountDraft::grouped(amount);
-        let n = f.amount.edit.text.len();
-        f.amount.edit.set_selection(0, n);
+        if amount.is_some() || f.amount.edit.text.is_empty() {
+            f.amount = AmountDraft::grouped(amount);
+            let n = f.amount.edit.text.len();
+            f.amount.edit.set_selection(0, n);
+        }
         f.source = TextDraft::new(&name);
         f.hint = if amount.is_some() { FROM_PAY } else { HELP }.into();
         tx.focus("cashflow/receipt/amount", true);
