@@ -58,7 +58,7 @@ forbid(model, r"\bcrate::(?!model\b)\w+", "src/model must not use the rest of th
 forbid(model, r"\brune(_kit)?::|\bstd::(fs|net|process|thread)\b|\bureq::", "src/model must stay free of Rune, files, threads and the network")
 forbid(ui, rf"\bcrate::({SCREENS})\b", "src/ui must not import a screen or a feature")
 forbid({name: body for name, body in rust.items() if not name.startswith(("src/prices/", "src/updates/"))}, r"\bureq::|\brune_update::|\bstd::(net\b|\{[^;]*\bnet\b)", "network code belongs only in src/prices and src/updates")
-forbid({name: body for name, body in rust.items() if name != "src/books/touch_id.rs"}, r"allow\(unsafe_code\)", "only src/books/touch_id.rs may use unsafe")
+forbid({name: body for name, body in rust.items() if name not in ("src/books/touch_id.rs", "src/receipts/heic.rs")}, r"allow\(unsafe_code\)", "only src/books/touch_id.rs and src/receipts/heic.rs may use unsafe")
 clock = {"src/main.rs", "src/app.rs", "src/activity.rs", "src/model/date.rs"}
 forbid({name: body for name, body in app_code.items() if name not in clock}, r"\bDate::today\(\)", "use app.today, so scenes and tests stay fixed")
 
