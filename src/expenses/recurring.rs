@@ -132,10 +132,14 @@ impl App {
     }
 
     /// Routes reminder feedback to Calendar when acting from Cash flow › Calendar, else Expenses.
-    pub(super) fn set_reminder_status(&mut self, msg: String) {
+    pub(super) fn set_reminder_status(&mut self, msg: String, tx: Option<&mut Tx>) {
         if self.route == crate::app::Route::CashFlow && self.cashflow.view == crate::cashflow::View::Calendar {
             self.cashflow.calendar.undo = None;
             self.cashflow.calendar.status = Some(msg);
+            if let Some(tx) = tx {
+                tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/summary");
+                tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/status-bar");
+            }
         } else {
             self.expenses.status = Some(Status::said(msg));
         }
@@ -143,19 +147,26 @@ impl App {
 
     /// A bill saved from a reminder: answers its occurrence when it is a charge on the
     /// reminder's debt; says why not otherwise.
-    pub(super) fn answer_reminder(&mut self, rid: ReminderId, i: u32, bill: BillId, amount: Money, debt: Option<AccountId>) {
+    pub(super) fn answer_reminder(&mut self, rid: ReminderId, i: u32, bill: BillId, amount: Money, debt: Option<AccountId>, tx: Option<&mut Tx>) {
         let Some(r) = self.data.reminder(rid).cloned() else { return };
         if !amount.is_positive() {
-            self.set_reminder_status("Refund recorded. The reminder is still open.".to_owned());
+            self.set_reminder_status("Refund recorded. The reminder is still open.".to_owned(), tx);
             return;
         }
         if r.debt.is_some() && r.debt != debt {
             let name = r.debt.map(|d| self.data.debt_label(d)).unwrap_or_default();
-            self.set_reminder_status(format!("Bill saved. The {name} reminder is still open."));
+            self.set_reminder_status(format!("Bill saved. The {name} reminder is still open."), tx);
             return;
         }
         self.edit(|d| d.resolve_reminder(rid, i, Some(bill)));
         self.expenses.pending_pick = None;
+        if self.route == crate::app::Route::CashFlow && self.cashflow.view == crate::cashflow::View::Calendar {
+            let entry = crate::model::cashflow_calendar::EntryId::RecordedBill(bill);
+            self.cashflow.calendar.selected_entry = Some(entry);
+            if let Some(tx) = tx {
+                tx.focus_when_shown(format!("cashflow/calendar/entry-{}", entry.key_suffix()), true);
+            }
+        }
     }
 
     /// Use this bill: occurrence `i` answered by a bill already logged (and linked to the

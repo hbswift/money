@@ -303,7 +303,13 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let lines = crate::networth::link_question::lines(s, &orphaned, true);
         d = d.cancel_is_default().body(rune::col().w_full().gap(8.0).children(lines.into_iter().map(|l| rune::text(l).font(k.ty.ui).color(k.c.text_base).wrap().w_full())).key("expenses/delete-bill/adjustments"));
     }
-    d.confirm("Delete bill", |s: &mut App, _: &mut Tx| s.confirm_delete_bill())
+    d.confirm("Delete bill", |s: &mut App, tx: &mut Tx| {
+        s.confirm_delete_bill();
+        if s.cashflow.calendar.status.is_some() {
+            tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/summary");
+            tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/status-bar");
+        }
+    })
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.delete = None)
         .build(k, layer);
 }

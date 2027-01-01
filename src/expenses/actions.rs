@@ -277,7 +277,7 @@ impl App {
         saved
     }
 
-    fn save_bill_form_now(&mut self, stay: bool, tx: Option<&mut Tx>) -> Option<BillId> {
+    fn save_bill_form_now(&mut self, stay: bool, mut tx: Option<&mut Tx>) -> Option<BillId> {
         let symbol = self.symbol().to_owned();
         let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
         let f = self.expenses.form.as_mut()?;
@@ -329,7 +329,7 @@ impl App {
                 self.prune_trends_state();
                 if let Some((rid, date)) = reopened.first() {
                     let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
-                    self.set_reminder_status(format!("The {} reminder for {payee} is open again.", date.short()));
+                    self.set_reminder_status(format!("The {} reminder for {payee} is open again.", date.short()), tx);
                 }
                 Some(id)
             }
@@ -343,7 +343,7 @@ impl App {
                 self.prune_what_changed_state();
                 self.prune_trends_state();
                 if let Some((rid, i)) = from {
-                    self.answer_reminder(rid, i, id, amount, debt);
+                    self.answer_reminder(rid, i, id, amount, debt, tx.as_deref_mut());
                 }
                 // Added on Spending, What changed?, or Trends outside its period: the period stays, and says so.
                 let shown = self.expenses.choice(self.today).resolve(self.today);
@@ -403,7 +403,7 @@ impl App {
             self.prune_trends_state();
             if let Some((rid, date)) = reopened.first() {
                 let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
-                self.set_reminder_status(format!("The {} reminder for {payee} is open again.", date.short()));
+                self.set_reminder_status(format!("The {} reminder for {payee} is open again.", date.short()), None);
             }
             self.expenses.bills.clear_selection();
         }

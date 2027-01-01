@@ -119,6 +119,9 @@ pub fn list(
         .label(format!("{} calendar entries", first.month_long()))
         .focusable(true)
         .tab_index(if s.cashflow.calendar.list_focused { -1 } else { 0 })
+        .on_focus_within_change(|s: &mut App, within: bool, _: &mut Tx| {
+            s.cashflow.calendar.list_focused = within;
+        })
         .on_focus_change(|s: &mut App, focused: bool, tx: &mut Tx| {
             if focused {
                 s.focus_calendar_list(tx);
@@ -270,9 +273,6 @@ fn entry_row(
         .a11y_selected(highlighted)
         .focusable(true)
         .tab_index(-1)
-        .on_focus_change(|s: &mut App, focused: bool, _: &mut Tx| {
-            s.cashflow.calendar.list_focused = focused;
-        })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App, _: &mut Tx| s.select_calendar_entry(id, date))
         .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {

@@ -217,6 +217,8 @@ impl App {
             if on_calendar {
                 self.cashflow.calendar.undo = Some(undo);
                 self.cashflow.calendar.status = None;
+                tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/summary");
+                tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/undo-bar");
             } else {
                 self.cashflow.schedules_undo = Some(undo);
             }
