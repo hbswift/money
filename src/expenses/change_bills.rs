@@ -16,9 +16,10 @@ use crate::app::App;
 use crate::model::book::plural;
 use crate::model::periods::{Choice, range_no_year};
 use crate::model::spending_change::{ChangeBill, ChangeGroup, PayeeChange, SpendingChanges};
+use crate::model::spending_trend::TrendSubject;
 use crate::model::{BillId, Date, Money};
 use crate::ui::layout::widest_figure;
-use crate::ui::{MoneyText, describe_row, theme};
+use crate::ui::{MoneyText, buttons, describe_row, theme};
 
 const BILL_VIRTUAL_THRESHOLD: usize = 10;
 const BILL_ROW_H: f32 = 32.0;
@@ -356,17 +357,41 @@ pub(super) fn bills_section(
         )
     };
 
+    let pk_for_trend = payee.key.clone();
+    let payee_trend_btn = {
+        let _looking = crate::ui::edits::looking();
+        buttons::section_action("See trend")
+            .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
+                s.expenses.what_changed.selected_group = Some(group);
+                s.expenses.what_changed.selected_payee = Some(pk_for_trend.clone());
+                s.open_trend_from_what_changed(TrendSubject::Payee(pk_for_trend.clone()), tx);
+            }))
+            .build(k)
+            .label(format!("See spending trend for {}", payee.label))
+            .key("expenses/change/payee-trend")
+    };
     col()
         .key("expenses/change/bills-section")
         .w_full()
         .gap(8.0)
         .child(
-            text(summary)
-                .key("expenses/change/bills-summary")
-                .font(k.ty.small_medium)
-                .color(k.c.text_muted)
+            row()
+                .w_full()
                 .px(8.0)
-                .wrap(),
+                .gap(8.0)
+                .items_center()
+                .flex_wrap()
+                .child(
+                    text(summary)
+                        .key("expenses/change/bills-summary")
+                        .font(k.ty.small_medium)
+                        .color(k.c.text_muted)
+                        .wrap()
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .child(payee_trend_btn),
         )
         .child(list_el)
 }

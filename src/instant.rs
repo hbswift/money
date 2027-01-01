@@ -62,6 +62,7 @@ struct Plain {
     cost_view: bool,
     expenses: crate::expenses::View,
     what_changed_unit: crate::model::spending_change::ChangeUnit,
+    trends_mode: crate::model::spending_trend::TrendMode,
     import_open: bool,
     import_view: crate::import::ImportView,
     expenses_flow: bool,
@@ -116,6 +117,11 @@ impl App {
             expenses: self.expenses.view,
             what_changed_unit: if self.route == Route::Expenses && self.expenses.view == crate::expenses::View::WhatChanged {
                 self.expenses.what_changed.unit
+            } else {
+                Default::default()
+            },
+            trends_mode: if self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Trends {
+                self.expenses.trends.mode
             } else {
                 Default::default()
             },

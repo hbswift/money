@@ -176,6 +176,24 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
         let mut hint = row().w_full().items_center().gap(8.0)
             .child(text("Double-click a bill or press Return to edit.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0).grow(1.0));
+        if let Some(cat_id) = ui.category.filter(|_| ui.payee.is_none()) {
+            let name = category_label(d, cat_id);
+            let _looking = crate::ui::edits::looking();
+            hint = hint.child(
+                ui::buttons::section_action("See trend")
+                    .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
+                        s.open_trend_from_spending(
+                            crate::model::spending_trend::TrendSubject::Category(
+                                crate::model::spending_trend::TrendCategory::Category(cat_id),
+                            ),
+                            tx,
+                        );
+                    }))
+                    .build(k)
+                    .label(format!("See spending trend for {name}"))
+                    .key("expenses/bills/category-trend"),
+            );
+        }
         if current.is_none() || under { hint = hint.child(actions(k, current)); }
         (head, list.child(hint))
     };

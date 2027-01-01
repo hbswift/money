@@ -295,6 +295,17 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
         .build(k)
         .key("expenses/payee-chip");
     let summary = format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()));
+    let key_for_trend = key.to_owned();
+    let trend_btn = {
+        let _looking = crate::ui::edits::looking();
+        crate::ui::buttons::section_action("See trend")
+            .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
+                s.open_trend_from_spending(crate::model::spending_trend::TrendSubject::Payee(key_for_trend.clone()), tx);
+            }))
+            .build(k)
+            .label(format!("See spending trend for {label}"))
+            .key("expenses/payees/trend")
+    };
     let all = crate::ui::buttons::back(k, "All payees", crate::instant::switching(|s: &mut App, _: &mut Tx| {
         s.expenses.payee = None;
         s.set_lower_tab(2);
@@ -305,6 +316,7 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
         .child(chip)
         .child(text(summary).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
         .child(rune::el().grow(1.0))
+        .child(trend_btn)
         .child(all)
 }
 

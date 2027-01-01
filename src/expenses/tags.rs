@@ -290,6 +290,7 @@ impl App {
             }
         }
         self.prune_what_changed_state();
+        self.prune_trends_state();
     }
 
     pub fn set_tags_all(&mut self, all: bool) {
@@ -299,6 +300,7 @@ impl App {
             self.expenses.flow.close_overflow();
             self.expenses.bills.clear_selection();
             self.prune_what_changed_state();
+        self.prune_trends_state();
         }
     }
 
@@ -308,6 +310,7 @@ impl App {
         self.expenses.hover = None;
         self.expenses.flow.close_overflow();
         self.prune_what_changed_state();
+        self.prune_trends_state();
     }
 
     pub fn open_tags(&mut self) {
@@ -344,6 +347,7 @@ impl App {
         }
         self.expenses.tags_dialog = Some(TagsDialog::List);
         self.prune_what_changed_state();
+        self.prune_trends_state();
     }
 
     /// Takes the tag waiting for confirmation off its bills.
@@ -354,5 +358,6 @@ impl App {
         }
         self.expenses.tags_dialog = Some(TagsDialog::List);
         self.prune_what_changed_state();
+        self.prune_trends_state();
     }
 }

@@ -42,6 +42,7 @@ pub enum Step {
     FlowOverflow,
     FlowUtilities,
     Tags,
+    TrendsReturn,
     SpendingDrill,
     ImportMultiSelect,
     ImportDetail,
@@ -159,6 +160,13 @@ impl App {
             View::Recurring if self.data.reminders.is_empty() => (!ui.suggest_search.text.is_empty() && !self.data.bills.is_empty()).then_some(Step::ReminderSearch),
             View::Recurring => (ui.reminder_filter != Filter::Active).then_some(Step::ReminderStatus),
             View::WhatChanged => (ui.tags.is_active() && !self.data.bills.is_empty()).then_some(Step::Tags),
+            View::Trends => {
+                if ui.trends.return_to.is_some() {
+                    Some(Step::TrendsReturn)
+                } else {
+                    (ui.tags.is_active() && !self.data.bills.is_empty()).then_some(Step::Tags)
+                }
+            }
         }
     }
 
@@ -217,6 +225,7 @@ impl App {
             Step::FlowOverflow => self.close_flow_overflow(tx),
             Step::FlowUtilities => self.leave_flow_utilities(tx),
             Step::Tags => self.clear_tag_filter(),
+            Step::TrendsReturn => self.return_from_trend(tx),
             Step::SpendingDrill => self.leave_drill(tx),
             Step::ImportMultiSelect => self.clear_import_multi_select(),
             Step::ImportDetail => self.close_import_detail(),

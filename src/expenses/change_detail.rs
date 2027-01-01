@@ -12,10 +12,11 @@ use super::change_bills::{bills_section, hash_version, widest_money_width};
 use super::change_chart::{value_el, value_words};
 use crate::app::App;
 use crate::model::periods::Choice;
-use crate::model::spending_change::{ChangeUnit, PayeeChange, PercentChange, SpendingChanges};
+use crate::model::spending_change::{ChangeGroup, ChangeUnit, PayeeChange, PercentChange, SpendingChanges};
+use crate::model::spending_trend::{TrendCategory, TrendSubject};
 use crate::model::Money;
 use crate::ui::layout::widest_figure;
-use crate::ui::{badges, describe_row, theme};
+use crate::ui::{badges, buttons, describe_row, theme};
 
 const PAYEE_VIRTUAL_THRESHOLD: usize = 8;
 
@@ -129,11 +130,38 @@ pub(super) fn detail_card(
             cat.diff.format_signed(sym),
         ),
     };
-    let totals = text(totals_line)
-        .key("expenses/change/detail-totals")
-        .font(theme::tabular(k.ty.ui))
-        .color(k.c.text_muted)
-        .wrap();
+    let cat_group = cat.group;
+    let cat_trend_subj = match cat_group {
+        ChangeGroup::Utilities => TrendSubject::Category(TrendCategory::Utilities),
+        ChangeGroup::Category(id) => TrendSubject::Category(TrendCategory::Category(id)),
+    };
+    let cat_trend_btn = {
+        let _looking = crate::ui::edits::looking();
+        buttons::section_action("See trend")
+            .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| {
+                s.expenses.what_changed.selected_group = Some(cat_group);
+                s.open_trend_from_what_changed(cat_trend_subj.clone(), tx);
+            }))
+            .build(k)
+            .label(format!("See spending trend for {}", cat.label))
+            .key("expenses/change/category-trend")
+    };
+    let totals = row()
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .flex_wrap()
+        .child(
+            text(totals_line)
+                .key("expenses/change/detail-totals")
+                .font(theme::tabular(k.ty.ui))
+                .color(k.c.text_muted)
+                .wrap()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(cat_trend_btn);
 
     let val_w = widest_payee_val(&cat.payees, unit, sym, k.ty.ui_medium).max(68.0);
 

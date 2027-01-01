@@ -35,6 +35,13 @@ pub mod scenes;
 pub mod scenes_change;
 pub mod scenes_flow;
 pub mod scenes_more;
+mod trend_actions;
+mod trend_breakdown;
+mod trend_chart;
+mod trend_detail;
+mod trends;
+pub mod scenes_trends;
+#[cfg(test)] mod trend_edge_tests;
 #[cfg(test)] mod flow_tests;
 #[cfg(test)] mod flow_nav_tests;
 #[cfg(test)] mod flow_scroll_tests;
@@ -81,7 +88,7 @@ use crate::model::periods::Choice;
 use crate::model::{BillId, CategoryId, Data, Date};
 use crate::ui::{EmptyState, Screen, TopBar, buttons, icons, page};
 
-/// Expenses' four views, behind the switch under the toolbar.
+/// Expenses' five views, behind the switch under the toolbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
     #[default]
@@ -89,6 +96,7 @@ pub enum View {
     Budgets,
     Recurring,
     WhatChanged,
+    Trends,
 }
 
 /// Bills shown on Spending for another screen (B1 workflow 5, B2 workflow 2): a budget's
@@ -202,6 +210,8 @@ pub struct Ui {
     pub flow: flow::State,
     /// What changed? view state.
     pub what_changed: change::State,
+    /// Trends view state.
+    pub trends: trends::State,
     /// Under the charts: the bill list, or the month-by-category grid.
     pub grid_tab: bool,
     /// Under the charts: the payee ranking (takes the place of both).
@@ -269,6 +279,7 @@ impl Default for Ui {
             hover: None,
             flow: flow::State::default(),
             what_changed: change::State::default(),
+            trends: trends::State::default(),
             grid_tab: false,
             payees_tab: false,
             payee: None,
@@ -307,20 +318,21 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         View::Budgets => budgets::view(s, cx, k, layer, add(!s.data.has_targets(s.budget_place().year)), |scope| view_row(s, k, scope)),
         View::Recurring => recurring::view(s, cx, k, layer, add(false), |scope| view_row(s, k, scope)),
         View::WhatChanged => change::view(s, cx, k, layer, add(true), |scope| view_row(s, k, scope)),
+        View::Trends => trends::view(s, cx, k, layer, add(true), |scope| view_row(s, k, scope)),
     }
 }
 
 /// The fixed row under the toolbar: the view switch at the leading edge and the view's own
 /// scope at the trailing edge.
 fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
-    let labels = ["Spending", "Budgets", "Recurring bills", "What changed?"];
-    let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2, View::WhatChanged => 3 };
+    let labels = ["Spending", "Budgets", "Recurring bills", "What changed?", "Trends"];
+    let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2, View::WhatChanged => 3, View::Trends => 4 };
     let switch = SegmentedControl::new(&labels, Some(index))
         .label("Expenses view")
         .as_tabs()
         .scrolls(false)
         .width(Some(crate::ui::theme::segments_width(k, &labels)))
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, 3 => View::WhatChanged, _ => View::Spending }))
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, 3 => View::WhatChanged, 4 => View::Trends, _ => View::Spending }))
         .build(&crate::ui::theme::segments(k))
         .key("expenses/view");
     crate::ui::view_row("expenses/view-row", switch, scope)
