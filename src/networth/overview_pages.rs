@@ -377,7 +377,7 @@ pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: crate::mod
                 Tier::Total => Vec::new(),
             };
             let scope = if tier == Tier::Investable { "investable and total" } else { "all three figures" };
-            let (inc_credit, inc_owed): (Vec<&TierEntry>, Vec<&TierEntry>) = custom_inc.into_iter().partition(|d| d.amount.is_negative());
+            let (inc_credit, inc_owed): (Vec<&TierEntry>, Vec<&TierEntry>) = custom_inc.into_iter().partition(|d| !sym.is_hidden() && d.amount.is_negative());
             if !inc_owed.is_empty() {
                 bits.push(named_debts_sentence(&inc_owed, "customized debts", "reduce", scope));
             }
@@ -393,7 +393,7 @@ pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: crate::mod
                 bits.push(named_debts_sentence(&inv_only, "excluded debts", "count toward", "investable and total"));
             }
             if !tot_only.is_empty() {
-                let verb = if has_custom_inc && tot_only.iter().all(|d| !d.amount.is_negative()) { "reduce" } else { "count toward" };
+                let verb = if has_custom_inc && (sym.is_hidden() || tot_only.iter().all(|d| !d.amount.is_negative())) { "reduce" } else { "count toward" };
                 bits.push(total_only_debts_sentence(all_debts, &tot_only, verb));
             }
 

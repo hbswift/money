@@ -16,6 +16,27 @@ use crate::model::flow::{FlowData, FlowKind, RefundItem};
 use crate::ui::layout::{text_width, widest_figure};
 use crate::ui::{MoneyText, badges, buttons, chip, headline_label, icons, loss, theme};
 
+/// While privacy mode is on, folds net-refund categories into `flow.items` so refund signs
+/// never split into a separate section or "Before net refunds" wording.
+pub(super) fn fold_refunds_for_privacy(flow: &mut FlowData) {
+    if flow.refunds.is_empty() {
+        return;
+    }
+    let more_pos = flow.items.iter().position(|i| i.kind == FlowKind::More).unwrap_or(flow.items.len());
+    let mut insert_at = more_pos;
+    for r in flow.refunds.drain(..) {
+        flow.items.insert(insert_at, crate::model::flow::FlowItem {
+            kind: r.kind,
+            label: r.label,
+            match_name: r.match_name,
+            amount: r.amount,
+            share_tenths: 0,
+            bills: r.bills,
+        });
+        insert_at += 1;
+    }
+}
+
 fn source_title(has_refunds: bool, scope: Scope) -> &'static str {
     if has_refunds { "Before net refunds" } else if scope == Scope::Utilities { "Total utilities" } else { "Total spent" }
 }
@@ -129,6 +150,9 @@ fn refund_spoken(item: &RefundItem, sym: crate::model::MoneyFmt<'_>) -> String {
         FlowKind::Utilities => "Show utility categories",
         _ => "Show bills",
     };
+    if sym.is_hidden() {
+        return format!("{}, {}, {}, {action}", item.label, item.amount.format(sym), plural(item.bills, "bill"));
+    }
     format!("{} refund, {}, Net refund, {}, {action}", item.label, item.amount.format(sym), plural(item.bills, "bill"))
 }
 

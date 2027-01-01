@@ -23,7 +23,7 @@ formatter (`Money::format`, `format_whole`, `format_signed`, `format_compact`, `
 
 - **Hidden:** every amount, balance, total, change, and delta; derived percentages (shares,
   savings rate, credit utilization, budget progress, effective tax share, YoY changes); share,
-  coin, and metal quantities (`Quantity::format_masked`); amounts inside sentences, tooltips,
+  coin, and metal quantities (`Quantity::format`); amounts inside sentences, tooltips,
   menus, notices, and VoiceOver/accessibility labels; currency prefixes beside masked inputs;
   every chart, ring, Sankey flow, bar, sparkline, and progress meter whose geometry encodes an
   amount (replaced by `ui::privacy::chart_hidden` at the same height/size, an even neutral bar
@@ -68,12 +68,13 @@ formatter (`Money::format`, `format_whole`, `format_signed`, `format_compact`, `
   and delete one character at a time while typing with full undo/redo support; validation
   errors never repeat typed text; toggling privacy mode off immediately restores visible
   digits, currency prefixes, and drawn thousands grouping.
-- **Dialogs & exports:** dialogs that display or edit amounts include an inline `"Amounts are
-  hidden"` / `"Show amounts"` bar (`ui::privacy::dialog_notice` / `FormDialog::privacy`).
-  Export CSV masks its preview and warns that the exported CSV contains full figures; Settings'
-  File section notes the same for exported copies and CSV files. CSV Match columns also masks
-  any sample cell that looks like an amount or comes from an amount column, even if temporarily
-  assigned to Date, Payee, or Category.
+- **Dialogs & exports:** dialogs that display or edit amounts (including Net worth choices and
+  Choose CSV files once files are staged) include an inline `"Amounts are hidden"` /
+  `"Show amounts"` bar (`ui::privacy::dialog_notice` / `FormDialog::privacy`).
+  Export CSV masks its preview, omits conditional credit-debt hints, and warns that the exported
+  CSV contains full figures; Settings' File section notes the same for exported copies and CSV
+  files. CSV Match columns masks any sample cell or preview payee that looks like an amount or
+  comes from an amount column, even if temporarily assigned to Date, Payee, or Category.
 - **Caches:** every `virtual_rows_version` hash includes `s.hide_amounts` so virtualized lists
   refresh immediately on toggle.
 
@@ -114,3 +115,7 @@ exceptions are tightly scoped to:
 - **Bills search:** privacy mode is display-only and does not alter search matching or CSV
   exports, so searching by an exact amount in Expenses › Bills still filters by the underlying
   bill amount.
+- **Structural empty and unchanged states:** structural UI cues that reflect whether a record
+  exists or changed since the prior snapshot (such as `"Typed · unchanged"` in Update balances,
+  `"–"` for months with no bills in Month by category, or a single `"Chart hidden"` panel when a
+  book has no positive asset balances) remain as structural indicators rather than masked figures.

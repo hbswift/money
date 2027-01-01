@@ -86,6 +86,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     FormDialog::new("import/picker", title)
         .open(true)
         .width(620.0)
+        .privacy((!picker.files.is_empty()).then(|| crate::ui::privacy::dialog_notice(s, k, "import/picker")).flatten())
         .description(desc)
         .field(body)
         .error(picker.error.clone())

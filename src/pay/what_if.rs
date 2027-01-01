@@ -22,12 +22,15 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
         let d = &mut s.pay.what_if;
         crate::ui::draw_masked(&mut d.edit, &mut d.prior, hidden, true);
     };
+    let mut input = TextInput::new(edit).width(None).height(40.0).label("What if my salary were")
+        .description("Annual salary for comparison only").placeholder(if s.hide_amounts { "Amount" } else { "120,000" }).text_style(theme::SECTION_TITLE)
+        .trailing(text("per year").font(k.ty.small).color(k.c.text_muted).pr(4.0))
+        .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k));
+    if !hidden {
+        input = input.leading(symbol_before(k, sym, &draft.edit.text, theme::SECTION_TITLE).pl(4.0));
+    }
     let field = crate::ui::apply_numeric_mask(
-        TextInput::new(edit).width(None).height(40.0).label("What if my salary were")
-            .description("Annual salary for comparison only").placeholder(if s.hide_amounts { "Amount" } else { "120,000" }).text_style(theme::SECTION_TITLE)
-            .leading(symbol_before(k, sym, &draft.edit.text, theme::SECTION_TITLE).pl(4.0))
-            .trailing(text("per year").font(k.ty.small).color(k.c.text_muted).pr(4.0))
-            .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k)),
+        input,
         &draft.edit.text,
         hidden,
         true,

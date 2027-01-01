@@ -18,6 +18,13 @@ use crate::ui::{Banner, FormDialog, MoneyText, icons, theme};
 const MAP_LABEL_W: f32 = 168.0;
 const MAP_SAMPLE_W: f32 = 118.0;
 
+fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
+    let trimmed = raw.trim();
+    let inner = trimmed.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(trimmed).trim();
+    let stripped = inner.trim_start_matches(['$', '€', '£', '¥', '+', '-', '\u{2212}', ' ']);
+    crate::model::Money::parse(inner, sym_str).is_ok() || crate::model::Money::parse(stripped, "").is_ok()
+}
+
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(m) = &s.import.mapping else { return };
     let Some(picker) = &s.import.picker else { return };
@@ -35,19 +42,13 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "\u{2014}".to_owned())
     };
-    let looks_like_amount = |raw: &str| -> bool {
-        let trimmed = raw.trim();
-        let inner = trimmed.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(trimmed).trim();
-        let stripped = inner.trim_start_matches(['$', '€', '£', '¥', '+', '-', '\u{2212}', ' ']);
-        crate::model::Money::parse(inner, sym_str).is_ok() || crate::model::Money::parse(stripped, "").is_ok()
-    };
     let cell_of = |col_idx: Option<usize>| -> String {
         let raw = raw_cell_of(col_idx);
         if raw == "\u{2014}" || !sym.is_hidden() {
             return raw;
         }
         let is_mapped_amount = col_idx.is_some() && (col_idx == m.amount_col || col_idx == m.out_col || col_idx == m.in_col);
-        if is_mapped_amount || looks_like_amount(&raw) { crate::model::MASK.to_owned() } else { raw }
+        if is_mapped_amount || looks_like_amount(&raw, sym_str) { crate::model::MASK.to_owned() } else { raw }
     };
     let amount_cell_of = |col_idx: Option<usize>| -> String {
         let raw = raw_cell_of(col_idx);
@@ -326,7 +327,20 @@ fn preview_box(
                             PreviewRow::Parsed(p) => {
                                 let is_income = is_deposit_acct && p.amount.is_negative();
                                 let display = if is_income { -p.amount } else { p.amount };
-                                let kind = if is_income { "Income" } else if p.amount.is_negative() { "Refund" } else { "Bill" };
+                                let kind = if sym.is_hidden() {
+                                    "Transaction"
+                                } else if is_income {
+                                    "Income"
+                                } else if p.amount.is_negative() {
+                                    "Refund"
+                                } else {
+                                    "Bill"
+                                };
+                                let payee = if sym.is_hidden() && looks_like_amount(&p.payee, s.currency_symbol()) {
+                                    crate::model::MASK.to_owned()
+                                } else {
+                                    p.payee
+                                };
                                 let amt_el = if is_income {
                                     let ink = if sym.is_hidden() { k.c.text_base } else { theme::gain(k) };
                                     text(sym.format_prefixed("+", display)).font(theme::tabular(k.ty.small_medium)).color(ink).align(Align::End).single_line()
@@ -339,7 +353,7 @@ fn preview_box(
                                         .gap(8.0)
                                         .items_center()
                                         .child(text(p.date.short()).font(theme::tabular(k.ty.small)).color(k.c.text_muted).w(88.0).single_line())
-                                        .child(text(p.payee).font(k.ty.small).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
+                                        .child(text(payee).font(k.ty.small).color(k.c.text_base).single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
                                         .child(text(kind).font(k.ty.small).color(k.c.text_muted).single_line())
                                         .child(amt_el.w(86.0)),
                                 );

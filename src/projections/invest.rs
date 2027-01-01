@@ -232,7 +232,9 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
             move |s: &mut App, _: &mut Tx| s.invest_typed(input),
         );
     }
-    if let Some(l) = lead {
+    if let Some(l) = lead
+        && !hidden
+    {
         field = field.leading(crate::ui::symbol_before(k, l, &raw_edit.text, k.ty.ui_compact).pl(8.0));
     }
     if let Some(t) = trail {

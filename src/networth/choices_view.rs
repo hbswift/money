@@ -115,6 +115,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut form = FormDialog::new("networth/choices", "Net worth choices")
         .width(455.0)
         .open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "networth/choices"))
         .field(acct_row)
         .field(tier_block);
 
@@ -236,7 +237,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 && let Ok(bps) = parse_share_bps(&ed.share_edit.text)
             {
                 let sp = ClassSplit { second_class: sc, share_bps: bps };
-                if let Some(bal) = ed.preview_balance.filter(|b| b.is_positive()) {
+                let bal_opt = if sym.is_hidden() { Some(Money::ZERO) } else { ed.preview_balance.filter(|b| b.is_positive()) };
+                if let Some(bal) = bal_opt {
                     let (p_amt, s_amt) = sp.split_balance(bal);
                     let preview_row = |cls: AssetClass, pct: u16, amt: Money| {
                         row()

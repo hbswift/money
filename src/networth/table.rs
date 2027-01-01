@@ -200,6 +200,7 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
                 (Some(_), None, _) => "Not recorded".to_owned(),
                 _ if carried && change.is_zero() => String::new(),
                 (_, _, Some(r)) => signed_percent(r, sym),
+                (Some(_), Some(_), None) if sym.is_hidden() => crate::model::MASK.to_owned(),
                 _ => String::new(),
             };
             let ink = if sym.is_hidden() { k.c.text_muted } else if ratio.is_some() { tone(k, change, liability) } else { k.c.text_muted };

@@ -158,6 +158,7 @@ impl CategoryRow {
 pub struct GridRow {
     pub category: CategoryId,
     pub months: Vec<Money>,
+    pub has_bills: Vec<bool>,
     pub total: Money,
 }
 
@@ -167,6 +168,7 @@ pub struct Grid {
     pub buckets: Vec<Bucket>,
     pub rows: Vec<GridRow>,
     pub months: Vec<Money>,
+    pub months_has_bills: Vec<bool>,
     pub total: Money,
 }
 
@@ -312,9 +314,11 @@ impl Data {
         let buckets = buckets_of(w);
         let n = buckets.len();
         let mut by: HashMap<CategoryId, Vec<Money>> = HashMap::new();
+        let mut has: HashMap<CategoryId, Vec<bool>> = HashMap::new();
         for b in self.bills_in(w.full, scope) {
             if let Some(i) = buckets.iter().position(|m| m.from <= b.date && b.date <= m.to) {
                 by.entry(b.category).or_insert_with(|| vec![Money::ZERO; n])[i] += b.amount;
+                has.entry(b.category).or_insert_with(|| vec![false; n])[i] = true;
             }
         }
         let mut order: Vec<CategoryId> = self
@@ -330,11 +334,13 @@ impl Data {
             .into_iter()
             .map(|category| {
                 let months = by.get(&category).cloned().unwrap_or_else(|| vec![Money::ZERO; n]);
-                GridRow { category, total: months.iter().copied().sum(), months }
+                let has_bills = has.get(&category).cloned().unwrap_or_else(|| vec![false; n]);
+                GridRow { category, total: months.iter().copied().sum(), months, has_bills }
             })
             .collect();
         let months: Vec<Money> = (0..n).map(|i| rows.iter().map(|r| r.months[i]).sum()).collect();
-        Grid { total: months.iter().copied().sum(), months, rows, buckets }
+        let months_has_bills: Vec<bool> = (0..n).map(|i| rows.iter().any(|r| r.has_bills[i])).collect();
+        Grid { total: months.iter().copied().sum(), months, months_has_bills, rows, buckets }
     }
 
     /// Bills dated in `p` in `scope` (and `category`), matching `search`, newest first; bills on
