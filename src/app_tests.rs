@@ -283,6 +283,7 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
             ("Expenses/Budgets", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Budgets)) as Box<dyn Fn(&mut App)>, "expenses/view"),
             ("Expenses/Recurring", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Recurring)), "expenses/view"),
             ("Expenses/WhatChanged", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::WhatChanged)), "expenses/view"),
+            ("Expenses/Trends", Box::new(|s: &mut App| s.set_expenses_view(crate::expenses::View::Trends)), "expenses/view"),
             ("CashFlow/ByMonth", Box::new(|s: &mut App| s.navigate(Route::CashFlow)), "cashflow/view"),
             ("CashFlow/Income", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Income; }), "cashflow/view"),
             ("CashFlow/Schedules", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Schedules; }), "cashflow/view"),
