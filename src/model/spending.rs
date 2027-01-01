@@ -7,6 +7,7 @@
 //! matched windows ([`Window::this`] against [`Window::last`]).
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use super::expenses;
 use super::expenses::Bill;
@@ -35,6 +36,16 @@ pub struct BillSelection {
 impl BillSelection {
     pub fn new(scope: Scope, tags: TagFilter) -> Self {
         Self { scope, tags }
+    }
+
+    /// Whether `b` passes the selection's active tag filter (ignoring utility scope).
+    pub fn matches_tags(&self, b: &Bill) -> bool {
+        !self.tags.is_active() || self.tags.matches(b)
+    }
+
+    /// Whether `b` passes both the utility scope and active tag filter.
+    pub fn matches(&self, b: &Bill, utilities: &HashSet<CategoryId>) -> bool {
+        (self.scope == Scope::All || utilities.contains(&b.category)) && self.matches_tags(b)
     }
 }
 
@@ -191,18 +202,27 @@ impl Data {
     /// Bills in `period` matching `selection` (utility scope and active tag filter).
     /// Shared by Spending, What changed?, and future spending trends so they never disagree.
     pub fn selected_bills<'a>(&'a self, period: Period, selection: &'a BillSelection) -> impl Iterator<Item = &'a Bill> + 'a {
-        let utilities = (selection.scope == Scope::Utilities).then(|| self.utility_set());
-        let tags_active = selection.tags.is_active();
+        let utilities = (selection.scope == Scope::Utilities).then(|| self.utility_id_set());
         self.bills.iter().filter(move |b| {
             period.contains(b.date)
                 && utilities.as_ref().is_none_or(|u| u.contains(&b.category))
-                && (!tags_active || selection.tags.matches(b))
+                && selection.matches_tags(b)
         })
     }
 
     /// Whether any bill in `period` matches `selection`.
     pub fn has_selected_bills(&self, period: Period, selection: &BillSelection) -> bool {
         self.selected_bills(period, selection).next().is_some()
+    }
+
+    /// Total of bills in `period` matching `selection`.
+    pub fn selected_total(&self, period: Period, selection: &BillSelection) -> Money {
+        self.selected_bills(period, selection).map(|b| b.amount).sum()
+    }
+
+    /// Set of utility category ids for O(1) scope checks.
+    pub(crate) fn utility_id_set(&self) -> HashSet<CategoryId> {
+        self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect()
     }
 
     /// The headline figure for `scope` over `w`.

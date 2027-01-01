@@ -74,12 +74,14 @@ pub(super) fn value_el(
 }
 
 /// Renders the left-hand `By category` diverging bar chart.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn category_chart(
     s: &App,
     k: &Kit,
     report: &SpendingChanges,
     ordered: &[usize],
     selected: Option<ChangeGroup>,
+    stacked: bool,
     width: f32,
     layout: crate::ui::Layout,
 ) -> El {
@@ -123,7 +125,9 @@ pub(super) fn category_chart(
 
     let row_px = 8.0;
     let col_gap = 12.0;
-    let name_w = if width < 520.0 {
+    let name_w = if layout.roomy() {
+        (width * 0.30).clamp(140.0, 280.0).floor()
+    } else if width < 520.0 {
         (width * 0.28).clamp(88.0, 132.0).floor()
     } else {
         (width * 0.27).clamp(112.0, 168.0).floor()
@@ -188,7 +192,9 @@ pub(super) fn category_chart(
             cat,
             unit,
             sym,
+            selected,
             is_selected,
+            stacked,
             frac,
             name_w,
             val_w,
@@ -225,7 +231,9 @@ fn category_row(
     cat: &CategoryChange,
     unit: ChangeUnit,
     sym: &str,
+    shown: Option<ChangeGroup>,
     is_selected: bool,
+    stacked: bool,
     bar_frac: Option<f32>,
     name_w: f32,
     val_w: f32,
@@ -299,9 +307,9 @@ fn category_row(
         .child(name_el)
         .child(bars)
         .child(val)
-        .on_press(move |s: &mut App, tx: &mut Tx| s.select_what_changed_group(group, tx))
+        .on_press(move |s: &mut App, tx: &mut Tx| s.select_what_changed_group(group, shown, stacked, tx))
         .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
-            list_key_nav(ev, tx, nav_index, &nav_keys, None, |tx| s.select_what_changed_group(group, tx))
+            list_key_nav(ev, tx, nav_index, &nav_keys, None, |tx| s.select_what_changed_group(group, shown, stacked, tx))
         });
 
     r = if is_selected {

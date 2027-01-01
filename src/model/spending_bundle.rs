@@ -9,10 +9,12 @@ use super::expenses::Period;
 use super::expenses::Scope;
 use super::periods;
 use super::periods::Choice;
+use super::spending::BillSelection;
 use super::spending::CategoryRow;
 use super::spending::Figure;
 use super::spending::Month;
 use super::spending::Window;
+use super::tags::TagFilter;
 use super::BillId;
 use super::CategoryId;
 use super::Data;
@@ -47,9 +49,16 @@ impl Data {
     /// Computes every figure, chart bucket, category YoY row, and filter metadata for Spending
     /// in a single pass over `self.bills`.
     pub fn spending_bundle(&self, choice: Choice, today: Date, scope: Scope) -> SpendingBundle {
-        let first_bill = self.first_bill_date();
-        let w = super::spending::window_with_first(choice, today, first_bill);
-        let utilities: HashSet<CategoryId> = self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect();
+        self.spending_bundle_for(choice, today, &BillSelection::new(scope, TagFilter::default()))
+    }
+
+    /// Computes [`SpendingBundle`] under `selection` (utility scope and active tag filter)
+    /// without cloning the book, sharing `Data::window_for` and `BillSelection` with What changed?.
+    pub fn spending_bundle_for(&self, choice: Choice, today: Date, selection: &BillSelection) -> SpendingBundle {
+        let scope = selection.scope;
+        let first_bill = self.first_bill_date_for(&selection.tags);
+        let w = self.window_for(choice, today, &selection.tags);
+        let utilities = self.utility_id_set();
         let buckets = periods::buckets(w.full);
         let n_buckets = buckets.len();
         let (y0, m0) = buckets.first().map_or((0, 0), |b| (b.from.year(), b.from.month() as i32));
@@ -97,8 +106,11 @@ impl Data {
         let mut scope_has_last = false;
 
         for b in &self.bills {
+            if !selection.matches_tags(b) {
+                continue;
+            }
             let is_util = utilities.contains(&b.category);
-            let in_scope = scope == Scope::All || is_util;
+            let in_scope = selection.matches(b, &utilities);
             let in_full = w.full.contains(b.date);
             let in_this = w.this.contains(b.date);
             let in_last = w.last.is_some_and(|p| p.contains(b.date));
@@ -222,7 +234,8 @@ impl Data {
                 CategoryRow { category, full, this, last }
             })
             .collect();
-        let used_categories: Vec<CategoryId> = used_cats.into_iter().collect();
+        let mut used_categories: Vec<CategoryId> = used_cats.into_iter().collect();
+        used_categories.sort_unstable();
 
         SpendingBundle {
             window: w,

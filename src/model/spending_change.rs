@@ -25,7 +25,6 @@ use super::payees;
 use super::periods::Choice;
 use super::spending::BillSelection;
 use super::spending::Window;
-use super::AccountId;
 use super::BillId;
 use super::CategoryId;
 use super::Data;
@@ -52,27 +51,37 @@ pub enum ChangeGroup {
 /// is undefined.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PercentChange {
-    /// Defined ratio `(current - prior) / prior`, or `0.0` when `current == prior`.
+    /// Defined ratio `(current - prior) / prior` where `prior > 0`, including `0.0` when unchanged.
     Finite(f64),
-    /// No prior spending (`prior == 0`) and positive current spending (`current > 0`).
+    /// Unchanged (`current == prior`) where prior spending was zero or a net refund.
+    Unchanged,
+    /// No prior bills (`prior == 0`, no prior bills) and positive current spending (`current > 0`).
     New,
-    /// No prior spending (`prior == 0`) and negative current spending (`current < 0`).
+    /// No prior bills (`prior == 0`, no prior bills) and negative current spending (`current < 0`).
     NewRefund,
+    /// Prior bills existed and netted to zero (`prior == 0`), and spending changed.
+    PriorZeroNet,
     /// Prior spending was a net refund (`prior < 0`) and current spending differs.
     PriorRefund,
 }
 
 impl PercentChange {
-    pub fn from_totals(prior: Money, current: Money) -> Self {
+    pub fn from_totals(prior: Money, current: Money, prior_has_bills: bool) -> Self {
         let diff = current - prior;
         if diff.is_zero() {
-            return PercentChange::Finite(0.0);
+            return if prior.is_positive() {
+                PercentChange::Finite(0.0)
+            } else {
+                PercentChange::Unchanged
+            };
         }
         if prior.is_positive() {
             let ratio = (i128::from(current.cents()) - i128::from(prior.cents())) as f64 / prior.cents() as f64;
             PercentChange::Finite(ratio)
         } else if prior.is_zero() {
-            if current.is_positive() {
+            if prior_has_bills {
+                PercentChange::PriorZeroNet
+            } else if current.is_positive() {
                 PercentChange::New
             } else {
                 PercentChange::NewRefund
@@ -90,12 +99,14 @@ impl PercentChange {
     }
 
     /// Short signed percentage or plain-language label for tables and chart rows.
-    /// Returns e.g. `"+101%"`, `"−24.3%"`, `"0.0%"`, `"+<0.1%"`, `"New"`, `"New refund"`,
-    /// or `"Prior refund"`.
+    /// Returns e.g. `"+101%"`, `"−24.3%"`, `"0.0%"`, `"+<0.1%"`, `"Unchanged"`, `"New"`,
+    /// `"New refund"`, `"Zero prior"`, or `"Prior refund"`.
     pub fn short_label(self, diff: Money) -> String {
         match self {
+            PercentChange::Unchanged => "Unchanged".to_owned(),
             PercentChange::New => "New".to_owned(),
             PercentChange::NewRefund => "New refund".to_owned(),
+            PercentChange::PriorZeroNet => "Zero prior".to_owned(),
             PercentChange::PriorRefund => "Prior refund".to_owned(),
             PercentChange::Finite(_) if diff.is_zero() => "0.0%".to_owned(),
             PercentChange::Finite(ratio) => format_signed_percent(ratio, diff.is_positive()),
@@ -106,8 +117,10 @@ impl PercentChange {
     pub fn plain_reason(self) -> Option<&'static str> {
         match self {
             PercentChange::Finite(_) => None,
+            PercentChange::Unchanged => Some("Unchanged from zero or net refund"),
             PercentChange::New => Some("No prior spending"),
             PercentChange::NewRefund => Some("Refund with no prior spending"),
+            PercentChange::PriorZeroNet => Some("Prior period netted to zero"),
             PercentChange::PriorRefund => Some("Prior period was a net refund"),
         }
     }
@@ -141,14 +154,12 @@ pub fn format_unsigned_percent(ratio: f64) -> String {
 }
 
 /// One individual bill behind a payee's change.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangeBill {
     pub id: BillId,
     pub date: Date,
     pub amount: Money,
     pub category: CategoryId,
-    pub note: String,
-    pub debt: Option<AccountId>,
 }
 
 /// One payee's contribution inside a category group.
@@ -327,6 +338,7 @@ struct PayeeAcc<'a> {
 struct GroupAcc<'a> {
     current: Money,
     prior: Money,
+    prior_count: usize,
     payees: HashMap<String, PayeeAcc<'a>>,
     has_unnamed: bool,
 }
@@ -358,8 +370,6 @@ fn push_bill<'a>(
         date: b.date,
         amount: b.amount,
         category: b.category,
-        note: b.note.clone(),
-        debt: b.debt,
     };
     if is_current {
         acc.current += b.amount;
@@ -367,6 +377,7 @@ fn push_bill<'a>(
         p.current_bills.push(item);
     } else {
         acc.prior += b.amount;
+        acc.prior_count += 1;
         p.prior += b.amount;
         p.prior_bills.push(item);
     }
@@ -374,13 +385,11 @@ fn push_bill<'a>(
 
 impl Data {
     /// Derives the complete What changed? breakdown for `choice` on `today` using `selection`.
-    /// Reuses `Data::window_for` and Spending's exact scope/tag rules in a single pass over
-    /// `self.bills`.
+    /// Reuses `Data::window_for` and `BillSelection::matches` in a single pass over `self.bills`.
     pub fn spending_changes(&self, choice: Choice, today: Date, selection: &BillSelection) -> SpendingChanges {
+        let window = self.window_for(choice, today, &selection.tags);
         let first_bill = self.first_bill_date_for(&selection.tags);
-        let window = super::spending::window_with_first(choice, today, first_bill);
-        let utilities: HashSet<CategoryId> = self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect();
-        let tags_active = selection.tags.is_active();
+        let utilities = self.utility_id_set();
 
         let mut full_count = 0usize;
         let mut current_count = 0usize;
@@ -390,10 +399,7 @@ impl Data {
         let mut groups: HashMap<ChangeGroup, GroupAcc<'_>> = HashMap::new();
 
         for b in &self.bills {
-            if selection.scope == Scope::Utilities && !utilities.contains(&b.category) {
-                continue;
-            }
-            if tags_active && !selection.tags.matches(b) {
+            if !selection.matches(b, &utilities) {
                 continue;
             }
             if window.full.contains(b.date) {
@@ -416,7 +422,7 @@ impl Data {
         let has_prior = window.last.is_some() && prior_count > 0;
         let effective_prior = if has_prior { prior_total } else { Money::ZERO };
         let diff = current_total - effective_prior;
-        let percent = PercentChange::from_totals(effective_prior, current_total);
+        let percent = PercentChange::from_totals(effective_prior, current_total, has_prior);
 
         let mut categories: Vec<CategoryChange> = groups
             .into_iter()
@@ -439,6 +445,7 @@ impl Data {
                         pa.current_bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
                         pa.prior_bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
                         let prior = if has_prior { pa.prior } else { Money::ZERO };
+                        let p_has_prior = has_prior && !pa.prior_bills.is_empty();
                         let diff = pa.current - prior;
                         PayeeChange {
                             key,
@@ -446,7 +453,7 @@ impl Data {
                             current: pa.current,
                             prior,
                             diff,
-                            percent: PercentChange::from_totals(prior, pa.current),
+                            percent: PercentChange::from_totals(prior, pa.current, p_has_prior),
                             current_bills: pa.current_bills,
                             prior_bills: if has_prior { pa.prior_bills } else { Vec::new() },
                         }
@@ -454,6 +461,7 @@ impl Data {
                     .collect();
                 payee_rows.sort_by(|a, b| cmp_change(ChangeUnit::Amount, a.rank_key(), b.rank_key()));
                 let prior = if has_prior { acc.prior } else { Money::ZERO };
+                let c_has_prior = has_prior && acc.prior_count > 0;
                 let diff = acc.current - prior;
                 CategoryChange {
                     group,
@@ -462,7 +470,7 @@ impl Data {
                     current: acc.current,
                     prior,
                     diff,
-                    percent: PercentChange::from_totals(prior, acc.current),
+                    percent: PercentChange::from_totals(prior, acc.current, c_has_prior),
                     payees: payee_rows,
                 }
             })

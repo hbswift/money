@@ -44,7 +44,7 @@ fn household_example_shows_exact_figures_and_drill_down() {
     assert!(shows_text(&tree, "$495.00"));
     assert!(shows_text(&tree, "$995.59"));
     assert!(shows_text(&tree, "Riverside Clinic"));
-    assert!(shows_text(&tree, "3 bills in 2026, none in 2025"));
+    assert!(shows_text(&tree, "3 bills in 2026, none in 2025 (Jan 1 \u{2013} Nov 20)"));
     assert!(shows_text(&tree, "$216.04"));
     assert!(shows_text(&tree, "$112.76"));
     assert!(shows_text(&tree, "$171.79"));
@@ -55,7 +55,7 @@ fn household_example_shows_exact_figures_and_drill_down() {
     rt.click("expenses/change/payee-peak fitness");
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "11 bills in 2026 ($495.00), 11 bills in 2025 ($495.00)"));
+    assert!(shows_text(&tree, "11 bills in 2026 ($495.00), 11 bills in 2025 ($495.00) (Jan 1 \u{2013} Nov 20)"));
 
     // Select Other (decrease) and verify its payees replace Health's.
     let other_id = cat_id(&rt.state.data, "Other");
@@ -70,13 +70,22 @@ fn household_example_shows_exact_figures_and_drill_down() {
 fn percent_mode_explains_undefined_percentages_and_refunds() {
     let mut d = household::household();
     let subs = cat_id(&d, "Subscriptions");
-    // Add a refund to Subscriptions so it has a real negative net change.
+    // Add a refund to existing StreamFlix (positive-to-negative sign flip) and a new refund payee.
     d.add_bill(BillInput {
         date: on(2026, 6, 10),
         category: subs,
         amount: Money::from_cents(-42_000),
         payee: "StreamFlix".into(),
         note: "Annual refund".into(),
+        tags: vec![],
+        debt: None,
+    });
+    d.add_bill(BillInput {
+        date: on(2026, 7, 10),
+        category: subs,
+        amount: Money::from_cents(-2_500),
+        payee: "Cancelled App".into(),
+        note: "One-time refund".into(),
         tags: vec![],
         debt: None,
     });
@@ -89,6 +98,17 @@ fn percent_mode_explains_undefined_percentages_and_refunds() {
     rt.click("expenses/change/unit/segment1");
     frames(&mut rt, 2);
     assert_eq!(rt.state.expenses.what_changed.unit, ChangeUnit::Percent);
+
+    let subs_id = cat_id(&rt.state.data, "Subscriptions");
+    rt.click(&format!("expenses/change/cat-{subs_id}"));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "StreamFlix"));
+    assert!(shows_text(&tree, "\u{2212}246%"));
+    assert!(shows_text(&tree, "\u{2212}$420.00"));
+    assert!(shows_text(&tree, "Cancelled App"));
+    assert!(shows_text(&tree, "New refund"));
+    assert!(shows_text(&tree, "Refund with no prior spending"));
 
     let health_id = cat_id(&rt.state.data, "Health");
     rt.click(&format!("expenses/change/cat-{health_id}"));
@@ -130,9 +150,13 @@ fn returning_from_edit_bill_and_other_tabs_preserves_selection_and_filters() {
         .max_by_key(|b| (b.date, b.id))
         .map(|b| b.id)
         .expect("Peak Fitness bill");
-    rt.update(move |_, tx| tx.scroll_into_view_in("expenses/page", format!("expenses/change/bill-{bill_id}")));
+    let bill_key = format!("expenses/change/bill-cur-{bill_id}");
+    rt.update({
+        let bill_key = bill_key.clone();
+        move |_, tx| tx.scroll_into_view_in("expenses/page", bill_key)
+    });
     frames(&mut rt, 3);
-    rt.click(&format!("expenses/change/bill-{bill_id}"));
+    rt.click(&bill_key);
     frames(&mut rt, 3);
     assert!(rt.state.expenses.form.is_some());
     press(&mut rt, Key::Escape);
@@ -145,7 +169,7 @@ fn returning_from_edit_bill_and_other_tabs_preserves_selection_and_filters() {
     assert_eq!(rt.state.expenses.period, Some(Choice::Last12));
 
     // Also verify saving an edit on a bill keeps What changed?, selection, and filters.
-    rt.click(&format!("expenses/change/bill-{bill_id}"));
+    rt.click(&bill_key);
     frames(&mut rt, 3);
     assert!(rt.state.expenses.form.is_some());
     rt.click("expenses/bill/submit");
@@ -239,13 +263,19 @@ fn keyboard_navigation_and_pointer_focus_ring_suppression() {
     });
     assert!(!focus_ring_visible, "mouse click should not draw a keyboard focus ring");
 
-    // Keyboard navigation from Health down to Other and Space activates while keeping focus on Other.
+    // Re-select Health first so Space on Other proves keyboard activation changes selection.
     let health_key = format!("expenses/change/cat-{health_id}");
+    rt.click(&health_key);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.what_changed.selected_group, Some(ChangeGroup::Category(health_id)));
+
+    // Keyboard navigation from Health down to Other does not change selection until Space activates it.
     rt.update(move |_, tx| tx.focus(health_key, true));
     frames(&mut rt, 2);
     press(&mut rt, Key::Down);
     frames(&mut rt, 2);
     assert_eq!(focused_key(&rt).as_deref(), Some(other_key.as_str()));
+    assert_eq!(rt.state.expenses.what_changed.selected_group, Some(ChangeGroup::Category(health_id)));
     rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
     frames(&mut rt, 2);
     assert_eq!(rt.state.expenses.what_changed.selected_group, Some(ChangeGroup::Category(other_id)));
@@ -311,13 +341,19 @@ fn read_only_newer_book_blocks_bill_editing_while_keeping_navigation() {
         .find(|b| b.category == health_id && b.payee == "Riverside Clinic" && b.date.year() == 2026)
         .map(|b| b.id)
         .expect("clinic bill");
-    let bill_key = format!("expenses/change/bill-{clinic_bill}");
+    let bill_key = format!("expenses/change/bill-cur-{clinic_bill}");
     let tree = rt.accessibility_json();
     let n = node(&tree, &bill_key).expect("bill row present");
     assert_ne!(n["role"].as_str(), Some("button"));
     rt.click(&bill_key);
     frames(&mut rt, 2);
     assert!(rt.state.expenses.form.is_none());
+
+    // Read-only no-prior message must not instruct the user to log earlier bills.
+    rt.update(|s, _| s.set_spending_period(Choice::Dates(Period { from: on(2024, 12, 1), to: on(2025, 6, 30) })));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(!shows_text(&tree, "log earlier bills"));
 }
 
 #[test]

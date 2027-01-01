@@ -190,31 +190,12 @@ impl App {
                 self.expenses.what_changed.selected_group = None;
                 self.expenses.what_changed.selected_payee = None;
             }
+            (_, None) => {
+                self.expenses.what_changed.selected_payee = None;
+            }
             _ => {}
         }
-    }
-
-    /// Selects a category group in What changed?, resetting the payee selection to lead with
-    /// the new category's top-changed payee.
-    pub fn select_what_changed_group(&mut self, group: crate::model::spending_change::ChangeGroup, tx: &mut Tx) {
-        if self.expenses.what_changed.selected_group != Some(group) {
-            self.expenses.what_changed.selected_group = Some(group);
-            self.expenses.what_changed.selected_payee = None;
-            tx.instant();
-        }
-    }
-
-    /// Selects a payee inside the currently selected category in What changed?.
-    pub fn select_what_changed_payee(&mut self, key: String, tx: &mut Tx) {
-        if self.expenses.what_changed.selected_payee.as_deref() != Some(key.as_str()) {
-            self.expenses.what_changed.selected_payee = Some(key);
-            tx.instant();
-        }
-    }
-
-    /// Switches What changed? between Amount and Percent.
-    pub fn set_what_changed_unit(&mut self, unit: crate::model::spending_change::ChangeUnit) {
-        self.expenses.what_changed.unit = unit;
+        self.prune_what_changed_state();
     }
 
     /// Opens the "Add bill" dialog dated today, on the bill list's filtered category if any.
@@ -328,6 +309,7 @@ impl App {
                 self.expenses.form = None;
                 self.settle_saved_adjust();
                 self.prune_change_state();
+                self.prune_what_changed_state();
                 if let Some((rid, date)) = reopened.first() {
                     let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                     self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
@@ -341,6 +323,7 @@ impl App {
                     id
                 });
                 self.prune_change_state();
+                self.prune_what_changed_state();
                 if let Some((rid, i)) = from {
                     self.answer_reminder(rid, i, id, amount, debt);
                 }
@@ -398,6 +381,7 @@ impl App {
             });
             self.settle_saved_adjust();
             self.prune_change_state();
+            self.prune_what_changed_state();
             if let Some((rid, date)) = reopened.first() {
                 let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                 self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
@@ -438,6 +422,19 @@ impl App {
         let id = match editing {
             Some(id) => {
                 self.edit(|d| d.update_category(id, &name, utility));
+                if self.expenses.scope == Scope::All
+                    && utility
+                    && self.expenses.what_changed.selected_group == Some(crate::model::spending_change::ChangeGroup::Category(id))
+                {
+                    self.expenses.what_changed.selected_group = Some(crate::model::spending_change::ChangeGroup::Utilities);
+                } else if self.expenses.scope == Scope::Utilities
+                    && !utility
+                    && self.expenses.what_changed.selected_group == Some(crate::model::spending_change::ChangeGroup::Category(id))
+                {
+                    self.expenses.what_changed.selected_group = None;
+                    self.expenses.what_changed.selected_payee = None;
+                }
+                self.prune_what_changed_state();
                 id
             }
             None => self.edit(|d| d.add_category(&name, utility)),
@@ -460,6 +457,7 @@ impl App {
             if self.expenses.category == Some(id) {
                 self.expenses.category = None;
             }
+            self.prune_what_changed_state();
         }
         self.expenses.categories = Some(CategoriesDialog::List);
     }

@@ -71,13 +71,15 @@ alongside the totals. Categories (grouping utilities under **Utilities** in All 
 splitting each utility category in Utilities only) are ranked by change magnitude in either
 direction on a diverging bar chart around zero (decreases left in green, increases right in
 red), with an **Amount / Percent** switch using the book's currency. Refunds stay in the
-comparison; where a percentage would be undefined (no prior spending or a prior net refund),
-plain language (`New`, `New refund`, `Prior refund`) is shown without inventing a percent bar.
-Category differences add up to the overall change to the cent, and each category's payee
+comparison; where a percentage would be undefined (no prior bills, prior bills netting to
+zero, a prior net refund, or unchanged from zero/negative prior), plain language (`New`,
+`New refund`, `Zero prior`, `Prior refund`, `Unchanged`) is shown without inventing a percent
+bar. Category differences add up to the overall change to the cent, and each category's payee
 differences add up to that category's. Selecting a category shows its prior and current totals,
 its ranked payees, and the selected payee's individual bills (clickable to open Edit bill in
-writable books; non-editable in read-only newer books). Returning from editing a bill or
-switching views keeps the selected category, payee, unit and filters. **Pays debt**: a bill (and a
+writable books; non-editable in read-only newer books; in stacked small windows, activating a
+category brings its detail card into view, and growing payee/bill lists virtualize). Returning
+from editing a bill or switching views keeps the selected category, payee, unit and filters. **Pays debt**: a bill (and a
 reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
 the filters exports the list's bills.

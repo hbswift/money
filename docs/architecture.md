@@ -259,10 +259,13 @@ src/expenses/          four views under a fixed row (mod.rs: View, the switch, t
                        (budgets.rs, budget_grid.rs, budget_editor.rs); Recurring bills
                        (recurring.rs: the well, the reminders, suggestions; reminder_form.rs:
                        the reminder form, the match review, delete); What changed? (change.rs:
-                       headline, period/tag filters, no-prior/empty states; change_chart.rs:
-                       diverging bar chart and Amount/Percent toggle; change_detail.rs:
-                       category detail card, payees and bills; scenes_change.rs;
-                       change_tests.rs); the bill dialog (with "Pays debt"), categories
+                       headline, period/tag filters, no-prior/empty states; change_actions.rs:
+                       selection pinning, stacked-layout reveal and stale-state pruning;
+                       change_chart.rs: diverging bar chart and Amount/Percent toggle;
+                       change_detail.rs: category detail card and virtualized payees;
+                       change_bills.rs: side-disambiguated virtualized bill list;
+                       scenes_change.rs; change_tests.rs, change_edge_tests.rs); the bill dialog
+                       (with "Pays debt"), categories
                        dialog, tags (tag_input.rs, tags.rs), actions.rs, scenes_flow.rs,
                        tests.rs, flow_tests.rs, flow_nav_tests.rs, flow_scroll_tests.rs,
                        tags_tests.rs, budget_tests.rs, recurring_tests.rs
