@@ -1,0 +1,173 @@
+//! In a book with a password nothing Money does leaves a readable receipt, in any place it
+//! writes, and no backup loses one for it.
+
+use super::*;
+use std::os::unix::fs::PermissionsExt as _;
+
+fn mode(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+fn holds_readable(dir: &Path) -> Vec<PathBuf> {
+    walk(dir).into_iter().filter(|p| std::fs::read(p).is_ok_and(|b| b.windows(MARK.len()).any(|w| w == MARK))).collect()
+}
+
+/// A protected book whose first receipt was away when its password was set, and is back.
+fn returned(tag: &str) -> Bench {
+    let mut b = Bench::new(tag);
+    let (file, away) = (b.live().join(b.data.attachments().next().unwrap().1.stored_name().unwrap()), b.root().join("away"));
+    std::fs::rename(&file, &away).unwrap();
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    std::fs::rename(&away, &file).unwrap();
+    b
+}
+
+fn protect(b: &mut Bench) {
+    let Some(Reply::ReceiptsProtected { result: Ok(r), .. }) = b.ask(Job::ProtectReceipts { name: "Home".into(), data: Box::new(b.data.clone()) }).into_iter().next() else { panic!("not protected") };
+    b.data.refile(&r.changes);
+}
+
+/// How many of the receipts in the book file `source` an import under `password` brings along.
+fn brings(root: &Path, source: &Path, password: Option<&str>) -> usize {
+    let (_, path, d, ..) = folder::import_with(root, "Brought", source, password).unwrap();
+    d.attachments().filter(|(_, a)| receipts::read(&receipts::dir_of(&path), a).is_ok()).count()
+}
+
+#[test]
+fn a_returned_receipt_reaches_neither_the_history_nor_the_extra_folder_readable() {
+    let mut b = returned("rz-returned");
+    let out = TempDir::new("rz-returned-extra");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.at(2, 9);
+    protect(&mut b);
+    b.ask(Job::RetryFolder);
+    assert_eq!((b.readable(), holds_readable(&out.0)), (vec![], vec![]));
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    // The backup of the book as it was, which lists the readable file, has all four, here and
+    // on another Mac.
+    let source = b.kept().parent().unwrap().join("2027-01-02 090000/Home.json");
+    assert_eq!(brings(b.root(), &source, Some("one")), 4);
+    let other = TempDir::new("rz-returned-other");
+    assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-02 090000/Home.json"), Some("one")), 4);
+}
+
+#[test]
+fn an_exported_copy_of_a_protected_book_holds_nothing_readable() {
+    let b = returned("rz-export");
+    let out = TempDir::new("rz-export-to");
+    let dest = out.0.join("Copy.json");
+    for _ in 0..2 {
+        let replies = b.ask(Job::Export { book: "Home".into(), data: Box::new(b.data.clone()), dest: dest.clone() });
+        assert!(matches!(&replies[0], Reply::Exported { result: Ok(0), .. }), "{replies:?}");
+    }
+    assert_eq!((holds_readable(&out.0), files_in(&receipts::dir_of(&dest))), (vec![], 4));
+    // As an export and as a book with its folder put in Books by hand.
+    let other = TempDir::new("rz-export-other");
+    assert_eq!(brings(&other.0, &dest, Some("one")), 4);
+    let (d, _) = folder::read_with(&dest, folder::Access::Password("one")).unwrap();
+    assert!(d.attachments().all(|(_, a)| receipts::read(&receipts::dir_of(&dest), a).is_ok()));
+    // The file's own bytes, as a newer Money's book is copied.
+    let raw = out.0.join("Raw.json");
+    b.ask(Job::ExportRaw { book: "Home".into(), dest: raw.clone() });
+    assert_eq!(holds_readable(&out.0), Vec::<PathBuf>::new());
+    assert_eq!(brings(&other.0, &raw, Some("one")), 4);
+}
+
+#[test]
+fn nothing_is_exported_through_a_link() {
+    let b = Bench::new("rz-link");
+    let (dest, elsewhere) = (b.root().join("Copy.json"), b.root().join("elsewhere"));
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, receipts::dir_of(&dest)).unwrap();
+    let replies = b.ask(Job::Export { book: "Home".into(), data: Box::new(b.data.clone()), dest });
+    assert!(matches!(&replies[0], Reply::Exported { result: Err(_), .. }));
+    assert_eq!(files_in(&elsewhere), 0);
+}
+
+#[test]
+fn a_receipt_removed_and_then_put_back_in_the_same_session_doesnt_stay_readable() {
+    let mut b = Bench::new("rz-same-session");
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let (file, away) = (b.live().join(a.stored_name().unwrap()), b.root().join("away"));
+    std::fs::rename(&file, &away).unwrap();
+    b.data.remove_attachment(a.id);
+    b.save();
+    std::fs::rename(&away, &file).unwrap();
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    assert_eq!(b.readable(), Vec::<String>::new());
+}
+
+#[test]
+fn readable_backups_are_never_said_to_be_gone_while_one_is_left() {
+    let mut b = Bench::new("rz-closed");
+    b.edit_on(2);
+    b.password(None, Some("one")).unwrap();
+    mode(&b.kept(), 0o000);
+    let replies = b.ask(Job::RemoveReadable { name: "Home".into() });
+    mode(&b.kept(), 0o700);
+    assert!(matches!(&replies[0], Reply::ReadableBackups { count: None, .. }), "{:?}", replies[0]);
+    // A copy that can't be removed keeps its receipts, and both are said.
+    let copy = b.kept().parent().unwrap().join("2027-01-02 090000");
+    mode(&copy, 0o500);
+    let replies = b.ask(Job::RemoveReadable { name: "Home".into() });
+    mode(&copy, 0o700);
+    assert!(matches!(&replies[0], Reply::ReadableRemoved { removed: Left { copies: 1, receipts: 0 }, failed: Left { copies: 1, receipts: 4 }, .. }), "{:?}", replies[0]);
+    assert_eq!(brings(b.root(), &copy.join("Home.json"), None), 4);
+}
+
+#[test]
+fn removing_readable_receipts_leaves_an_encrypted_backup_what_it_lists() {
+    // Readable in the history from before the password, gone from the folder when it was set,
+    // and listed by the encrypted backups since.
+    let mut b = Bench::new("rz-listed-by-both");
+    b.edit_on(2);
+    std::fs::remove_file(b.live().join(b.data.attachments().next().unwrap().1.stored_name().unwrap())).unwrap();
+    b.password(None, Some("one")).unwrap();
+    b.edit_on(3);
+    b.edit_on(4);
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    assert_eq!(b.readable(), Vec::<String>::new());
+    assert_eq!(brings(b.root(), &b.kept().parent().unwrap().join("2027-01-03 090000/Home.json"), Some("one")), 4);
+}
+
+#[test]
+fn a_receipt_the_history_takes_late_goes_to_the_extra_folder_too() {
+    let mut b = Bench::new("rz-late");
+    let out = TempDir::new("rz-late-extra");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let (file, away) = (b.live().join(a.stored_name().unwrap()), b.root().join("away"));
+    std::fs::rename(&file, &away).unwrap();
+    b.edit_on(2);
+    std::fs::rename(&away, &file).unwrap();
+    b.data.remove_attachment(a.id);
+    b.save();
+    b.ask(Job::RetryFolder);
+    let other = TempDir::new("rz-late-other");
+    assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-02 090000/Home.json"), None), 4);
+}
+
+#[test]
+fn a_delete_cut_short_never_leaves_a_book_without_its_receipts() {
+    for fails in [false, true] {
+        let mut b = Bench::new(&format!("rz-trash-{fails}"));
+        if fails {
+            // The folder can't go: the book comes back.
+            std::fs::write(b.root().join("Books/.keep-folders"), "").unwrap();
+            let replies = b.ask(Job::Trash { name: "Home".into() });
+            assert!(replies.iter().any(|r| matches!(r, Reply::Trashed { result: Err(_), .. })), "{replies:?}");
+            b.check(4);
+            b.save();
+            continue;
+        }
+        // Stopped between the two: the book is in the Trash and its folder where it was.
+        trash_of(b.root()).put(&book_path(b.root(), "Home"), b.vault.log()).unwrap();
+        crate::books::migrate::startup(b.root(), None);
+        assert_eq!(receipts::stored_in(&b.live()).len(), 4);
+        std::fs::rename(b.root().join("Trash/Home.json"), book_path(b.root(), "Home")).unwrap();
+        b.reopen(None);
+        b.check(4);
+    }
+}

@@ -46,6 +46,11 @@ impl Trash {
             log.line("trash", format!("{}: not there to move", path.display()));
             return Err(format!("{} isn't there any more", path.display()));
         }
+        // Tests stand in for a folder that can't be moved with a file of this name beside it.
+        #[cfg(test)]
+        if path.is_dir() && path.with_file_name(".keep-folders").exists() {
+            return Err("the folder can't be moved".into());
+        }
         let said = match self {
             Trash::Folder(dir) => into_folder(path, dir),
             Trash::System => system(path),

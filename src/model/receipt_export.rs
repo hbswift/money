@@ -61,7 +61,8 @@ pub fn rows(d: &Data, rows: &[ReceiptRow]) -> Vec<Row> {
             let payee = clean(&b.payee);
             let who = if payee.is_empty() { "No payee" } else { &payee };
             let sign = if r.counted.is_negative() { "-" } else { "" };
-            let amount = Money::from_cents(r.counted.cents().saturating_abs()).format_unmasked(d.symbol());
+            // (The symbol is the person's own, and can hold a slash.)
+            let amount = clean(&Money::from_cents(r.counted.cents().saturating_abs()).format_unmasked(d.symbol()));
             let category = b.parts().map(|(c, _)| d.category(c).map_or("Unknown category", |c| &c.name)).collect::<Vec<_>>().join(", ");
             Row {
                 date: b.date,

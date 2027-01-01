@@ -295,9 +295,10 @@ impl Worker {
                     let names = crate::books::receipts::stored_in(&receipts);
                     std::fs::read(&path)
                         .and_then(|bytes| {
-                            let there = crate::books::receipts::copy_out(&receipts, &crate::books::receipts::dir_of(&dest), &names)?;
+                            let sealed = folder::is_encrypted_bytes(&bytes);
+                            let there = crate::books::receipts::copy_out(&receipts, &crate::books::receipts::dir_of(&dest), &names, sealed)?;
                             folder::export_bytes(&dest, &bytes)?;
-                            Ok(there)
+                            Ok(there.len())
                         })
                         .map(|there| names.len() - there)
                         .map_err(|e| format!("Money couldn't write the copy ({e})."))

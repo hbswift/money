@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveDateTime;
 
 use super::history::{self, Catalog, STAMP, backups_dir, copy_entries};
-use crate::books::{receipts, write};
+use crate::books::{folder, receipts, write};
 use crate::model::attachments::{is_readable_name, is_stored_name};
 
 /// The folder in a book's history.
@@ -43,21 +43,37 @@ pub struct Held {
 
 /// The files in the history folder `book`.
 pub fn held(book: &Path) -> Vec<Held> {
+    every_held(book).unwrap_or_default()
+}
+
+/// [`held`], for what has to know that it has seen every one.
+fn every_held(book: &Path) -> io::Result<Vec<Held>> {
     let dir = book.join(DIR);
     if !receipts::real_dir(book) || !receipts::real_dir(&dir) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let entries = std::fs::read_dir(&dir).into_iter().flatten().filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_file()));
-    entries
-        .filter_map(|e| {
-            let file = e.file_name().into_string().ok()?;
-            let (here, removed) = match file.split_once(REMOVED) {
-                Some((here, when)) => (here, Some(NaiveDateTime::parse_from_str(when, STAMP).ok()?)),
-                None => (file.as_str(), None),
-            };
-            Some(Held { name: receipts::holds(here)?.to_owned(), here: here.to_owned(), path: e.path(), removed })
-        })
-        .collect()
+    let one = |e: std::fs::DirEntry| {
+        let file = e.file_name().into_string().ok()?;
+        let (here, removed) = match file.split_once(REMOVED) {
+            Some((here, when)) => (here, Some(NaiveDateTime::parse_from_str(when, STAMP).ok()?)),
+            None => (file.as_str(), None),
+        };
+        Some(Held { name: receipts::holds(here)?.to_owned(), here: here.to_owned(), path: e.path(), removed })
+    };
+    let mut all = Vec::new();
+    for e in std::fs::read_dir(&dir)? {
+        let e = e?;
+        if e.file_type()?.is_file() {
+            all.extend(one(e));
+        }
+    }
+    Ok(all)
+}
+
+/// `files` and the names their twins would have: what a copy listing `files` needs is held
+/// under either.
+pub fn with_twins(files: &BTreeSet<String>) -> BTreeSet<String> {
+    files.iter().cloned().chain(files.iter().filter_map(|n| receipts::twin_name(n))).collect()
 }
 
 /// When the newest copy in the history folder `book` was made, and the oldest. An error when
@@ -74,8 +90,30 @@ fn same_file(a: &Path, b: &Path) -> bool {
     (x.dev(), x.ino()) == (y.dev(), y.ino()) || x.len() == y.len() && matches!((receipts::raw(a), receipts::raw(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-/// Puts the book's file `name` in the history folder `book`, beside any file there already.
-fn put(live: &Path, name: &str, book: &Path) -> io::Result<()> {
+/// Whether `h` is the book's file `name` at `from`: the same file, or its twin.
+fn is_it(h: &Held, name: &str, from: &Path) -> bool {
+    if h.name == name {
+        return same_file(from, &h.path);
+    }
+    receipts::twin_name(name).is_some_and(|t| t == h.name)
+        && matches!((receipts::raw(from), receipts::raw(&h.path)), (Ok(plain), Ok(twin)) if receipts::is_twin(&twin, name, &plain))
+}
+
+/// The first name in `DIR` of the history folder `book` that is free for the file `name`.
+fn free(book: &Path, name: &str) -> io::Result<PathBuf> {
+    let here: BTreeSet<String> = held(book).into_iter().map(|h| h.here).collect();
+    let free = (1..10).map(|n| if n == 1 { name.to_owned() } else { format!("{name} {n}") }).find(|n| !here.contains(n));
+    free.map(|n| book.join(DIR).join(n)).ok_or_else(|| io::Error::other("no free name"))
+}
+
+fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
+    write::create_external_checked(to, bytes, |tmp| if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the receipt didn't read back the same")) }).map_err(io::Error::other)
+}
+
+/// Puts the book's file `name` in the history folder `book`, beside any file there already:
+/// what it is called there. `sealed`: the book has a password, and its history never gains a
+/// readable file, so a readable one goes in as its twin.
+fn put(live: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String> {
     let (from, dir) = (live.join(name), book.join(DIR));
     if !receipts::real_dir(live) || !std::fs::symlink_metadata(&from)?.is_file() {
         return Err(io::ErrorKind::NotFound.into());
@@ -84,21 +122,24 @@ fn put(live: &Path, name: &str, book: &Path) -> io::Result<()> {
     if !receipts::real_dir(&dir) {
         return Err(io::Error::other("the history's receipts folder isn't a folder"));
     }
-    let here: BTreeSet<String> = held(book).into_iter().map(|h| h.here).collect();
-    let free = (1..10).map(|n| if n == 1 { name.to_owned() } else { format!("{name} {n}") }).find(|n| !here.contains(n));
-    let to = dir.join(free.ok_or_else(|| io::Error::other("no free name"))?);
+    let unread = |_| io::Error::other("the receipt couldn't be read");
+    if let Some(twin) = receipts::twin_name(name).filter(|_| sealed) {
+        write_new(&free(book, &twin)?, &receipts::seal_twin(name, &receipts::raw(&from).map_err(unread)?)?)?;
+        write::sync_dir(book);
+        return Ok(twin);
+    }
+    let to = free(book, name)?;
     #[cfg(test)]
     let linked = if dir.join(".no-links").exists() { Err(io::ErrorKind::Unsupported.into()) } else { std::fs::hard_link(&from, &to) };
     #[cfg(not(test))]
     let linked = std::fs::hard_link(&from, &to);
     if linked.is_err() {
-        let bytes = receipts::raw(&from).map_err(|_| io::Error::other("the receipt couldn't be read"))?;
-        write::create_external_checked(&to, &bytes, |tmp| if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the receipt didn't read back the same")) }).map_err(io::Error::other)?;
+        write_new(&to, &receipts::raw(&from).map_err(unread)?)?;
     }
     // Before the book's own file goes, this one survives a power cut.
     write::sync_dir(&dir);
     write::sync_dir(book);
-    Ok(())
+    Ok(name.to_owned())
 }
 
 /// Marks a held file as no longer the book's: when it was removed, or the newest copy's time
@@ -112,15 +153,16 @@ fn mark(h: &Held, newest: Option<NaiveDateTime>, now: NaiveDateTime) {
 /// As a copy of the book is kept that lists `files`: each goes into the history folder `book`
 /// once, and waits for the extra folder. One that isn't there, or can't be held, is left to
 /// [`release`]. `None`: Money doesn't know what the copy lists, so everything in the book's
-/// folder is held and nothing is marked. Nothing here stops a save.
-pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, now: NaiveDateTime) {
+/// folder is held and nothing is marked. `sealed`: as for [`put`]. Nothing here stops a save.
+pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, sealed: bool, now: NaiveDateTime) {
     let here = held(book);
     let all;
     let files = match files {
         Some(files) => {
             // Left unmarked by a crash between a save and what follows it.
+            let needed = with_twins(files);
             if let Ok(copies) = span(book) {
-                here.iter().filter(|h| h.removed.is_none() && !files.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
+                here.iter().filter(|h| h.removed.is_none() && !needed.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
             }
             files
         }
@@ -130,11 +172,12 @@ pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, now: Nai
         }
     };
     for name in files {
-        let of_it = || here.iter().filter(|h| h.name == *name);
+        let twin = receipts::twin_name(name);
+        let of_it = || here.iter().filter(|h| h.name == *name || twin.as_ref() == Some(&h.name));
         // Listed again (an older book put back by hand): no longer due to go.
         let back = of_it().filter(|h| h.removed.is_some()).filter(|h| write::move_no_clobber(&h.path, &h.path.with_file_name(&h.here)).is_ok()).count();
         if back == 0 && !of_it().any(|h| h.removed.is_none()) {
-            put(live, name, book).ok();
+            put(live, name, book, sealed).ok();
         }
     }
 }
@@ -162,27 +205,44 @@ pub fn release(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, no
     Released { removed: go.len() - left, left: left + stay.iter().filter(there).count() }
 }
 
+/// Whether the book called `name` has a password, from its file.
+fn is_sealed(root: &Path, name: &str) -> bool {
+    folder::is_encrypted(&folder::book_path(root, name))
+}
+
 /// Makes sure the history has what its copies may need of `gone`: which of them it hasn't got
 /// and can't take now.
 fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, now: NaiveDateTime, fresh: &BTreeSet<String>) -> io::Result<BTreeSet<String>> {
-    let c = Catalog::known(root, name, now.date())?;
-    let Some(entry) = c.live(name) else { return Ok(BTreeSet::new()) };
-    let book = backups_dir(root).join(&entry.folder);
+    let mut c = Catalog::known(root, name, now.date())?;
+    let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return Ok(BTreeSet::new()) };
+    let book = backups_dir(root).join(&folder);
     let copies = span(&book)?;
-    let mut stuck = BTreeSet::new();
+    let sealed = is_sealed(root, name);
+    let (mut stuck, mut late) = (BTreeSet::new(), Vec::new());
     if copies.is_some() {
         let here = held(&book);
         for file in gone.difference(fresh) {
             let from = live.join(file);
-            if here.iter().any(|h| h.name == *file && same_file(&from, &h.path)) {
+            if here.iter().any(|h| is_it(h, file, &from)) {
                 continue;
             }
-            if put(live, file, &book).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
-                stuck.insert(file.clone());
+            match put(live, file, &book, sealed) {
+                Ok(held) => late.push(held),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => {
+                    stuck.insert(file.clone());
+                }
             }
         }
     }
-    held(&book).iter().filter(|h| h.removed.is_none() && gone.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
+    // The copies in the extra folder that list these need them there too.
+    if let Some(x) = c.extra.as_mut().filter(|x| !late.is_empty() && copies.is_some_and(|(newest, _)| history::stamp_of(newest) >= x.since)) {
+        x.pending.extend(late.iter().map(|n| waiting(&folder, n)));
+        x.receipts.extend(late);
+        c.save(root).ok();
+    }
+    let needed = with_twins(gone);
+    held(&book).iter().filter(|h| h.removed.is_none() && needed.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
     prune(&book);
     Ok(stuck)
 }
@@ -200,8 +260,9 @@ pub fn hold_all(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> usi
             return Ok(0);
         }
         let here = held(&book);
-        let new = files.iter().filter(|n| !here.iter().any(|h| h.name == **n && same_file(&live.join(n), &h.path)));
-        Ok(new.filter(|n| put(live, n, &book).is_err()).count())
+        let new = files.iter().filter(|n| !here.iter().any(|h| is_it(h, n, &live.join(n))));
+        let sealed = is_sealed(root, name);
+        Ok(new.filter(|n| put(live, n, &book, sealed).is_err()).count())
     };
     if files.is_empty() { 0 } else { held_back().unwrap_or(files.len()) }
 }
@@ -234,8 +295,20 @@ pub fn clear(book: &Path) {
 }
 
 /// The receipts in the history folder `book` anyone can read.
-pub fn readable(book: &Path) -> Vec<PathBuf> {
-    held(book).into_iter().filter(|h| is_readable_name(&h.name)).map(|h| h.path).collect()
+pub fn readable(book: &Path) -> io::Result<Vec<Held>> {
+    Ok(every_held(book)?.into_iter().filter(|h| is_readable_name(&h.name)).collect())
+}
+
+/// Removes the readable receipt `h` from the history folder `book`. While copies are left, which
+/// may list it, its twin takes its place for as long.
+pub fn stop_reading(book: &Path, h: &Held) -> io::Result<()> {
+    if span(book)?.is_some() && let Some(twin) = receipts::twin_name(&h.name) {
+        let plain = receipts::raw(&h.path).map_err(|_| io::Error::other("the receipt couldn't be read"))?;
+        let to = free(book, &twin)?;
+        let when = h.removed.map(|t| format!("{REMOVED}{}", t.format(STAMP))).unwrap_or_default();
+        write_new(&to.with_file_name(format!("{}{when}", to.file_name().unwrap_or_default().to_string_lossy())), &receipts::seal_twin(&h.name, &plain)?)?;
+    }
+    std::fs::remove_file(&h.path)
 }
 
 // ---- The extra folder ----
@@ -256,7 +329,8 @@ pub fn parts(rel: &str) -> Option<(&str, &str)> {
 /// Where the receipt `rel` waits for is in the history now, removed since or not.
 pub fn waiting_at(root: &Path, rel: &str) -> Option<PathBuf> {
     let (book, name) = parts(rel)?;
-    held(&backups_dir(root).join(book)).into_iter().find(|h| h.name == name).map(|h| h.path)
+    // (Of two under one name the later is the one that waits.)
+    held(&backups_dir(root).join(book)).into_iter().filter(|h| h.name == name).max_by(|a, b| a.here.cmp(&b.here)).map(|h| h.path)
 }
 
 /// Writes a receipt into the extra folder's `to` unless it is there already. What is there

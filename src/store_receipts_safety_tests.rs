@@ -30,6 +30,18 @@ fn restored(b: &Bench) -> Vec<(usize, usize)> {
     }).collect()
 }
 
+/// [`restored`] for the encrypted copies, under `password`.
+fn restored_with(b: &Bench, password: &str) -> Vec<(usize, usize)> {
+    let copies: Vec<PathBuf> = history::list(b.root(), chrono::NaiveDate::from_ymd_opt(2027, 1, 9).unwrap()).books.into_iter().flat_map(|h| h.copies).filter(|c| c.encrypted).map(|c| c.path).collect();
+    copies.iter().map(|source| {
+        let (_, path, d, ..) = folder::import_with(b.root(), "Restored", source, Some(password)).unwrap();
+        let back = d.attachments().filter(|(_, a)| receipts::read(&receipts::dir_of(&path), a).is_ok()).count();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir_all(receipts::dir_of(&path)).ok();
+        (d.attachments().count(), back)
+    }).collect()
+}
+
 /// Puts a file where the history's receipts folder is, so that it can take none.
 fn block_history(b: &Bench) {
     std::fs::remove_dir_all(b.kept()).ok();
@@ -251,19 +263,6 @@ fn files_for_a_book_renamed_meanwhile_go_to_its_folder() {
     assert!(!b.live().exists() && !receipts::dir(b.root(), "Cabin").exists());
 }
 
-#[test]
-fn a_returned_receipt_kept_readable_with_a_backup_is_asked_about() {
-    let mut b = Bench::new("rs-returned");
-    let (a, away) = (nth(&b, 0), b.root().join("away"));
-    std::fs::rename(b.live().join(stored(&a)), &away).unwrap();
-    b.password(None, Some("one")).unwrap();
-    b.ask(Job::RemoveReadable { name: "Home".into() });
-    std::fs::rename(&away, b.live().join(stored(&a))).unwrap();
-    b.at(2, 9);
-    let replies = b.ask(Job::ProtectReceipts { name: "Home".into(), data: Box::new(b.data.clone()) });
-    assert!(replies.iter().any(|r| matches!(r, Reply::ReadableBackups { count: Some(Left { copies: 0, receipts: 1 }), .. })), "{replies:?}");
-}
-
 /// The book's file as it is, or under `password`.
 fn on_disk(b: &Bench, password: Option<&str>) -> Data {
     folder::read_with(&book_path(b.root(), "Home"), password.map_or(folder::Access::None, folder::Access::Password)).unwrap().0
@@ -376,8 +375,8 @@ fn a_returned_receipt_no_bill_lists_any_more_doesnt_stay_readable() {
     assert!(!look(&b).1);
     b.check(3);
     assert_eq!(std::fs::read(book_path(b.root(), "Home")).unwrap(), book, "the book itself isn't written for it");
-    let kept = crate::backups::receipts::readable(b.kept().parent().unwrap());
-    assert_eq!(kept.len(), 1, "and the history has it, for the backup that lists it");
+    assert_eq!(b.readable(), Vec::<String>::new(), "nowhere");
+    assert_eq!(restored_with(&b, "one"), [(4, 4)], "and the backup that lists it has it");
 }
 
 #[test]

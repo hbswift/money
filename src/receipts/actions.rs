@@ -50,6 +50,8 @@ impl App {
 
     fn receipts_looked(&mut self, mut lost: std::collections::HashMap<String, Lost>, readable: bool) {
         let ui = &mut self.receipts;
+        // A picture drawn before its file went doesn't stand for it.
+        lost.iter().filter(|(n, why)| ui.lost.get(*n) != Some(why)).for_each(|(n, _)| ui.previews.forget(n));
         let back: Vec<String> = ui.lost.keys().filter(|n| !lost.contains_key(*n)).cloned().collect();
         for name in back {
             if ui.lost[&name] == Lost::Damaged {
@@ -189,7 +191,7 @@ impl App {
                     return;
                 }
                 let request = next_request();
-                self.receipts.adding = Some(Adding { request, bill, draft: d });
+                self.receipts.adding.push(Adding { request, bill, draft: d });
                 self.receipt_store(Job::AddReceipts { book: self.book_name().to_owned(), request, files: waiting });
             }
         }
@@ -242,15 +244,17 @@ impl App {
     }
 
     fn receipts_added(&mut self, book: String, request: u64, result: Result<Vec<crate::books::receipts::Stored>, String>) {
-        if let Some(a) = self.receipts.adding.take_if(|a| a.request == request) {
-            return self.receipts_attached(a, result);
+        if let Some(at) = self.receipts.adding.iter().position(|a| a.request == request) {
+            let adding = self.receipts.adding.swap_remove(at);
+            return self.receipts_attached(adding, result);
         }
         let today = self.today;
         match self.files_draft().filter(|d| d.writing == Some(request)) {
             Some(d) => match result {
                 Ok(stored) => {
                     d.writing = None;
-                    d.written(stored, today);
+                    let unwanted = d.written(stored, today);
+                    self.drop_receipts(unwanted);
                     self.go_on_saving();
                 }
                 Err(why) => self.form_files_failed(why),
@@ -262,10 +266,24 @@ impl App {
 
     fn receipts_attached(&mut self, mut a: Adding, result: Result<Vec<crate::books::receipts::Stored>, String>) {
         match result {
-            Ok(stored) if self.data.bill(a.bill).is_some() && !self.read_only() => {
+            Ok(stored) if self.data.bill(a.bill).is_some() && !self.read_only() && !self.changing_book() => {
                 let n = stored.len();
+                let names: Vec<String> = stored.iter().map(|s| s.name.clone()).collect();
                 a.draft.written(stored, self.today);
-                self.edit(|d| d.set_bill_files(a.bill, a.draft.entries()));
+                // Added to what the bill has now: another attach may have finished meanwhile.
+                let new: Vec<_> = a.draft.entries().into_iter().filter(|e| e.stored_name().is_some_and(|n| names.contains(&n))).collect();
+                let added = self.edit(|d| {
+                    let files = d.bill(a.bill).map(|b| b.files.clone()).unwrap_or_default();
+                    let new = new.into_iter().filter(|n| !files.iter().any(|f| f.sha256 == n.sha256)).collect::<Vec<_>>();
+                    d.set_bill_files(a.bill, files.into_iter().chain(new).collect());
+                    d.bill(a.bill).map(|b| b.files.iter().filter(|f| f.stored_name().is_some_and(|n| names.contains(&n))).cloned().collect::<Vec<_>>()).unwrap_or_default()
+                });
+                let twice = names.into_iter().filter(|n| !added.iter().any(|a| a.stored_name().as_ref() == Some(n))).collect();
+                self.drop_receipts(twice);
+                // The form open on this bill has its files from before.
+                if let Some(f) = self.expenses.form.as_mut().filter(|f| f.editing == Some(a.bill)) {
+                    f.files.arrived(&added);
+                }
                 let payee = self.data.bill(a.bill).map(|b| b.payee.clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| "the bill".into());
                 self.receipts.said = Some(format!("Attached {} to {payee}.", crate::model::book::plural(n, "file")));
                 self.look_for_receipts();
@@ -372,6 +390,9 @@ impl App {
         if self.expenses.form.is_none() {
             self.receipts.previews.forget_forms();
         }
+        if !self.receipts.attaching() && let Some(name) = self.receipts.then_open.take() {
+            self.switch_book(&name);
+        }
         let wake = self.waker();
         let read = self.receipts.previews.start(&self.receipt_system, wake);
         let book = self.book_name().to_owned();
@@ -394,5 +415,5 @@ fn next_request() -> u64 {
 
 /// The bill `id` is the target of an attach under way.
 pub fn attaching(s: &App, id: BillId) -> bool {
-    s.receipts.adding.as_ref().is_some_and(|a| a.bill == id) || s.receipts.targets.values().any(|t| *t == Target::Bill(id))
+    s.receipts.adding.iter().any(|a| a.bill == id) || s.receipts.targets.values().any(|t| *t == Target::Bill(id))
 }

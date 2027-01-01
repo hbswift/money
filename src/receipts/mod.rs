@@ -13,6 +13,8 @@ mod heic;
 mod picture;
 pub mod scenes;
 #[cfg(test)]
+mod race_tests;
+#[cfg(test)]
 mod tests;
 pub mod viewer;
 mod viewer_actions;
@@ -54,7 +56,9 @@ pub struct Ui {
     pub revision: u64,
     /// What each request to read files is for.
     targets: HashMap<u64, Target>,
-    adding: Option<Adding>,
+    adding: Vec<Adding>,
+    /// A book to open once the files being attached are on their bills.
+    pub then_open: Option<String>,
     /// Why the last file wasn't attached on the Receipts tab, and what the last action did.
     pub problem: Option<String>,
     pub said: Option<String>,
@@ -68,6 +72,12 @@ pub struct Ui {
 }
 
 impl Ui {
+    /// Files chosen for a bill on the Receipts tab are on their way to it: the book stays as it
+    /// is until they are there.
+    pub fn attaching(&self) -> bool {
+        !self.adding.is_empty() || self.targets.values().any(|t| matches!(t, Target::Bill(_)))
+    }
+
     /// A dialog of receipts' is open (menu commands wait for it).
     pub fn dialog_open(&self) -> bool {
         self.viewer.is_some() || self.export.is_some()

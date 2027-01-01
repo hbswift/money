@@ -56,7 +56,7 @@ impl App {
 
     /// Whether a book operation is waiting for the store.
     pub fn books_busy(&self) -> bool {
-        self.books.busy.is_some()
+        self.books.busy.is_some() || self.receipts.attaching() || self.expenses.form.as_ref().is_some_and(|f| f.files.busy())
     }
 
     /// [`App::send`] for the books' other modules.
@@ -98,6 +98,10 @@ impl App {
     /// Switches to the book `name`: the open one is saved first, then the other opened.
     pub fn switch_book(&mut self, name: &str) {
         self.books.switcher_open = false;
+        if self.receipts.attaching() && self.books.busy.is_none() {
+            self.receipts.then_open = Some(name.to_owned());
+            return;
+        }
         if self.book.as_deref() == Some(name) || self.books_busy() {
             return;
         }

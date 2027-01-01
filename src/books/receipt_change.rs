@@ -99,9 +99,9 @@ impl Change {
 }
 
 /// Step 1: writes `data`'s files in the folder of the book at `path` again, encrypted
-/// (`sealed`) or readable. `listed`: what the book on disk lists. `fresh`: files written for a
-/// bill the book may not list yet. On an error what was written goes, and the words say why.
-pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>, fresh: &BTreeSet<String>) -> Result<Change, String> {
+/// (`sealed`) or readable. `listed`: what the book on disk lists. `coming`: files written for a
+/// bill and not in the book yet. On an error what was written goes, and the words say why.
+pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>, coming: &BTreeSet<String>) -> Result<Change, String> {
     let dir = receipts::dir_of(path);
     // Removing a password touches only what is encrypted; setting one gives every file a new
     // key (one left from before is in readable backups of the book). A book that has one
@@ -120,7 +120,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();
     let earlier: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither].concat().into_iter().collect()).unwrap_or_default();
     let ours = data.stored_files();
-    let neither: Vec<String> = there.into_iter().filter(|n| earlier.contains(n) || sealed && is_readable_name(n)).filter(|n| !listed.contains(n) && !ours.contains(n) && !fresh.contains(n)).collect();
+    let neither: Vec<String> = there.into_iter().filter(|n| earlier.contains(n) || sealed && is_readable_name(n)).filter(|n| !listed.contains(n) && !ours.contains(n) && !coming.contains(n)).collect();
     let digits = files.iter().map(|_| crypt::file_digits()).collect::<Result<Vec<String>, String>>().map_err(|e| unwritten(&e))?;
     let planned = files.iter().zip(&digits).map(|((a, _), d)| receipts::name_for(d, a.kind, sealed)).collect();
     let before = digest(path).ok_or_else(|| unwritten(&"its file can\u{2019}t be read"))?;

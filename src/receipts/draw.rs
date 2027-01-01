@@ -20,6 +20,9 @@ const MAX_PIXELS: u64 = 120_000_000;
 /// How many small previews, and open files, are kept.
 const KEEP_SMALL: usize = 48;
 const KEEP_LARGE: usize = 2;
+/// How many small previews are read and drawn at once: a long list scrolled past asks again
+/// for what is still on screen, and holds no more files than these in memory.
+const AT_ONCE: usize = 8;
 
 /// Straight-alpha RGBA8 pixels, rows top first.
 pub struct Image {
@@ -196,10 +199,12 @@ impl Previews {
     pub fn start(&mut self, system: &Arc<dyn System>, wake: Option<rune::Waker>) -> Vec<Attachment> {
         self.frame += 1;
         let mut read = Vec::new();
+        let mut under_way = self.states.values().filter(|s| matches!(s, State::Waiting)).count();
         for (key, source) in self.wanted.take() {
-            if self.states.contains_key(&key) {
+            if self.states.contains_key(&key) || !key.large && under_way >= AT_ONCE {
                 continue;
             }
+            under_way += 1;
             self.states.insert(key.clone(), State::Waiting);
             match source {
                 Source::Form(kind, bytes) => self.send(Ask { key, kind, bytes }, system, wake.clone()),

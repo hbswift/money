@@ -26,6 +26,8 @@ pub(super) struct Known {
     pub(super) listed: HashMap<PathBuf, BTreeSet<String>>,
     /// The files written in this session that no backup can list yet.
     pub(super) fresh: BTreeSet<String>,
+    /// Those of them written for a bill and not in a saved book yet: on their way to it.
+    pub(super) coming: BTreeSet<String>,
 }
 
 impl Worker {
@@ -52,6 +54,7 @@ impl Worker {
         let gone: BTreeSet<String> = before.unwrap_or_default().difference(&now).cloned().collect();
         let (dir, at) = (receipts::dir_of(target), self.local_now());
         receipt_change::settle(&self.root, target, Some(&now), &self.files.fresh, at);
+        self.files.coming.retain(|n| !now.contains(n));
         self.files.listed.insert(target.to_owned(), now);
         if gone.is_empty() {
             return;
@@ -59,6 +62,8 @@ impl Worker {
         let done = crate::backups::receipts::release(&self.root, &name_of(target), &gone, &dir, at, &self.files.fresh);
         let left = if done.left > 0 { format!("; {} couldn\u{2019}t be removed yet", done.left) } else { String::new() };
         self.log().line("receipts", format!("{} file(s) no longer on a bill left the folder{left}", done.removed));
+        // One the history took only now goes on to the extra folder.
+        self.send_copies();
     }
 
     /// Saves the book at `path` under `lock`, its receipts written again to match: readable
@@ -69,7 +74,7 @@ impl Worker {
         let as_it_is = self.revisions.get(path).ok_or_else(|| io::Error::other(crate::books::revision::CONFLICT)).and_then(|r| r.check(path)).map_err(|e| unwritten(&e))?;
         let listed = self.files_listed(path).ok_or("Money couldn\u{2019}t read which receipts the book lists")?;
         receipt_change::settle(&self.root, path, Some(&listed), &self.files.fresh, self.local_now());
-        let change = receipt_change::prepare(path, data, lock.is_some(), &listed, &self.files.fresh)?;
+        let change = receipt_change::prepare(path, data, lock.is_some(), &listed, &self.files.coming)?;
         let mut data = data.clone();
         data.refile(&change.refiled);
         if always || !change.refiled.is_empty() {
@@ -124,6 +129,7 @@ impl Worker {
             }
         }
         self.files.fresh.extend(done.iter().map(|s| s.name.clone()));
+        self.files.coming.extend(done.iter().map(|s| s.name.clone()));
         Ok(done)
     }
 
@@ -141,8 +147,9 @@ impl Worker {
             Job::DropReceipts { book, files } => {
                 // Only files written in this session, and only when the book is known not to list them.
                 if let Some((path, listed)) = self.book_now(&book).and_then(|p| Some((self.files_listed(&p)?, p))).map(|(l, p)| (p, l)) {
-                    receipts::remove(&receipts::dir_of(&path), files.iter().filter(|f| self.files.fresh.contains(*f) && !listed.contains(*f)));
+                    receipts::remove(&receipts::dir_of(&path), files.iter().filter(|f| self.files.coming.contains(*f) && !listed.contains(*f)));
                 }
+                self.files.coming.retain(|n| !files.contains(n));
                 Vec::new()
             }
             Job::LookReceipts { book, files } => {
@@ -154,7 +161,7 @@ impl Worker {
                 if !unlisted.is_empty() {
                     self.log().line("receipts", format!("{} file(s) in the receipts folder of \u{201c}{book}\u{201d} are on no bill", unlisted.len()));
                 }
-                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.fresh.contains(n));
+                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n));
                 let readable = self.keys.get(&path).is_some() && self.owns_folder && in_the_open;
                 vec![Reply::ReceiptsLooked { book, lost, readable }]
             }
@@ -181,10 +188,7 @@ impl Worker {
                     Some(lock) => self.save_in_form(&path, &data, Some(&lock), false),
                     None => Err("The book is locked".into()),
                 };
-                // The history may have taken one while it was readable: asked as after setting
-                // a password.
-                let ask = result.is_ok().then(|| self.readable_left(name.clone()));
-                [Reply::ReceiptsProtected { name, result }].into_iter().chain(ask).collect()
+                vec![Reply::ReceiptsProtected { name, result }]
             }
             Job::ExportReceipts { book, dest, rows, list, code } => {
                 let result = if folder::in_books(&self.root, &dest.join("x")) || folder::in_history(&self.root, &dest.join("x")) {

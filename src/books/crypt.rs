@@ -345,6 +345,12 @@ pub fn file_digits() -> Result<String, String> {
     Ok(random::<{ FILE_DIGITS / 2 }>()?.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The key of a readable receipt's encrypted twin, from the checksum its book keeps of it:
+/// whoever can open a book that lists the file can open the twin, and nobody else.
+pub fn twin_key(sha256: &str) -> FileKey {
+    FileKey(B64.encode(Sha256::digest([b"money-receipt-twin:1\n".as_slice(), sha256.as_bytes()].concat())))
+}
+
 fn file_cipher(key: &FileKey) -> Option<Aes256Gcm> {
     let bytes = Zeroizing::new(B64.decode(&key.0).ok()?);
     Aes256Gcm::new_from_slice(&bytes).ok()

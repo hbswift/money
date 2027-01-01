@@ -7,7 +7,7 @@
 //!   name appears, and never changed.
 //! - Nothing is read, written or removed through a link, and only names Money makes are used.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ use rustix::fs::OFlags;
 use sha2::{Digest, Sha256};
 
 use super::{crypt, folder, write};
-use crate::model::attachments::{Attachment, FileKey, FileKind, MAX_BYTES, Refiled, SEALED_EXTRA, is_stored_name};
+use crate::model::attachments::{Attachment, FILE_DIGITS, FileKey, FileKind, MAX_BYTES, Refiled, SEALED_EXTRA, is_readable_name, is_stored_name};
 use crate::model::Data;
 
 /// What follows the book's name in its folder's.
@@ -211,6 +211,30 @@ pub fn remove<'a>(dir: &Path, names: impl IntoIterator<Item = &'a String>) -> us
     left
 }
 
+// ---- Twins: a readable receipt where a book with a password may not leave one ----
+
+/// What the encrypted twin of the readable file `name` is called; none for an encrypted one.
+pub fn twin_name(name: &str) -> Option<String> {
+    is_readable_name(name).then(|| name_for(&name[..FILE_DIGITS], FileKind::Pdf, true))
+}
+
+/// The entry of `a`'s twin; none when its file is encrypted anyway.
+pub fn twin_of(a: &Attachment) -> Option<Attachment> {
+    a.key.is_none().then(|| Attachment { key: Some(crypt::twin_key(&a.sha256)), ..a.clone() })
+}
+
+/// The twin of the readable file `name` holding `plain`.
+pub fn seal_twin(name: &str, plain: &[u8]) -> io::Result<Vec<u8>> {
+    let digits = name.get(..FILE_DIGITS).unwrap_or_default();
+    crypt::seal_file(plain, &crypt::twin_key(&checksum(plain)), digits).map_err(io::Error::other)
+}
+
+/// Whether `bytes` are the twin of the readable file `name` holding `plain`.
+pub fn is_twin(bytes: &[u8], name: &str, plain: &[u8]) -> bool {
+    let digits = name.get(..FILE_DIGITS).unwrap_or_default();
+    crypt::open_file(bytes, &crypt::twin_key(&checksum(plain)), digits).as_deref() == Some(plain)
+}
+
 // ---- Finding files for an import, a restore or an export ----
 
 /// Where the stored files an import may need are, by name.
@@ -248,17 +272,19 @@ impl Found {
         found
     }
 
-    fn paths(&self, a: &Attachment) -> impl Iterator<Item = &PathBuf> {
-        a.stored_name().and_then(|n| self.0.get(&n)).into_iter().flatten()
+    /// Every file that could be `a`, each with the entry that opens it: its own or its twin's.
+    fn forms(&self, a: &Attachment) -> Vec<(Attachment, &PathBuf)> {
+        let forms = [Some(a.clone()), twin_of(a)].into_iter().flatten();
+        forms.flat_map(|a| a.stored_name().and_then(|n| self.0.get(&n)).into_iter().flatten().map(move |p| (a.clone(), p))).collect()
     }
 
     /// How many of `data`'s receipts have a file of the right size somewhere.
     pub fn count(&self, data: &Data) -> usize {
-        data.attachments().filter(|(_, a)| self.paths(a).any(|p| look_at(p, a.stored_size()).is_ok())).count()
+        data.attachments().filter(|(_, a)| self.forms(a).iter().any(|(a, p)| look_at(p, a.stored_size()).is_ok())).count()
     }
 
     pub fn read(&self, a: &Attachment) -> Option<Vec<u8>> {
-        self.paths(a).find_map(|p| read_at(p, a).ok())
+        self.forms(a).iter().find_map(|(a, p)| read_at(p, a).ok())
     }
 }
 
@@ -284,13 +310,19 @@ pub fn copy_in(dir: &Path, found: &Found, data: &mut Data, sealed: bool) -> io::
 }
 
 /// Copies stored files as they are from one folder to another, replacing nothing (an export):
-/// how many of `names` are there afterwards.
-pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a String>) -> io::Result<usize> {
+/// which of `names` are there afterwards. `sealed`: the book has a password, so a readable
+/// one that came back to it goes as its twin.
+pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a String>, sealed: bool) -> io::Result<BTreeSet<String>> {
     let mut made: Vec<String> = Vec::new();
-    let mut there = 0;
+    let mut there = BTreeSet::new();
+    if !real_dir(to) && std::fs::symlink_metadata(to).is_ok() {
+        return Err(io::Error::other(format!("{} isn\u{2019}t a folder", to.display())));
+    }
     for name in names.into_iter().filter(|n| is_stored_name(n)) {
-        let Ok(bytes) = raw(&from.join(name)) else { continue };
-        let dest = to.join(name);
+        let Ok(plain) = raw(&from.join(name)) else { continue };
+        let twin = if sealed { twin_name(name) } else { None };
+        let bytes = if twin.is_some() { seal_twin(name, &plain)? } else { plain.clone() };
+        let dest = to.join(twin.as_ref().unwrap_or(name));
         let written = match std::fs::create_dir_all(to) {
             Ok(()) => write::create_external_checked(&dest, &bytes, |tmp| {
                 if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the copy didn't read back the same")) }
@@ -298,15 +330,15 @@ pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a 
             Err(e) => Err(write::PlaceError::Io(e)),
         };
         match written {
-            Ok(()) => made.push(name.clone()),
+            Ok(()) => made.push(twin.unwrap_or_else(|| name.clone())),
             // Left by an earlier export.
-            Err(write::PlaceError::Exists) if std::fs::read(&dest).is_ok_and(|b| b == bytes) => {}
+            Err(write::PlaceError::Exists) if std::fs::read(&dest).is_ok_and(|b| b == bytes || twin.is_some() && is_twin(&b, name, &plain)) => {}
             Err(e) => {
                 remove(to, &made);
                 return Err(io::Error::other(e));
             }
         }
-        there += 1;
+        there.insert(name.clone());
     }
     Ok(there)
 }
@@ -379,7 +411,7 @@ pub fn sweep_temps(dir: &Path) -> usize {
     }
     let entries = std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
     // `.<stored name>.<process>-<n>.tmp` (`write::write_tmp`).
-    let ours = |n: &str| n.ends_with(".tmp") && n.strip_prefix('.').and_then(|n| Some(&n[..n.match_indices('.').nth(1)?.0])).is_some_and(is_stored_name) || write::is_temp_name(n);
+    let ours = |n: &str| n.ends_with(".tmp") && n.strip_prefix('.').and_then(|n| holds(&n[..n.match_indices('.').nth(1)?.0])).is_some() || write::is_temp_name(n);
     entries
         .filter(|e| e.file_name().to_str().is_some_and(ours))
         .filter(|e| std::fs::remove_file(e.path()).is_ok())

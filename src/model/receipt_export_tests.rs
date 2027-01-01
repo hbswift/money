@@ -58,3 +58,11 @@ fn a_name_holds_nothing_a_mac_cant_use() {
     d.bills.iter_mut().for_each(|b| b.payee = "é".repeat(400));
     assert!(rows(&d, &l.with)[1].stem.len() < 250, "a Mac's names are at most 255 bytes");
 }
+
+#[test]
+fn a_currency_symbol_with_a_slash_makes_no_folder() {
+    let (mut d, _) = super::super::attachments::tests::example();
+    d.settings.currency_symbol = "USD/unit".into();
+    let list = d.receipt_list(Period::year(2026), Default::default(), None, &Default::default(), |_| true);
+    assert!(rows(&d, &list.all(&d)).iter().all(|r| !r.stem.contains(['/', ':'])));
+}
