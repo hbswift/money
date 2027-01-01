@@ -234,7 +234,7 @@ pub fn page(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, co
     let comparison = projections_line(s, k, &forecast);
     if layout.wide() {
         let detail = col().gap(layout.gap()).child(table).child(comparison);
-        out.push(layout.columns(stats, super::totals_width(layout), detail));
+        out.push(layout.columns(stats, super::months::totals_width(layout), detail));
     } else {
         out.extend([stats, table, comparison]);
     }
@@ -441,7 +441,7 @@ fn about_spending_words(hist: &SpendingHistory) -> String {
 fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact: bool) -> El {
     let sym = s.symbol();
     let size = if compact { 24.0 } else { layout.size(32.0, 48.0) };
-    let (width, rule) = super::totals_metrics(k, layout, compact, 3);
+    let (width, rule) = super::months::totals_metrics(k, layout, compact, 3);
     let label = |w: &str| text(w.to_owned()).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate();
     let under = |w: String| text(w).font(k.ty.small).color(k.c.text_muted).single_line().truncate();
     let fig_row = |e: El| row().h(if compact { 32.0 } else { layout.size(40.0, 60.0) }).items_center().child(e);
@@ -493,7 +493,7 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact
     };
 
     if layout.wide() {
-        return super::totals_column(k, layout, "cashflow/ahead/stats", [col1, col2, col3]);
+        return super::months::totals_column(k, layout, "cashflow/ahead/stats", [col1, col2, col3]);
     }
     row().key("cashflow/ahead/stats").w_full().items_stretch().child(col1).child(rule()).child(col2).child(rule()).child(col3)
 }

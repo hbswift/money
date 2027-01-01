@@ -497,7 +497,7 @@ impl App {
             self.cashflow.ahead_return = false;
             self.set_cashflow_view(super::View::Next12Months);
             self.land_switch(tx);
-        } else {
+        } else if self.cashflow.view != super::View::Calendar {
             self.set_cashflow_view(super::View::Schedules);
             self.land_switch(tx);
         }

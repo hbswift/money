@@ -82,6 +82,7 @@ pub const PLACES: &[Place] = &[
     tab("cashflow-months", "By month", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Months)),
     tab("cashflow-income", "Income", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Income)),
     tab("cashflow-schedules", "Schedules", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Schedules)),
+    tab("cashflow-calendar", "Calendar", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Calendar)),
     tab("cashflow-ahead", "Next 12 months", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Next12Months)),
     PROJECTIONS,
     tab("projections-scenarios", "Scenarios", &PROJECTIONS, |s, _| project(s, projections::View::Scenarios)),
@@ -219,7 +220,7 @@ impl App {
         let e = &mut self.expenses;
         (e.period_menu, e.period_month_menu, e.period_info, e.tags_menu, e.budget_year_menu) = (false, false, false, false, false);
         let c = &mut self.cashflow;
-        (c.period_menu, c.ahead_info_open) = (false, false);
+        (c.period_menu, c.ahead_info_open, c.calendar.month_menu) = (false, false, false);
         let p = &mut self.projections;
         p.menu_open = false;
         self.backups.book_menu = false;

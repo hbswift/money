@@ -11,7 +11,7 @@ use crate::ui::{MoneyText, buttons, icons, theme};
 
 /// 12-month forecast table with bar column (wide) or 6-month pager (compact).
 pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact: bool) -> El {
-    let width = if layout.wide() { layout.width - super::totals_width(layout) - layout.gap() } else { layout.width };
+    let width = if layout.wide() { layout.width - super::months::totals_width(layout) - layout.gap() } else { layout.width };
     let sym = s.symbol();
     let title = format!("{} \u{2013} {}", f.range.from.month_year(), f.range.to.month_year());
     let page = s.cashflow.ahead_page.min(1);
