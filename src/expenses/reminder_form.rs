@@ -431,7 +431,7 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, short: bool) {
         m.chosen
     };
     dialog.submit_enabled(chosen.is_some())
-        .submit("Use this bill", move |s: &mut App, _: &mut Tx| if let Some(b) = chosen { s.use_bill_for_reminder(rid, i, b) })
+        .submit("Use this bill", move |s: &mut App, tx: &mut Tx| if let Some(b) = chosen { s.use_bill_for_reminder_tx(rid, i, b, Some(tx)) })
         .on_cancel(|s: &mut App, _: &mut Tx| s.expenses.matching = None)
         .build(k, layer);
 }
