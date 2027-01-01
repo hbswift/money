@@ -118,7 +118,7 @@ exceptions are tightly scoped to:
 - **Unlisted currency spellings in mis-mapped CSV text:** CSV Match columns and Review mask
   amount-like headers and values across all 30 supported Money currencies plus common shorthands
   (`US$`, `CA$`, `AU$`, `MX$`, `NZ$`, `HK$`, `C$`, `A$`, `S$`, `RMB`, `CR`, `DR`); an unlisted
-  foreign currency prefix/suffix in a headerless first row or a balance column manually mapped
+  foreign currency or sign spelling in a headerless first row or a balance column manually mapped
   to Payee may remain visible.
 - **Pay quick-fill with non-positive take-home:** while privacy mode is on, Pay quick-fill
   controls (`Schedule in Cash flow`, `Fill from Pay`) keep uniform labels, styling, and enabled
