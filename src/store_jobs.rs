@@ -36,6 +36,7 @@ impl Worker {
     /// A book just made or imported at `path` is the one on screen: its key (if it has a
     /// password) is kept for this session and for the unlock window.
     fn keep(&mut self, path: &std::path::Path, lock: Option<Lock>) -> Option<Security> {
+        self.leave_open_book(path);
         let security = lock.map(|lock| {
             let security = self.vault.remember(&lock);
             self.keys.put(path, lock, security.last_active, security.window);
@@ -204,6 +205,7 @@ impl Worker {
                     self.gone.push(path);
                     // Its copies on this Mac stay, as they are, for 60 days.
                     self.history_deleted(&name);
+                    self.send_copies();
                 }
                 // The folder as it is now comes first: the app picks the next book to open (or
                 // the first-launch screen) from it, not from a list read before the delete.

@@ -315,9 +315,6 @@ pub fn copy_in(dir: &Path, found: &Found, data: &mut Data, sealed: bool) -> io::
 pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a String>, sealed: bool) -> io::Result<BTreeSet<String>> {
     let mut made: Vec<PathBuf> = Vec::new();
     let mut there = BTreeSet::new();
-    if !real_dir(to) && std::fs::symlink_metadata(to).is_ok() {
-        return Err(io::Error::other(format!("{} isn\u{2019}t a folder", to.display())));
-    }
     for name in names.into_iter().filter(|n| is_stored_name(n)) {
         let Ok(plain) = raw(&from.join(name)) else { continue };
         let twin = if sealed { twin_name(name) } else { None };

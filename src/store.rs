@@ -59,8 +59,7 @@ enum Msg {
     Job(Job),
     /// What the folder thread found (`backups::extra`).
     Folder(crate::backups::extra::Answer),
-    /// The store is going: write what is pending and stop (the folder thread may still be
-    /// busy with a disk that hangs; it is not waited for).
+    /// The store is going: write what is pending and stop, without waiting for the folder thread.
     Stop,
     /// Write now; `quitting`: the app is quitting, so the owner's edits outrank the history.
     Flush(Sender<Result<(), String>>, bool),
@@ -415,6 +414,7 @@ impl Worker {
                 Ok(Msg::Activity { id, at }) => self.keys.activity(&id, at, self.vault.policy()),
                 Ok(Msg::Save { path, data }) => {
                     last = Instant::now();
+                    self.files.arrived(&data);
                     match &pending {
                         // Another book's edits are waiting: write them first.
                         Some((p, _)) if *p != path => self.write_pending(&mut pending),

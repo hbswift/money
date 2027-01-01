@@ -74,6 +74,10 @@ impl Change {
     pub fn note(&self, before: &[u8], after: &[u8]) -> std::io::Result<()> {
         let dir = receipts::dir_of(&self.path);
         let n = &self.note;
+        // Nothing of a folder that isn't there, or is a link.
+        if !receipts::real_dir(&dir) {
+            return Ok(());
+        }
         if [&n.old, &n.new, &n.neither, &n.earlier].iter().all(|l| l.is_empty()) {
             std::fs::remove_file(dir.join(NOTE)).ok();
             return Ok(());

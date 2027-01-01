@@ -28,6 +28,22 @@ pub(super) struct Known {
     pub(super) fresh: BTreeSet<String>,
     /// Those of them written for a bill and not in a saved book yet: on their way to it.
     pub(super) coming: BTreeSet<String>,
+    /// Those that were on a bill, whether or not a book with them was ever saved: one that
+    /// isn't any more when a book is goes.
+    was_listed: BTreeSet<String>,
+}
+
+impl Known {
+    /// The app holds the book as `data`, to be saved.
+    pub(super) fn arrived(&mut self, data: &Data) {
+        if self.coming.is_empty() {
+            return;
+        }
+        let listed = data.stored_files();
+        let (here, coming) = std::mem::take(&mut self.coming).into_iter().partition(|n| listed.contains(n));
+        self.coming = coming;
+        self.was_listed.extend::<BTreeSet<String>>(here);
+    }
 }
 
 impl Worker {
@@ -51,8 +67,12 @@ impl Worker {
     /// doesn't now leave its folder, and so does what an earlier change of password left.
     pub(super) fn files_saved(&mut self, target: &Path, before: Option<BTreeSet<String>>, data: &Data) {
         let now = data.stored_files();
-        let gone: BTreeSet<String> = before.unwrap_or_default().difference(&now).cloned().collect();
         let (dir, at) = (receipts::dir_of(target), self.local_now());
+        let here = |n: &String| std::fs::symlink_metadata(dir.join(n)).is_ok();
+        let (ours, others) = std::mem::take(&mut self.files.was_listed).into_iter().partition(here);
+        self.files.was_listed = others;
+        let before: BTreeSet<String> = before.unwrap_or_default().union(&ours).cloned().collect();
+        let gone: BTreeSet<String> = before.difference(&now).cloned().collect();
         receipt_change::settle(&self.root, target, Some(&now), &self.files.fresh, at);
         self.files.coming.retain(|n| !now.contains(n));
         self.files.listed.insert(target.to_owned(), now);
@@ -94,6 +114,28 @@ impl Worker {
         let now = self.files_listed(path);
         let left = receipt_change::settle(&self.root, path, now.as_ref(), &self.files.fresh, self.local_now());
         Ok(Refile { changes: change.refiled, missing: change.missing, left })
+    }
+
+    /// The book at `to` takes the place of the one on screen.
+    pub(super) fn leave_open_book(&mut self, to: &Path) {
+        if let Some(open) = self.keys.open_path().filter(|p| p != to) {
+            self.protect_returned(&open);
+        }
+    }
+
+    /// The unlocked book at `path` is being left: a readable receipt that came back to it and
+    /// hasn't been encrypted (something was open on screen) is now.
+    pub(super) fn protect_returned(&mut self, path: &Path) {
+        let Some(lock) = self.keys.get(path).filter(|_| self.owns_folder) else { return };
+        if !receipts::stored_in(&receipts::dir_of(path)).iter().any(|n| is_readable_name(n)) {
+            return;
+        }
+        let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| self.save_in_form(path, &d, Some(&lock), false));
+        let said = match done {
+            Ok(r) => format!("encrypted {} receipt(s) that had come back; {} readable file(s) still in the folder", r.changes.len(), r.left),
+            Err(why) => format!("couldn\u{2019}t encrypt receipts that had come back: {why}"),
+        };
+        self.log().line("receipts", said);
     }
 
     /// Whether files written for the book at `path` must be encrypted; `Err` when they must

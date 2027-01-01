@@ -326,3 +326,135 @@ fn readable_receipts_of_an_earlier_copy_are_said_and_a_differing_file_blocks_not
     b.password(None, Some("one")).unwrap();
     assert_eq!(export(&b), (0, 4), "nothing there is removed, and it is said");
 }
+
+#[test]
+fn an_extra_folder_chosen_after_the_password_gets_nothing_readable() {
+    let mut b = Bench::new("rw-plain-extra");
+    b.edit_on(2);
+    let file = b.data.attachments().next().unwrap().1.stored_name().unwrap();
+    std::fs::remove_file(b.live().join(&file)).unwrap();
+    b.password(None, Some("one")).unwrap();
+    // Keep the readable local backups. Only now choose an extra folder.
+    let out = TempDir::new("rw-cloud");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.edit_on(3);
+    b.ask(Job::RetryFolder);
+    let other = TempDir::new("rw-destination");
+    assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-03 090000/Home.json"), Some("one")), 4);
+    assert!(holds_readable(&out.0).is_empty(), "{:?}", holds_readable(&out.0));
+}
+
+#[test]
+fn what_waits_for_a_disk_follows_its_receipt_into_its_twin() {
+    let mut b = Bench::new("rw-offline");
+    b.edit_on(2);
+    let file = b.data.attachments().next().unwrap().1.stored_name().unwrap();
+    std::fs::remove_file(b.live().join(&file)).unwrap();
+    b.password(None, Some("one")).unwrap();
+    let out = TempDir::new("rw-offline-out");
+    let drive = out.0.join("Drive");
+    std::fs::create_dir(&drive).unwrap();
+    b.ask(Job::SetFolder { path: Some(drive.clone()) });
+    std::fs::remove_dir(&drive).unwrap();
+    b.edit_on(3);
+    b.password(Some("one"), Some("two")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    std::fs::create_dir(&drive).unwrap();
+    b.ask(Job::RetryFolder);
+    let other = TempDir::new("rw-fresh-mac");
+    assert_eq!(brings(&other.0, &drive.join("Home/2027-01-03 090000/Home.json"), Some("one")), 4);
+}
+
+#[test]
+fn a_receipt_taken_as_its_book_is_deleted_goes_to_the_extra_folder_too() {
+    let mut b = Bench::new("rw-late-delete");
+    let out = TempDir::new("rw-late-drive");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    let file = b.live().join(b.data.attachments().next().unwrap().1.stored_name().unwrap());
+    let away = b.root().join("away");
+    std::fs::rename(&file, &away).unwrap();
+    b.edit_on(2);
+    std::fs::rename(&away, &file).unwrap();
+    b.ask(Job::Trash { name: "Home".into() });
+    b.ask(Job::RetryFolder);
+    let other = TempDir::new("rw-restore");
+    assert_eq!(brings(b.root(), &b.kept().parent().unwrap().join("2027-01-02 090000/Home.json"), None), 4);
+    assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-02 090000/Home.json"), None), 4);
+}
+
+#[test]
+fn a_history_copy_damaged_without_changing_size_isnt_what_the_next_backup_gets() {
+    let mut b = Bench::new("rw-history-damage");
+    std::fs::create_dir_all(b.kept()).unwrap();
+    std::fs::write(b.kept().join(".no-links"), "").unwrap();
+    b.edit_on(2);
+    let a = b.data.attachments().next().unwrap().1.clone();
+    std::fs::write(b.kept().join(a.stored_name().unwrap()), vec![0; a.size as usize]).unwrap();
+    b.check(4);
+    b.edit_on(3);
+    std::fs::remove_dir_all(b.live()).unwrap();
+    let source = b.kept().parent().unwrap().join("2027-01-03 090000/Home.json");
+    assert_eq!(brings(b.root(), &source, None), 4);
+}
+
+#[test]
+fn a_link_in_the_folders_place_loses_nothing_of_where_it_leads() {
+    let mut b = Bench::new("rw-note");
+    std::fs::rename(b.live(), b.root().join("away")).unwrap();
+    let other = TempDir::new("rw-unrelated");
+    let note = other.0.join(".changing.json");
+    std::fs::write(&note, "another folder's file").unwrap();
+    std::os::unix::fs::symlink(&other.0, b.live()).unwrap();
+    b.password(None, Some("one")).unwrap();
+    assert!(note.exists());
+}
+
+#[test]
+fn nothing_is_copied_through_a_link_in_the_extra_folder() {
+    let mut b = Bench::new("rw-link-extra");
+    let out = TempDir::new("rw-link-out");
+    let other = TempDir::new("rw-link-elsewhere");
+    std::fs::create_dir(out.0.join("Home")).unwrap();
+    std::os::unix::fs::symlink(&other.0, out.0.join("Home/Receipts")).unwrap();
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.edit_on(2);
+    b.ask(Job::RetryFolder);
+    assert!(holds_readable(&other.0).is_empty());
+}
+
+#[test]
+fn a_receipt_attached_and_removed_around_a_failed_save_leaves_the_folder() {
+    let mut b = Bench::new("rw-unsaved");
+    b.attach(b.bills[3], 9);
+    let a = b.data.bill(b.bills[3]).unwrap().files[0].clone();
+    let path = b.live().join(a.stored_name().unwrap());
+    let refuse = b.root().join("Books/Home.json.tmp");
+    std::fs::create_dir(&refuse).unwrap();
+    assert!(b.try_save().is_some());
+    b.data.remove_attachment(a.id);
+    std::fs::remove_dir(&refuse).unwrap();
+    b.save();
+    let report = b.password(None, Some("one")).unwrap();
+    assert_eq!(report.left, 0);
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    b.check(4);
+    assert_ne!(std::fs::read(path).ok().as_deref(), Some(pdf(9).as_ref()));
+}
+
+#[test]
+fn a_book_left_with_a_returned_receipt_still_readable_is_left_encrypted() {
+    for leaves in ["locked", "another made", "another opened"] {
+        let b = returned(&format!("rz-left-{}", leaves.len()));
+        if leaves == "locked" {
+            b.ask(Job::Lock { name: "Home".into() });
+        } else if leaves == "another made" {
+            b.ask(Job::Create { name: "Cabin".into(), data: Box::new(Data::new_file()), password: None });
+        } else {
+            folder::create(b.root(), "Cabin", &Data::new_file()).unwrap();
+            b.ask(Job::Open { name: "Cabin".into() });
+        }
+        assert_eq!(b.readable(), Vec::<String>::new(), "{leaves}");
+        let (d, _) = folder::read_with(&book_path(b.root(), "Home"), folder::Access::Password("one")).unwrap();
+        assert_eq!(d.attachments().filter(|(_, a)| a.key.is_some() && receipts::read(&b.live(), a).is_ok()).count(), 4, "{leaves}");
+    }
+}

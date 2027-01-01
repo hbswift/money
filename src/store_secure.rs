@@ -62,6 +62,7 @@ impl Worker {
     /// Opens `name`'s file and answers. `how`: with a password, with a fingerprint, or with
     /// what this Mac already holds (this session's key, then the Keychain's unlock window).
     pub(super) fn open_book(&mut self, name: String, how: How) -> Vec<Reply> {
+        self.leave_open_book(&folder::book_path(&self.root, &name));
         let expired = self.expire_keys();
         let mut replies = self.try_open(name, how);
         // The dropped keys can no longer wake the UI. Replace stale summaries
@@ -254,6 +255,7 @@ impl Worker {
             );
             return vec![Reply::LockRefused { name, why, writes: self.lock().writes }];
         };
+        self.protect_returned(&path);
         // A window that hasn't run out and can't be taken out of the Keychain is said: the
         // book is locked here all the same (a window that has run out opens nothing).
         let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at.saturating_add(window));
