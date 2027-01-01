@@ -50,8 +50,8 @@ threshold is fixed (no setting).
 **Update balances** shows each account's **Balance as of** date and origin inline beside the
 dated previous balance column, updates to `Typed` / `Typed · unchanged` / `Not recorded` live
 as fields are edited, and offers the **All / Review** toggle when opened from Balance dates
-(noting in Review mode, whenever any listed account is prefilled, that retyping an amount
-confirms it's still right).
+(omitting the toggle when every listed account needs review, while still noting whenever any
+reviewed account is prefilled that retyping an amount confirms it's still right).
 An account's own page uses its last meaningful balance date in the balance heading (or
 "Balance in <date> snapshot" when an earlier origin snapshot was removed) and states how the
 latest balance was obtained (omitting a redundant `$0.00` change line when carried forward or

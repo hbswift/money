@@ -473,6 +473,9 @@ impl App {
             }
             (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
             self.prune_freshness_filter();
+            if let Some(f) = &mut self.networth.update {
+                f.on_date_roll(now);
+            }
             self.run_due_schedules();
             self.recompute_import_draft();
         }

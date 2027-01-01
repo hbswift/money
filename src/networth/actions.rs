@@ -291,13 +291,13 @@ impl App {
         self.networth.freshness_filter = super::FreshnessFilter::All;
     }
 
-    /// Drops a stale review filter if the inspected snapshot no longer has anything to review.
+    /// Drops a stale review filter if the inspected snapshot no longer has a review subset to filter.
     pub(crate) fn prune_freshness_filter(&mut self) {
         if self.networth.freshness_filter != super::FreshnessFilter::All {
-            let has_review = super::freshness::inspected_snapshot(self)
+            let has_filter = super::freshness::inspected_snapshot(self)
                 .and_then(|id| self.data.snapshot_freshness(id, self.today))
-                .is_some_and(|r| r.review.total() > 0);
-            if !has_review {
+                .is_some_and(|r| r.has_review_filter());
+            if !has_filter {
                 self.networth.freshness_filter = super::FreshnessFilter::All;
             }
         }

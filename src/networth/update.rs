@@ -115,36 +115,33 @@ impl UpdateBalances {
     pub fn review(data: &Data, today: Date, review_ids: Vec<AccountId>, review_label: &'static str) -> UpdateBalances {
         let mut form = Self::new(data, None, today);
         form.from_review = true;
-        let kept: Vec<AccountId> = review_ids
-            .into_iter()
-            .filter(|id| form.lines.iter().any(|l| l.account == *id))
-            .collect();
-        let on_or_after_latest = data.latest_snapshot().is_none_or(|s| today >= s.date);
-        if on_or_after_latest && !kept.is_empty() && kept.len() < form.lines.len() {
+        let kept: Vec<AccountId> = review_ids.into_iter().filter(|id| form.lines.iter().any(|l| l.account == *id)).collect();
+        if data.latest_snapshot().is_none_or(|s| today >= s.date) && !kept.is_empty() {
+            form.review_only = kept.len() < form.lines.len();
             form.review_ids = kept;
             form.review_label = review_label;
             form.review_date = form.date.date();
-            form.review_only = true;
         }
         form
     }
 
-    /// Whether the form is still on the date its review filter applies to.
-    fn review_active(&self) -> bool {
-        self.review_date.is_some() && self.date.date() == self.review_date
+    /// Expands an open review form if the calendar day rolled past the date it was built for.
+    pub(crate) fn on_date_roll(&mut self, today: Date) {
+        if self.review_date.is_some_and(|d| d != today) {
+            (self.review_only, self.review_date) = (false, None);
+            self.review_ids.clear();
+        }
     }
 
-    fn active_review_count(&self) -> usize {
-        self.lines.iter().filter(|l| self.review_ids.contains(&l.account)).count()
-    }
+    /// Whether the form is still on the date its review filter applies to.
+    fn review_active(&self) -> bool { self.review_date.is_some() && self.date.date() == self.review_date }
+
+    fn active_review_count(&self) -> usize { self.lines.iter().filter(|l| self.review_ids.contains(&l.account)).count() }
 
     /// Whether `l` is displayed in the form (edited lines always stay visible so a filtered
     /// save can never apply hidden edits or omissions).
     pub(super) fn is_line_shown(&self, l: &BalanceLine) -> bool {
-        !self.review_only
-            || !self.review_active()
-            || self.review_ids.contains(&l.account)
-            || !untouched(&l.amount.edit, &l.offered)
+        !self.review_only || !self.review_active() || self.review_ids.contains(&l.account) || !untouched(&l.amount.edit, &l.offered)
     }
 
     fn rows(data: &Data, snap: Option<&Snapshot>) -> Vec<BalanceLine> {
@@ -343,14 +340,18 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         dialog = dialog.field(replace_warning(k, r.date));
     }
     let active_review = f.active_review_count();
-    if f.review_active() && active_review > 0 && active_review < f.lines.len() {
-        let extra_edited = f.lines.iter().filter(|l| !f.review_ids.contains(&l.account) && !untouched(&l.amount.edit, &l.offered)).count();
+    if f.review_active() && active_review > 0 {
         let has_prefilled = f.lines.iter().any(|l| f.review_ids.contains(&l.account) && !l.offered.is_empty());
-        let bar = super::freshness_copy::ReviewBar {
-            review_only: f.review_only, review_label: f.review_label, review: active_review,
-            extra_edited, total: f.lines.len(), replacing_source: f.source.is_some(), has_prefilled,
-        };
-        dialog = dialog.field(super::freshness_copy::review_bar(k, bar));
+        if active_review < f.lines.len() {
+            let extra_edited = f.lines.iter().filter(|l| !f.review_ids.contains(&l.account) && !untouched(&l.amount.edit, &l.offered)).count();
+            let bar = super::freshness_copy::ReviewBar {
+                review_only: f.review_only, review_label: f.review_label, review: active_review,
+                extra_edited, total: f.lines.len(), replacing_source: f.source.is_some(), has_prefilled,
+            };
+            dialog = dialog.field(super::freshness_copy::review_bar(k, bar));
+        } else if has_prefilled {
+            dialog = dialog.field(super::freshness_copy::review_retype_bar(k));
+        }
     }
     dialog
         .field(list)

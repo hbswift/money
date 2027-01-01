@@ -62,12 +62,14 @@ pub(super) fn summary_copy(
     if !is_latest {
         let title = if all.typed == all.total() {
             if all.typed == 1 { "1 balance typed".to_owned() } else { format!("All {} balances typed", all.typed) }
-        } else if all.typed + all.priced == all.total() {
-            if all.total() == 1 {
+        } else if all.priced == all.total() {
+            if all.priced == 1 {
                 "1 balance refreshed from prices".to_owned()
             } else {
-                format!("All {} balances typed or repriced", all.total())
+                format!("All {} balances refreshed from prices", all.priced)
             }
+        } else if all.typed + all.priced == all.total() {
+            format!("All {} balances typed or repriced", all.total())
         } else {
             format!("Balances on {}", date.short())
         };
@@ -84,8 +86,10 @@ pub(super) fn summary_copy(
         };
         return ("No balances need review".to_owned(), sub);
     }
+    let scope = if has_archived { "active " } else { "" };
     if review.old == n {
-        let title = format!("{n} {} older than {REVIEW_AFTER_DAYS} days", if n == 1 { "balance" } else { "balances" });
+        let noun = if n == 1 { "balance" } else { "balances" };
+        let title = format!("{n} {scope}{noun} older than {REVIEW_AFTER_DAYS} days");
         let sub = format!("Last typed or repriced more than {REVIEW_AFTER_DAYS} days ago.");
         return (title, sub);
     }
@@ -100,14 +104,14 @@ pub(super) fn summary_copy(
     }
     if review.unknown_date == n {
         let title = if n == 1 {
-            "1 balance with an unknown date".to_owned()
+            format!("1 {scope}balance with an unknown date")
         } else {
-            format!("{n} balances with unknown dates")
+            format!("{n} {scope}balances with unknown dates")
         };
         let sub = if n == 1 {
-            "Carried or kept from an earlier snapshot that is no longer in the book.".to_owned()
+            "The date this balance was last typed or repriced isn't known.".to_owned()
         } else {
-            "Carried or kept from earlier snapshots that are no longer in the book.".to_owned()
+            "The dates these balances were last typed or repriced aren't known.".to_owned()
         };
         return (title, sub);
     }
@@ -126,7 +130,7 @@ pub(super) fn summary_copy(
         };
         parts.push(words);
     }
-    (format!("{n} balances to review"), format!("{}.", parts.join(", ")))
+    (format!("{n} {scope}balances to review"), format!("{}.", parts.join(", ")))
 }
 
 /// Plain-language summary for one account's freshness (account page and Update balances tooltip).
@@ -235,6 +239,8 @@ pub(super) fn update_meta(
     }
 }
 
+const RETYPE_HINT: &str = "Retype an amount to confirm it's still right.";
+
 /// Inputs for Update balances' review filter bar.
 pub(super) struct ReviewBar {
     pub review_only: bool,
@@ -244,6 +250,15 @@ pub(super) struct ReviewBar {
     pub total: usize,
     pub replacing_source: bool,
     pub has_prefilled: bool,
+}
+
+/// Standalone retype-to-confirm hint when Update balances is opened from Review and every
+/// listed account needs review (so no `All / Review` toggle is needed).
+pub(super) fn review_retype_bar(k: &Kit) -> El {
+    row()
+        .key("networth/update/review-bar")
+        .w_full()
+        .child(text(RETYPE_HINT).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).min_w(0.0))
 }
 
 /// Filter bar shown inside Update balances when opened from Balance dates' Review button.
@@ -263,10 +278,7 @@ pub(super) fn review_bar(k: &Kit, bar: ReviewBar) -> El {
         .build(&theme::segments(k))
         .key("networth/update/review-filter");
     let hint = (bar.review_only && bar.has_prefilled).then(|| {
-        text("Retype an amount to confirm it's still right.")
-            .font(k.ty.small)
-            .color(k.c.text_muted)
-            .wrap()
+        text(RETYPE_HINT).font(k.ty.small).color(k.c.text_muted).wrap()
     });
     let notes = col()
         .grow(1.0)
