@@ -99,6 +99,17 @@ fn is_it(h: &Held, name: &str, from: &Path) -> bool {
         && matches!((receipts::raw(from), receipts::raw(&h.path)), (Ok(plain), Ok(twin)) if receipts::is_twin(&twin, name, &plain))
 }
 
+/// Whether `h` is still the book's file `name`, without reading both each day: a file put in
+/// its place since has another size, or was touched after `h` was made.
+fn unchanged(h: &Held, name: &str, from: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    // (One that isn't there can't take its place.)
+    let Ok(live) = std::fs::symlink_metadata(from) else { return true };
+    let Ok(kept) = std::fs::symlink_metadata(&h.path) else { return false };
+    let size = if h.name == name { live.len() } else { live.len() + crate::model::attachments::SEALED_EXTRA };
+    size == kept.len() && (live.ctime(), live.ctime_nsec()) <= (kept.ctime(), kept.ctime_nsec()) || is_it(h, name, from)
+}
+
 /// The first name in `DIR` of the history folder `book` that is free for the file `name`.
 fn free(book: &Path, name: &str) -> io::Result<PathBuf> {
     let here: BTreeSet<String> = held(book).into_iter().map(|h| h.here).collect();
@@ -154,7 +165,8 @@ fn mark(h: &Held, newest: Option<NaiveDateTime>, now: NaiveDateTime) {
 /// once, and waits for the extra folder. One that isn't there, or can't be held, is left to
 /// [`release`]. `None`: Money doesn't know what the copy lists, so everything in the book's
 /// folder is held and nothing is marked. `sealed`: as for [`put`]. Nothing here stops a save.
-pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, sealed: bool, now: NaiveDateTime) {
+/// What was put there now, by the names it has there.
+pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, sealed: bool, now: NaiveDateTime) -> Vec<String> {
     let here = held(book);
     let all;
     let files = match files {
@@ -171,15 +183,19 @@ pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, sealed: 
             &all
         }
     };
+    let mut new = Vec::new();
     for name in files {
         let twin = receipts::twin_name(name);
         let of_it = || here.iter().filter(|h| h.name == *name || twin.as_ref() == Some(&h.name));
         // Listed again (an older book put back by hand): no longer due to go.
+        // (Looked at first: a new name counts as a touch.)
+        let has_it = of_it().any(|h| unchanged(h, name, &live.join(name)));
         let back = of_it().filter(|h| h.removed.is_some()).filter(|h| write::move_no_clobber(&h.path, &h.path.with_file_name(&h.here)).is_ok()).count();
-        if back == 0 && !of_it().any(|h| h.removed.is_none()) {
-            put(live, name, book, sealed).ok();
+        if !has_it || back == 0 && !of_it().any(|h| h.removed.is_none()) {
+            new.extend(put(live, name, book, sealed).ok());
         }
     }
+    new
 }
 
 /// What came of taking files from a book's folder.
@@ -326,11 +342,12 @@ pub fn parts(rel: &str) -> Option<(&str, &str)> {
     }
 }
 
-/// Where the receipt `rel` waits for is in the history now, removed since or not.
-pub fn waiting_at(root: &Path, rel: &str) -> Option<PathBuf> {
-    let (book, name) = parts(rel)?;
+/// Where the receipt `rel` waits for is in the history now, removed since or not. An error
+/// when that can't be told.
+pub fn waiting_at(root: &Path, rel: &str) -> io::Result<Option<PathBuf>> {
+    let Some((book, name)) = parts(rel) else { return Ok(None) };
     // (Of two under one name the later is the one that waits.)
-    held(&backups_dir(root).join(book)).into_iter().filter(|h| h.name == name).max_by(|a, b| a.here.cmp(&b.here)).map(|h| h.path)
+    Ok(every_held(&backups_dir(root).join(book))?.into_iter().filter(|h| h.name == name).max_by(|a, b| a.here.cmp(&b.here)).map(|h| h.path))
 }
 
 /// Writes a receipt into the extra folder's `to` unless it is there already. What is there

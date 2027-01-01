@@ -38,9 +38,10 @@ struct Note {
     /// What only the first lists, and what only the second does.
     old: Vec<String>,
     new: Vec<String>,
-    /// What neither lists, and goes with the old ones: left by an earlier change, or readable
-    /// with no bill to its name.
+    /// Readable with no bill to its name: goes with the old ones.
     neither: Vec<String>,
+    /// What an earlier change couldn't take away: goes either way.
+    earlier: Vec<String>,
 }
 
 impl Note {
@@ -73,11 +74,11 @@ impl Change {
     pub fn note(&self, before: &[u8], after: &[u8]) -> std::io::Result<()> {
         let dir = receipts::dir_of(&self.path);
         let n = &self.note;
-        if n.old.is_empty() && n.new.is_empty() && n.neither.is_empty() {
+        if [&n.old, &n.new, &n.neither, &n.earlier].iter().all(|l| l.is_empty()) {
             std::fs::remove_file(dir.join(NOTE)).ok();
             return Ok(());
         }
-        Note { before: receipts::checksum(before), after: Some(receipts::checksum(after)), old: n.old.clone(), new: n.new.clone(), neither: n.neither.clone() }.write(&dir)
+        Note { before: receipts::checksum(before), after: Some(receipts::checksum(after)), old: n.old.clone(), new: n.new.clone(), neither: n.neither.clone(), earlier: n.earlier.clone() }.write(&dir)
     }
 
     /// The save failed. If the book is still the one from before, the new files go. If it
@@ -88,12 +89,13 @@ impl Change {
             return;
         }
         receipts::remove(&dir, &self.note.new);
-        let new: Vec<String> = self.note.new.iter().filter(|n| std::fs::symlink_metadata(dir.join(n)).is_ok()).cloned().collect();
-        if new.is_empty() {
+        let there = |names: &[String]| -> Vec<String> { names.iter().filter(|n| std::fs::symlink_metadata(dir.join(n)).is_ok()).cloned().collect() };
+        let (new, earlier) = (there(&self.note.new), there(&self.note.earlier));
+        if new.is_empty() && earlier.is_empty() {
             std::fs::remove_file(dir.join(NOTE)).ok();
         } else {
             // (Should the note not take it, the one there says the same of them.)
-            Note { before: self.note.before.clone(), new, ..Note::default() }.write(&dir).ok();
+            Note { before: self.note.before.clone(), new, earlier, ..Note::default() }.write(&dir).ok();
         }
     }
 }
@@ -118,13 +120,14 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     // What an earlier change couldn't take away is carried over, and a book with a password
     // leaves no readable file behind, listed or not.
     let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();
-    let earlier: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither].concat().into_iter().collect()).unwrap_or_default();
+    let before: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither, n.earlier].concat().into_iter().collect()).unwrap_or_default();
     let ours = data.stored_files();
-    let neither: Vec<String> = there.into_iter().filter(|n| earlier.contains(n) || sealed && is_readable_name(n)).filter(|n| !listed.contains(n) && !ours.contains(n) && !coming.contains(n)).collect();
+    let (earlier, others): (Vec<String>, Vec<String>) = there.into_iter().filter(|n| !listed.contains(n) && !ours.contains(n) && !coming.contains(n)).partition(|n| before.contains(n));
+    let neither = others.into_iter().filter(|n| sealed && is_readable_name(n)).collect();
     let digits = files.iter().map(|_| crypt::file_digits()).collect::<Result<Vec<String>, String>>().map_err(|e| unwritten(&e))?;
     let planned = files.iter().zip(&digits).map(|((a, _), d)| receipts::name_for(d, a.kind, sealed)).collect();
     let before = digest(path).ok_or_else(|| unwritten(&"its file can\u{2019}t be read"))?;
-    let mut change = Change { path: path.to_owned(), note: Note { before, after: None, old: Vec::new(), new: planned, neither }, ..Change::default() };
+    let mut change = Change { path: path.to_owned(), note: Note { before, after: None, old: Vec::new(), new: planned, neither, earlier }, ..Change::default() };
     change.note.write(&dir).map_err(|e| unwritten(&e))?;
     let mut written = Vec::new();
     for ((a, name), digits) in files.into_iter().zip(digits) {
@@ -174,14 +177,15 @@ pub fn settle(root: &Path, path: &Path, listed: Option<&BTreeSet<String>>, fresh
     if !receipts::real_dir(&dir) || !path.is_file() {
         return 0;
     }
-    let Some(Note { before, after, old, new, neither }) = Note::of(&dir) else { return 0 };
+    let Some(Note { before, after, old, new, neither, earlier }) = Note::of(&dir) else { return 0 };
     let now_is = digest(path);
     let as_before = after.is_none() || now_is.as_ref() == Some(&before);
     let mut fresh = fresh.clone();
     let go = if as_before || listed.is_some_and(|l| old.iter().any(|n| l.contains(n))) {
-        new.clone()
+        // Before the exchange or not, the book from before never listed what an earlier change left.
+        [new.as_slice(), if listed.is_some() || now_is.as_ref() == Some(&before) { &earlier } else { &[] }].concat()
     } else if listed.is_some() || now_is == after {
-        [old, neither].concat()
+        [old, neither, earlier].concat()
     } else {
         return 0;
     };

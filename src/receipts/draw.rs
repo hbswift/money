@@ -100,6 +100,14 @@ fn raster(bytes: &[u8], edge: u32) -> Result<Image, Why> {
     Ok(Image { width, height, rgba })
 }
 
+/// How many pixels the largest picture in a HEIC file says it has: its `ispe` boxes (a
+/// version, then the width and the height), which are in the header before the pictures.
+fn heic_pixels(bytes: &[u8]) -> u64 {
+    let header = &bytes[..bytes.len().min(1 << 20)];
+    let side = |b: &[u8]| b.iter().fold(0u64, |n, x| n << 8 | u64::from(*x));
+    header.windows(16).filter(|w| w.starts_with(b"ispe\0\0\0\0")).map(|w| side(&w[8..12]).saturating_mul(side(&w[12..16]))).max().unwrap_or(0)
+}
+
 /// Draws page `page` of a file, with how many pages it has.
 fn draw(system: &dyn System, kind: FileKind, bytes: Arc<[u8]>, page: usize, edge: u32) -> Result<(usize, Image), Why> {
     if kind == FileKind::Pdf {
@@ -109,6 +117,9 @@ fn draw(system: &dyn System, kind: FileKind, bytes: Arc<[u8]>, page: usize, edge
     if let Ok(info) = rune::probe_raster(&bytes, ImageLimits::new().with_max_source_side(u32::MAX).with_max_source_pixels(u64::MAX))
         && u64::from(info.encoded_size[0]) * u64::from(info.encoded_size[1]) > MAX_PIXELS
     {
+        return Err(Why::TooLarge);
+    }
+    if kind == FileKind::Heic && heic_pixels(&bytes) > MAX_PIXELS {
         return Err(Why::TooLarge);
     }
     let image = if kind == FileKind::Heic { system.heic(&bytes, edge) } else { raster(&bytes, edge) };

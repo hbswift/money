@@ -395,3 +395,66 @@ fn a_file_an_older_book_put_back_while_money_runs_lists_isnt_taken_for_a_stray()
     assert!(matches!(&replies[0], Reply::ReceiptsProtected { result: Err(_), .. }), "{replies:?}");
     assert!(b.live().join(stored(&a)).exists());
 }
+
+#[test]
+fn a_repaired_receipt_goes_beside_the_damaged_one_as_the_next_backup_is_made() {
+    for links in [true, false] {
+        let mut b = Bench::new(&format!("rs-repaired-{links}"));
+        if !links {
+            b.edit_on(2);
+            std::fs::write(b.kept().join(".no-links"), "").unwrap();
+            for h in crate::backups::receipts::held(b.kept().parent().unwrap()) {
+                std::fs::remove_file(h.path).unwrap();
+            }
+        }
+        let path = b.live().join(stored(&nth(&b, 2)));
+        let good = std::fs::read(&path).unwrap();
+        std::fs::write(&path, &good[..5]).unwrap();
+        b.edit_on(3);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, &good).unwrap();
+        b.edit_on(4);
+        b.edit_on(5);
+        assert_eq!(files_in(&b.kept()), 5 + usize::from(!links), "one beside the other, once");
+        std::fs::remove_dir_all(b.live()).unwrap();
+        assert_eq!(restored(&b)[0], (4, 4));
+    }
+}
+
+#[test]
+fn a_second_change_that_fails_doesnt_forget_what_the_first_left() {
+    let mut b = Bench::new("rs-undone");
+    b.edit_on(2);
+    block_history(&b);
+    b.at(3, 9);
+    assert_eq!(b.password(None, Some("one")).unwrap().left, 4);
+    let refuse = b.root().join("Books/Home.json.tmp");
+    std::fs::create_dir(&refuse).unwrap();
+    assert!(b.password(Some("one"), None).is_err());
+    std::fs::remove_dir(&refuse).unwrap();
+    std::fs::remove_file(b.kept()).unwrap();
+    b.store = None;
+    crate::books::migrate::startup(b.root(), None);
+    assert_eq!(b.readable().iter().filter(|p| p.starts_with("Books/")).count(), 0, "gone at the start, still locked");
+    b.reopen(Some("one"));
+    b.check(4);
+}
+
+#[test]
+fn what_is_asked_of_a_book_renamed_meanwhile_is_answered_from_its_folder() {
+    let b = Bench::new("rs-renamed-read");
+    let a = Box::new(nth(&b, 0));
+    b.ask(Job::Rename { from: "Home".into(), to: "Cabin".into() });
+    assert!(matches!(&b.ask(Job::ReadReceipt { book: "Home".into(), file: a.clone() })[0], Reply::ReceiptRead { result: Ok(_), .. }));
+    let dest = b.root().join("copy.pdf");
+    assert!(matches!(&b.ask(Job::SaveReceipt { book: "Home".into(), from: ReceiptSource::Book(a), dest })[0], Reply::ReceiptSaved { result: Ok(()), .. }));
+}
+
+#[test]
+fn a_pipe_chosen_for_a_bill_holds_nothing_up() {
+    let b = Bench::new("rs-pipe");
+    let pipe = b.root().join("pipe.pdf");
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    let Some(Reply::FilesRead { files, .. }) = b.ask(Job::ReadFiles { request: 1, paths: vec![pipe] }).into_iter().next() else { panic!("no answer") };
+    assert_eq!(files[0].result.as_ref().map(|p| p.kind), Err(&Refused::Unreadable));
+}

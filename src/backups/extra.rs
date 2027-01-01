@@ -243,7 +243,8 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
             break;
         }
         let receipt = receipts::parts(rel).map(|(folder, _)| folder);
-        let path = if receipt.is_some() { receipts::waiting_at(root, rel) } else { Some(backups_dir(root).join(rel)) };
+        // (One that can't be looked for now stays waiting.)
+        let Ok(path) = (if receipt.is_some() { receipts::waiting_at(root, rel) } else { Ok(Some(backups_dir(root).join(rel))) }) else { continue };
         // A copy is read only where it is a file under Backups, never through a link.
         let Some(path) = path.filter(|_| receipt.is_some() || !super::history::linked(root, rel)) else {
             gone.push(rel.clone());

@@ -69,7 +69,8 @@ Which book is on disk is told from its file's SHA-256, which needs no password, 
 leftovers go at the next start even while the book is locked. (Whether it is encrypted, which the
 first version went by, doesn't tell when a readable file is encrypted in a book that has a password
 already: the book is encrypted before and after, and the wrong files went.) The same rule decides
-after a save that failed, since the exchange can have happened all the same. Old files that
+after a save that failed, since the exchange can have happened all the same. What one change couldn't take away is
+in the note of the next, and stays there if that one fails. Old files that
 can't be removed are said at once and tried again at every save, when the book opens and at the next start.
 
 - A **readable file no bill lists** (Money stopped between writing it and saving the book) goes
@@ -157,7 +158,8 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
   store's thread and decoded on one of Money's own, at the size shown. Small previews are
   kept for about the last 48, the open file alone at full size. All of it goes with the book's other
   state when it locks, closes or is switched, and an answer that arrives later is dropped.
-- **Limits**: 120 million pixels in, 3,000 pixels a side out.
+- **Limits**: 120 million pixels in, 3,000 pixels a side out. A HEIC file's size is read from its
+  header (`ispe`) before ImageIO is asked for anything.
 - PDF pages are `rune::PdfPreview` (CoreGraphics). HEIC stills are ImageIO, in `receipts/heic.rs`:
   the crate's second module with `unsafe`. Neither exists on Linux, so both sit behind
   `receipts::draw::System`, which tests and scenes replace.
