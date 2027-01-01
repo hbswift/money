@@ -161,7 +161,8 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
         // Cost and gain lists Unallocated itself.
     } else if al.is_over() {
         // The overshoot has its own row, in amber, instead of a negative Unallocated.
-        let amount = text(format!("+{}", al.over.format(sym))).font(tabular(k.ty.ui)).color(k.c.warning.fg).align(Align::End);
+        let ink = if sym.is_hidden() { k.c.text_muted } else { k.c.warning.fg };
+        let amount = text(sym.format_prefixed("+", al.over)).font(tabular(k.ty.ui)).color(ink).align(Align::End);
         table = table.child(plain_row(
             "networth/holdings/over",
             k.c.warning.fg,
@@ -191,13 +192,18 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     } else {
         (percent(al.share(al.allocated), sym), format!("in {count}"))
     };
-    let chart = col().w(graphic_w).center().pb(if side_by_side { 0.0 } else { 4.0 })
-        .key("networth/holdings/total").label(format!("{}: {}", a.name, al.balance.format(sym)))
-        .child(col().size(size, size).center()
-            .child(ring(&parts, size, size * 0.114).absolute(0.0, 0.0))
-            .child(text(top).font(if size < 200.0 { theme::display(20.0) } else { theme::TILE_FIGURE }).color(if al.is_over() { k.c.warning.fg } else { k.c.text_base })
-                .max_w(size * 0.72).single_line().truncate())
-            .child(text(caption).font(k.ty.small).color(k.c.text_muted).mt(4.0)));
+    let chart = if sym.is_hidden() {
+        col().w(graphic_w).center().pb(if side_by_side { 0.0 } else { 4.0 })
+            .child(crate::ui::privacy::chart_hidden_sized(k, "networth/holdings/total", format!("{} holdings", a.name), size, size))
+    } else {
+        col().w(graphic_w).center().pb(if side_by_side { 0.0 } else { 4.0 })
+            .key("networth/holdings/total").label(format!("{}: {}", a.name, al.balance.format(sym)))
+            .child(col().size(size, size).center()
+                .child(ring(&parts, size, size * 0.114).absolute(0.0, 0.0))
+                .child(text(top).font(if size < 200.0 { theme::display(20.0) } else { theme::TILE_FIGURE }).color(if al.is_over() { k.c.warning.fg } else { k.c.text_base })
+                    .max_w(size * 0.72).single_line().truncate())
+                .child(text(caption).font(k.ty.small).color(k.c.text_muted).mt(4.0)))
+    };
     let layout = if side_by_side {
         row().w_full().items_center().gap(32.0).child(chart).child(table.w(0.0).min_w(0.0).grow(1.0))
     } else {

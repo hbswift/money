@@ -202,7 +202,7 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
                 (_, _, Some(r)) => signed_percent(r, sym),
                 _ => String::new(),
             };
-            let ink = if ratio.is_some() { tone(k, change, liability) } else { k.c.text_muted };
+            let ink = if sym.is_hidden() { k.c.text_muted } else if ratio.is_some() { tone(k, change, liability) } else { k.c.text_muted };
             let label = if to.is_none() { text("—").label(words.clone()).help(words) }
                 else { text(words.clone()).help_when_truncated(words) };
             out.push(label.font(tabular(if strong { k.ty.small_medium } else { k.ty.small })).color(ink).w(PCT_W).align(Align::End).single_line().truncate());
@@ -269,8 +269,12 @@ fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Op
         name = name.child(if c.fit.whole_kind { words } else { words.truncate().shrink_by(5.0).min_w(0.0) });
     }
     let trend = c.fit.trend.then(|| {
-        let values: Vec<f64> = s.data.balance_trend(a.id, c.to, 12).iter().map(|m| m.to_units_f64()).collect();
-        row().w(TREND_W).justify_center().child(sparkline(&values, theme::book_ink(k, s.book_color()), 76.0, 17.0 + c.fit.row_extra * 0.5))
+        if sym.is_hidden() {
+            row().w(TREND_W).h(17.0 + c.fit.row_extra * 0.5).px(12.0).items_center().child(crate::ui::privacy::neutral_bar(k, 4.0))
+        } else {
+            let values: Vec<f64> = s.data.balance_trend(a.id, c.to, 12).iter().map(|m| m.to_units_f64()).collect();
+            row().w(TREND_W).justify_center().child(sparkline(&values, theme::book_ink(k, s.book_color()), 76.0, 17.0 + c.fit.row_extra * 0.5))
+        }
     });
     let said = match to.or(from) {
         Some(m) if a.is_liability() => format!("{}, {}", a.name, crate::ui::owed_words(m, sym)),

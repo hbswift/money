@@ -51,7 +51,7 @@ fn amounts(k: &Kit, sym: crate::model::MoneyFmt<'_>, payday: Money, year: Money,
     let style = tabular(if deduction { k.ty.ui } else { k.ty.ui_medium });
     let show = |m: Money| {
         let signed = if deduction { -m } else { m };
-        let color = if deduction { k.c.text_muted } else if m.is_negative() { theme::loss(k) } else { k.c.text_base };
+        let color = if deduction { k.c.text_muted } else if !sym.is_hidden() && m.is_negative() { theme::loss(k) } else { k.c.text_base };
         let full = signed.format(sym);
         let shown = if rune::text::measure(&full, &[], style, None).0 > AMOUNT_W - 1.0 { signed.format_compact(sym) } else { full.clone() };
         text(shown).font(style).color(color).align(Align::End).w(AMOUNT_W).single_line().truncate().help(full)
@@ -137,10 +137,13 @@ fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: crate::model:
     let from = format!("from the {} {tables}", w.table_year);
     // A couple's one return: this row is this person's share of the couple's tax, and says so.
     let (note, said) = match &w.joint {
-        Some(j) => (
-            format!("{} table \u{b7} joint, {}", w.table_year, crate::model::income::rate_words(j.tenths)),
-            format!("{}, worked out {from}, {}'s {} share of the joint return's {} with {}, {} a year", w.name, p.name, crate::model::income::rate_words(j.tenths), j.total.format(sym), j.partner, w.tax.format(sym)),
-        ),
+        Some(j) => {
+            let share = sym.mask_text(crate::model::income::rate_words(j.tenths));
+            (
+                format!("{} table \u{b7} joint, {share}", w.table_year),
+                format!("{}, worked out {from}, {}'s {share} share of the joint return's {} with {}, {} a year", w.name, p.name, j.total.format(sym), j.partner, w.tax.format(sym)),
+            )
+        }
         None => (format!("{} table", w.table_year), format!("{}, worked out {from}, {} a year", w.name, w.tax.format(sym))),
     };
     line(k, &w.name, &note, PayRow::Calculated)

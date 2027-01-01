@@ -191,6 +191,7 @@ fn bar_signed_whole(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
 
 /// Renders the net worth change waterfall chart.
 pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32) -> El {
+    if s.hide_amounts { return crate::ui::privacy::chart_hidden(k, "networth/change/waterfall", "Net worth change", height + TOP_PAD + 32.0); }
     let sym = s.money_fmt();
     let accent = book_ink(k, s.book_color());
     let parts = b.parts();

@@ -245,9 +245,13 @@ fn render_breakdown_row(k: &Kit, r: &TrendBreakdownRow, sym: crate::model::Money
         spoken += &format!(", average bill {}", a.format(sym));
     }
     if c.has_prior {
-        let pct = match r.percent {
-            PercentChange::Finite(_) => r.percent.short_label(r.diff),
-            other => other.plain_reason().unwrap_or("").to_owned(),
+        let pct = if sym.is_hidden() {
+            crate::model::MASK.to_owned()
+        } else {
+            match r.percent {
+                PercentChange::Finite(_) => r.percent.short_label(r.diff),
+                other => other.plain_reason().unwrap_or("").to_owned(),
+            }
         };
         if c.matched_differs {
             spoken += &format!(

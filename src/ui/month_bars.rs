@@ -233,6 +233,7 @@ impl MonthBars {
     }
 
     pub fn build(self, k: &Kit) -> El {
+        if self.fmt.is_hidden() { return super::privacy::chart_hidden(k, self.key, self.label, self.height + 32.0); }
         let c = &k.c;
         let n = self.months.len().max(1);
         let overlay_vals = self.overlay.iter().flat_map(|(vals, _)| vals.iter().copied().flatten());

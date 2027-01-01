@@ -380,13 +380,10 @@ fn spending_status(
                 } else {
                     String::new()
                 };
-                if avg > s {
-                    (format!("You averaged {} a month, {} over.{suffix}", avg.format(sym), (avg - s).format(sym)), false)
-                } else if avg < s {
-                    (format!("You averaged {} a month, {} under.{suffix}", avg.format(sym), (s - avg).format(sym)), false)
-                } else {
-                    (format!("Your average matches this amount.{suffix}"), false)
-                }
+                if sym.is_hidden() { (format!("You averaged {} a month.{suffix}", avg.format(sym)), false) }
+                else if avg > s { (format!("You averaged {} a month, {} over.{suffix}", avg.format(sym), (avg - s).format(sym)), false) }
+                else if avg < s { (format!("You averaged {} a month, {} under.{suffix}", avg.format(sym), (s - avg).format(sym)), false) }
+                else { (format!("Your average matches this amount.{suffix}"), false) }
             }
             None => match hist.outcome {
                 AverageOutcome::NegativeRefunds(mag) => {
@@ -467,8 +464,8 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact
     let col2 = match f.total_kept {
         Some(tk) => {
             let short = tk.is_negative();
-            let title = if short { "Short over 12 months" } else { "Kept over 12 months" };
-            let ink = if tk.is_negative_whole() { crate::ui::loss(k) } else { k.c.text_base };
+            let title = if sym.is_hidden() { "Net over 12 months" } else if short { "Short over 12 months" } else { "Kept over 12 months" };
+            let ink = if !sym.is_hidden() && tk.is_negative_whole() { crate::ui::loss(k) } else { k.c.text_base };
             let fig = crate::ui::headline(k, tk.abs(), sym, width, size).color(ink);
             cell("cashflow/ahead/stat-kept", label(title), fig, under("After spending".into()), format!("{title}: {}", tk.abs().format(sym)))
         }

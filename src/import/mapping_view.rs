@@ -25,6 +25,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(table) = &file.table else { return };
 
     let book = s.book_name();
+    let sym = s.money_fmt();
     let sample_row = table.rows.first();
     let cell_of = |col_idx: Option<usize>| -> String {
         col_idx
@@ -32,6 +33,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .map(|s| collapse_whitespace(s))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "\u{2014}".to_owned())
+    };
+    let amount_cell_of = |col_idx: Option<usize>| -> String {
+        let raw = cell_of(col_idx);
+        if raw == "\u{2014}" { raw } else { sym.mask_text(raw) }
     };
 
     let mut header_opts = vec![SelectOption::new("", "Choose column")];
@@ -112,16 +117,16 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(map_select_row(k, layer, "Money out", "import/mapping/out", &header_opts, m.out_col, &m.out_menu,
                 |s| map_or_scratch(s, |m| &mut m.out_menu),
                 |s, idx| { if let Some(m) = &mut s.import.mapping { m.out_col = idx; m.error = None; } },
-                cell_of(m.out_col), false))
+                amount_cell_of(m.out_col), false))
             .child(map_select_row(k, layer, "Money in", "import/mapping/in", &header_opts, m.in_col, &m.in_menu,
                 |s| map_or_scratch(s, |m| &mut m.in_menu),
                 |s, idx| { if let Some(m) = &mut s.import.mapping { m.in_col = idx; m.error = None; } },
-                cell_of(m.in_col), false));
+                amount_cell_of(m.in_col), false));
     } else {
         table_rows = table_rows.child(map_select_row(k, layer, "Amount", "import/mapping/amount", &header_opts, m.amount_col, &m.amount_menu,
             |s| map_or_scratch(s, |m| &mut m.amount_menu),
             |s, idx| { if let Some(m) = &mut s.import.mapping { m.amount_col = idx; m.error = None; } },
-            cell_of(m.amount_col), false));
+            amount_cell_of(m.amount_col), false));
     }
 
     table_rows = table_rows.child(map_select_row(k, layer, "Category", "import/mapping/category", &optional_opts, m.category, &m.cat_menu,
@@ -307,7 +312,8 @@ fn preview_box(
                                 let display = if is_income { -p.amount } else { p.amount };
                                 let kind = if is_income { "Income" } else if p.amount.is_negative() { "Refund" } else { "Bill" };
                                 let amt_el = if is_income {
-                                    text(format!("+{}", display.format(sym))).font(theme::tabular(k.ty.small_medium)).color(theme::gain(k)).align(Align::End).single_line()
+                                    let ink = if sym.is_hidden() { k.c.text_base } else { theme::gain(k) };
+                                    text(sym.format_prefixed("+", display)).font(theme::tabular(k.ty.small_medium)).color(ink).align(Align::End).single_line()
                                 } else {
                                     MoneyText::new(display, sym).style(k.ty.small_medium).build(k)
                                 };

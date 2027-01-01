@@ -331,7 +331,7 @@ fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, 
                 .child(
                     text(preview.income_added.format(sym))
                         .font(theme::tabular(fig_style))
-                        .color(if preview.income_added.is_positive() { theme::gain(k) } else { k.c.text_base })
+                        .color(if !sym.is_hidden() && preview.income_added.is_positive() { theme::gain(k) } else { k.c.text_base })
                         .align(Align::Start)
                         .single_line(),
                 ),

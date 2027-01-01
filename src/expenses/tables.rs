@@ -125,11 +125,16 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
             Some(id) => (category_label(d, id), format!("expenses/yoy-{id}")),
             None => ("Utilities".to_owned(), "expenses/utilities-group".to_owned()),
         };
-        let ratio = (r.full.abs().to_units_f64() / peak.to_units_f64()) as f32;
-        let mut color = if utility(r) || r.category.is_none() { theme::teal(k) } else { book_ink(k, s.book_color()).alpha(0.8) };
-        if r.full.is_negative() { color = crate::ui::gain(k); }
-        let bar = row().grow(0.75).w(0.0).min_w(0.0).items_center().a11y_hidden()
-            .child(el().w_frac(ratio).h(layout.size(6.0, 10.0)).radius(layout.size(3.0, 5.0)).fill(color));
+        let bar = if sym.is_hidden() {
+            row().grow(0.75).w(0.0).min_w(0.0).items_center().a11y_hidden()
+                .child(crate::ui::privacy::neutral_bar(k, layout.size(6.0, 10.0)))
+        } else {
+            let ratio = (r.full.abs().to_units_f64() / peak.to_units_f64()) as f32;
+            let mut color = if utility(r) || r.category.is_none() { theme::teal(k) } else { book_ink(k, s.book_color()).alpha(0.8) };
+            if r.full.is_negative() { color = crate::ui::gain(k); }
+            row().grow(0.75).w(0.0).min_w(0.0).items_center().a11y_hidden()
+                .child(el().w_frac(ratio).h(layout.size(6.0, 10.0)).radius(layout.size(3.0, 5.0)).fill(color))
+        };
         let pct = r.ratio().map(|ratio| format!(" ({})", percent(ratio, sym))).unwrap_or_default();
         let mut words = format!("{name}: {} {now_words}", r.full.format(sym));
         if has_last { words += &format!(", {} {then_words}, change {}{pct}", r.last.format(sym), r.diff().format_signed(sym)); }
@@ -153,7 +158,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
                 Column::Previous => rounded(r.last).muted().column(k, 65.0 + extra).help(r.last.format(sym)),
                 Column::Percent => {
                     let words = r.ratio().map_or_else(|| "—".to_owned(), |ratio| percent(ratio, sym));
-                    let ink = if r.last.is_zero() || r.diff().is_zero() { k.c.text_muted }
+                    let ink = if sym.is_hidden() || r.last.is_zero() || r.diff().is_zero() { k.c.text_muted }
                         else if r.diff().is_negative() { crate::ui::gain(k) } else { crate::ui::loss(k) };
                     text(words.clone()).align(Align::End).font(theme::tabular(k.ty.ui)).color(ink)
                         .w(65.0).single_line().truncate().help_when_truncated(words)

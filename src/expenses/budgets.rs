@@ -205,7 +205,7 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         let a = crate::model::month_short(from);
         if from == to { format!("{a} {year}") } else { format!("{a} \u{2013} {} {year}", crate::model::month_short(to)) }
     };
-    let (titles, through) = if monthly.is_empty() {
+    let (mut titles, through) = if monthly.is_empty() {
         (["Spent on yearly budgets".to_owned(), format!("Budget for {year}"), if left.is_negative() { "Over budget".to_owned() } else { "Left this year".to_owned() }], cutoff)
     } else if view == BudgetView::Month {
         let third = if left.is_negative() { "Over budget".to_owned() } else if left.is_zero() { "At budget".to_owned() } else if this_month { "Left this month".to_owned() } else if cutoff < s.today { "Under budget".to_owned() } else { format!("Left in {month_name}") };
@@ -215,12 +215,19 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
         let span = if first == month { crate::model::month_short(month).to_owned() } else { format!("{} \u{2013} {}", crate::model::month_short(first), crate::model::month_short(month)) };
         (["Monthly budgets to date".to_owned(), format!("Budget for {span}"), third.to_owned()], cutoff)
     };
+    if sym.is_hidden() {
+        titles[2] = "Remaining".to_owned();
+    }
     let caption = |words: String, ink| text(words).font(k.ty.small).color(ink).single_line().truncate();
-    let worst_el = match worst {
-        Some(l) => row().gap(4.0).items_center()
-            .child(caption(category_label(&s.data, l.category), crate::ui::loss(k)))
-            .child(caption(format!("{} over", (-l.remaining()).format(sym)), crate::ui::loss(k))),
-        None => row().child(caption("No categories over budget".into(), k.c.text_muted)),
+    let worst_el = if sym.is_hidden() {
+        row().child(caption(crate::model::MASK.to_owned(), k.c.text_muted))
+    } else {
+        match worst {
+            Some(l) => row().gap(4.0).items_center()
+                .child(caption(category_label(&s.data, l.category), crate::ui::loss(k)))
+                .child(caption(format!("{} over", (-l.remaining()).format(sym)), crate::ui::loss(k))),
+            None => row().child(caption("No categories over budget".into(), k.c.text_muted)),
+        }
     };
     let since = (first > 1 && s.data.first_elapsed_bill(s.today).is_some_and(|d| d.year() == year)).then(|| format!(" \u{b7} Since {}", Date::new(year, first, 1).map_or_else(String::new, |d| d.month_year())));
     // With no bill logged yet the spent amounts are nothing recorded, never a saving (B1).
@@ -232,7 +239,7 @@ fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView,
     let cells = [
         (titles[0].clone(), spent, caption(spent_caption, k.c.text_muted), k.c.text_base),
         (titles[1].clone(), target, caption(if lines.len() == 1 { "1 category".to_owned() } else { format!("{} categories", lines.len()) }, k.c.text_muted), k.c.text_base),
-        (titles[2].clone(), left.abs(), worst_el, if left.is_negative() { crate::ui::loss(k) } else { k.c.text_base }),
+        (titles[2].clone(), left.abs(), worst_el, if !sym.is_hidden() && left.is_negative() { crate::ui::loss(k) } else { k.c.text_base }),
     ];
     let mut strip = row().key("expenses/budget-figures").w_full().items_stretch();
     let padding = if compact { 12.0 } else { 24.0 };
@@ -315,6 +322,9 @@ fn month_select(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place) -> El {
 /// A budget meter: a 7-point pill filled to `spent ÷ target` (clamped), in the book's ink, or
 /// the loss colour when over.
 pub fn meter(k: &Kit, s: &App, spent: Money, target: Money, height: f32) -> El {
+    if s.hide_amounts {
+        return crate::ui::privacy::neutral_bar(k, height);
+    }
     let ratio = if target.is_positive() { (spent.to_units_f64() / target.to_units_f64()).clamp(0.0, 1.0) as f32 } else { 0.0 };
     let ink = if spent > target { crate::ui::loss(k) } else { theme::book_ink(k, s.book_color()) };
     let mut track = row().w_full().h(height).radius(height / 2.0).fill(k.c.layer_03).clip_rounded(height / 2.0);
@@ -349,7 +359,7 @@ fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &s
         let name = category_label(&s.data, l.category);
         let r = l.remaining();
         let result = remaining_words(r, sym, closed);
-        let ink = if r.is_negative() { crate::ui::loss(k) } else { k.c.text_base };
+        let ink = if sym.is_hidden() { k.c.text_base } else if r.is_negative() { crate::ui::loss(k) } else { k.c.text_base };
         let words = format!("{name}, {} spent of {}, {result}", l.spent.format(sym), l.target.format(sym));
         let meter_el = meter(k, s, l.spent, l.target, 8.0)
             .role("progressbar").label(format!("{name} budget for {period_words}"))

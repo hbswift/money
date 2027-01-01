@@ -225,7 +225,7 @@ fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: 
             .compact_if_huge()
             .style(style)
             .column(k, amt_w)
-            .color(if part.total.is_zero() { k.c.text_muted } else { k.c.warning.fg })
+            .color(if sym.is_hidden() || part.total.is_zero() { k.c.text_muted } else { k.c.warning.fg })
             .help(part.total.format_signed(sym))
     } else {
         MoneyText::new(part.total, sym)

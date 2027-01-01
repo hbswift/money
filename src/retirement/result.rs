@@ -189,7 +189,11 @@ fn rule(s: &App, k: &Kit, a: &Answer) -> El {
     let fp = a.four_percent;
     let sym = s.money_fmt();
     let gap = fp.has - fp.needs;
-    let message = if gap.is_zero() { "Your projected savings match that amount.".to_owned() } else {
+    let message = if sym.is_hidden() {
+        "Compares your projected savings against the 4% rule.".to_owned()
+    } else if gap.is_zero() {
+        "Your projected savings match that amount.".to_owned()
+    } else {
         let at = if s.retirement_preview().people.len() == 1 {
             format!("at {}", s.today.year() - s.retirement_preview().people[0].born + a.asked.years_to_retire as i32)
         } else { "at retirement".to_owned() };

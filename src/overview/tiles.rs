@@ -84,6 +84,10 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
         };
         foot = foot.child(caption(k, if narrow { "Nothing logged yet" } else { words }.to_owned()));
         said += &format!(". {words}");
+    } else if sym.is_hidden() {
+        let span = format!("{} \u{2013} {}", day(cmp.this.from), day(cmp.this.to));
+        foot = foot.child(caption(k, span.clone()));
+        said += &format!(". {span}");
     } else if let Some((change, ratio)) = fig.change() {
         let dates = format!("vs. {} – {}, {}", day(cmp.last.from), day(cmp.last.to), year - 1);
         said += &format!(", {} {dates}", change_words(change, ratio, sym));
@@ -105,14 +109,14 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
     let figure = headline(k, fig.to_date, sym, width, style.size);
     let mut top = row().w_full().gap(gap).items_center().min_h(32.0).child(figure.grow(1.0).shrink());
     let room = width - rune::text::measure(&value, &[], style, None).0;
-    if !narrow && room >= 80.0 {
+    if !sym.is_hidden() && !narrow && room >= 80.0 {
         let months: Vec<f64> = d.monthly_totals_to_date(year, s.today, scope).iter().take(s.today.month() as usize).map(|m| m.to_units_f64()).collect();
         let ink = if scope == Scope::All { book_ink(k, s.book_color()) } else { theme::teal(k) };
         let scale = (style.size / TILE_FIGURE.size).max(1.0);
         top = top.child(mini_bars(&months, ink, (72.0 * scale).min(room - gap), 24.0 * scale));
     }
     let mut body = col().w_full().gap(4.0).child(top).child(foot);
-    if let Some((shown, full)) = context(s, scope) {
+    if !sym.is_hidden() && let Some((shown, full)) = context(s, scope) {
         said += &format!(". {full}");
         body = body.help(shown);
     }
@@ -188,12 +192,12 @@ fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
     let figure = headline(k, o.net_worth, sym, width, style.size);
     let mut top = row().w_full().gap(gap).items_center().min_h(32.0).child(figure.grow(1.0).shrink());
     let room = width - rune::text::measure(&words, &[], style, None).0;
-    if tile_w >= 248.0 && room >= 80.0 {
+    if !sym.is_hidden() && tile_w >= 248.0 && room >= 80.0 {
         let scale = (style.size / TILE_FIGURE.size).max(1.0).min((room - gap) / 72.0);
         top = top.child(crate::ui::graphics::fan(k, &o.annual, scale));
     }
     let mut body = col().w_full().gap(4.0).child(top).child(row().min_h(20.0).items_center().child(caption(k, scenario)));
-    if o.has_range() {
+    if !sym.is_hidden() && o.has_range() {
         let (low, high) = (o.low.format_compact(sym), o.high.format_compact(sym));
         said += &format!(". From {low} to {high} across {} scenarios", o.scenarios);
         body = body.help(format!("Range {low} – {high} across {} scenarios", o.scenarios));

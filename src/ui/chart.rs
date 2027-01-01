@@ -180,6 +180,9 @@ impl MoneyLineChart {
     }
 
     pub fn build(self, k: &Kit) -> El {
+        if self.fmt.is_hidden() {
+            return super::privacy::chart_hidden(k, self.key, self.label.unwrap_or_default(), self.height.unwrap_or(160.0));
+        }
         let all = self.series.iter().flat_map(|(_, v)| v.iter().copied());
         let (lo, hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
         let mut chart = LineChart::new(self.key).labels(self.labels).range(lo, hi).format(compact(self.fmt.currency_symbol())).hovered(self.hovered);
@@ -211,6 +214,9 @@ impl MoneyLineChart {
 ///     .build(k)
 /// ```
 pub struct MoneyBarChart {
+    key: String,
+    label: Option<String>,
+    height: f32,
     chart: BarChart,
     fmt: MoneyFmtOwned,
     color: Option<Color>,
@@ -218,10 +224,13 @@ pub struct MoneyBarChart {
 
 impl MoneyBarChart {
     pub fn new(key: impl Into<String>, fmt: MoneyFmt<'_>) -> MoneyBarChart {
-        MoneyBarChart { chart: BarChart::new(key), fmt: fmt.to_owned(), color: None }
+        let key = key.into();
+        MoneyBarChart { chart: BarChart::new(key.clone()), key, label: None, height: 160.0, fmt: fmt.to_owned(), color: None }
     }
 
     pub fn label(mut self, l: impl Into<String>) -> Self {
+        let l = l.into();
+        self.label = Some(l.clone());
         self.chart = self.chart.label(l);
         self
     }
@@ -238,6 +247,7 @@ impl MoneyBarChart {
     }
 
     pub fn height(mut self, h: f32) -> Self {
+        self.height = h;
         self.chart = self.chart.height(h);
         self
     }
@@ -259,6 +269,9 @@ impl MoneyBarChart {
     }
 
     pub fn build(self, k: &Kit) -> El {
+        if self.fmt.is_hidden() {
+            return super::privacy::chart_hidden(k, self.key, self.label.unwrap_or_default(), self.height);
+        }
         let color = self.color.unwrap_or_else(|| series_color(k, 0));
         self.chart.color(color).format(compact(self.fmt.currency_symbol())).build(k)
     }

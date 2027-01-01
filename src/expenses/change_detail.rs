@@ -232,9 +232,13 @@ fn payee_row_el(
     let group = cat.group;
     let pkey = p.key.clone();
     let pkey_key = p.key.clone();
-    let pct_spoken = match p.percent.plain_reason() {
-        Some(reason) => reason.to_owned(),
-        None => p.percent.short_label(p.diff),
+    let pct_spoken = if sym.is_hidden() {
+        crate::model::MASK.to_owned()
+    } else {
+        match p.percent.plain_reason() {
+            Some(reason) => reason.to_owned(),
+            None => p.percent.short_label(p.diff),
+        }
     };
     let spoken = format!(
         "{}, {}, {}, {} to {}",

@@ -134,25 +134,28 @@ fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, layout: crat
     let money = |m: Money, ink| crate::ui::headline(k, m.abs(), sym, width, size).color(ink);
     // A figure below zero keeps its minus (the headline draws the amount without one).
     // One that rounds to nothing as shown is `$0`, never `−$0`.
-    let signed = |m: Money, ink| if m.is_negative_whole() { row().items_center().child(text("\u{2212}").font(theme::display(size)).color(ink)).child(money(m, ink)) } else { money(m, ink) };
+    let signed = |m: Money, ink| if !sym.is_hidden() && m.is_negative_whole() { row().items_center().child(text("\u{2212}").font(theme::display(size)).color(ink)).child(money(m, ink)) } else { money(m, ink) };
     let dash = || text("\u{2014}").font(theme::display(size)).color(k.c.text_muted);
     let cell = |a: El, b: El, c: El, name: String| (if layout.wide() { col().w_full() } else { col().grow(1.0).w(0.0) }).min_w(0.0).gap(4.0).label(name).child(a).child(figure(b)).child(c);
     let kept_cell = match (gap, kept) {
         (false, Some(m)) => {
-            let ink = if m.is_negative_whole() { crate::ui::loss(k) } else { k.c.text_base };
+            let ink = if !sym.is_hidden() && m.is_negative_whole() { crate::ui::loss(k) } else { k.c.text_base };
             let fig = signed(m, ink);
             cell(label("Kept"), fig, under("Income less bills".into()), format!("Kept: {}", m.format(sym)))
         }
         _ => cell(label("Kept"), dash(), under("Check bills".into()), "Kept: incomplete".into()),
     };
     let rate_cell = match (gap, rate) {
-        (false, Some(t)) => cell(label("Savings rate"),
-            text(rate_words(t)).font(theme::display(size)).color(if t < 0 { crate::ui::loss(k) } else { k.c.text_base }),
-            under(if unlinked { "Logged bills only".into() } else { "Kept \u{f7} income".into() }), format!("Savings rate: {}", rate_words(t))),
+        (false, Some(t)) => {
+            let words = sym.mask_text(rate_words(t));
+            let ink = if !sym.is_hidden() && t < 0 { crate::ui::loss(k) } else { k.c.text_base };
+            cell(label("Savings rate"), text(words.clone()).font(theme::display(size)).color(ink),
+                under(if unlinked { "Logged bills only".into() } else { "Kept \u{f7} income".into() }), format!("Savings rate: {words}"))
+        }
         _ => cell(label("Savings rate"), dash(), under("Incomplete".into()), "Savings rate: incomplete".into()),
     };
     let income = cell(label("Income received"), money(total.income, k.c.text_base), under(format!("Through {} {}", through.month_short(), through.day())), format!("Income received: {}", total.income.format(sym)));
-    let spent = cell(label(if gap { "Spent so far" } else { "Spent" }), signed(total.spent, if total.spent.is_negative_whole() { crate::ui::gain(k) } else { k.c.text_base }), under(crate::model::book::plural(total.bills, "bill")), format!("Spent: {}", total.spent.format(sym)));
+    let spent = cell(label(if gap { "Spent so far" } else { "Spent" }), signed(total.spent, if !sym.is_hidden() && total.spent.is_negative_whole() { crate::ui::gain(k) } else { k.c.text_base }), under(crate::model::book::plural(total.bills, "bill")), format!("Spent: {}", total.spent.format(sym)));
     if layout.wide() {
         return totals_column(k, layout, "cashflow/figures", [income, spent, kept_cell, rate_cell]);
     }
@@ -227,7 +230,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
     };
     let rate_el = |t: Option<i64>| -> El {
         match t {
-            Some(t) => text(rate_words(t)).font(theme::tabular(k.ty.ui_medium)).color(if t < 0 { crate::ui::loss(k) } else { k.c.text_base }).align(Align::End),
+            Some(t) => text(sym.mask_text(rate_words(t))).font(theme::tabular(k.ty.ui_medium)).color(if !sym.is_hidden() && t < 0 { crate::ui::loss(k) } else { k.c.text_base }).align(Align::End),
             None => text("\u{2014}").font(k.ty.ui).color(k.c.text_muted),
         }
     };
@@ -244,7 +247,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
             (None, _) if f.spent_shown().is_none() => "No income or bills recorded".to_owned(),
             (None, _) => "No income recorded".to_owned(),
             (_, None) => "Kept and savings rate incomplete".to_owned(),
-            (Some(i), Some(kp)) => format!("{} received, {} spent, {} kept, savings rate {}", i.format(sym), f.spent.format(sym), kp.format(sym), rate.map_or_else(|| "\u{2014}".into(), rate_words)),
+            (Some(i), Some(kp)) => format!("{} received, {} spent, {} kept, savings rate {}", i.format(sym), f.spent.format(sym), kp.format(sym), rate.map_or_else(|| "\u{2014}".into(), |t| sym.mask_text(rate_words(t)))),
         };
         let mut line = row().key(format!("cashflow/month-{}", first.iso())).w_full().h(row_h).gap(8.0).px(16.0).items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
@@ -256,6 +259,9 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
             .child(cell(2, figure(f.spent_shown()), true));
         if !compact {
             let bar = match (income, kept) {
+                (Some(i), Some(kp)) if sym.is_hidden() && i.is_positive() && !f.spent.is_negative() && !kp.is_negative() && peak.is_positive() => {
+                    crate::ui::privacy::neutral_bar(k, layout.size(8.0, 12.0))
+                }
                 (Some(i), Some(kp)) if i.is_positive() && !f.spent.is_negative() && !kp.is_negative() && peak.is_positive() => {
                     let w = (i.to_units_f64() / peak.to_units_f64()) as f32;
                     let spent_share = (f.spent.to_units_f64() / i.to_units_f64()) as f32;
@@ -296,7 +302,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let gaps: Vec<Gap> = s.data.loan_gaps(p, s.today);
     let sym = s.money_fmt();
     let line = |name: &str, value: String, strong: bool, indent: bool| {
-        let ink = if value.starts_with('\u{2212}') { crate::ui::loss(k) } else { k.c.text_base };
+        let ink = if !sym.is_hidden() && value.starts_with('\u{2212}') { crate::ui::loss(k) } else { k.c.text_base };
         row().w_full().h(37.0).items_center().px(12.0).radius(8.0)
             .fill(if strong { theme::tint(k) } else { rune::Color::TRANSPARENT })
             .child(text(name.to_owned()).font(if indent { k.ty.small } else { k.ty.ui }).color(if indent { k.c.text_muted } else { k.c.text_base }).grow(1.0).w(0.0).pl(if indent { 16.0 } else { 0.0 }))
@@ -311,7 +317,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let (kept, rate) = if gaps.is_empty() { (f.kept(), f.rate_tenths()) } else { (None, None) };
     table = table.child(theme::divider(k)).child(line("Kept", kept.map_or(dash.clone(), |m| m.format(sym)), true, false))
-        .child(line("Savings rate", rate.map_or(dash, rate_words), false, false));
+        .child(line("Savings rate", rate.map_or(dash, |t| sym.mask_text(rate_words(t))), false, false));
     let link = |key: &str, words: String, on: bool, f: fn(&mut App, Period, &mut Tx)| {
         crate::ui::buttons::section_action(words).disabled(!on)
             .on_press(crate::instant::switching(move |s: &mut App, tx: &mut Tx| { s.cashflow.month = None; f(s, p, tx); }))

@@ -79,12 +79,13 @@ pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
                 Cadence::Monthly => {
                     let r = limit - spent;
                     let status = remaining_words(r, sym, !open);
-                    let ink = if r < Money::ZERO { crate::ui::loss(k) } else if open { k.c.text_base } else if r > Money::ZERO { crate::ui::gain(k) } else { k.c.text_muted };
+                    let ink = if sym.is_hidden() { k.c.text_muted } else if r < Money::ZERO { crate::ui::loss(k) } else if open { k.c.text_base } else if r > Money::ZERO { crate::ui::gain(k) } else { k.c.text_muted };
                     let top = if has { spent.format(sym) } else { dash.to_owned() };
-                    let spoken = if has { format!("{top}, {status}") } else { format!("No bills logged, {} left", limit.format(sym)) };
+                    let empty_sub = if sym.is_hidden() { crate::model::MASK.to_owned() } else { format!("{} left", limit.format(sym)) };
+                    let spoken = if has { format!("{top}, {status}") } else { format!("No bills logged, {empty_sub}") };
                     cell = cell.label(format!("{name}, {}, {spoken}", crate::model::month_short(*m)))
                         .child(text(top).font(font).color(if has { k.c.text_base } else { k.c.text_faint }).align(Align::End).single_line())
-                        .child(text(if has { status } else { format!("{} left", limit.format(sym)) }).font(theme::tabular(k.ty.small)).color(ink).align(Align::End).single_line());
+                        .child(text(if has { status } else { empty_sub }).font(theme::tabular(k.ty.small)).color(ink).align(Align::End).single_line());
                 }
             }
             line = line.child(cell);

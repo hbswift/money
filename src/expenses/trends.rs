@@ -265,7 +265,7 @@ fn headline_strip(s: &App, k: &Kit, trend: &SpendingTrend, layout: crate::ui::La
         col_unit * weights[0],
         fig_size,
     );
-    let total_fig = if trend.full_total.is_negative() { total_fig.color(crate::ui::loss(k)) } else { total_fig };
+    let total_fig = if !sym.is_hidden() && trend.full_total.is_negative() { total_fig.color(crate::ui::loss(k)) } else { total_fig };
     let total_under = delta_caption(k, trend, sym);
 
     let bills_str = crate::model::group_thousands(trend.full_bills as u64);
@@ -275,7 +275,7 @@ fn headline_strip(s: &App, k: &Kit, trend: &SpendingTrend, layout: crate::ui::La
     let (avg_exact, avg_fig) = match trend.average_bill {
         Some(avg) => {
             let e = headline_label(k, Some(avg), &avg.format(sym), &avg.format_compact(sym), col_unit * weights[2], fig_size);
-            (avg.format(sym), if avg.is_negative() { e.color(crate::ui::loss(k)) } else { e })
+            (avg.format(sym), if !sym.is_hidden() && avg.is_negative() { e.color(crate::ui::loss(k)) } else { e })
         }
         None => (
             "No bills".to_owned(),
@@ -336,6 +336,15 @@ fn delta_caption(k: &Kit, trend: &SpendingTrend, sym: crate::model::MoneyFmt<'_>
         return muted("No earlier period to compare".into());
     }
     let prior_span = trend.window.last.map(range_words).unwrap_or_default();
+    if sym.is_hidden() {
+        return row()
+            .w_full()
+            .gap(4.0)
+            .items_center()
+            .flex_wrap()
+            .child(text(crate::model::MASK).font(theme::tabular(k.ty.small_medium)).color(k.c.text_muted).single_line())
+            .child(muted(format!("vs. {prior_span}")));
+    }
     let ink = if trend.diff.is_positive() {
         crate::ui::loss(k)
     } else if trend.diff.is_negative() {

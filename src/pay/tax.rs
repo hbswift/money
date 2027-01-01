@@ -148,7 +148,7 @@ pub fn notes(s: &App, k: &Kit, p: &Person, t: &IncomeTax, inline: bool) -> Optio
                     Some(w) if w.joint.is_some() => (format!("Federal and {} are", w.name), after),
                     _ => ("Federal income tax is".to_owned(), "after the standard deduction"),
                 };
-                say("worked", format!("{what} worked out from Money's tables for a couple filing jointly, on {} and {}'s pay together as one return, {after}. {} pays a {} share of the couple's tax, in proportion to taxable pay. {}", p.name, j.partner, p.name, crate::model::income::rate_words(j.tenths), typed_too(state.is_some())));
+                say("worked", format!("{what} worked out from Money's tables for a couple filing jointly, on {} and {}'s pay together as one return, {after}. {} pays a {} share of the couple's tax, in proportion to taxable pay. {}", p.name, j.partner, p.name, s.money_fmt().mask_text(crate::model::income::rate_words(j.tenths)), typed_too(state.is_some())));
                 if let Some(w) = state.filter(|w| w.joint.is_none()) {
                     let partner_state = s.data.joint_partner(p.id).and_then(|(partner, _)| partner.tax_state());
                     let why = if partner_state.is_some() { "has a different state" } else { "has no state set" };
