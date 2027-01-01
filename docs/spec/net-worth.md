@@ -31,15 +31,22 @@ for any two snapshots (default: latest against the one before), listing each acc
 in both, the difference, and totals. A **Compare / Balance dates** switch at the trailing edge
 of the view row switches Accounts to **Balance dates** for the chosen snapshot (default:
 latest): a summary bar and legend of how each account's balance was obtained (**Typed**,
-**Prices refreshed**, **Carried forward**, **Kept unchanged**, or **Not recorded**), a filter
-to focus on balances needing review (cleared by Escape), a **Review N balances** button (on the latest snapshot, for active accounts) that opens Update
-balances focused on those accounts while keeping every account in the saved snapshot (any
-edited row stays visible and changing the date expands to all accounts), and a table showing
-each account's status in the snapshot, its **Balance as of** date (the last snapshot that
-typed or repriced that amount, so a balance carried forward by a price refresh or left
-untouched in Update balances keeps its earlier date), its **Last typed** date, and its
-balance (keeping a recorded `$0.00` apart from `—` Not recorded, and marking a retyped
-identical amount `Typed · unchanged` without ever claiming confirmation for a kept value).
+**Prices refreshed**, **Carried forward**, **Kept unchanged**, or **Not recorded**), a review
+headline and filter for active accounts needing review on the latest snapshot (any active
+account whose **Balance as of** date is more than 30 days before today — strictly over 30 days,
+however it was obtained — or that is not recorded or has an unknown earlier date; archived
+accounts and dates on or after today never need review, and the filter clears on Escape), a
+**Review N balances** button (on the latest snapshot, hidden when nothing needs review or in
+read-only newer books) that opens Update balances focused on those accounts while keeping every
+account in the saved snapshot (any edited row stays visible and changing the date expands to
+all accounts), and a table showing each account's status in the snapshot, its **Balance as of**
+date (the last snapshot that typed or repriced that amount, so a balance carried forward by a
+price refresh or left untouched in Update balances keeps its earlier date and origin even when
+it is recent enough not to need review), its **Last typed** date, and its balance (keeping a
+recorded `$0.00` apart from `—` Not recorded, and marking a retyped identical amount
+`Typed · unchanged` without ever claiming confirmation for a kept value). Earlier snapshots
+keep showing origins and dates without claiming anything needs review today. The 30-day review
+threshold is fixed (no setting).
 **Update balances** shows each account's **Balance as of** date and origin inline beside the
 dated previous balance column, updates to `Typed` / `Typed · unchanged` / `Not recorded` live
 as fields are edited, and offers the **All / Review** toggle when opened from Balance dates.
