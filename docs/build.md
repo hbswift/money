@@ -69,6 +69,22 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
   starts), `testutil::saved(dir, name)` to read a book back, and `testutil::settle(rt)` to wait
   for the store's thread.
 
+## The build cache
+
+Every checkout has its own `target/`, so a new worktree used to compile Rune and every other
+library from scratch. `./dev` now runs the compiler through
+[sccache](https://github.com/mozilla/sccache), which keeps each compiled library and hands it to
+the next checkout that needs the same one. Money's own code is always compiled.
+
+- **Install it once per machine**, into the folder `./dev` already shares:
+  `./dev cargo install --locked --version 0.23.0 --no-default-features sccache`. Without it `./dev`
+  works as before, only slower.
+- **It lives in** `~/.cache/rune-cross/sccache` (`$RUNE_BUILD_CACHE/sccache`), outside the repo, and
+  drops its oldest entries past 20 GB. Deleting the folder is always safe: the next build fills it.
+- **Nothing that ships uses it.** `package-mac.sh` and the signing tool `scripts/release` builds
+  turn it off, since any checkout can write to it.
+- To build without it: `./dev env RUSTC_WRAPPER= cargo …`.
+
 ## Releasing
 
 A release is a commit on `main`, a version in `Cargo.toml` and the owner's words in

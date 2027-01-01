@@ -7,7 +7,8 @@
 #
 # The checkout is mounted at its own absolute path, so paths in compiler output match the host.
 # Caches (cargo registry and git checkouts) are shared in $RUNE_BUILD_CACHE; build output goes to
-# ./target in this checkout unless CARGO_TARGET_DIR is set.
+# ./target in this checkout unless CARGO_TARGET_DIR is set. With sccache installed there, compiled
+# libraries (Rune above all) are shared between checkouts too: docs/build.md, "The build cache".
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 CACHE="${RUNE_BUILD_CACHE:-$HOME/.cache/rune-cross}"
@@ -21,11 +22,15 @@ COMMON="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/de
 if [ -n "$COMMON" ] && [ "${COMMON#"$HERE"/}" = "$COMMON" ]; then
   MOUNTS+=(-v "$(dirname "$COMMON"):$(dirname "$COMMON")")
 fi
+SHARED=()
+if [ -x "$CACHE/cargo/bin/sccache" ]; then
+  SHARED=(-e RUSTC_WRAPPER=sccache -e SCCACHE_DIR=/cache/sccache -e SCCACHE_CACHE_SIZE=20G)
+fi
 case "$PWD/" in "$HERE"/*) WORKDIR="$PWD" ;; *) WORKDIR="$HERE" ;; esac
 
 exec docker run --rm --user "$(id -u):$(id -g)" "${MOUNTS[@]}" -v "$CACHE:/cache" -w "$WORKDIR" \
   -e CARGO_HOME=/cache/cargo -e XDG_CACHE_HOME=/cache/xdg -e HOME=/cache/xdg \
-  -e PATH=/cache/cargo/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  -e PATH=/cache/cargo/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "${SHARED[@]}" \
   ${CARGO_TARGET_DIR:+-e CARGO_TARGET_DIR="$CARGO_TARGET_DIR"} ${MONEY_DATA_DIR:+-e MONEY_DATA_DIR="$MONEY_DATA_DIR"} \
   ${MONEY_TEXT_SIZE:+-e MONEY_TEXT_SIZE="$MONEY_TEXT_SIZE"} ${MONEY_HIDE_AMOUNTS:+-e MONEY_HIDE_AMOUNTS="$MONEY_HIDE_AMOUNTS"} \
   "$IMAGE" "$@"

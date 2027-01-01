@@ -57,8 +57,12 @@ scripts/guardrails                  # the quick checks: seconds, no build
 scripts/snaps.sh [prefix]           # scenes, light and dark, into target/snaps/
 ```
 
-- While iterating, run only the tests you need (`./dev cargo test <name>`). Run the whole suite
-  and clippy once, before the PR.
+- While iterating, run only the tests you need (`./dev cargo test <name>`) and
+  `scripts/guardrails`. **Run the whole suite and clippy once, at the very end**: after the last
+  review round when there is a review (not after each round), and before merging. If that run
+  leads to a code change, run them again. The suite takes about 10 minutes.
+- Checkouts share compiled libraries through [the build cache](docs/build.md#the-build-cache), so
+  a new worktree doesn't compile Rune again.
 - **You cannot open a window here.** Don't claim a screen works without looking at a render of
   it: both themes, the default size, the smallest (`--size 860x560`), and a large one
   (`--size 2316x1417`) where the layout changes there.
