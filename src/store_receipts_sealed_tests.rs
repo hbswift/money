@@ -171,3 +171,15 @@ fn a_delete_cut_short_never_leaves_a_book_without_its_receipts() {
         b.check(4);
     }
 }
+
+#[test]
+fn a_copy_cut_short_in_the_history_is_swept_whatever_its_number() {
+    let b = Bench::new("rz-sweep");
+    let dir = history::backups_dir(b.root()).join("Home/Receipts");
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in ["", " 2"] {
+        std::fs::write(dir.join(format!(".{}.pdf{n}.999-1.tmp", "a".repeat(32))), MARK).unwrap();
+    }
+    history::sweep_temps(b.root());
+    assert_eq!(files_in(&dir), 0);
+}

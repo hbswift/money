@@ -134,9 +134,9 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
                 change.missing += 1;
                 continue;
             }
-            Err(_) => {
+            Err(why) => {
                 change.undo();
-                return Err(unread());
+                return Err(if why == Lost::Denied { unread() } else { format!("One of the book\u{2019}s receipts isn\u{2019}t the file that was added: it is larger than a receipt can be, {so}. Move {name} out of the receipts folder") });
             }
         };
         // A damaged readable file is carried over as it is: it must not stay readable, and it

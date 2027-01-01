@@ -334,8 +334,9 @@ impl App {
         if let Some(said) = said {
             self.notice = Some(said);
         }
-        // (Nothing on a bill changed: there is nothing new to see, and no reason to try again.)
-        if !r.changes.is_empty() || r.missing > 0 {
+        // (Nothing on a bill changed: there is nothing new to see, and trying again at once would
+        // never end.)
+        if !r.changes.is_empty() {
             self.look_for_receipts();
         }
     }

@@ -79,11 +79,21 @@ can't be removed are said at once and tried again at every save, when the book o
   it is readable, so Money encrypts it then, in the same way, by itself.
 - A file that is there and **can't be read** stops the change, with nothing changed: Money can't
   promise a protected book with a readable file in its folder.
-- Encrypting a file that came back writes only the readable files again, and asks afterwards about
-  readable ones in the history, as setting a password does.
+- Encrypting a file that came back writes only the readable files again.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
 - Changing a password rewrites no file.
+
+## A readable receipt in a book with a password
+
+It happens in one way: its file was away when the password was set, and comes back. The book, and
+every backup made meanwhile, lists it as a readable file. Money encrypts it as soon as it sees it,
+but a backup, an export or the history may need it before or after that. So **nothing Money writes
+for a book with a password is ever a readable receipt**: in the history, the extra folder and an
+exported copy the file goes as its **twin**, encrypted under the same random digits with a key made
+from the checksum the book keeps of it. Whoever can open a book that lists the file can open its
+twin, and restoring and importing look for it under either name. (The first version held it
+readable, and then either a readable file was left or a backup lost it.)
 
 ## Backups
 
@@ -103,28 +113,34 @@ can't be removed are said at once and tried again at every save, when the book o
   lost: the file was away that day, the catalog was rebuilt, Money was started again.
 - A problem keeping receipts never fails a save: what the history couldn't take is tried again with
   every backup, and before the file leaves the book's folder.
+- **Remove readable backups?** turns a readable receipt into its twin while any backup is left,
+  since an encrypted one may list it. A readable backup that can't be removed keeps its receipts,
+  and both are said. If the history can't be read the question stays open.
+- A file the history takes late, as it leaves the book's folder, waits for the extra folder too.
 - **A deleted book**: every file in its folder is held first (one that can't be is said in the log,
   and is in the Trash with the book), then frozen with its backups for 60
   days and removed with them.
 - **The extra folder** gets each file once, in `<Book>/Receipts/`, through the same waiting list as
   copies. What is already there is recorded per chosen folder. A file there whose bytes are wrong is
   never replaced; the right one goes beside it as `… 2`.
-- **Remove readable backups?** counts readable receipt files too and removes them with the copies.
+- **Remove readable backups?** counts readable receipt files too.
 
 ## A book's other trips
 
 - **Rename** leaves a note (`Books/.renaming.json`) while the two names change, so a crash between
   them is finished at the next start. If the folder can't be renamed the file's name goes back.
   Files still being attached as a book is renamed go to its new folder; a deleted book takes none.
-- **Delete** moves the folder to the Trash first, then the file. If the folder can't go, nothing
-  has changed; if the file then can't, the folder is put back.
+- **Delete** moves the file to the Trash first, then the folder. If the folder can't go the file is
+  put back. A crash between the two leaves the folder in Books without its book, which loses nothing:
+  put the file back and they are together again. (The other way round, as at first, it left a book
+  whose receipts were in the Trash.)
 - **Import and Restore** look for each file beside the source, in the history or extra folder it
   came from, then in any receipts folder on this Mac by its random name. The checksum decides,
   so the wrong file can't be taken. The new book gets copies of its own under new names
   and keys. What isn't found keeps its entry. This is also what makes the copy saved when a book
   can't be saved ("Save a copy and quit") find its receipts again: that copy is written while the
   book's own disk may hang, so it holds the book alone.
-- **Export a copy** puts the files as they are in `<Copy> Receipts` beside it, adding to a folder that
+- **Export a copy** puts the files as they are (a readable one of a protected book as its twin) in `<Copy> Receipts` beside it, adding to a folder that
   is there and replacing nothing.
 
 ## Missing files
@@ -150,6 +166,11 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
 
 - **Files wait in memory until Save.** Nothing is written for a form that is cancelled.
 - **Attaching from the Receipts tab is saved at once**, since there is no form open to save.
+- **What is being attached arrives before anything changes the book.** Opening another book waits
+  for it, and so do locking, renaming, deleting and a password; a form open on the same bill gets
+  the file too.
+- **Eight previews at a time** are read and drawn. A long list scrolled past asks only for what is
+  still on screen.
 - **The viewer takes the form's place** while it is open and gives it back, rather than stacking a
   dialog on a dialog. From the form, renaming and removing wait for Save like the rest of it; from
   the tab they are saved, and removing asks first.

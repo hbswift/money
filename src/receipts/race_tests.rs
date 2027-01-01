@@ -2,12 +2,14 @@
 //! file taken off while it is written, another book opened.
 
 use super::draw::{Key, Show, Source};
-use super::tests::{attach, draw, edit, home, pdf, picked, save};
+use super::tests::{attach, draw, edit, home, open, pdf, picked, save};
 use super::{Target, form, picture};
+use crate::app::App;
+use crate::books::folder::{self, book_path};
 use crate::books::receipts;
 use crate::model::Data;
 use crate::model::periods::Choice;
-use crate::testutil::{frames, saved, settle};
+use crate::testutil::{frames, saved, settle, type_text};
 
 #[test]
 fn files_for_two_bills_or_twice_for_one_all_arrive() {
@@ -85,4 +87,83 @@ fn a_picture_doesnt_outlive_its_file() {
     let key = Key { file: a.stored_name().unwrap(), page: 0, large: false };
     assert!(matches!(picture::picture(&rt.state, &key, &Source::Book(Box::new(a))), Some(Show::Failed(_))));
     frames(&mut rt, 1);
+}
+
+/// Sets a password on the open book, as its dialog does.
+fn protect(rt: &mut rune::Runtime<App>) {
+    rt.update(|s, _| {
+        let new = Some(crate::books::crypt::Secret::new("one"));
+        s.send_job(crate::store::Job::SetPassword { name: "Home".into(), data: Box::new(s.data.clone()), current: None, new }, crate::books::Busy::Securing("Home".into()));
+    });
+    settle(rt);
+    rt.update(|s, _| s.backups.readable = None);
+}
+
+#[test]
+fn a_book_that_has_to_lock_lets_a_save_finish_with_its_receipts() {
+    let (dir, mut rt, bills) = home("rr-lock");
+    protect(&mut rt);
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    rt.update(|_, tx| tx.focus("expenses/bill/note", true));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "typed");
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.click("expenses/bill/submit");
+    rt.update(|s, _| s.power_changed(rune::PowerEvent::WillSleep));
+    go.send(()).unwrap();
+    settle(&mut rt);
+    rt.state.flush();
+    settle(&mut rt);
+    let (d, _) = folder::read_with(&book_path(&dir.0, "Home"), folder::Access::Password("one")).unwrap();
+    let b = d.bill(bills[0]).unwrap();
+    assert!(b.note.contains("typed") && b.files.len() == 1);
+    assert!(rt.state.is_locked(), "and then it locks");
+}
+
+#[test]
+fn a_readable_file_that_cant_go_isnt_tried_without_end() {
+    let (dir, mut rt, bills) = home("rr-loop");
+    for (bill, file) in [(0, "a.pdf"), (1, "c.pdf")] {
+        edit(&mut rt, bills[bill]);
+        attach(&mut rt, &dir, form::ATTACH, &[file]);
+        save(&mut rt);
+    }
+    // Both away as the password is set; one is taken off its bill, and comes back.
+    let (live, away) = (receipts::dir(&dir.0, "Home"), dir.0.join("away"));
+    let c = rt.state.data.bill(bills[1]).unwrap().files[0].clone();
+    std::fs::rename(&live, &away).unwrap();
+    protect(&mut rt);
+    rt.update(|s, _| s.remove_receipt(c.id));
+    rt.state.flush();
+    settle(&mut rt);
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::rename(away.join(c.stored_name().unwrap()), live.join(c.stored_name().unwrap())).unwrap();
+    // A backup may list it and the history can't take it.
+    let kept = crate::backups::history::backups_dir(&dir.0).join("Home/Receipts");
+    std::fs::remove_dir_all(&kept).ok();
+    let copy = kept.with_file_name("2026-12-30 090000");
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::copy(book_path(&dir.0, "Home"), copy.join("Home.json")).unwrap();
+    std::fs::write(&kept, "in the way").unwrap();
+    drop(rt);
+    let mut rt = open(&dir.0);
+    rt.update(|s, _| {
+        s.books.locked.as_mut().unwrap().password.edit = rune::TextEdit::new("one");
+        s.submit_unlock();
+    });
+    settle(&mut rt);
+    rt.update(|s, _| {
+        s.books.touch_id_offer = None;
+        s.backups.readable = None;
+        s.look_for_receipts();
+    });
+    for _ in 0..60 {
+        frames(&mut rt, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let tries = rt.state.log.recent_text().matches("encrypt the readable receipts").count();
+    assert!((1..=2).contains(&tries), "as the book opened and when asked to look again, not {tries} times");
+    assert!(live.join(c.stored_name().unwrap()).exists());
+    assert!(rt.state.notice.as_ref().is_some_and(|n| n.contains("can still be read")), "and it is said");
 }

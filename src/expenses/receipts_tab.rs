@@ -171,10 +171,13 @@ fn card(s: &App, k: &Kit, r: &ReceiptRow, w: f32) -> El {
     let mut files = row().w_full().gap(12.0).justify_center().children(b.files.iter().take(shown).map(|a| file(s, k, a, each)));
     if let Some(next) = b.files.get(shown) {
         let (id, more) = (next.id, format!("{} more", b.files.len() - shown));
-        files = files.child(k.focus_ring(row().key(format!("expenses/receipts/more-{}", b.id)).w(each).h(PICTURE_H).center().radius(k.radius.sm).fill(theme::tint(k)).border(1.0, k.c.border_weak)
-            .role("button").label(format!("{more} files")).cursor(rune::Cursor::Pointer).focusable(true).press_on_return().hover_fill(k.c.hover)
+        let lost = b.files.iter().skip(shown).filter(|a| s.receipt_lost(a).is_some()).count();
+        let lost = (lost > 0).then(|| format!("{lost} can\u{2019}t be shown"));
+        files = files.child(k.focus_ring(col().gap(4.0).key(format!("expenses/receipts/more-{}", b.id)).w(each).h(PICTURE_H).center().radius(k.radius.sm).fill(theme::tint(k)).border(1.0, k.c.border_weak)
+            .role("button").label(format!("{more} files{}", lost.as_ref().map(|l| format!(", {l}")).unwrap_or_default())).cursor(rune::Cursor::Pointer).focusable(true).press_on_return().hover_fill(k.c.hover)
             .on_press(move |s: &mut App, tx: &mut Tx| s.view_tab_receipt(id, tx))
-            .child(text(more).font(k.ty.ui_medium).color(k.c.text_accent)), 2.0, 2.0));
+            .child(text(more).font(k.ty.ui_medium).color(k.c.text_accent))
+            .children(lost.map(|l| text(l).font(k.ty.small).color(k.c.text_muted).single_line())), 2.0, 2.0));
     }
     col().key(format!("expenses/receipts/card-{id}")).w(w).h(CARD_H).px(12.0).py(12.0).gap(8.0).radius(k.radius.lg).fill(theme::tint(k)).border(1.0, k.c.border_weak).child(head).child(files)
 }
