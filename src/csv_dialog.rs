@@ -299,6 +299,7 @@ fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog, form: &crate:
     };
     let ok = matches!((from, to), (Some(a), Some(b)) if a <= b);
     FormDialog::new("csv/dates", "Export dates").in_book(s, k).width(456.0).open(true)
+        .privacy((!d.snapshots).then(|| crate::ui::privacy::dialog_notice(s, k, "csv/dates")).flatten())
         .field(fields)
         .field(preview.key("csv/dates/preview"))
         .field(text("These dates apply only to this export.").font(k.ty.small).color(k.c.text_muted).wrap())
@@ -327,6 +328,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.snapshots = i == 1; d.error = None; })
         .build(&theme::segments(k)).key("csv/dataset");
     let mut form = FormDialog::new("csv", "Export CSV").in_book(s, k).width(600.0).open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "csv"))
         .field(row().w_full().child(dataset))
         .field(col().w_full().gap(4.0).child(text("Period").font(k.ty.ui_medium).color(k.c.text_base)).child(period_select(s, k, layer, d)));
     if !d.snapshots && !d.filters.is_empty() {

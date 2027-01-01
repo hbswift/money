@@ -333,6 +333,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let title = if f.editing.is_some() { "Edit snapshot" } else { "Update balances" };
     let submit = if replaced.is_some() { "Replace snapshot" } else { "Save snapshot" };
     let mut dialog = FormDialog::new("networth/update", title).open(true).in_book(s, k)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "networth/update"))
         .width(780.0).field(top).preview(preview(s, k, f, before));
     if let Some(r) = replaced {
         dialog = dialog.field(replace_warning(k, r.date));

@@ -194,7 +194,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(row().child(button.key("networth/edit/manage")));
         let mut dialog = FormDialog::new("networth/edit", "Edit account").open(true).field(name).field(category);
         if let Some(limit) = limit {
-            dialog = dialog.field(limit);
+            dialog = dialog.privacy(crate::ui::privacy::dialog_notice(s, k, "networth/edit")).field(limit);
         }
         dialog
             .field(place)

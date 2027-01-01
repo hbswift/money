@@ -159,6 +159,7 @@ pub(super) fn breakdown_section(
             s.expenses.scope,
             &s.expenses.tags,
             &trend.subject,
+            s.hide_amounts,
             k.dark,
             compact,
             row_h.to_bits(),

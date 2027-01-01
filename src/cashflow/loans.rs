@@ -278,6 +278,7 @@ fn link_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .on_edit(|s: &mut App| &mut s.cashflow.link.get_or_insert_with(LinkDialog::default).search)
         .build(k).key("cashflow/link/search");
     let mut d = FormDialog::new("cashflow/link", format!("Link a bill to {name}")).in_book(s, k).width(470.0).open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "cashflow/link"))
         .description(if l.exact {
             format!("Choose a bill you already logged from {}.", crate::networth::link_question::span_words_of(span))
         } else {
@@ -327,6 +328,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let p = Period { from: month.max(span.from), to: month.last_of_month().min(span.to) };
     let f = s.data.flow(p);
     let mut d = FormDialog::new("cashflow/review", format!("{} {}", month.month_long(), month.year())).in_book(s, k).width(484.0).open(true).only_looks()
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "cashflow/review"))
         .description(format!("{}  \u{b7}  {} spent through {}", crate::model::book::plural(f.bills, "bill"), f.spent.format(s.money_fmt()), p.to.short()));
     let mut months: Vec<Date> = all.iter().map(|g| g.month).collect();
     months.sort_unstable_by(|a, b| b.cmp(a));

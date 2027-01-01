@@ -356,22 +356,21 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         dialog(s, k, layer, f);
     }
     if let Some(h) = s.networth.delete_holding.and_then(|id| s.data.holding(id)) {
-        ConfirmDialog::new(
+        let mut d = ConfirmDialog::new(
             "networth/remove-holding",
             format!("Remove \u{201c}{}\u{201d}?", h.label()),
             format!("Its {} goes back to Unallocated. The account's balance doesn't change.{}", h.value.format(s.money_fmt()), if h.cost.is_some() { " Its cost basis will also be removed." } else { "" }),
-        )
-        .open(true)
-        .confirm("Remove holding", |s: &mut App, _: &mut Tx| s.confirm_remove_holding())
-        .on_cancel(|s: &mut App, _: &mut Tx| s.networth.delete_holding = None)
-        .build(k, layer);
+        ).open(true);
+        if let Some(body) = crate::ui::privacy::dialog_notice(s, k, "networth/remove-holding") { d = d.body(body); }
+        d.confirm("Remove holding", |s: &mut App, _: &mut Tx| s.confirm_remove_holding())
+            .on_cancel(|s: &mut App, _: &mut Tx| s.networth.delete_holding = None).build(k, layer);
     }
 }
 
 fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     let sym = s.money_fmt();
     let editing = f.editing.is_some();
-    let mut d = FormDialog::new("networth/holding", if editing { "Edit holding" } else { "Add holding" }).open(true).width(440.0);
+    let mut d = FormDialog::new("networth/holding", if editing { "Edit holding" } else { "Add holding" }).open(true).width(440.0).privacy(crate::ui::privacy::dialog_notice(s, k, "networth/holding"));
     if let Some(a) = s.data.account(f.account) {
         d = d.description(match a.place() {
             Some(p) => format!("In {}, at {p}.", a.name),
@@ -396,7 +395,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     let name = |label: &str, placeholder: &str| {
         LabeledInput::new(&f.name, label).placeholder(placeholder).key("networth/holding/name").build(k, |s: &mut App| &mut form(s).name)
     };
-    let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).number().placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
+    let amount_of = |label: &str, placeholder: &str| LabeledInput::new(&f.shares, label).number().masked(s.hide_amounts).placeholder(placeholder).key("networth/holding/shares").build(k, |s: &mut App| &mut form(s).shares);
     // What one share, coin or ounce comes to, once both are typed.
     // A very small holding may be worth zero cents. The editor opens with a
     // blank value in this case, but the quoted unit price still applies.

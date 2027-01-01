@@ -354,6 +354,7 @@ fn payee_list_el(
         cat.group,
         unit,
         selected_payee_key,
+        s.hide_amounts,
         k.dark,
         row_h.to_bits(),
         val_w.to_bits(),

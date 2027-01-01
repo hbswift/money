@@ -260,6 +260,7 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
     }
     let note = if any_linked { "Loan amounts come from linked bills. Select the bill count to adjust for borrowing. Enter both sides of a transfer and use a minus sign for withdrawals." } else { "Enter both sides of a transfer and use a minus sign for withdrawals." };
     FormDialog::new("networth/saved-form", "Money in and out").in_book(s, k).width(667.0).open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "networth/saved-form"))
         .description(format!("From the start of {a} to the start of {b}."))
         .field(table)
         .field(col().w_full().gap(12.0).child(helper).child(text(note).font(k.ty.small).color(k.c.text_muted).wrap()))
@@ -302,6 +303,7 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
         .autofocus().select_all_on_focus().key("networth/saved-payments/adjustment")
         .build(k, |s: &mut App| &mut form(s).adjust.get_or_insert_with(Adjust::default).draft);
     FormDialog::new("networth/saved-payments", format!("{} payments", acc.name)).in_book(s, k).width(490.0).open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "networth/saved-payments"))
         .description(span)
         .field(col().w_full().gap(4.0)
             .child(row().w_full().items_center()

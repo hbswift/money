@@ -177,6 +177,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .in_book(s, k)
         .width(590.0)
         .open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "expenses/budget-editor"))
         .description(format!("These targets apply to all of {} and carry forward until you change them. Earlier years stay as they were.", e.year))
         .field(rows)
         .field(notes)

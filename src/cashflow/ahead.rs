@@ -39,9 +39,10 @@ impl App {
     /// committed trial until Return or blur so Escape restores the committed value).
     pub fn on_ahead_spending_change(&mut self) {
         let sym = self.currency_symbol().to_owned();
+        let hidden = self.hide_amounts;
         self.cashflow.ahead_draft_dirty = true;
         let Some(d) = self.cashflow.ahead_draft.as_mut() else { return };
-        grouping::draw(&mut d.edit, &mut d.prior);
+        if !hidden { grouping::draw(&mut d.edit, &mut d.prior); }
         let raw = d.edit.text.trim();
         if raw.is_empty() {
             d.error = None;
@@ -265,31 +266,25 @@ fn spending_bar(
     };
     let input_w = if compact { 116.0 } else { 142.0 };
     let style = theme::tabular(k.ty.ui_medium);
-    let shown = if draft.edit.text.is_empty() {
-        "Amount".to_owned()
-    } else {
-        crate::model::grouping::drawn(&draft.edit.text)
-    };
+    let hidden = s.hide_amounts;
+    let shown = if draft.edit.text.is_empty() { "Amount".to_owned() } else { crate::ui::numeric_drawn(&draft.edit.text, hidden) };
     let measure = |t: &str| rune::text::measure(t, &[], style, None).0.ceil();
     let pad_x = k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x;
     let space = (input_w - 2.0 * pad_x - 9.0 - measure(&shown)).max(crate::ui::symbol_room(sym, &draft.edit.text, style));
     let prefix = crate::ui::symbol_before(k, sym, &draft.edit.text, style).w(space);
-
-    let input = TextInput::new(&draft.edit)
-        .label("Monthly spending")
-        .placeholder("Amount")
-        .width(Some(input_w))
-        .height(32.0)
-        .text_style(style)
-        .invalid(draft.error.is_some())
-        .leading(prefix)
-        .select_all_on_focus(true)
-        .replace_ranges(grouping::commas(&draft.edit.text))
-        .on_edit(|s: &mut App| &mut ensure_draft(s).edit)
-        .on_change(|s: &mut App, _: &mut Tx| s.on_ahead_spending_change())
-        .on_blur(|s: &mut App, _: &mut Tx| s.commit_ahead_spending())
-        .build(k)
-        .key(SPENDING_KEY);
+    let mut view_edit = None;
+    let edit = crate::ui::masked_edit(&draft.edit, hidden, &mut view_edit);
+    let input = crate::ui::apply_numeric_mask(
+        TextInput::new(edit).label("Monthly spending").placeholder("Amount").width(Some(input_w)).height(32.0)
+            .text_style(style).invalid(draft.error.is_some()).leading(prefix).select_all_on_focus(true),
+        &draft.edit.text,
+        hidden,
+    )
+    .on_edit(move |s: &mut App| crate::ui::sync_secure(&mut ensure_draft(s).edit, hidden))
+    .on_change(|s: &mut App, _: &mut Tx| s.on_ahead_spending_change())
+    .on_blur(|s: &mut App, _: &mut Tx| s.commit_ahead_spending())
+    .build(k)
+    .key(SPENDING_KEY);
 
     let input_wrap = row()
         .on_key_preview(|s: &mut App, ev: &KeyEvent, _: &mut Tx| match ev.key {

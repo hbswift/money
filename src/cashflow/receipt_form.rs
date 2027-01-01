@@ -209,17 +209,19 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         match dup {
             DuplicateMatch::ManualExact(_) => {
                 let words = format!("There\u{2019}s already an entry for {source} on {date_str} for {amount_str}.");
-                ConfirmDialog::new("cashflow/duplicate", "Record this income again?", words)
-                    .width(420.0).open(true).cancel_is_default()
-                    .confirm("Record again", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
+                let mut d = ConfirmDialog::new("cashflow/duplicate", "Record this income again?", words)
+                    .width(420.0).open(true).cancel_is_default();
+                if let Some(body) = crate::ui::privacy::dialog_notice(s, k, "cashflow/duplicate") { d = d.body(body); }
+                d.confirm("Record again", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
                     .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.duplicate = None)
                     .build(k, layer);
             }
             DuplicateMatch::ScheduledExact(_) => {
                 let words = format!("{source}\u{2019}s schedule already added {amount_str} on {date_str}. Record another payment only if both arrived.");
-                ConfirmDialog::new("cashflow/duplicate", "Record this income again?", words)
-                    .width(420.0).open(true).cancel_is_default()
-                    .confirm("Record again", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
+                let mut d = ConfirmDialog::new("cashflow/duplicate", "Record this income again?", words)
+                    .width(420.0).open(true).cancel_is_default();
+                if let Some(body) = crate::ui::privacy::dialog_notice(s, k, "cashflow/duplicate") { d = d.body(body); }
+                d.confirm("Record again", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
                     .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.duplicate = None)
                     .build(k, layer);
             }
@@ -230,9 +232,10 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 } else {
                     format!("Income already has {existing} for {source} on {date_str}. You entered {amount_str} for the same day. Keep both only if both arrived.")
                 };
-                ConfirmDialog::new("cashflow/duplicate", format!("Another payment from {source}?"), words)
-                    .width(446.0).open(true).cancel_is_default()
-                    .confirm("Record both", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
+                let mut d = ConfirmDialog::new("cashflow/duplicate", format!("Another payment from {source}?"), words)
+                    .width(446.0).open(true).cancel_is_default();
+                if let Some(body) = crate::ui::privacy::dialog_notice(s, k, "cashflow/duplicate") { d = d.body(body); }
+                d.confirm("Record both", move |s: &mut App, _: &mut Tx| { s.save_receipt(stay, true); })
                     .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.duplicate = None)
                     .build(k, layer);
             }
@@ -261,9 +264,10 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 format!("{head} Your bills and balances won\u{2019}t change.")
             }
         };
-        ConfirmDialog::new("cashflow/delete-receipt", "Delete this income entry?", words)
-            .width(420.0).open(true).cancel_is_default()
-            .confirm("Delete entry", crate::instant::switching(|s: &mut App, _: &mut Tx| s.confirm_delete_receipt()))
+        let mut d = ConfirmDialog::new("cashflow/delete-receipt", "Delete this income entry?", words)
+            .width(420.0).open(true).cancel_is_default();
+        if let Some(body) = crate::ui::privacy::dialog_notice(s, k, "cashflow/delete-receipt") { d = d.body(body); }
+        d.confirm("Delete entry", crate::instant::switching(|s: &mut App, _: &mut Tx| s.confirm_delete_receipt()))
             .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.delete = None)
             .build(k, layer);
     }
@@ -311,6 +315,7 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         .child(form_row(k, "Note", detail(k, &f.note, "Note", "cashflow/receipt/note", |f| &mut f.note), f.note.error.as_deref(), true));
     let mut d = FormDialog::new("cashflow/receipt", if editing { "Edit income" } else { "Add income" })
         .in_book(s, k).width(462.0).open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "cashflow/receipt"))
         .field(top).field(details);
     if from_schedule {
         d = d.field(

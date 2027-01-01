@@ -86,6 +86,7 @@ pub struct FormDialog<S> {
     book: Option<El>,
     preview: Option<El>,
     footer_leading: Option<El>,
+    privacy: Option<El>,
     looks: bool,
     danger_submit: bool,
 }
@@ -110,6 +111,7 @@ impl<S: 'static> FormDialog<S> {
             book: None,
             preview: None,
             footer_leading: None,
+            privacy: None,
             looks: false,
             danger_submit: false,
         }
@@ -150,6 +152,8 @@ impl<S: 'static> FormDialog<S> {
         self.footer_leading = Some(e);
         self
     }
+
+    pub fn privacy(mut self, bar: Option<El>) -> Self { self.privacy = bar; self }
 
     /// Whether the primary button can be pressed (default true): off while what it needs is
     /// missing (a file to import) or while it's under way.
@@ -273,7 +277,7 @@ impl<S: 'static> FormDialog<S> {
         if locked {
             body = body.child(text(super::edits::WHY).font(k.ty.ui).color(k.c.text_muted).wrap().role("status").key(format!("{}/locked", self.key)));
         }
-        body = body.children(self.fields);
+        body = body.children(self.privacy).children(self.fields);
         if let Some((label, handler)) = self.secondary.filter(|_| !super::edits::locked()) {
             let second = keycap(Button::new(label).variant(ButtonVariant::Neutral), k, STAY_KEYCAP).shortcut("cmd+enter");
             let second = press(second, &Some(handler.clone())).build(k);

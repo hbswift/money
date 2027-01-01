@@ -116,13 +116,48 @@ impl TextDraft {
     }
 }
 
+/// Returns `edit` with `secure` matching `hidden`, cloning into `scratch` only when they differ.
+/// Keeps `TextEdit::identity` intact for focus routing while ensuring the first frame after
+/// toggling privacy mode draws masked or unmasked immediately.
+pub fn masked_edit<'a>(edit: &'a TextEdit, hidden: bool, scratch: &'a mut Option<TextEdit>) -> &'a TextEdit {
+    if edit.is_secure() == hidden && (!hidden || !edit.has_replacements()) {
+        return edit;
+    }
+    let mut copy = edit.clone();
+    copy.set_secure(hidden);
+    if hidden {
+        copy.clear_replacements();
+    }
+    scratch.insert(copy)
+}
+
+/// Syncs `edit.set_secure(hidden)` inside an `on_edit` lens so toggling privacy mode off never
+/// leaves a focused numeric `TextEdit` stuck in secure mode.
+pub fn sync_secure(edit: &mut TextEdit, hidden: bool) -> &mut TextEdit {
+    if edit.is_secure() != hidden {
+        edit.set_secure(hidden);
+    }
+    edit
+}
+
+/// Applies privacy masking (`secure` vs grouped commas) to a numeric `TextInput`.
+pub fn apply_numeric_mask(input: TextInput, text: &str, hidden: bool) -> TextInput {
+    if hidden { input.secure() } else { input.replace_ranges(grouping::commas(text)) }
+}
+
+/// What a numeric field visually draws for width measurement (`••••` while hidden, else grouped).
+pub fn numeric_drawn(typed: &str, hidden: bool) -> String {
+    if hidden { "\u{2022}".repeat(typed.chars().count()) } else { crate::model::grouping::drawn(typed) }
+}
+
 /// A lens to a draft's `TextEdit`, from a lens to the draft (higher-ranked closures don't
 /// compose inline).
 fn edit_of<S: 'static, D: 'static>(
     draft: impl for<'s> Fn(&'s mut S) -> &'s mut D + Clone + 'static,
     edit: fn(&mut D) -> &mut TextEdit,
+    hidden: bool,
 ) -> impl for<'s> Fn(&'s mut S) -> &'s mut TextEdit + Clone + 'static {
-    move |s| edit(draft(s))
+    move |s| sync_secure(edit(draft(s)), hidden)
 }
 
 /// The book's symbol as a field draws it before the amount `typed` in it, unless `typed` has
@@ -136,6 +171,9 @@ fn leading_symbol<'a>(symbol: &'a str, typed: &str) -> &'a str {
 /// empty, so that the digits don't move.
 pub fn symbol_before(k: &Kit, fmt: MoneyFmt<'_>, typed: &str, style: rune::TextStyle) -> El {
     let symbol = fmt.currency_symbol();
+    if fmt.is_hidden() {
+        return text(symbol.to_owned()).font(style).color(k.c.text_muted);
+    }
     let shown = leading_symbol(symbol, typed);
     if has_symbol(typed, symbol) {
         return text(shown.to_owned()).font(style).color(k.c.text_muted.alpha(0.0)).a11y_hidden();
@@ -147,7 +185,7 @@ pub fn symbol_before(k: &Kit, fmt: MoneyFmt<'_>, typed: &str, style: rune::TextS
 /// and none of a narrow field's room once the amount has one of its own.
 pub fn symbol_room(fmt: MoneyFmt<'_>, typed: &str, style: rune::TextStyle) -> f32 {
     let symbol = fmt.currency_symbol();
-    if has_symbol(typed, symbol) { 0.0 } else { rune::text::measure(symbol, &[], style, None).0.ceil() }
+    if !fmt.is_hidden() && has_symbol(typed, symbol) { 0.0 } else { rune::text::measure(symbol, &[], style, None).0.ceil() }
 }
 
 /// A labelled amount field showing the currency symbol and its draft's error.
@@ -250,30 +288,38 @@ impl<'a> AmountField<'a> {
 
     /// `draft` reaches the same draft this field was built from.
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
+        let hidden = self.fmt.is_hidden();
         let typed = &self.draft.edit.text;
-        let contents = || if typed.is_empty() { self.placeholder.clone() } else { crate::model::grouping::drawn(typed) };
+        let contents = || if typed.is_empty() { self.placeholder.clone() } else { numeric_drawn(typed, hidden) };
         // Rune's editor needs the leading slot's six-point gap and three points for the caret.
         let reserved = 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x + 9.0;
         let style = tabular(k.ty.ui_compact);
         let prefix = |font| symbol_before(k, self.fmt, typed, font);
-        let mut input = TextInput::new(&self.draft.edit)
-            .label(self.label.clone())
-            .width(None)
-            .text_style(style)
-            .invalid(self.draft.error.is_some())
-            .replace_ranges(grouping::commas(&self.draft.edit.text))
-            .on_edit(edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit))
-            .on_change(move |s: &mut S, _: &mut Tx| {
-                let d = draft(s);
+        let mut view_edit = None;
+        let edit = masked_edit(&self.draft.edit, hidden, &mut view_edit);
+        let mut input = apply_numeric_mask(
+            TextInput::new(edit)
+                .label(self.label.clone())
+                .width(None)
+                .text_style(style)
+                .invalid(self.draft.error.is_some()),
+            typed,
+            hidden,
+        )
+        .on_edit(edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit, hidden))
+        .on_change(move |s: &mut S, _: &mut Tx| {
+            let d = draft(s);
+            if !hidden {
                 grouping::draw(&mut d.edit, &mut d.prior);
-                d.error = None;
-            })
-            .select_all_on_focus(self.select_all)
-            .disabled(super::edits::locked());
+            }
+            d.error = None;
+        })
+        .select_all_on_focus(self.select_all)
+        .disabled(super::edits::locked());
         input = match self.layout {
             AmountLayout::Centered => {
                 let shown = contents();
-                let symbol = leading_symbol(self.fmt.currency_symbol(), typed);
+                let symbol = if hidden { self.fmt.currency_symbol() } else { leading_symbol(self.fmt.currency_symbol(), typed) };
                 let measure = |font| [symbol, shown.as_str()].into_iter().map(|t| rune::text::measure(t, &[], font, None).0.ceil()).sum::<f32>();
                 let max = 400.0;
                 let size = theme::HEADLINE.size * ((max - reserved) / measure(tabular(theme::HEADLINE))).min(1.0);
@@ -316,17 +362,24 @@ pub struct LabeledInput<'a> {
     select_all: bool,
     help: Option<String>,
     number: bool,
+    masked: bool,
 }
 
 impl<'a> LabeledInput<'a> {
     pub fn new(draft: &'a TextDraft, label: impl Into<String>) -> LabeledInput<'a> {
-        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false, help: None, number: false }
+        LabeledInput { draft, label: label.into(), placeholder: String::new(), key: None, select_all: false, help: None, number: false, masked: false }
     }
 
     /// A quantity (shares, coins, a weight): thousands are drawn grouped as it is typed
     /// (`ui::grouping`).
     pub fn number(mut self) -> Self {
         self.number = true;
+        self
+    }
+
+    /// Masks the field like a password input while privacy mode is on (for share/coin quantities).
+    pub fn masked(mut self, hidden: bool) -> Self {
+        self.masked = hidden;
         self
     }
 
@@ -354,22 +407,29 @@ impl<'a> LabeledInput<'a> {
     }
 
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut TextDraft + Clone + 'static) -> El {
-        let mut input = TextInput::new(&self.draft.edit)
+        let hidden = self.masked;
+        let mut view_edit = None;
+        let edit = masked_edit(&self.draft.edit, hidden, &mut view_edit);
+        let mut input = TextInput::new(edit)
             .label(self.label.clone())
             .placeholder(self.placeholder)
             .width(None)
             .invalid(self.draft.error.is_some());
-        if self.number {
+        if hidden {
+            input = input.secure();
+        } else if self.number {
             input = input.replace_ranges(grouping::commas(&self.draft.edit.text));
         }
         let number = self.number;
         let mut input = input
-            .on_edit(edit_of(draft.clone(), |d: &mut TextDraft| &mut d.edit))
+            .on_edit(edit_of(draft.clone(), |d: &mut TextDraft| &mut d.edit, hidden))
             .on_change(move |s: &mut S, _: &mut Tx| {
                 let d = draft(s);
                 if number {
                     d.number = true;
-                    grouping::draw(&mut d.edit, &mut d.prior);
+                    if !hidden {
+                        grouping::draw(&mut d.edit, &mut d.prior);
+                    }
                 }
                 d.error = None;
             })

@@ -177,6 +177,7 @@ pub(super) fn month_detail_card(
                 &trend.subject,
                 ym,
                 s.read_only(),
+                s.hide_amounts,
                 k.dark,
                 amt_w.to_bits(),
             ));

@@ -307,6 +307,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         t = t.child(theme::row_rule(k, k.focus_ring(crate::ui::describe_row(line), 2.0, 1.0), i + 1 == r.len()));
     }
     FormDialog::new("networth/portfolio/review-dialog", "Review balances").in_book(s, k).only_looks().width(542.0).open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "networth/portfolio/review-dialog"))
         .field(t)
         .field(text("Current holdings can change between snapshots. Select an account to check its values. Net worth uses the snapshot balances.").font(k.ty.small).color(k.c.text_muted).wrap())
         .submit("Done", |s: &mut App, _: &mut Tx| s.networth.portfolio.review = false)

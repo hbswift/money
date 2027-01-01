@@ -184,8 +184,9 @@ impl App {
     /// Keep the draft for the preview, including grouping in the amount field.
     pub fn assumption_typed(&mut self, account: AccountId, field: Field) {
         let Some(i) = self.projections.cells.iter().position(|c| c.account == account && c.field == field) else { return };
+        let hidden = self.hide_amounts;
         let c = &mut self.projections.cells[i];
-        if field == Field::Monthly {
+        if field == Field::Monthly && !hidden {
             crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
         }
         self.projections.cells[i].error = self.parse_assumption(field, &self.projections.cells[i].edit.text).err();

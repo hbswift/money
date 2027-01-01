@@ -14,18 +14,26 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
     let empty = draft.edit.text.trim().is_empty();
     let parsed = draft.parse(s.currency_symbol(), false);
     let look = theme::inset_controls(k);
-    let field = TextInput::new(&draft.edit).width(None).height(40.0).label("What if my salary were")
-        .description("Annual salary for comparison only").placeholder("120,000").text_style(theme::SECTION_TITLE)
-        .leading(symbol_before(k, sym, &draft.edit.text, theme::SECTION_TITLE).pl(4.0))
-        .trailing(text("per year").font(k.ty.small).color(k.c.text_muted).pr(4.0))
-        .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k))
-        .replace_ranges(crate::ui::grouping::commas(&draft.edit.text))
-        .on_edit(|s: &mut App| &mut s.pay.what_if.edit)
-        .on_change(|s: &mut App, _: &mut Tx| {
+    let hidden = s.hide_amounts;
+    let mut view_edit = None;
+    let edit = crate::ui::masked_edit(&draft.edit, hidden, &mut view_edit);
+    let field = crate::ui::apply_numeric_mask(
+        TextInput::new(edit).width(None).height(40.0).label("What if my salary were")
+            .description("Annual salary for comparison only").placeholder("120,000").text_style(theme::SECTION_TITLE)
+            .leading(symbol_before(k, sym, &draft.edit.text, theme::SECTION_TITLE).pl(4.0))
+            .trailing(text("per year").font(k.ty.small).color(k.c.text_muted).pr(4.0))
+            .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k)),
+        &draft.edit.text,
+        hidden,
+    )
+    .on_edit(move |s: &mut App| crate::ui::sync_secure(&mut s.pay.what_if.edit, hidden))
+    .on_change(|s: &mut App, _: &mut Tx| {
+        if !s.hide_amounts {
             let d = &mut s.pay.what_if;
             crate::ui::grouping::draw(&mut d.edit, &mut d.prior);
-        })
-        .build(&look).key("pay/what-if");
+        }
+    })
+    .build(&look).key("pay/what-if");
     let head = text("Try another salary").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading");
     let result = if empty {
         let hint = if now.income_tax.is_worked() {
