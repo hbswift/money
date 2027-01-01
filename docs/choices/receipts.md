@@ -81,6 +81,9 @@ can't be removed are said at once and tried again at every save, when the book o
 - A file that is there and **can't be read** stops the change, with nothing changed: Money can't
   promise a protected book with a readable file in its folder.
 - Encrypting a file that came back writes only the readable files again.
+- A **readable file put back under a name the book doesn't know**, from a copy of the folder made
+  before the password, is compared with the receipts that are missing or damaged: one with the very
+  same bytes is encrypted as that receipt, and it shows again.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
 - Changing a password rewrites no file.
@@ -108,7 +111,8 @@ readable, and then either a readable file was left or a backup lost it.)
   backup's time is used as the removal's. While any backup's folder can't be read, nothing goes.
 - **A removed file leaves the book's folder only once the history holds it**, the same file byte for
   byte: where the history has another under that name (one of the two is damaged) it goes beside it
-  as `… 2`. When that fails it stays where it is, unlisted. Two cases need nothing held: there is no
+  as `… 2`. The same is looked at as each backup is made: a receipt that isn't the history's own
+  hard link any more is compared, and made one again if it is the same. When that fails it stays where it is, unlisted. Two cases need nothing held: there is no
   backup at all, or the file was written in this session and no backup was kept since. Every other
   file is held, whether or not a backup is known to have missed it, because what was known can be
   lost: the file was away that day, the catalog was rebuilt, Money was started again.
@@ -123,7 +127,9 @@ readable, and then either a readable file was left or a backup lost it.)
   days and removed with them.
 - **The extra folder** gets each file once, in `<Book>/Receipts/`, through the same waiting list as
   copies. What is already there is recorded per chosen folder. A file there whose bytes are wrong is
-  never replaced; the right one goes beside it as `… 2`.
+  never replaced; the right one goes beside it as `… 2`. **With every copy Money looks whether the
+  receipts it lists are there**, by name and size, and sends those that aren't: the folder can be
+  another disk of the same name, or someone may have tidied it.
 - **Remove readable backups?** counts readable receipt files too.
 
 ## A book's other trips
@@ -142,7 +148,9 @@ readable, and then either a readable file was left or a backup lost it.)
   can't be saved ("Save a copy and quit") find its receipts again: that copy is written while the
   book's own disk may hang, so it holds the book alone.
 - **Export a copy** puts the files as they are (a readable one of a protected book as its twin) in `<Copy> Receipts` beside it, adding to a folder that
-  is there and replacing nothing.
+  is there and replacing nothing (another file under a receipt's name stays, and it goes beside it as
+  `… 2`). An encrypted copy written over a readable one leaves that one's readable receipts beside it:
+  Money says how many, since it removes nothing there.
 
 ## Missing files
 

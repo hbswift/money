@@ -99,15 +99,36 @@ fn is_it(h: &Held, name: &str, from: &Path) -> bool {
         && matches!((receipts::raw(from), receipts::raw(&h.path)), (Ok(plain), Ok(twin)) if receipts::is_twin(&twin, name, &plain))
 }
 
-/// Whether `h` is still the book's file `name`, without reading both each day: a file put in
-/// its place since has another size, or was touched after `h` was made.
+/// Whether `h` is still the book's file `name`, without reading both each day. Where the volume
+/// has hard links the two are one file, and when they aren't any more (one was put in the
+/// other's place) they are compared, and made one again if they are the same. Elsewhere a file
+/// put there since has another size, or was touched after `h` was made.
 fn unchanged(h: &Held, name: &str, from: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
     // (One that isn't there can't take its place.)
     let Ok(live) = std::fs::symlink_metadata(from) else { return true };
     let Ok(kept) = std::fs::symlink_metadata(&h.path) else { return false };
     let size = if h.name == name { live.len() } else { live.len() + crate::model::attachments::SEALED_EXTRA };
+    if (live.dev(), live.ino()) == (kept.dev(), kept.ino()) {
+        return true;
+    }
+    if h.name == name && size == kept.len() {
+        let tmp = h.path.with_file_name(format!(".{}.{}-0.tmp", h.here, std::process::id()));
+        if link(from, &tmp).is_ok() {
+            let same = is_it(h, name, from) && std::fs::rename(&tmp, &h.path).is_ok();
+            std::fs::remove_file(&tmp).ok();
+            return same;
+        }
+    }
     size == kept.len() && (live.ctime(), live.ctime_nsec()) <= (kept.ctime(), kept.ctime_nsec()) || is_it(h, name, from)
+}
+
+fn link(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    if to.with_file_name(".no-links").exists() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    std::fs::hard_link(from, to)
 }
 
 /// The first name in `DIR` of the history folder `book` that is free for the file `name`.
@@ -140,11 +161,7 @@ fn put(live: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String>
         return Ok(twin);
     }
     let to = free(book, name)?;
-    #[cfg(test)]
-    let linked = if dir.join(".no-links").exists() { Err(io::ErrorKind::Unsupported.into()) } else { std::fs::hard_link(&from, &to) };
-    #[cfg(not(test))]
-    let linked = std::fs::hard_link(&from, &to);
-    if linked.is_err() {
+    if link(&from, &to).is_err() {
         write_new(&to, &receipts::raw(&from).map_err(unread)?)?;
     }
     // Before the book's own file goes, this one survives a power cut.
@@ -193,6 +210,12 @@ pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, sealed: 
         let back = of_it().filter(|h| h.removed.is_some()).filter(|h| write::move_no_clobber(&h.path, &h.path.with_file_name(&h.here)).is_ok()).count();
         if !has_it || back == 0 && !of_it().any(|h| h.removed.is_none()) {
             new.extend(put(live, name, book, sealed).ok());
+        }
+    }
+    // One held since before the password goes on to the extra folder only as its twin.
+    if sealed {
+        for h in held(book).iter().filter(|h| is_readable_name(&h.name) && files.contains(&h.name)) {
+            stop_reading(book, h).ok();
         }
     }
     new
@@ -315,6 +338,28 @@ pub fn readable(book: &Path) -> io::Result<Vec<Held>> {
     Ok(every_held(book)?.into_iter().filter(|h| is_readable_name(&h.name)).collect())
 }
 
+/// The held receipts of `files` the extra folder hasn't been given (`sent`), and the `new` ones
+/// in any case. `sealed`: the copy that lists them is encrypted, so never a readable file.
+pub fn to_send(book: &Path, files: Option<&BTreeSet<String>>, sealed: bool, new: &[String], sent: &[String]) -> BTreeSet<String> {
+    let needed = files.map(with_twins);
+    let held = held(book).into_iter().filter(|h| h.removed.is_none() && !(sealed && is_readable_name(&h.name)));
+    held.map(|h| h.name).filter(|n| needed.as_ref().is_none_or(|f| f.contains(n)) && (new.contains(n) || !sent.contains(n))).collect()
+}
+
+/// What a copy made at `at` needs in the extra folder, by its name here and its size. `sealed`:
+/// the copy is encrypted, so never a readable file.
+pub fn needed_there(book: &Path, at: NaiveDateTime, sealed: bool) -> Vec<(String, u64)> {
+    let needed = held(book).into_iter().filter(|h| h.removed.is_none_or(|t| t >= at) && !(sealed && is_readable_name(&h.name)));
+    needed.filter_map(|h| Some((h.name, std::fs::metadata(&h.path).ok()?.len()))).collect()
+}
+
+/// The receipts in the extra folder `dest`, whichever of its books' folders they are in.
+pub fn all_there(dest: &Path) -> BTreeSet<(String, u64)> {
+    let books = std::fs::read_dir(dest).into_iter().flatten().filter_map(Result::ok).map(|b| b.path().join(DIR));
+    let files = books.filter_map(|d| std::fs::read_dir(d).ok()).flatten().filter_map(Result::ok);
+    files.filter_map(|f| Some((receipts::holds(f.file_name().to_str()?)?.to_owned(), f.metadata().ok()?.len()))).collect()
+}
+
 /// Removes the readable receipt `h` from the history folder `book`. While copies are left, which
 /// may list it, its twin takes its place for as long.
 pub fn stop_reading(book: &Path, h: &Held) -> io::Result<()> {
@@ -350,18 +395,19 @@ pub fn waiting_at(root: &Path, rel: &str) -> io::Result<Option<PathBuf>> {
     Ok(every_held(&backups_dir(root).join(book))?.into_iter().filter(|h| h.name == name).max_by(|a, b| a.here.cmp(&b.here)).map(|h| h.path))
 }
 
-/// Writes a receipt into the extra folder's `to` unless it is there already. What is there
-/// under its name with other bytes (cut short by a crash) is left, and it goes beside it.
-pub fn place(to: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+/// Writes a receipt into `to` unless it is there already (`same`, or the same bytes). What is
+/// there under its name with other bytes (cut short by a crash) is left, and it goes beside it.
+/// Where it was written, if it had to be.
+pub fn place(to: &Path, name: &str, bytes: &[u8], same: impl Fn(&[u8]) -> bool) -> io::Result<Option<PathBuf>> {
     for n in 1..10 {
         let path = to.join(if n == 1 { name.to_owned() } else { format!("{name} {n}") });
         match std::fs::read(&path) {
-            Ok(there) if there == bytes => return Ok(()),
+            Ok(there) if there == bytes || same(&there) => return Ok(None),
             Ok(_) => continue,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        return write::create_external_checked(&path, bytes, |tmp| if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the receipt didn't read back the same")) }).map_err(io::Error::other);
+        return write_new(&path, bytes).map(|()| Some(path));
     }
     Err(io::Error::other("no free name"))
 }

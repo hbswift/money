@@ -13,6 +13,15 @@ use crate::books::crypt::Lock;
 use crate::books::folder::{self, Access};
 use crate::books::receipt_change::Change;
 use crate::model::Data;
+use crate::model::attachments::is_readable_name;
+
+/// What came of a copy written at `dest`. Nothing there is ever removed, so an encrypted copy can
+/// have the readable receipts of an earlier one beside it: counted, to be said.
+pub(super) fn exported(dest: std::path::PathBuf, result: Result<usize, String>) -> Reply {
+    let beside = crate::books::receipts::stored_in(&crate::books::receipts::dir_of(&dest));
+    let readable = if result.is_ok() && folder::is_encrypted(&dest) { beside.iter().filter(|n| is_readable_name(n)).count() } else { 0 };
+    Reply::Exported { dest, result, readable }
+}
 
 impl Worker {
     /// Now, on this Mac's calendar and clock (the vault's clock, which tests move).
@@ -303,7 +312,7 @@ impl Worker {
                         .map(|there| names.len() - there)
                         .map_err(|e| format!("Money couldn't write the copy ({e})."))
                 };
-                vec![Reply::Exported { dest, result }]
+                vec![exported(dest, result)]
             }
             other => self.job(other),
         }

@@ -142,7 +142,7 @@ fn one_copy_the_folder_wont_take_never_stops_the_others() {
     let out = TempDir::new("extra-one-fails");
     // A file where the first book's folder would go: its copy can't be written there.
     std::fs::write(out.0.join("Bad"), b"in the way").unwrap_or_else(|e| panic!("{e}"));
-    let item = |rel: &str| Item { rel: rel.to_owned(), book: String::new(), bytes: b"{}".to_vec() };
+    let item = |rel: &str| Item { rel: rel.to_owned(), book: String::new(), bytes: b"{}".to_vec(), needs: Vec::new() };
     let items = vec![item("Bad/2026-11-19 090000/Bad.json"), item("Home/2026-11-20 090000/Home.json")];
     let era = Generation::default();
     let answer = run(Ask::Copy { dest: out.0.clone(), items, now: at(2026, 11, 20, 9, 0), era: era.now() }, &era);

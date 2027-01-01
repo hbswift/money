@@ -229,3 +229,100 @@ fn a_returned_receipt_isnt_left_readable_in_a_deleted_books_history_while_the_ca
     assert_eq!(left(&b), Vec::<String>::new(), "the next save takes it");
     b.check(1);
 }
+
+fn is_listed_and_there(b: &Bench) -> (usize, usize) {
+    (b.data.attachments().count(), b.data.attachments().filter(|(_, a)| receipts::read(&b.live(), a).is_ok()).count())
+}
+
+#[test]
+fn another_disk_or_a_tidied_extra_folder_gets_every_receipt_its_next_backup_lists() {
+    for how in ["another disk", "tidied", "cut short"] {
+        let mut b = Bench::new(&format!("rz-swapped-{}", &how[..3]));
+        let out = TempDir::new(&format!("rz-swapped-{}-extra", &how[..3]));
+        let extra = out.0.join("Backup");
+        std::fs::create_dir(&extra).unwrap();
+        b.ask(Job::SetFolder { path: Some(extra.clone()) });
+        b.edit_on(2);
+        b.ask(Job::RetryFolder);
+        match how {
+            "another disk" => {
+                std::fs::rename(&extra, out.0.join("disk A")).unwrap();
+                std::fs::create_dir(&extra).unwrap();
+            }
+            "tidied" => std::fs::remove_dir_all(extra.join("Home/Receipts")).unwrap(),
+            _ => walk(&extra.join("Home/Receipts")).iter().for_each(|p| std::fs::write(p, b"%P").unwrap()),
+        }
+        b.attach(b.bills[3], 5);
+        b.edit_on(3);
+        b.edit_on(4);
+        b.ask(Job::RetryFolder);
+        b.ask(Job::RetryFolder);
+        let other = TempDir::new("rz-swapped-other");
+        assert_eq!(brings(&other.0, &extra.join("Home/2027-01-04 090000/Home.json"), None), 5, "{how}");
+        let count = files_in(&extra.join("Home/Receipts"));
+        b.edit_on(5);
+        b.ask(Job::RetryFolder);
+        assert_eq!(files_in(&extra.join("Home/Receipts")), count, "{how}: and each once");
+    }
+}
+
+#[test]
+fn a_receipt_held_since_before_the_password_reaches_the_extra_folder_encrypted() {
+    let mut b = Bench::new("rz-held-before");
+    let out = TempDir::new("rz-held-before-extra");
+    b.edit_on(2);
+    std::fs::remove_file(b.live().join(b.data.attachments().next().unwrap().1.stored_name().unwrap())).unwrap();
+    b.at(3, 9);
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.edit_on(4);
+    b.edit_on(5);
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    assert_eq!(holds_readable(&out.0), Vec::<PathBuf>::new());
+    let other = TempDir::new("rz-held-before-other");
+    assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-05 090000/Home.json"), Some("one")), 4);
+    // The readable backup that was kept has it still.
+    assert_eq!(brings(b.root(), &b.kept().parent().unwrap().join("2027-01-02 090000/Home.json"), None), 4);
+}
+
+#[test]
+fn a_folder_put_back_from_before_the_password_brings_its_receipts_back() {
+    for damaged in [false, true] {
+        let mut b = Bench::new(&format!("rz-put-back-{damaged}"));
+        let old: Vec<(String, Vec<u8>)> = receipts::stored_in(&b.live()).into_iter().map(|n| (n.clone(), std::fs::read(b.live().join(&n)).unwrap())).collect();
+        b.password(None, Some("one")).unwrap();
+        b.ask(Job::RemoveReadable { name: "Home".into() });
+        for p in walk(&b.live()) {
+            if damaged { std::fs::write(&p, b"cut").unwrap() } else { std::fs::remove_file(&p).unwrap() }
+        }
+        std::fs::create_dir_all(b.live()).unwrap();
+        for (n, bytes) in &old {
+            std::fs::write(b.live().join(n), bytes).unwrap();
+        }
+        protect(&mut b);
+        assert_eq!(is_listed_and_there(&b), (4, 4));
+        b.check(4);
+        assert_eq!(b.readable(), Vec::<String>::new());
+        assert_eq!(receipts::stored_in(&b.live()).len(), 4);
+    }
+}
+
+#[test]
+fn readable_receipts_of_an_earlier_copy_are_said_and_a_differing_file_blocks_nothing() {
+    let mut b = Bench::new("rz-again");
+    let out = TempDir::new("rz-again-to");
+    let dest = out.0.join("Home.json");
+    let export = |b: &Bench| match b.ask(Job::Export { book: "Home".into(), data: Box::new(b.data.clone()), dest: dest.clone() }).into_iter().next() {
+        Some(Reply::Exported { result: Ok(missing), readable, .. }) => (missing, readable),
+        r => panic!("{r:?}"),
+    };
+    assert_eq!(export(&b), (0, 0));
+    // One in the export's folder is damaged: the next goes beside it, and comes back.
+    std::fs::write(&walk(&receipts::dir_of(&dest))[0], b"%PDF").unwrap();
+    assert_eq!(export(&b), (0, 0));
+    let other = TempDir::new("rz-again-other");
+    assert_eq!(brings(&other.0, &dest, None), 4);
+    b.password(None, Some("one")).unwrap();
+    assert_eq!(export(&b), (0, 4), "nothing there is removed, and it is said");
+}

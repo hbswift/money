@@ -64,7 +64,9 @@ on the lock screen, and behind the "i" of Settings' Password line. No hint.
 **Receipts and a password.** Setting, changing or removing a password covers the book's receipts.
 If one can't be read the password isn't set and the reason is given; one that is missing is said, and is
 encrypted if it comes back. A readable file in
-the folder that no bill lists goes too: into the history where there are backups, or for good.
+the folder that no bill lists goes too: back to its bill when it is a receipt that was missing, into
+the history (encrypted) where there are backups, or for good. Export a copy says when an earlier
+copy's readable receipts are still beside an encrypted one.
 
 **Backups.** (The owner's calls, December 2026; the design is Astra's, windows 01–12.)
 **The history on this Mac** is always on, for every book, with no switch: before a save

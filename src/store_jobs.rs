@@ -242,7 +242,7 @@ impl Worker {
                         })
                         .map_err(|e| format!("Money couldn't write the copy ({e})."))
                 };
-                vec![Reply::Exported { dest, result }]
+                vec![super::backups::exported(dest, result)]
             }
         }
     }

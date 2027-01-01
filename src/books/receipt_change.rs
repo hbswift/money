@@ -110,7 +110,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     // already needs only its readable files written again.
     let already = sealed && folder::is_encrypted(path);
     let rewrite = |a: &Attachment| if sealed { !already || a.key.is_none() } else { a.key.is_some() };
-    let files: Vec<(&Attachment, String)> = data.attachments().filter_map(|(_, a)| Some((a, a.stored_name()?))).filter(|(a, _)| rewrite(a)).collect();
+    let mut files: Vec<(&Attachment, String)> = data.attachments().filter_map(|(_, a)| Some((a, a.stored_name()?))).filter(|(a, _)| rewrite(a)).collect();
     if !receipts::real_dir(&dir) {
         return Ok(Change { missing: files.len(), path: path.to_owned(), ..Change::default() });
     }
@@ -123,7 +123,17 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     let before: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither, n.earlier].concat().into_iter().collect()).unwrap_or_default();
     let ours = data.stored_files();
     let (earlier, others): (Vec<String>, Vec<String>) = there.into_iter().filter(|n| !listed.contains(n) && !ours.contains(n) && !coming.contains(n)).partition(|n| before.contains(n));
-    let neither = others.into_iter().filter(|n| sealed && is_readable_name(n)).collect();
+    let mut neither: Vec<String> = others.into_iter().filter(|n| sealed && is_readable_name(n)).collect();
+    // Unless it holds the very receipt an entry has lost (the folder put back from a copy made
+    // before the password): then it is that entry's again.
+    neither.retain(|n| {
+        let Ok(bytes) = receipts::raw(&dir.join(n)) else { return true };
+        let sum = receipts::checksum(&bytes);
+        let lost: Vec<&Attachment> = data.attachments().map(|(_, a)| a).filter(|a| a.sha256 == sum && receipts::read(&dir, a).is_err()).collect();
+        files.retain(|(a, _)| !lost.iter().any(|l| l.id == a.id));
+        files.extend(lost.iter().map(|a| (*a, n.clone())));
+        lost.is_empty()
+    });
     let digits = files.iter().map(|_| crypt::file_digits()).collect::<Result<Vec<String>, String>>().map_err(|e| unwritten(&e))?;
     let planned = files.iter().zip(&digits).map(|((a, _), d)| receipts::name_for(d, a.kind, sealed)).collect();
     let before = digest(path).ok_or_else(|| unwritten(&"its file can\u{2019}t be read"))?;
@@ -144,7 +154,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
         };
         // A damaged readable file is carried over as it is: it must not stay readable, and it
         // still reads as damaged. One that doesn't decrypt is no one's to read: it stays.
-        let plain = match &a.key {
+        let plain = match a.key.as_ref().filter(|_| !is_readable_name(&name)) {
             Some(key) => match crypt::open_file(&bytes, key, &a.file) {
                 Some(plain) => plain,
                 None => continue,
@@ -154,6 +164,8 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
         match receipts::store_as(&dir, digits, &plain, a.kind, sealed) {
             Ok(s) => {
                 change.refiled.push(Refiled { id: a.id, file: s.file, key: s.key });
+                // (Its own file too, where a good one took the place of a damaged one.)
+                change.note.old.extend(a.stored_name().filter(|own| *own != name));
                 change.note.old.push(name);
                 written.push(s.name);
             }
