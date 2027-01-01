@@ -126,38 +126,18 @@ fn differential_pair() -> (Data, Data) {
 }
 
 fn frame_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> {
-    let mut out: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| !e.exiting)
-        .filter_map(|e| {
-            let t = e.text?;
-            if t.trim().is_empty() {
-                return None;
-            }
-            let color = e.text_color.map(|c| [
-                (c.r * 255.0).round() as u8,
-                (c.g * 255.0).round() as u8,
-                (c.b * 255.0).round() as u8,
-                (c.a * 255.0).round() as u8,
-            ]);
-            Some((e.key.unwrap_or(e.path), t, color))
-        })
-        .collect();
-    for (src, t) in collect_frame_strings(rt) {
-        if src.starts_with("a11y:") {
-            out.push((src, t, None));
-        }
-    }
+    let mut out: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| {
+        let t = e.text?;
+        if t.trim().is_empty() { return None; }
+        let color = e.text_color.map(|c| [(c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8, (c.a * 255.0).round() as u8]);
+        Some((e.key.unwrap_or(e.path), t, color))
+    }).collect();
+    out.extend(collect_frame_strings(rt).into_iter().filter(|(s, _)| s.starts_with("a11y:")).map(|(s, t)| (s, t, None)));
     fn walk_disabled(n: &rune::rune_json::Value, anc: &str, out: &mut Vec<(String, String, Option<[u8; 4]>)>) {
         let k = n.get("key").and_then(|v| v.as_str()).unwrap_or("node");
         let p = if anc.is_empty() { k.to_owned() } else { format!("{anc}/{k}") };
-        if crate::testutil::has_state(n, "disabled") {
-            out.push((format!("a11y-disabled:{p}"), "disabled".into(), None));
-        }
-        if let Some(cs) = n.get("children").and_then(|v| v.as_array()) {
-            for c in cs { walk_disabled(c, &p, out); }
-        }
+        if crate::testutil::has_state(n, "disabled") { out.push((format!("a11y-disabled:{p}"), "disabled".into(), None)); }
+        if let Some(cs) = n.get("children").and_then(|v| v.as_array()) { for c in cs { walk_disabled(c, &p, out); } }
     }
     walk_disabled(&rt.accessibility_json(), "", &mut out);
     out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -231,6 +211,8 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
 
         rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::WhatChanged); s.land_switch(tx); });
         capture(&mut rt, "expenses-what-changed");
+        rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::Trends); s.land_switch(tx); });
+        capture(&mut rt, "expenses-trends");
 
         rt.update(|s, tx| { s.navigate(Route::CashFlow); s.set_cashflow_view(crate::cashflow::View::Months); s.land_switch(tx); });
         capture(&mut rt, "cashflow-months");
@@ -334,62 +316,34 @@ fn masked_field_blocks_kill_buffer_handles_paste_and_forward_delete() {
     assert!(amount_prefix_texts.is_empty(), "masked AmountField must not draw currency symbol: {amount_prefix_texts:?}");
 
     // 2. Native / context-menu paste into a clicked untouched prefilled masked field replaces it.
-    rt.update(|s, tx| {
-        if let Some(f) = &mut s.expenses.form {
-            f.amount.edit.set_caret(0);
-        }
-        tx.focus("expenses/bill/amount", false);
-    });
+    rt.update(|s, tx| { if let Some(f) = &mut s.expenses.form { f.amount.edit.set_caret(0); } tx.focus("expenses/bill/amount", false); });
     frames(&mut rt, 2);
     rt.paste("250");
     frames(&mut rt, 2);
-    assert_eq!(
-        rt.state.expenses.form.as_ref().unwrap().amount.edit.text,
-        "250",
-        "native/context-menu paste into untouched prefilled masked field must replace, not append"
-    );
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().amount.edit.text, "250", "paste into untouched masked field must replace");
 
     // 3. Forward Delete while typing removes one character instead of clearing the whole amount.
-    rt.update(|s, _| {
-        if let Some(f) = &mut s.expenses.form {
-            f.amount.edit.set_caret(0);
-        }
-    });
+    rt.update(|s, _| { if let Some(f) = &mut s.expenses.form { f.amount.edit.set_caret(0); } });
     press(&mut rt, Key::Delete);
     frames(&mut rt, 1);
-    assert_eq!(
-        rt.state.expenses.form.as_ref().unwrap().amount.edit.text,
-        "50",
-        "forward Delete at start of typed masked value should delete one character"
-    );
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().amount.edit.text, "50", "forward Delete should remove one char");
 
-    // 4. Word/line delete shortcuts (Option+Backspace, Cmd+Backspace, Ctrl+K, Ctrl+W, Option+Delete)
-    //    must NEVER populate Rune's kill buffer for Ctrl+Y yank into a visible text field.
+    // 4. Word/line delete shortcuts must NEVER populate Rune's kill buffer for Ctrl+Y yank into a visible field.
     type_text(&mut rt, "9876");
     frames(&mut rt, 1);
-    rt.key(KeyEvent { key: Key::Backspace, mods: Mods::ALT });
-    rt.key(KeyEvent { key: Key::Backspace, mods: Mods::CMD });
-    rt.key(KeyEvent { key: Key::Text("k".into()), mods: Mods::CTRL });
-    rt.key(KeyEvent { key: Key::Text("w".into()), mods: Mods::CTRL });
-    rt.key(KeyEvent { key: Key::Delete, mods: Mods::ALT });
+    for (key, mods) in [
+        (Key::Backspace, Mods::ALT), (Key::Backspace, Mods::CMD),
+        (Key::Text("k".into()), Mods::CTRL), (Key::Text("w".into()), Mods::CTRL), (Key::Delete, Mods::ALT),
+    ] { rt.key(KeyEvent { key, mods }); }
     frames(&mut rt, 2);
-
-    // Focus the visible Note field and yank (Ctrl+Y): nothing from the masked amount may appear!
     rt.update(|s, tx| {
-        if let Some(f) = &mut s.expenses.form {
-            f.note.edit.text.clear();
-            f.note.edit.set_caret(0);
-        }
+        if let Some(f) = &mut s.expenses.form { f.note.edit.text.clear(); f.note.edit.set_caret(0); }
         tx.focus("expenses/bill/note", true);
     });
     frames(&mut rt, 2);
     rt.key(KeyEvent { key: Key::Text("y".into()), mods: Mods::CTRL });
     frames(&mut rt, 2);
-    assert_eq!(
-        rt.state.expenses.form.as_ref().unwrap().note.edit.text,
-        "",
-        "kill-buffer yank into Note must not paste masked digits"
-    );
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().note.edit.text, "", "yank into Note must not paste masked digits");
 }
 
 #[test]
@@ -422,14 +376,21 @@ fn enabling_privacy_mode_settles_already_closing_dialog() {
 fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     let mut app = App::scene(demo::data(), Route::Expenses);
     app.hide_amounts = true;
+    let cat0 = app.data.categories[0].id;
+    app.data.import.rules.push(crate::model::csv_import::MerchantRule {
+        key: crate::model::payees::key("Nt$18429.75"), payee: "Nt$18429.75".into(), category: cat0,
+    });
     app.open_csv_import(false);
-    // 4-column CSV with Balance (currency-prefixed, CR suffix, quoted international) assigned to Payee.
+    // 4-column CSV with Balance (all currency tags, CR suffix, quoted international) mapped to Payee.
     let csv = concat!(
         "Date,Merchant,Amount,Balance\n",
         "2026-11-01,Fresh Market,-4387.21,C$18429.75\n",
         "2026-11-02,Bakery,12.50,\"18.429,75\"\n",
         "2026-11-03,Shop,-25.00,USD 18429.75\n",
         "2026-11-04,Cafe,-9.50,18429.75 CR\n",
+        "2026-11-05,Tea,-15.00,NT$18429.75\n",
+        "2026-11-06,Kiwi,15.00,NZD 18429.75\n",
+        "2026-11-07,Kiwi2,15.00,NT$18429.75\n",
     );
     let fid = {
         let p = app.import.picker.as_mut().unwrap();
@@ -440,8 +401,9 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
             result: Ok(crate::import::files::ReadCsvFile { table, detected }),
         };
         let id = p.stage_read_outcome(outcome, &app.data, app.today);
-        p.files[0].account_status = crate::import::files::AccountStatus::Chosen;
-        p.selected = Some(id);
+        for a in &mut p.accounts { a.kind = crate::model::csv_import::SourceKind::CreditCard; }
+        p.files[0].default_kind = crate::model::csv_import::SourceKind::CreditCard;
+        (p.files[0].account_status, p.selected) = (crate::import::files::AccountStatus::Chosen, Some(id));
         id
     };
     app.open_column_mapping(fid, false);
@@ -463,9 +425,21 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     check_clean(&rt, "picker-after-mapping");
     assert!(collect_frame_strings(&rt).iter().all(|(_, t)| !t.contains("Bill ·") && !t.contains("Refund ·")));
     rt.update(|s, tx| s.continue_csv_picker(tx));
+    // Resolve rows (bills, rule-matched refund, skipped) so Post disclosures are actually populated.
+    rt.update(|s, _| {
+        use crate::model::csv_import::ReviewAction;
+        let cat = s.data.categories[0].id;
+        let ids: Vec<_> = s.data.import.draft.as_ref().unwrap().rows.iter().map(|r| r.id).collect();
+        s.run_import_step(ReviewAction::SetCategory { row: ids[0], category: cat, remember_rule: true });
+        s.run_import_step(ReviewAction::SetCategory { row: ids[1], category: cat, remember_rule: false });
+        s.run_import_step(ReviewAction::Skip { rows: vec![ids[2]] });
+    });
     frames(&mut rt, 3);
     check_clean(&rt, "review-transactions");
-    assert!(collect_frame_strings(&rt).iter().all(|(_, t)| t != "Refund" && !t.contains("reduces spending")));
+    let tx_strings = collect_frame_strings(&rt);
+    assert!(tx_strings.iter().all(|(_, t)| t != "Refund" && !t.contains("reduces spending")));
+    let rule_pills = tx_strings.iter().filter(|(src, t)| !src.starts_with("a11y:") && t == "Rule").count();
+    assert_eq!(rule_pills, 2, "both rule-matched charge and refund must show Rule pill: {rule_pills}");
     rt.update(|s, tx| {
         s.import.view = crate::import::ImportView::Merchants;
         s.import.detail_open = true;
@@ -482,6 +456,8 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     });
     frames(&mut rt, 3);
     check_clean(&rt, "review-post-dialog");
+    let post_strings = collect_frame_strings(&rt);
+    assert!(post_strings.iter().any(|(_, t)| t.contains("2 bills")) && post_strings.iter().any(|(_, t)| t.contains("2 refunds")) && post_strings.iter().any(|(_, t)| t.contains("1 skipped")));
 }
 
 #[test]

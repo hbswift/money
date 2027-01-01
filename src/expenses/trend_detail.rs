@@ -105,7 +105,7 @@ pub(super) fn month_detail_card(
         if let Some(avg) = m.average_bill {
             meta_parts.push(format!("{} avg", avg.format(sym)));
         }
-        if m.refund_count > 0 {
+        if !sym.is_hidden() && m.refund_count > 0 {
             meta_parts.push(format!("includes {}", plural(m.refund_count, "refund")));
         }
     }
