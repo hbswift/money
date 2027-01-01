@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use super::copy::{account_label, default_category_for_row};
 use crate::app::App;
 use crate::expenses::category_name;
-use crate::expenses::split_editor::{self, SplitDraft, SplitStatus};
+use crate::expenses::split_editor::{self, EditorMode, SplitDraft};
 use crate::model::CategoryId;
 use crate::model::csv_import::{
     DraftSplitLine, ImportRowId, ParsedRow, ReviewAction, ReviewReason, ReviewRow, RowBucket,
@@ -79,18 +79,10 @@ impl App {
 
     pub fn remove_import_split_line(&mut self, lid: u64, _tx: &mut Tx) {
         let Some(dlg) = &mut self.import.split_dialog else { return };
-        let row_id = dlg.row;
-        if let Some(remaining_cat) = dlg.draft.remove_line(lid) {
-            self.import.split_dialog = None;
-            match remaining_cat {
-                Some(category) => self.run_import_step(ReviewAction::SetCategory {
-                    row: row_id,
-                    category,
-                    remember_rule: false,
-                }),
-                None => self.run_import_step(ReviewAction::ClearSplit { row: row_id }),
-            }
+        if dlg.draft.lines.len() <= 2 {
+            return;
         }
+        dlg.draft.remove_line(lid);
     }
 
     pub fn cancel_import_split(&mut self) {
@@ -134,12 +126,18 @@ impl App {
     }
 
     /// Saves an unfinished split into the review draft so the person can return later (row stays
-    /// in To review and cannot be posted until it adds up).
-    pub fn save_unfinished_import_split(&mut self) {
+    /// in To review and cannot be posted until it adds up). Refuses only unparseable amount text
+    /// so typed input is never silently discarded.
+    pub fn save_unfinished_import_split(&mut self, tx: &mut Tx) {
         let symbol = self.currency_symbol().to_owned();
-        let Some(dlg) = self.import.split_dialog.take() else { return };
-        let lines = dlg.draft.to_draft_lines(&symbol);
-        self.run_import_step(ReviewAction::SetSplit { row: dlg.row, lines });
+        let Some(dlg) = &mut self.import.split_dialog else { return };
+        let Some(lines) = dlg.draft.validate_unfinished(&symbol) else {
+            split_editor::reveal_invalid(&dlg.draft, "import/split", "import/split", tx);
+            return;
+        };
+        let row = dlg.row;
+        self.import.split_dialog = None;
+        self.run_import_step(ReviewAction::SetSplit { row, lines });
     }
 }
 
@@ -192,7 +190,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         "import/split",
         &dlg.draft,
         Some(parsed.amount),
-        false,
+        EditorMode::CsvImport,
         |s: &mut App| {
             if let Some(d) = &mut s.import.split_dialog {
                 &mut d.draft
@@ -204,7 +202,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         |s: &mut App, tx: &mut Tx| s.add_import_split_line(tx),
     );
 
-    let balanced = dlg.draft.status(Some(parsed.amount), s.currency_symbol()) == SplitStatus::Balanced;
+    let active_known: Vec<CategoryId> = s
+        .data
+        .categories
+        .iter()
+        .filter(|c| !c.archived)
+        .map(|c| c.id)
+        .collect();
+    let complete = dlg.draft.is_complete(parsed.amount, &active_known, s.currency_symbol());
     let mut form = FormDialog::new("import/split", title)
         .open(true)
         .width(504.0)
@@ -213,10 +218,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .field(editor)
         .submit("Save split", |s: &mut App, tx: &mut Tx| s.save_import_split(tx))
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_import_split());
-    if !balanced {
+    if !complete {
         form = form.footer_leading(
             buttons::secondary("Save unfinished")
-                .on_press(|s: &mut App, _: &mut Tx| s.save_unfinished_import_split())
+                .on_press(|s: &mut App, tx: &mut Tx| s.save_unfinished_import_split(tx))
                 .build(k)
                 .key("import/split/save-unfinished"),
         );

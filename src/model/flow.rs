@@ -175,7 +175,7 @@ impl Data {
         } else {
             let tail = positive.split_off(limit - 1);
             let amount: Money = tail.iter().map(|i| i.amount).sum();
-            let bills: usize = tail.iter().map(|i| i.bills).sum();
+            let bills = self.flow_bill_count(period, scope, &tail);
             let label = if limit == 1 {
                 format!("{} categories", tail.len())
             } else {
@@ -200,6 +200,32 @@ impl Data {
             }
         }
         FlowData { items, overflow, refunds, positive_total, refund_total, net_total, total_bills }
+    }
+
+    /// Counts distinct bills in `period` under `scope` that contribute to any item in `items`
+    /// (so a split bill spanning two overflow categories is counted once, not twice).
+    pub fn flow_bill_count(&self, period: Period, scope: Scope, items: &[FlowItem]) -> usize {
+        if items.is_empty() {
+            return 0;
+        }
+        let kinds: std::collections::HashSet<FlowKind> = items.iter().map(|i| i.kind).collect();
+        let utilities = self.utility_id_set();
+        self.bills_in(period, scope)
+            .filter(|b| {
+                b.parts().any(|(cat, _)| {
+                    let is_u = utilities.contains(&cat);
+                    if scope == Scope::Utilities && !is_u {
+                        return false;
+                    }
+                    let kind = if scope == Scope::All && is_u {
+                        FlowKind::Utilities
+                    } else {
+                        FlowKind::Category(cat)
+                    };
+                    kinds.contains(&kind)
+                })
+            })
+            .count()
     }
 }
 

@@ -11,7 +11,7 @@ use crate::expenses::category_name;
 use crate::model::CategoryId;
 use crate::model::csv_import::{
     DebtDecision, ImportReview, ImportRowId, ParsedRow, ReadyKind, ReviewAction, ReviewReason,
-    ReviewRow, RowBucket, RowState, SourceKind,
+    ReviewRow, RowBucket, RowState, SourceKind, UserOutcome,
 };
 use crate::ui::{buttons, icons, theme};
 
@@ -186,10 +186,11 @@ fn detail_fields(
         r.state,
         RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. }
     );
-    let is_split_row = matches!(
-        r.state,
-        RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. }
-    ) || !r.state.splits().is_empty();
+    let is_split_row = !is_compare
+        && r.state.bucket() != RowBucket::Skipped
+        && (matches!(r.state, RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. })
+            || !r.state.splits().is_empty()
+            || matches!(r.decision.action, Some(UserOutcome::Split { .. })));
     let show_category = matches!(
         r.state,
         RowState::Ready(ReadyKind::Bill { .. })
@@ -337,6 +338,9 @@ fn actions_bar(
             super::split_dialog::detail_split_actions(s, k, &controls_kit, r, parsed, in_merchant_group)
         }
         RowState::Ready(ReadyKind::Bill { splits, .. }) if !splits.is_empty() => {
+            super::split_dialog::detail_split_actions(s, k, &controls_kit, r, parsed, in_merchant_group)
+        }
+        RowState::ToReview { .. } if matches!(r.decision.action, Some(UserOutcome::Split { .. })) => {
             super::split_dialog::detail_split_actions(s, k, &controls_kit, r, parsed, in_merchant_group)
         }
         RowState::ToReview { .. } | RowState::Ready(ReadyKind::Bill { .. }) => {

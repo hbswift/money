@@ -223,3 +223,114 @@ fn csv_split_dialog_six_lines_at_min_size_scrolls_error_into_view_and_focuses_li
         "expected status {status:?} and error {err:?} visible inside dialog {dlg:?} above footer {submit:?}"
     );
 }
+
+#[test]
+fn csv_split_dialog_balanced_missing_category_invalid_unfinished_remove_and_privacy_badge() {
+    let mut data = Data::new_file();
+    let household = data.add_category("Household", false);
+    let groceries = cat(&data, "Groceries");
+    let acct = data.add_source_account(
+        "Chase card",
+        SourceKind::CreditCard,
+        Some("4821".into()),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
+    );
+    data.start_or_add_import_draft(
+        vec![FileInput {
+            name: "chase.csv".into(),
+            source_account: acct,
+            rows: vec![
+                ParsedRow {
+                    line: 2,
+                    date: d(2026, 11, 16),
+                    original_description: "COSTCO".into(),
+                    payee: "Costco".into(),
+                    amount: Money::from_units(120),
+                    bank_category: None,
+                    statement_kind: StatementKind::Purchase,
+                },
+                ParsedRow {
+                    line: 3,
+                    date: d(2026, 11, 17),
+                    original_description: "COSTCO REFUND".into(),
+                    payee: "Costco".into(),
+                    amount: Money::from_units(-120),
+                    bank_category: None,
+                    statement_kind: StatementKind::Refund,
+                },
+            ],
+            errors: Vec::new(),
+        }],
+        d(2026, 11, 20),
+    );
+    let buy_id = data.import.draft.as_ref().unwrap().rows[0].id;
+    let ref_id = data.import.draft.as_ref().unwrap().rows[1].id;
+    let mut app = App::scene(data, Route::Expenses);
+    app.import.open = true;
+    app.select_import_row(buy_id, true);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+
+    // 1. Balanced amounts ($85 + $35 = $120) with line 2 category missing MUST still show
+    // Save unfinished, and clicking × on line 2 of a 2-line split must NOT commit SetCategory.
+    rt.click("import/detail/split");
+    frames(&mut rt, 10);
+    rt.update(|s, _| {
+        let d = &mut s.import.split_dialog.as_mut().unwrap().draft;
+        d.lines[0].category = Some(groceries);
+        d.lines[0].amount.set_text("85");
+        d.lines[1].amount.set_text("35");
+    });
+    frames(&mut rt, 5);
+    assert!(rt.find("import/split/save-unfinished").is_some(), "Save unfinished must stay visible when category is missing");
+    rt.click("import/split/remove-2");
+    frames(&mut rt, 5);
+    assert!(rt.state.import.split_dialog.is_some(), "removing line 2 of 2 must not close/commit");
+    assert_eq!(rt.state.import.split_dialog.as_ref().unwrap().draft.lines.len(), 2);
+
+    // 2. Typing unparseable text ("35.001") and clicking Save unfinished refuses with inline error
+    // instead of silently dropping the typed text.
+    rt.update(|s, _| {
+        s.import.split_dialog.as_mut().unwrap().draft.lines[1].amount.set_text("35.001");
+    });
+    frames(&mut rt, 5);
+    rt.click("import/split/save-unfinished");
+    frames(&mut rt, 10);
+    assert!(rt.state.import.split_dialog.is_some());
+    assert_eq!(
+        rt.state.import.split_dialog.as_ref().unwrap().draft.lines[1].amount.edit.text,
+        "35.001"
+    );
+
+    // Fix to "35" (category still missing) and Save unfinished succeeds cleanly.
+    rt.update(|s, _| {
+        s.import.split_dialog.as_mut().unwrap().draft.lines[1].amount.set_text("35");
+    });
+    frames(&mut rt, 5);
+    rt.click("import/split/save-unfinished");
+    frames(&mut rt, 10);
+    assert!(rt.state.import.split_dialog.is_none());
+    assert_eq!(
+        rt.state.data.import.draft.as_ref().unwrap().row(buy_id).unwrap().state.label(),
+        "Finish split"
+    );
+
+    // 3. Ready split refund under Hide amounts shows "Split" in the table row (never "Ready",
+    // which leaks sign compared to a split purchase).
+    rt.update(|s, _| {
+        s.run_import_step(crate::model::csv_import::ReviewAction::SetSplit {
+            row: ref_id,
+            lines: vec![
+                crate::model::csv_import::DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(-85)) },
+                crate::model::csv_import::DraftSplitLine { category: Some(household), amount: Some(Money::from_units(-35)) },
+            ],
+        });
+        s.hide_amounts = true;
+    });
+    frames(&mut rt, 10);
+    let tree = rt.accessibility_json();
+    let row_node = crate::testutil::node(&tree, &format!("import-row-{}", ref_id.0))
+        .expect("refund table row");
+    assert!(shows_text(row_node, "Split"));
+    assert!(!shows_text(row_node, "Ready"));
+}

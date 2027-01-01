@@ -426,13 +426,22 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
                 let shown = b.visible_amount(scope, cat_filter, &utilities).unwrap_or(b.amount);
                 let main = MoneyText::new(shown, symbol.as_fmt()).compact_if_huge().style(k.ty.ui_medium).column(k, cell_w);
                 if shown != b.amount {
-                    let of_whole = format!("of {}", b.amount.format(symbol.as_fmt()));
+                    let of_whole = format!("of {}", MoneyText::new(b.amount, symbol.as_fmt()).compact_if_huge().shown());
                     Cell::el(
                         col()
                             .w(cell_w)
                             .items_end()
                             .child(main)
-                            .child(text(of_whole).font(theme::tabular(k.ty.small)).color(k.c.text_muted).single_line().align(Align::End)),
+                            .child(
+                                text(of_whole.clone())
+                                    .font(theme::tabular(k.ty.small))
+                                    .color(k.c.text_muted)
+                                    .single_line()
+                                    .truncate()
+                                    .help_when_truncated(of_whole)
+                                    .align(Align::End)
+                                    .w(cell_w),
+                            ),
                     )
                 } else {
                     Cell::el(main)

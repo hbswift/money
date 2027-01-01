@@ -245,7 +245,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             "expenses/bill/split",
             sp,
             parsed_total,
-            true,
+            split_editor::EditorMode::BillForm,
             |s: &mut App| {
                 if let Some(sp) = s.expenses.form.as_mut().and_then(|f| f.splits.as_mut()) {
                     sp

@@ -55,55 +55,58 @@ pub fn date_range_words(draft: &ImportReview) -> String {
 pub fn split_categories_text(s: &App, cats: &[CategoryId]) -> String {
     let mut unique = Vec::new();
     for &c in cats {
-        if !unique.contains(&c) {
-            unique.push(c);
-        }
+        if !unique.contains(&c) { unique.push(c); }
     }
     match unique.as_slice() {
         [] => "Split".into(),
         [a] => category_name(&s.data, *a),
         [a, b] => format!("{}, {}", category_name(&s.data, *a), category_name(&s.data, *b)),
-        [a, b, rest @ ..] => format!(
-            "{}, {} +{}",
-            category_name(&s.data, *a),
-            category_name(&s.data, *b),
-            rest.len()
-        ),
+        [a, b, rest @ ..] => format!("{}, {} +{}", category_name(&s.data, *a), category_name(&s.data, *b), rest.len()),
     }
 }
 
 /// Category display text for a row in the table (`—` for skipped, `Income` for deposits).
 pub fn row_category_text(s: &App, row: &ReviewRow) -> String {
     match &row.state {
-        RowState::Ready(ReadyKind::Bill { category, splits, .. }) => {
-            if splits.is_empty() {
-                category_name(&s.data, *category)
-            } else {
-                let cats: Vec<CategoryId> = splits.iter().map(|l| l.category).collect();
-                split_categories_text(s, &cats)
-            }
+        RowState::Ready(ReadyKind::Bill { category, splits, .. }) if splits.is_empty() => category_name(&s.data, *category),
+        RowState::Ready(ReadyKind::Bill { splits, .. }) => {
+            let cats: Vec<CategoryId> = splits.iter().map(|l| l.category).collect();
+            split_categories_text(s, &cats)
         }
-        RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. }) => "Income".into(),
-        RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => "Income".into(),
-        RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. } => {
-            if let Some(UserOutcome::Split { lines }) = &row.decision.action {
+        RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. })
+        | RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => "Income".into(),
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
+            candidates.first().map(|c| category_name(&s.data, c.category)).unwrap_or_else(|| "Choose".into())
+        }
+        RowState::ToReview { .. } => match &row.decision.action {
+            Some(UserOutcome::Split { lines }) => {
                 let cats: Vec<CategoryId> = lines.iter().filter_map(|l| l.category).collect();
                 split_categories_text(s, &cats)
-            } else {
-                "Split".into()
             }
-        }
-        RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: Some(c) }, .. } => {
-            category_name(&s.data, *c)
-        }
-        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
-            candidates
-                .first()
-                .map(|c| category_name(&s.data, c.category))
-                .unwrap_or_else(|| "Choose".into())
-        }
-        RowState::ToReview { .. } => "Choose".into(),
+            _ => match &row.state {
+                RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: Some(c) }, .. } => category_name(&s.data, *c),
+                _ => "Choose".into(),
+            },
+        },
         RowState::Skipped(_) => "\u{2014}".into(),
+    }
+}
+
+/// First category's name for picking a row's badge icon (split rows use their first category).
+fn badge_category_name(s: &App, row: &ReviewRow) -> String {
+    match &row.state {
+        RowState::Ready(ReadyKind::Bill { category, .. }) => category_name(&s.data, *category),
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
+            candidates.first().map(|c| category_name(&s.data, c.category)).unwrap_or_default()
+        }
+        RowState::ToReview { .. } => match &row.decision.action {
+            Some(UserOutcome::Split { lines }) => lines.iter().find_map(|l| l.category).map(|c| category_name(&s.data, c)).unwrap_or_default(),
+            _ => match &row.state {
+                RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: Some(c) }, .. } => category_name(&s.data, *c),
+                _ => String::new(),
+            },
+        },
+        _ => String::new(),
     }
 }
 
@@ -119,7 +122,7 @@ pub fn row_badge(s: &App, k: &Kit, draft: &ImportReview, r: &ReviewRow) -> badge
             badges::Mark(&icons::EXCHANGE, theme::teal(k))
         }
     } else {
-        let cat = row_category_text(s, r);
+        let cat = badge_category_name(s, r);
         badges::bill(k, &cat, payee)
     };
     if r.state.bucket() == RowBucket::Skipped {
@@ -144,11 +147,17 @@ pub fn status_pill(k: &Kit, state: &RowState, hidden: bool) -> El {
         k.c.text_muted
     };
     let label = match state {
-        RowState::Ready(ReadyKind::Bill { suggestion, is_refund: true, .. }) if hidden => match suggestion {
-            Some(SuggestionSource::MerchantRule) => "Rule",
-            Some(SuggestionSource::PastPayee | SuggestionSource::BankCategory) => "Mapped",
-            None => "Ready",
-        },
+        RowState::Ready(ReadyKind::Bill { splits, suggestion, is_refund: true, .. }) if hidden => {
+            if !splits.is_empty() {
+                "Split"
+            } else {
+                match suggestion {
+                    Some(SuggestionSource::MerchantRule) => "Rule",
+                    Some(SuggestionSource::PastPayee | SuggestionSource::BankCategory) => "Mapped",
+                    None => "Ready",
+                }
+            }
+        }
         _ => state.label(),
     };
     row()
@@ -234,6 +243,13 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
                 },
             }
         }
+        RowState::ToReview {
+            reason: ReviewReason::NeedsCategory { .. } | ReviewReason::ConflictingHistory { .. } | ReviewReason::UnclearTransfer,
+            ..
+        } if matches!(r.decision.action, Some(UserOutcome::Split { .. })) => match &r.decision.action {
+            Some(UserOutcome::Split { lines }) => format!("Split across {} categories. Money posts one bill.", lines.len()),
+            _ => String::new(),
+        },
         RowState::ToReview { reason: ReviewReason::NeedsCategory { hint }, .. } => {
             if let Some(bc) = &parsed.bank_category {
                 format!("The bank lists this as {}.", super::mapping_view::mask_if_amount(bc, sym))

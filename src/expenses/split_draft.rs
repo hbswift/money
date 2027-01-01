@@ -18,6 +18,8 @@ pub struct SplitLineDraft {
     pub category_menu: SelectState,
     pub category_error: Option<String>,
     pub amount: AmountDraft,
+    /// True when `amount.error` is a sign-mismatch message (masked neutrally while Hide amounts is on).
+    pub amount_wrong_sign: bool,
 }
 
 /// Scratch state for safe split-editor lenses after a dialog closes.
@@ -154,16 +156,44 @@ impl SplitDraft {
         }
     }
 
-    /// Converts current lines to [`DraftSplitLine`]s for persisting an unfinished CSV draft.
-    pub fn to_draft_lines(&self, symbol: &str) -> Vec<DraftSplitLine> {
+    /// Validates syntax of non-empty amount fields for saving an unfinished CSV draft so typed
+    /// unparseable text is never silently dropped. Blank amounts, missing categories, and
+    /// unbalanced sums remain allowed.
+    pub fn validate_unfinished(&mut self, symbol: &str) -> Option<Vec<DraftSplitLine>> {
+        self.error = None;
+        let mut ok = true;
+        let mut out = Vec::with_capacity(self.lines.len());
+        for line in &mut self.lines {
+            line.category_error = None;
+            line.amount.error = None;
+            line.amount_wrong_sign = false;
+            let raw = line.amount.edit.text.trim();
+            let amount = if raw.is_empty() {
+                None
+            } else {
+                match line.amount.validate(symbol, true) {
+                    Some(m) => Some(m),
+                    None => {
+                        ok = false;
+                        None
+                    }
+                }
+            };
+            out.push(DraftSplitLine { category: line.category, amount });
+        }
+        ok.then_some(out)
+    }
+
+    /// Whether every line has a distinct category in `known` and the amounts balance cleanly to
+    /// `bill_amount` (i.e. Save split will succeed).
+    pub fn is_complete(&self, bill_amount: Money, known: &[CategoryId], symbol: &str) -> bool {
+        if self.lines.len() < 2 || self.status(Some(bill_amount), symbol) != SplitStatus::Balanced {
+            return false;
+        }
+        let mut seen = HashSet::with_capacity(self.lines.len());
         self.lines
             .iter()
-            .map(|l| {
-                let raw = l.amount.edit.text.trim();
-                let amount = if raw.is_empty() { None } else { Money::parse(raw, symbol).ok() };
-                DraftSplitLine { category: l.category, amount }
-            })
-            .collect()
+            .all(|l| l.category.is_some_and(|c| known.contains(&c) && seen.insert(c)))
     }
 
     /// Live reconciliation status against `bill_amount`.
@@ -226,6 +256,7 @@ impl SplitDraft {
         let mut out = Vec::with_capacity(self.lines.len());
         for line in &mut self.lines {
             line.category_error = None;
+            line.amount_wrong_sign = false;
             let cat = line.category.filter(|c| known.contains(c));
             if cat.is_none() {
                 line.category_error = Some("Choose a category.".to_owned());
@@ -242,6 +273,7 @@ impl SplitDraft {
                     line.amount.error = Some("Enter an amount other than zero.".to_owned());
                     ok = false;
                 } else if m.is_negative() != want_neg {
+                    line.amount_wrong_sign = true;
                     line.amount.error = Some(if want_neg {
                         "Enter a negative amount for a refund.".to_owned()
                     } else {

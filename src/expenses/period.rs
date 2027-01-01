@@ -107,10 +107,11 @@ pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         (Some(a), Some(b)) => {
             let p = Period { from: a, to: b };
             let sel = BillSelection::new(s.expenses.scope, s.expenses.tags.clone());
+            let utilities = s.data.utility_id_set();
             let (mut n, mut sum) = (0usize, Money::ZERO);
             for bill in s.data.selected_bills(p, &sel) {
                 n += 1;
-                sum += bill.amount;
+                sum += bill.scope_amount(sel.scope, &utilities);
             }
             Some(preview(k, &crate::model::book::plural(n, "bill"), &sum.format(s.money_fmt()), &range_words(p)))
         }

@@ -62,6 +62,13 @@ fn csv_export_writes_one_row_per_split_part_and_filters_accurately() {
     assert_eq!(preview_u.count, 1);
     assert_eq!(preview_u.row_count, 1);
     assert_eq!(preview_u.total, Money::from_units(35));
+
+    // Utilities scope + non-utility category filter must match nothing in both list and CSV preview.
+    assert!(data.matching_bill_indices(Period::year(2026), Scope::Utilities, Some(groceries), "", |_| true).is_empty());
+    let preview_mismatch = bills_preview_summary(&data, Period::year(2026), Scope::Utilities, Some(groceries), "", |_| true);
+    assert_eq!(preview_mismatch.count, 0);
+    assert_eq!(preview_mismatch.row_count, 0);
+    assert_eq!(preview_mismatch.total, Money::ZERO);
 }
 
 #[test]

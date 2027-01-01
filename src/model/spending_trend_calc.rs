@@ -64,8 +64,11 @@ fn bill_cat_label_for_subject(d: &Data, b: &Bill, subject: &TrendSubject, scope:
         TrendSubject::Payee(_) => b.parts().filter(|(c, _)| scope == super::super::expenses::Scope::All || utilities.contains(c)).map(|(c, _)| c).collect(),
     };
     let first = matching.first().copied().unwrap_or(b.category);
-    if matching.len() <= 1 { return (first, category_display(d, first).0); }
-    (first, matching.iter().map(|&c| category_display(d, c).0).collect::<Vec<_>>().join(", "))
+    match matching.as_slice() {
+        [] | [_] => (first, category_display(d, first).0),
+        [a, b] => (first, format!("{}, {}", category_display(d, *a).0, category_display(d, *b).0)),
+        [a, b, rest @ ..] => (first, format!("{}, {} +{}", category_display(d, *a).0, category_display(d, *b).0, rest.len())),
+    }
 }
 
 fn prev_ym((y, m): (i32, u32)) -> (i32, u32) {
