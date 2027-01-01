@@ -2,8 +2,10 @@
 //! form under a new name, so that at every moment the book on disk lists files that exist
 //! (`docs/choices/receipts.md` has the table of crashes). In order:
 //!
-//! 1. [`prepare`]: the new files, beside the old ones.
-//! 2. [`Change::note`]: what was old and what is new, in the folder.
+//! 1. [`prepare`] chooses the new files' names and writes a note of them in the folder, then
+//!    the files, beside the old ones. The note is first: while a password is being removed the
+//!    new files are readable, and a crash must not leave one that nobody knows of.
+//! 2. [`Change::note`]: the note again, with exactly what was written and what it replaces.
 //! 3. The store saves the book with [`Change::refiled`] in one exchange.
 //! 4. [`finish`]: the files the book no longer lists go, then the note.
 //!
@@ -19,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::receipts::{self, Lost};
 use super::{crypt, folder, write};
 use crate::model::Data;
-use crate::model::attachments::{Refiled, is_stored_name};
+use crate::model::attachments::{Attachment, Refiled, is_stored_name};
 
 /// The note's file in the receipts folder.
 const NOTE: &str = ".changing.json";
@@ -47,21 +49,23 @@ impl Change {
         self.refiled.is_empty()
     }
 
-    /// Step 2. Without it nothing may replace the book: a crash could leave readable files
-    /// with nobody knowing.
+    /// Step 2. An entry whose file was missing or didn't decrypt stays, so its file must not be
+    /// on the list of old ones. With nothing to replace the note goes.
     pub fn note(&self, dir: &Path) -> std::io::Result<()> {
         if self.is_empty() {
+            std::fs::remove_file(dir.join(NOTE)).ok();
             return Ok(());
         }
+        self.write(dir)
+    }
+
+    fn write(&self, dir: &Path) -> std::io::Result<()> {
         let bytes = serde_json::to_vec(&self.note).map_err(std::io::Error::other)?;
         write::export_bytes(&dir.join(NOTE), &bytes)
     }
 
     /// The book wasn't saved: the new files go, and the note.
     pub fn undo(&self, dir: &Path) {
-        if self.is_empty() {
-            return;
-        }
         receipts::remove(dir, &self.note.new);
         std::fs::remove_file(dir.join(NOTE)).ok();
     }
@@ -70,11 +74,19 @@ impl Change {
 /// Step 1: writes `data`'s files in `dir` again, encrypted (`sealed`) or readable. On an error
 /// what was written goes, and the words say why.
 pub fn prepare(dir: &Path, data: &Data, sealed: bool) -> Result<Change, String> {
-    let mut change = Change { note: Note { sealed, ..Note::default() }, ..Change::default() };
-    for (_, a) in data.attachments() {
-        // Removing a password touches only what is encrypted; setting one gives every file a
-        // new key (one left from before is in readable backups of the book).
-        let Some(name) = a.stored_name().filter(|_| sealed || a.key.is_some()) else { continue };
+    // Removing a password touches only what is encrypted; setting one gives every file a new
+    // key (one left from before is in readable backups of the book).
+    let files: Vec<(&Attachment, String)> = data.attachments().filter_map(|(_, a)| Some((a, a.stored_name()?))).filter(|(a, _)| sealed || a.key.is_some()).collect();
+    if files.is_empty() || !receipts::real_dir(dir) {
+        return Ok(Change { missing: files.len(), ..Change::default() });
+    }
+    let unwritten = |e: &dyn std::fmt::Display| format!("Money couldn\u{2019}t write the book\u{2019}s receipts again ({e})");
+    let digits = files.iter().map(|_| crypt::file_digits()).collect::<Result<Vec<String>, String>>().map_err(|e| unwritten(&e))?;
+    let planned = files.iter().zip(&digits).map(|((a, _), d)| receipts::name_for(d, a.kind, sealed)).collect();
+    let mut change = Change { note: Note { sealed, old: Vec::new(), new: planned }, ..Change::default() };
+    change.write(dir).map_err(|e| unwritten(&e))?;
+    let mut written = Vec::new();
+    for ((a, name), digits) in files.into_iter().zip(digits) {
         let bytes = match receipts::raw(&dir.join(&name)) {
             Ok(b) => b,
             Err(Lost::Missing) => {
@@ -83,7 +95,8 @@ pub fn prepare(dir: &Path, data: &Data, sealed: bool) -> Result<Change, String> 
             }
             Err(_) => {
                 change.undo(dir);
-                return Err("Money couldn\u{2019}t read one of the book\u{2019}s receipts, so it can\u{2019}t be protected. Check the receipts folder\u{2019}s permissions".into());
+                let so = if sealed { "so it can\u{2019}t be protected" } else { "so it would stay encrypted" };
+                return Err(format!("Money couldn\u{2019}t read one of the book\u{2019}s receipts, {so}. Check the receipts folder\u{2019}s permissions"));
             }
         };
         // A damaged readable file is carried over as it is: it must not stay readable, and it
@@ -95,18 +108,19 @@ pub fn prepare(dir: &Path, data: &Data, sealed: bool) -> Result<Change, String> 
             },
             None => bytes,
         };
-        match receipts::store(dir, &plain, a.kind, sealed) {
+        match receipts::store_as(dir, digits, &plain, a.kind, sealed) {
             Ok(s) => {
                 change.refiled.push(Refiled { id: a.id, file: s.file, key: s.key });
                 change.note.old.push(name);
-                change.note.new.push(s.name);
+                written.push(s.name);
             }
             Err(e) => {
                 change.undo(dir);
-                return Err(format!("Money couldn\u{2019}t write the book\u{2019}s receipts again ({e})"));
+                return Err(unwritten(&e));
             }
         }
     }
+    change.note.new = written;
     Ok(change)
 }
 
