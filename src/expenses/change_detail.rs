@@ -20,7 +20,11 @@ use crate::ui::{badges, describe_row, theme};
 const PAYEE_VIRTUAL_THRESHOLD: usize = 8;
 
 pub(super) fn payee_row_key(key: &str) -> String {
-    format!("expenses/change/payee-{}", if key.is_empty() { "_none" } else { key })
+    if key.is_empty() {
+        "expenses/change/payee".to_owned()
+    } else {
+        format!("expenses/change/payee-{key}")
+    }
 }
 
 fn widest_payee_val(payees: &[PayeeChange], unit: ChangeUnit, sym: &str, style: rune::TextStyle) -> f32 {
@@ -58,7 +62,7 @@ fn widest_payee_val(payees: &[PayeeChange], unit: ChangeUnit, sym: &str, style: 
             if has_nr { samples.push("New refund".into()); }
             if has_pz { samples.push("Zero prior".into()); }
             if has_pr { samples.push("Prior refund".into()); }
-            widest_figure(samples, style)
+            samples.into_iter().map(|s| widest_figure([s], style)).fold(0.0, f32::max)
         }
     }
 }
@@ -259,12 +263,13 @@ fn payee_row_el(
             };
             let next_key = payee_row_key(&nav_report.categories[cat_idx].payees[nav_order[target]].key);
             if virtualized {
+                tx.scroll_into_view_in("expenses/page", "expenses/change/payees-scroll");
                 tx.scroll_to_y("expenses/change/payees-scroll", (target as f32 * row_h - 120.0).max(0.0));
-                tx.focus_when_shown(next_key.clone(), true);
+                tx.focus_when_shown(next_key, true);
             } else {
                 tx.focus(next_key.clone(), true);
+                tx.scroll_into_view_in("expenses/page", next_key);
             }
-            tx.scroll_into_view_in("expenses/page", next_key);
             true
         });
     r = if is_selected {

@@ -1,13 +1,15 @@
 //! Edge-case, stacked-scroll, virtualization, and stale-state regression tests for
 //! Expenses › What changed? (issue #24).
 
+use rune::Key;
+
 use super::View;
 use crate::app::{App, Route};
 use crate::model::expenses::{BillInput, Period, Scope};
 use crate::model::periods::Choice;
 use crate::model::spending_change::ChangeGroup;
 use crate::model::{Data, Date, Money, household};
-use crate::testutil::{boxed_runtime, boxed_runtime_at, frames, shows_text};
+use crate::testutil::{boxed_runtime, boxed_runtime_at, focused_key, frames, press, shows_text};
 
 fn on(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap()
@@ -223,4 +225,85 @@ fn category_utility_toggle_stale_payee_guard_and_virtualization() {
         .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("expenses/change/payee-")))
         .count();
     assert!(mounted_payees > 0 && mounted_payees < 40, "100 payees must virtualize, mounted {mounted_payees}");
+}
+
+#[test]
+fn virtualized_payee_end_key_stays_onscreen_and_literal_none_key_is_unique() {
+    // 1. Virtualized payee End key keeps the focused last row inside the viewport at 860x560 and 1180x560.
+    let mut heavy = Data::new_file();
+    let transport = cat_id(&heavy, "Transport");
+    for i in 0..100 {
+        heavy.add_bill(BillInput { date: on(2025, 3, 1), category: transport, amount: Money::from_cents(500), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None });
+        heavy.add_bill(BillInput { date: on(2026, 3, 1), category: transport, amount: Money::from_cents(600 + i), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None });
+    }
+    for size in [(860.0, 560.0), (1180.0, 560.0)] {
+        let mut app = App::scene(heavy.clone(), Route::Expenses);
+        app.set_expenses_view(View::WhatChanged);
+        let mut rt = boxed_runtime_at(app, size);
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        rt.update(|_, tx| {
+            tx.scroll_into_view_in("expenses/page", "expenses/change/payees-scroll");
+            tx.focus("expenses/change/payee-vendor 099", true);
+        });
+        frames(&mut rt, 3);
+        press(&mut rt, Key::End);
+        frames(&mut rt, 5);
+        assert_eq!(focused_key(&rt).as_deref(), Some("expenses/change/payee-vendor 000"));
+        let y = rt.find("expenses/change/payee-vendor 000").map(|p| p.1).unwrap_or(999.0);
+        assert!(y > 0.0 && y < size.1, "{size:?}: End-focused virtual payee must be onscreen, got y={y}");
+    }
+
+    // 2. Unnamed bill ("") and literal "_none" payee in the same category get distinct keys under strict_keys.
+    let mut d = Data::new_file();
+    let other = cat_id(&d, "Other");
+    d.add_bill(BillInput { date: on(2025, 4, 1), category: other, amount: Money::from_units(10), payee: "".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 4, 1), category: other, amount: Money::from_units(40), payee: "".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2025, 4, 2), category: other, amount: Money::from_units(10), payee: "_none".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 4, 2), category: other, amount: Money::from_units(25), payee: "_none".into(), note: String::new(), tags: vec![], debt: None });
+    let mut app_n = App::scene(d, Route::Expenses);
+    app_n.set_expenses_view(View::WhatChanged);
+    let mut rt_n = boxed_runtime(app_n);
+    rt_n.frame(0.0);
+    frames(&mut rt_n, 2);
+    assert!(rt_n.find("expenses/change/payee").is_some());
+    assert!(rt_n.find("expenses/change/payee-_none").is_some());
+}
+
+#[test]
+fn budget_drill_bill_save_preserves_what_changed_selection_and_tagged_utility_empty_is_honest() {
+    // 1. Saving a bill while in a budget drill must not prune What changed?'s Utilities-only selection.
+    let mut app = App::scene(household::household(), Route::Expenses);
+    app.set_expenses_view(View::WhatChanged);
+    app.set_expense_scope(Scope::Utilities);
+    let phone = cat_id(&app.data, "Phone");
+    let housing = cat_id(&app.data, "Housing");
+    app.expenses.what_changed.selected_group = Some(ChangeGroup::Category(phone));
+    app.start_drill(Some(housing), Period { from: on(2026, 2, 1), to: on(2026, 2, 28) });
+    let housing_bill = app
+        .data
+        .bills
+        .iter()
+        .find(|b| b.category == housing && b.date.year() == 2026 && b.date.month() == 2)
+        .map(|b| b.id)
+        .expect("Feb housing bill");
+    app.open_edit_bill(housing_bill);
+    app.submit_bill_form();
+    app.end_drill();
+    app.set_expenses_view(View::WhatChanged);
+    assert_eq!(app.expenses.scope, Scope::Utilities);
+    assert_eq!(app.expenses.what_changed.selected_group, Some(ChangeGroup::Category(phone)));
+
+    // 2. Tagged utility empty state qualifies "utility bill" when Utilities only is active.
+    let mut d = Data::new_file();
+    let health = cat_id(&d, "Health");
+    d.add_bill(BillInput { date: on(2026, 5, 1), category: health, amount: Money::from_units(80), payee: "Clinic".into(), note: String::new(), tags: vec!["work".into()], debt: None });
+    let mut app2 = App::scene(d, Route::Expenses);
+    app2.set_expenses_view(View::WhatChanged);
+    app2.toggle_tag_filter("work");
+    app2.set_expense_scope(Scope::Utilities);
+    let mut rt2 = boxed_runtime(app2);
+    rt2.frame(0.0);
+    let tree2 = rt2.accessibility_json();
+    assert!(shows_text(&tree2, "No utility bill dated 2026 is tagged"));
 }

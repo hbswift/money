@@ -5,6 +5,7 @@ use rune::Tx;
 use crate::app::App;
 use crate::model::expenses::Scope;
 use crate::model::payees;
+use crate::model::periods::Choice;
 use crate::model::spending::BillSelection;
 use crate::model::spending_change::{ChangeGroup, ChangeUnit, SpendingChanges};
 use crate::model::BillId;
@@ -91,8 +92,17 @@ impl App {
             self.expenses.what_changed.selected_payee = None;
             return;
         };
-        let choice = self.expenses.choice(self.today);
-        let sel = BillSelection::new(self.expenses.scope, self.expenses.tags.clone());
+        // Evaluate against What changed?'s own period, scope, and tags even while Spending is
+        // temporarily showing a budget or Cash flow drill.
+        let (choice, scope, tags) = match &self.expenses.drill {
+            Some(d) => (
+                self.expenses.period.unwrap_or(Choice::Year(self.today.year())),
+                d.before.scope,
+                d.before.tags.clone(),
+            ),
+            None => (self.expenses.choice(self.today), self.expenses.scope, self.expenses.tags.clone()),
+        };
+        let sel = BillSelection::new(scope, tags);
         let w = self.data.window_for(choice, self.today, &sel.tags);
         let utilities = self.data.utility_id_set();
         let target_payee = self.expenses.what_changed.selected_payee.as_deref();

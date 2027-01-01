@@ -100,7 +100,11 @@ pub fn view(
     // Empty states only when the full period (same scope as Spending) and prior window are both empty.
     if report.full_count == 0 && !report.has_prior {
         if ui.tags.is_active() {
-            sections.push(super::tags::nothing_tagged(s, k, w));
+            if ui.scope == Scope::Utilities {
+                sections.push(nothing_tagged_utilities(s, k, w));
+            } else {
+                sections.push(super::tags::nothing_tagged(s, k, w));
+            }
         } else if !w.choice.is_calendar() {
             if ui.scope == Scope::Utilities {
                 sections.push(no_utility_bills_for_dates(s, k, w));
@@ -444,6 +448,35 @@ fn no_utility_bills_for_dates(s: &App, k: &Kit, w: &crate::model::spending::Wind
         })
         .build(k)
         .key("expenses/period-empty")
+}
+
+fn nothing_tagged_utilities(s: &App, k: &Kit, w: &crate::model::spending::Window) -> El {
+    let within = w.in_words();
+    let ui = &s.expenses;
+    let mut message = match w.year() {
+        Some(year) => format!("No utility bill dated {year} is tagged {}.", ui.tags.words()),
+        None => format!("No utility bill {within} is tagged {}.", ui.tags.words()),
+    };
+    if let Some(tag) = ui.tags.single() {
+        let all = s.data.tag_total(tag, Scope::Utilities);
+        if all.bills > 0 {
+            message = format!(
+                "{message} Across all years it has {} \u{b7} {}.",
+                super::plural(all.bills, "utility bill"),
+                all.total.format_whole(s.symbol()),
+            );
+        }
+    }
+    let _looking = crate::ui::edits::looking();
+    EmptyState::new(format!("Nothing tagged {within}"), message)
+        .icon(&icons::EXPENSES)
+        .action(
+            "expenses/tags-empty-clear",
+            "Show all bills",
+            crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_tag_filter()),
+        )
+        .build(k)
+        .key("expenses/tags-empty")
 }
 
 #[cfg(test)]
