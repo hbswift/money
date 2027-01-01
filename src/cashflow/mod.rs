@@ -363,7 +363,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             let next = View::from_index(i);
             s.set_cashflow_view(next);
             if next == View::Calendar {
-                s.scroll_calendar_list_to(None, None, true, tx);
+                s.align_calendar_list(tx);
             }
         })
         .build(&crate::ui::theme::segments(k)).key("cashflow/view");

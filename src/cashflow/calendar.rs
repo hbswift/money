@@ -137,9 +137,9 @@ pub fn page(s: &App, k: &Kit, layout: Layout, compact: bool) -> Vec<El> {
         (gw, ch, lh)
     };
 
-    s.cashflow.calendar.list_max_h.set(max_list_h);
+    s.cashflow.calendar.list_cell_h.set((!stacked).then_some(cell_h));
     let list_el = list(s, k, &cal, filter, selected_date, selected_entry, max_list_h);
-    let grid_el = grid(s, k, &cal, filter, selected_date, grid_w, cell_h, stacked, max_list_h);
+    let grid_el = grid(s, k, &cal, filter, selected_date, grid_w, cell_h, stacked);
     let footnote = note(
         k,
         "Only scheduled income and bills with a reminder appear here. Bill estimates use the last amount logged for each reminder.",

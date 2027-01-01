@@ -28,7 +28,6 @@ pub fn grid(
     grid_w: f32,
     cell_h: f32,
     stacked: bool,
-    max_list_h: f32,
 ) -> El {
     let first = cal.first_of_month();
     let tab_date = selected_date
@@ -80,7 +79,6 @@ pub fn grid(
                     max_pills,
                     cell_h,
                     stacked,
-                    max_list_h,
                     last_col,
                     last_row,
                 ),
@@ -123,7 +121,6 @@ fn day_cell(
     max_pills: usize,
     cell_h: f32,
     stacked: bool,
-    max_list_h: f32,
     last_col: bool,
     last_row: bool,
 ) -> El {
@@ -212,7 +209,7 @@ fn day_cell(
         .a11y_selected(selected && in_month)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App, tx: &mut Tx| {
-            s.select_calendar_date(d, stacked, max_list_h, tx);
+            s.select_calendar_date(d, stacked, tx);
             if !in_month {
                 tx.instant();
             }
@@ -230,7 +227,7 @@ fn day_cell(
             .focusable(true)
             .tab_index(if is_tab_stop { 0 } else { -1 })
             .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
-                handle_day_key(s, d, ev, stacked, max_list_h, tx)
+                handle_day_key(s, d, ev, stacked, tx)
             });
         k.focus_ring(cell, 2.0, -2.0)
     } else {
@@ -243,7 +240,6 @@ fn handle_day_key(
     d: Date,
     ev: &KeyEvent,
     stacked: bool,
-    max_list_h: f32,
     tx: &mut Tx,
 ) -> bool {
     if ev.mods != Mods::default() {
@@ -259,17 +255,17 @@ fn handle_day_key(
         Key::PageUp => d.checked_shift_months(-1, d.day(), false),
         Key::PageDown => d.checked_shift_months(1, d.day(), false),
         Key::Enter => {
-            s.select_calendar_date(d, stacked, max_list_h, tx);
+            s.select_calendar_date(d, stacked, tx);
             return true;
         }
         Key::Text(ref t) if t == " " => {
-            s.select_calendar_date(d, stacked, max_list_h, tx);
+            s.select_calendar_date(d, stacked, tx);
             return true;
         }
         _ => return false,
     };
     if let Some(target) = next {
-        s.arrow_calendar_date(target, max_list_h, tx);
+        s.arrow_calendar_date(target, tx);
     }
     true
 }

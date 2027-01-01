@@ -84,7 +84,7 @@ pub const PLACES: &[Place] = &[
     tab("cashflow-schedules", "Schedules", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Schedules)),
     tab("cashflow-calendar", "Calendar", &CASH_FLOW, |s, tx| {
         cash_flow(s, cashflow::View::Calendar);
-        s.scroll_calendar_list_to(None, None, true, tx);
+        s.align_calendar_list(tx);
     }),
     tab("cashflow-ahead", "Next 12 months", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Next12Months)),
     PROJECTIONS,

@@ -32,10 +32,10 @@ pub struct CalendarUi {
     pub undo: Option<ExceptionUndo>,
     /// Quiet status message (e.g. refund or debt edit leaving/reopening a reminder).
     pub status: Option<String>,
-    /// True while a row inside the dated list holds keyboard focus (for roving Tab entry).
+    /// True while focus sits inside the dated list (via `on_focus_within_change` on `list-rows`).
     pub(crate) list_focused: bool,
-    /// Most recently laid out list viewport height cap (used by toolbar/filter scroll helpers).
-    pub(crate) list_max_h: Cell<f32>,
+    /// Laid-out grid cell height when side-by-side (`None` when stacked -> fixed 260 pt list cap).
+    pub(crate) list_cell_h: Cell<Option<f32>>,
     /// Cached month derivation keyed on `(data_revision, today, year, month)`.
     pub(crate) cache: rune::Selector<CalendarMonth>,
 }
@@ -80,14 +80,15 @@ impl App {
         )
     }
 
-    fn effective_list_max_h(&self, explicit: Option<f32>) -> f32 {
-        explicit.unwrap_or_else(|| {
-            let h = self.cashflow.calendar.list_max_h.get();
-            if h > 0.0 { h } else { 260.0 }
-        })
+    fn effective_list_max_h(&self, target_weeks: usize) -> f32 {
+        match self.cashflow.calendar.list_cell_h.get() {
+            Some(ch) if ch > 0.0 => ch * target_weeks.max(4) as f32,
+            _ => 260.0,
+        }
     }
 
-    fn scroll_list_index(&self, idx: usize, filtered: &[&crate::model::cashflow_calendar::CalendarEntry], max_list_h: f32, tx: &mut Tx) {
+    fn scroll_list_index(&self, idx: usize, filtered: &[&crate::model::cashflow_calendar::CalendarEntry], target_weeks: usize, tx: &mut Tx) {
+        let max_list_h = self.effective_list_max_h(target_weeks);
         let row_h = super::calendar_list::list_row_height(filtered, self.today);
         let visible = ((max_list_h / row_h).floor() as usize).max(4);
         let view_h = row_h * filtered.len().min(visible) as f32;
@@ -97,9 +98,11 @@ impl App {
     }
 
     /// Scrolls the dated list so `date` (or the month's default date) sits inside the viewport.
+    /// Computes viewport height from the *target* month's week count so cross-month jumps
+    /// (`6->5`, `5->4`) never clamp against the previous month's taller grid.
     /// When `reset_if_missing` is false (selecting an empty day in the same month), keeps the
     /// current scroll position instead of jumping back to the top.
-    pub fn scroll_calendar_list_to(&self, date: Option<Date>, max_list_h: Option<f32>, reset_if_missing: bool, tx: &mut Tx) {
+    pub fn scroll_calendar_list_to(&self, date: Option<Date>, reset_if_missing: bool, tx: &mut Tx) {
         let cal = self.calendar_data();
         let filter = self.cashflow.calendar.filter;
         let filtered = cal.filtered(filter);
@@ -116,7 +119,15 @@ impl App {
             },
             None => 0,
         };
-        self.scroll_list_index(idx, &filtered, self.effective_list_max_h(max_list_h), tx);
+        self.scroll_list_index(idx, &filtered, cal.weeks.len(), tx);
+    }
+
+    /// Aligns the dated list to the currently resolved selection (preserved across tab switches,
+    /// falling back to `default_date` on first entry).
+    pub fn align_calendar_list(&self, tx: &mut Tx) {
+        let cal = self.calendar_data();
+        let (sel_date, _) = resolve_selection(&cal, &self.cashflow.calendar);
+        self.scroll_calendar_list_to(sel_date, true, tx);
     }
 
     /// Navigates Calendar to `(year, month)`, optionally selecting `date`. Never mutates data.
@@ -134,7 +145,7 @@ impl App {
     /// Navigates Calendar to `(year, month)` and aligns the dated list's scroll position.
     pub fn set_calendar_month_tx(&mut self, year: i32, month: u32, date: Option<Date>, tx: &mut Tx) {
         self.set_calendar_month(year, month, date);
-        self.scroll_calendar_list_to(date, None, true, tx);
+        self.scroll_calendar_list_to(date, true, tx);
     }
 
     /// Moves Calendar forward or backward by `delta` calendar months within years 1..=9999.
@@ -153,7 +164,7 @@ impl App {
         ui.month_menu = false;
         ui.selected_date = Some(today);
         ui.selected_entry = None;
-        self.scroll_calendar_list_to(Some(today), None, true, tx);
+        self.scroll_calendar_list_to(Some(today), true, tx);
     }
 
     /// Changes the Calendar filter (`All`, `Income`, `Bills`) without pinning an unpinned month.
@@ -167,18 +178,12 @@ impl App {
     pub fn set_calendar_filter_tx(&mut self, filter: CalendarFilter, tx: &mut Tx) {
         self.set_calendar_filter(filter);
         let date = self.cashflow.calendar.selected_date;
-        self.scroll_calendar_list_to(date, None, true, tx);
+        self.scroll_calendar_list_to(date, true, tx);
     }
 
     /// Selects a date from the grid, crossing months if needed, and scrolls the dated list to
     /// that date's first entry (revealing the list on stacked narrow screens).
-    pub fn select_calendar_date(
-        &mut self,
-        date: Date,
-        reveal_list: bool,
-        max_list_h: f32,
-        tx: &mut Tx,
-    ) {
+    pub fn select_calendar_date(&mut self, date: Date, reveal_list: bool, tx: &mut Tx) {
         let active = self.calendar_month();
         let crossed = (date.year(), date.month()) != active;
         let ui = &mut self.cashflow.calendar;
@@ -189,7 +194,7 @@ impl App {
         ui.selected_date = Some(date);
         ui.selected_entry = None;
         let filter = ui.filter;
-        self.scroll_calendar_list_to(Some(date), Some(max_list_h), crossed, tx);
+        self.scroll_calendar_list_to(Some(date), crossed, tx);
         if reveal_list && !self.calendar_data().entries_on(date, filter).is_empty() {
             tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/list");
             tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/list-head");
@@ -198,8 +203,8 @@ impl App {
 
     /// Moves focus and selection across the calendar grid via keyboard arrows, crossing month
     /// and year boundaries seamlessly and keeping the target day cell visible and focused.
-    pub fn arrow_calendar_date(&mut self, next: Date, max_list_h: f32, tx: &mut Tx) {
-        self.select_calendar_date(next, false, max_list_h, tx);
+    pub fn arrow_calendar_date(&mut self, next: Date, tx: &mut Tx) {
+        self.select_calendar_date(next, false, tx);
         let key = format!("cashflow/calendar/day-{}", next.iso());
         tx.scroll_into_view_in("cashflow/page", key.clone());
         tx.focus_when_shown(key, true);
@@ -229,12 +234,19 @@ impl App {
         let (sel_date, sel_entry) = resolve_selection(&cal, &self.cashflow.calendar);
         let idx = sel_entry
             .and_then(|id| filtered.iter().position(|e| e.id == id))
-            .or_else(|| sel_date.and_then(|d| filtered.iter().position(|e| e.date == d)))
+            .or_else(|| {
+                sel_date.map(|d| {
+                    filtered
+                        .iter()
+                        .position(|e| e.date == d)
+                        .or_else(|| filtered.iter().position(|e| e.date >= d))
+                        .unwrap_or(filtered.len() - 1)
+                })
+            })
             .unwrap_or(0);
         let entry = filtered[idx];
         let key = format!("cashflow/calendar/entry-{}", entry.id.key_suffix());
-        self.cashflow.calendar.list_focused = true;
-        self.scroll_list_index(idx, &filtered, self.effective_list_max_h(None), tx);
+        self.scroll_list_index(idx, &filtered, cal.weeks.len(), tx);
         tx.scroll_into_view_in("cashflow/page", "cashflow/calendar/list");
         tx.focus_when_shown(key, true);
     }
@@ -253,7 +265,6 @@ impl App {
         tx: &mut Tx,
     ) {
         self.select_calendar_entry(id, date);
-        self.cashflow.calendar.list_focused = true;
         let view_h = row_h * total.min(visible.max(1)) as f32;
         let max_scroll = (total as f32 * row_h - view_h).max(0.0);
         let y = (index as f32 * row_h - (view_h - row_h) * 0.5).clamp(0.0, max_scroll);
@@ -284,7 +295,7 @@ impl App {
                 schedule: undo.schedule,
                 nominal: undo.nominal,
             });
-            self.scroll_calendar_list_to(Some(date), None, true, tx);
+            self.scroll_calendar_list_to(Some(date), true, tx);
         }
     }
 
@@ -305,7 +316,7 @@ impl App {
         if let Some(u) = &mut self.cashflow.calendar.undo {
             u.moved_to = None;
         }
-        self.scroll_calendar_list_to(Some(target_date), None, true, tx);
+        self.scroll_calendar_list_to(Some(target_date), true, tx);
         tx.instant();
     }
 
