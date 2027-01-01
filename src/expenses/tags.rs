@@ -274,6 +274,21 @@ fn rename(s: &App, k: &Kit, layer: &mut Vec<El>, tag: &str, name: &TextDraft) {
         .build(k, layer);
 }
 
+/// Visits Expenses' live tag filter and every saved copy set aside to be restored later
+/// (an active drill's saved filter, and Trends' return state including any drill it captured).
+fn visit_tag_filters(ui: &mut super::Ui, mut f: impl FnMut(&mut crate::model::tags::TagFilter)) {
+    f(&mut ui.tags);
+    if let Some(drill) = &mut ui.drill {
+        f(&mut drill.before.tags);
+    }
+    if let Some(ret) = &mut ui.trends.return_to {
+        f(&mut ret.tags);
+        if let Some(drill) = &mut ret.drill {
+            f(&mut drill.before.tags);
+        }
+    }
+}
+
 impl App {
     pub fn toggle_tag_filter(&mut self, tag: &str) {
         self.expenses.tags.toggle(tag);
@@ -337,21 +352,14 @@ impl App {
         let old = tag.clone();
         if old != new {
             self.edit(|d| d.rename_tag(&old, &new));
-            // The filter (and any captured Trends return filter) follows the tag to its new name.
+            // The live filter and every saved copy follow the tag to its new name.
             let now = self.data.tags().into_iter().find(|t| tag_key(&t.name) == tag_key(&new)).map_or(new, |t| t.name);
-            let rewrite = |f: &mut crate::model::tags::TagFilter| {
+            visit_tag_filters(&mut self.expenses, |f| {
                 if f.has(&old) {
                     f.tags.retain(|t| tag_key(t) != tag_key(&old) && tag_key(t) != tag_key(&now));
                     f.tags.push(now.clone());
                 }
-            };
-            rewrite(&mut self.expenses.tags);
-            if let Some(ret) = &mut self.expenses.trends.return_to {
-                rewrite(&mut ret.tags);
-                if let Some(drill) = &mut ret.drill {
-                    rewrite(&mut drill.before.tags);
-                }
-            }
+            });
         }
         self.expenses.tags_dialog = Some(TagsDialog::List);
         self.prune_what_changed_state();
@@ -362,16 +370,9 @@ impl App {
     pub fn confirm_delete_tag(&mut self) {
         if let Some(TagsDialog::Delete(tag)) = self.expenses.tags_dialog.take() {
             self.edit(|d| d.delete_tag(&tag));
-            let drop_tag = |f: &mut crate::model::tags::TagFilter| {
+            visit_tag_filters(&mut self.expenses, |f| {
                 f.tags.retain(|t| tag_key(t) != tag_key(&tag));
-            };
-            drop_tag(&mut self.expenses.tags);
-            if let Some(ret) = &mut self.expenses.trends.return_to {
-                drop_tag(&mut ret.tags);
-                if let Some(drill) = &mut ret.drill {
-                    drop_tag(&mut drill.before.tags);
-                }
-            }
+            });
         }
         self.expenses.tags_dialog = Some(TagsDialog::List);
         self.prune_what_changed_state();

@@ -49,6 +49,7 @@ mod summary;
 mod tables;
 pub(crate) mod tag_input;
 mod tags;
+#[cfg(test)] mod tags_drill_tests;
 #[cfg(test)] mod tags_menu_tests;
 #[cfg(test)] mod tags_tests;
 #[cfg(test)] mod tests;
