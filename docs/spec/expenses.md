@@ -3,7 +3,21 @@
 **Expenses.** Bills have a date, category, amount and optional payee/note. Categories are
 user-editable and each is flagged utility or not (defaults: Electricity, Gas, Water, Internet,
 Phone, Trash as utilities; Housing, Insurance, Groceries, Transport, Subscriptions, Health, Other
-as non-utilities). Pick a year: see total spent, the utilities-only total, a month-by-category
+as non-utilities). One bill (a purchase or a refund) can also be **split across two or more
+categories** from the bill form's **Split** button: the Category row expands inline to category
+and amount lines (using grouped `AmountField`s, excluding categories already used on another line,
+prefilling newly added lines with what is left to split, and showing live remaining/over status
+and the note that Money keeps one bill). Changing a split bill's total keeps its lines and waits
+to save until they add up to the cent; removing lines down to one turns it back into an ordinary
+bill. Overall spending, Cash flow, Payees (unfiltered), Tags (under All spending), Pays debt, and
+bill counts see one bill for its full amount; category charts, Budgets, Flow, Month by category,
+What changed?, Trends, the category filter, and Utilities only see each category's share (a bill
+split between a utility and a non-utility adds only its utility share to Utilities only). In the
+bill list, a split bill is one row showing its whole amount and split categories (`Groceries,
+Household` or `Groceries, Household +1`); under a category filter or Utilities only, it shows the
+share that counts with the whole amount quietly underneath (`of $120.00`). Search finds split
+bills by any of their categories, reminders match when any line has the reminder's category, and
+deleting a category is refused while any split line uses it. Pick a year: see total spent, the utilities-only total, a month-by-category
 grid, a monthly bar chart, and year-over-year comparison per category (this year, last year,
 difference). A "utilities only" filter applies to all of it. Add, edit and delete bills quickly;
 adding a run of bills in a row should not require the mouse. File › Add Bill… (⌘N) closes
@@ -173,7 +187,11 @@ are disabled in a read-only newer-format book and refused while a book is locked
   `To review` (`Confirm`, `Compare`, `Income?`). With no suggestion, Category shows "Choose
   category" and Apply is disabled (Money never invents a fallback category; Add as bill on a
   transfer asks for a category too). Selecting a row opens its detail card with original bank
-  description, explanation, and aligned label/value rows: `Category` (with `Remember in {book}`
+  description, explanation, and aligned label/value rows: `Category` (with `Split` on one
+  purchase or refund row at a time — never in bulk and never saving a merchant rule; opening the
+  **Split purchase** / **Split refund** modal dialog where **Save unfinished** keeps an incomplete
+  split in the saved draft under `To review` / `Finish split` and blocks posting until it adds up,
+  while matching and re-import still use the row's whole amount — and `Remember in {book}`
   beside it — saving a rule for future imports only, never changing other rows in this one;
   ticked without Apply it clears when the row changes, and otherwise reflects the draft's
   pending rules; unticking or removing in Rules clears it), `Pays debt` (shown for
@@ -228,7 +246,10 @@ are disabled in a read-only newer-format book and refused while a book is locked
 **CSV export** (bills or snapshots). One open book, one dataset, the period
 and the list's filters, optional tags and notes, a note that anyone with the file
 can read it (amber in a book with a password), a preview, the Mac's save panel, then a UTF-8 file with
-CRLF ends, ISO dates, plain signed amounts and the formula guard. **Snapshots** are one row
+CRLF ends, ISO dates, plain signed amounts and the formula guard. Split bills export as one row
+per matching category part so spreadsheet category sums and overall totals both agree (and the
+dialog says so alongside both bill and row counts whenever a split bill is included); unsplit
+bills export unchanged. **Snapshots** are one row
 per recorded balance (`Date, Account, Kind, Balance ({code})`, optionally `Snapshot note`),
 newest snapshot first and the book's account order within it, archived accounts included,
 nothing invented for a balance not recorded; a debt's cell is what was owed, so a credit is
