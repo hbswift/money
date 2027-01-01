@@ -1,0 +1,331 @@
+//! Click-through acceptance tests and edge-case checks for privacy mode.
+
+use rune::{Key, KeyEvent, Mods, Runtime};
+
+use super::leak_tests::{CANARY_TOKENS, assert_no_leaks, canary_book, collect_frame_strings};
+use crate::app::{App, Route};
+use crate::books::folder::{self, book_path};
+use crate::model::{Data, MASK, Money, demo};
+use crate::testutil::{DT, TempDir, boxed_runtime, boxed_runtime_at, focused_key, frames, node, press, settle, shows_text, start, type_text};
+use crate::view_prefs::ViewPrefs;
+
+fn shift_cmd_h() -> KeyEvent {
+    KeyEvent { key: Key::Command('h'), mods: Mods::CMD | Mods::SHIFT }
+}
+
+fn cmd(c: char) -> KeyEvent {
+    KeyEvent { key: Key::Command(c), mods: Mods::CMD }
+}
+
+/// Acceptance check: move through the book, open a chart detail, open and close dialogs, and
+/// switch books with the mask on — asserting on EVERY single frame that no amount reappears.
+#[test]
+fn acceptance_walkthrough_and_book_switch_never_leak_for_a_single_frame() {
+    let dir = TempDir::new("privacy-accept");
+    let home = canary_book();
+    let mut nora = crate::books::scenes::nora();
+    // Give Nora a recognizable canary balance too so a leak from either book is caught.
+    if let Some(snap) = nora.snapshots.last_mut()
+        && let Some(first) = snap.balances.first_mut()
+    {
+        first.amount = Money::from_cents(55_443_322);
+    }
+    folder::write(&book_path(&dir.0, "Home"), &home).unwrap();
+    folder::write(&book_path(&dir.0, "Nora"), &nora).unwrap();
+
+    let mut tokens: Vec<&str> = CANARY_TOKENS.to_vec();
+    tokens.extend(["554,433", "554433", "554.4"]);
+
+    let mut app = start(&dir.0, Some("Home"));
+    app.hide_amounts = true;
+    let mut rt = boxed_runtime(app);
+
+    let step = |rt: &mut Runtime<App>, label: &str, count: usize| {
+        for f in 0..count {
+            rt.frame(DT);
+            assert_no_leaks(&format!("{label}#frame{f}"), rt, &tokens);
+        }
+    };
+
+    step(&mut rt, "initial-overview", 3);
+
+    // Move across screens via real sidebar clicks.
+    for nav in ["nav/networth", "nav/expenses", "nav/cashflow", "nav/projections", "nav/pay", "nav/retirement", "nav/settings", "nav/overview"] {
+        rt.click(nav);
+        step(&mut rt, nav, 4);
+    }
+
+    // Hover a chart on Net worth and Expenses (must stay hidden and never show a hover readout).
+    rt.click("nav/networth");
+    step(&mut rt, "hover-nw-open", 3);
+    if let Some(chart) = rt.elements().into_iter().find(|e| e.key.as_deref().is_some_and(|k| k.contains("chart"))) {
+        let [x, y, w, h] = chart.rect;
+        rt.pointer_move(x + w * 0.5, y + h * 0.5);
+        step(&mut rt, "hover-nw-chart", 3);
+    }
+
+    // Open and close Add bill dialog (including exit animation frames).
+    rt.click("nav/expenses");
+    step(&mut rt, "open-expenses", 2);
+    rt.click("expenses/add-bill");
+    step(&mut rt, "add-bill-open", 4);
+    press(&mut rt, Key::Escape);
+    step(&mut rt, "add-bill-close", 12);
+
+    // Open Export CSV dialog, check preview is masked and warns about full figures, then close.
+    rt.click("nav/settings");
+    step(&mut rt, "open-settings", 2);
+    rt.update(|s, _| s.open_csv_export(None));
+    step(&mut rt, "csv-dialog", 3);
+    let csv_tree = rt.accessibility_json();
+    assert!(shows_text(&csv_tree, "full figures"), "CSV dialog should warn about full figures");
+    press(&mut rt, Key::Escape);
+    step(&mut rt, "csv-close", 12);
+
+    // Switch books (Home -> Nora -> Home) and check EVERY frame while loading and settled!
+    rt.click("books/switcher-trigger");
+    step(&mut rt, "switcher-open", 3);
+    rt.click("books/menu/book-Nora");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut frame_i = 0usize;
+    loop {
+        rt.frame(DT);
+        assert_no_leaks(&format!("switch-to-nora#frame{frame_i}"), &rt, &tokens);
+        frame_i += 1;
+        let done = rt.state.book.as_deref() == Some("Nora")
+            && !rt.state.store.as_ref().is_some_and(crate::store::Store::busy);
+        if done || std::time::Instant::now() > until {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(rt.state.book.as_deref(), Some("Nora"));
+    assert!(rt.state.hide_amounts, "mask must remain on after switching books");
+    step(&mut rt, "nora-settled", 4);
+
+    // Switch back to Home and verify mask stays on and zero frames leak.
+    rt.click("books/switcher-trigger");
+    step(&mut rt, "switcher-back", 3);
+    rt.click("books/menu/book-Home");
+    settle(&mut rt);
+    assert_eq!(rt.state.book.as_deref(), Some("Home"));
+    assert!(rt.state.hide_amounts);
+    assert_no_leaks("back-to-home", &rt, &tokens);
+}
+
+#[test]
+fn shortcut_toolbar_focus_and_instant_switch() {
+    let mut rt = boxed_runtime(App::scene(demo::data(), Route::Overview));
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    assert!(!rt.state.hide_amounts);
+
+    // Mouse click on privacy/toggle: instant flip, unlanded == 0, NO focus ring.
+    rt.click("privacy/toggle");
+    rt.frame(DT);
+    assert!(rt.state.hide_amounts);
+    assert_eq!(rt.state.unlanded, 0, "privacy toggle must land its own instant switch");
+    let el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("privacy/toggle")).expect("toggle mounted");
+    assert!(!el.focus_visible, "mouse click must not leave a focus ring on privacy/toggle");
+    assert!(node(&rt.accessibility_json(), "privacy/banner").is_some(), "banner visible when on");
+
+    // Keyboard activation keeps focus and focus ring on the same stable key.
+    rt.update(|_, tx| tx.focus("privacy/toggle", true));
+    frames(&mut rt, 2);
+    press(&mut rt, Key::Text(" ".into()));
+    frames(&mut rt, 2);
+    assert!(!rt.state.hide_amounts);
+    assert_eq!(focused_key(&rt).as_deref(), Some("privacy/toggle"), "focus stays on privacy/toggle");
+    let el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("privacy/toggle")).expect("toggle mounted");
+    assert!(el.focus_visible, "keyboard toggle keeps its focus ring");
+
+    // Escape never turns privacy mode off.
+    rt.key(shift_cmd_h());
+    rt.frame(DT);
+    assert!(rt.state.hide_amounts);
+    assert_eq!(rt.state.unlanded, 0);
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert!(rt.state.hide_amounts, "Escape must not disable privacy mode");
+
+    // Shortcut works while a dialog is open and an amount field is focused; in-dialog Show
+    // amounts also reveals without closing the dialog.
+    rt.click("nav/expenses");
+    frames(&mut rt, 2);
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 3);
+    assert!(rt.state.expenses.form.is_some());
+    assert!(node(&rt.accessibility_json(), "expenses/bill/show-amounts").is_some());
+
+    // Shift+Cmd+H toggles OFF inside open dialog.
+    rt.key(shift_cmd_h());
+    rt.frame(DT);
+    assert!(!rt.state.hide_amounts);
+    assert!(rt.state.expenses.form.is_some(), "dialog stays open");
+
+    // Shift+Cmd+H toggles back ON, then clicking in-dialog Show amounts turns it OFF.
+    rt.key(shift_cmd_h());
+    rt.frame(DT);
+    assert!(rt.state.hide_amounts);
+    rt.click("expenses/bill/show-amounts");
+    rt.frame(DT);
+    assert!(!rt.state.hide_amounts);
+    assert!(rt.state.expenses.form.is_some(), "dialog stays open after in-dialog reveal");
+}
+
+#[test]
+fn masked_amount_field_hides_digits_blocks_copy_and_saves_real_value() {
+    let mut app = App::scene(demo::data(), Route::Expenses);
+    app.hide_amounts = true;
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("expenses/bill/amount", true));
+    frames(&mut rt, 2);
+
+    type_text(&mut rt, "4321.50");
+    frames(&mut rt, 2);
+    // Stored text has real digits, but neither drawn text nor a11y leaks them, and Cmd+C copies nothing.
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().amount.edit.text, "4321.50");
+    assert_no_leaks("masked-bill-input", &rt, &["4321", "4,321"]);
+    rt.key(cmd('a'));
+    rt.frame(DT);
+    rt.key(cmd('c'));
+    rt.frame(DT);
+    assert!(rt.take_copy_request().is_none(), "copying from a masked amount field must copy nothing");
+
+    // Unmasking immediately reveals the grouped amount without stuck secure mode.
+    rt.key(shift_cmd_h());
+    frames(&mut rt, 2);
+    assert!(!rt.state.hide_amounts);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "4,321.50"), "unmasked field must immediately show grouped digits");
+
+    // Re-mask, pick a category, and submit: the real cents are saved cleanly to App::data.
+    rt.key(shift_cmd_h());
+    rt.update(|s, _| {
+        let cat = s.data.categories.first().map(|c| c.id);
+        if let Some(f) = &mut s.expenses.form {
+            f.category = cat;
+        }
+    });
+    frames(&mut rt, 2);
+    let before = rt.state.data.bills.len();
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.data.bills.len(), before + 1);
+    assert_eq!(rt.state.data.bills.last().unwrap().amount, Money::from_cents(432_150));
+
+    // Invalid input error message must not repeat what was typed.
+    rt.click("expenses/add-bill");
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.focus("expenses/bill/amount", true));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "9876xyz");
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 2);
+    assert_no_leaks("masked-bill-invalid", &rt, &["9876", "9876xyz"]);
+}
+
+#[test]
+fn view_prefs_persists_privacy_mode_before_first_frame() {
+    let mut app = App::scene(demo::data(), Route::Overview);
+    app.hide_amounts = true;
+    let prefs = ViewPrefs::capture(&app);
+    assert!(prefs.hide_amounts());
+    let json = serde_json::to_string(&prefs).unwrap();
+    let loaded: ViewPrefs = serde_json::from_str(&json).unwrap();
+    assert!(loaded.hide_amounts());
+
+    let mut fresh = App::scene(canary_book(), Route::Overview);
+    loaded.apply(&mut fresh);
+    assert!(fresh.hide_amounts, "applied before first frame");
+    let mut rt = boxed_runtime(fresh);
+    rt.frame(0.0);
+    assert_no_leaks("first-frame-from-prefs", &rt, CANARY_TOKENS);
+    assert!(collect_frame_strings(&rt).iter().any(|(_, t)| t.contains(MASK)));
+}
+
+#[test]
+fn special_states_read_only_locked_and_first_launch() {
+    // 1. Read-only newer book: privacy control stays usable and banner shows.
+    let mut data = canary_book();
+    data.level = crate::model::LEVEL + 1;
+    let mut app = App::scene(data, Route::Overview);
+    app.hide_amounts = true;
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    assert!(rt.state.read_only());
+    assert_no_leaks("readonly-newer-book", &rt, CANARY_TOKENS);
+    rt.click("privacy/toggle");
+    rt.frame(DT);
+    assert!(!rt.state.hide_amounts, "privacy toggle works in a read-only newer book");
+
+    // 2. Locked book screen: privacy banner and toggle work, switcher masks other books.
+    let mut app = App::scene(canary_book(), Route::Overview);
+    app.hide_amounts = true;
+    app.show_locked("Home".into(), crate::model::BookColor::Blue, crate::model::BookIcon::House, false);
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "privacy/banner").is_some());
+    assert!(node(&rt.accessibility_json(), "privacy/toggle").is_some());
+    rt.click("books/switcher-trigger");
+    frames(&mut rt, 2);
+    assert_no_leaks("locked-book-switcher", &rt, CANARY_TOKENS);
+
+    // 3. First launch (no book): banner + Show amounts button work when privacy mode is on.
+    let mut app = App::new(Data::new_file(), None, demo::today());
+    app.book = None;
+    app.hide_amounts = true;
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    assert!(node(&rt.accessibility_json(), "privacy/banner").is_some());
+    rt.click("privacy/toggle");
+    rt.frame(DT);
+    assert!(!rt.state.hide_amounts);
+}
+
+#[test]
+fn narrow_window_fits_controls_and_keeps_view_row_stable() {
+    for sidebar_open in [true, false] {
+        let mut app = App::scene(demo::data(), Route::Overview);
+        app.hide_amounts = true;
+        if !sidebar_open {
+            app.sidebar.toggle();
+        }
+        let mut rt = boxed_runtime_at(app, (860.0, 560.0));
+        rt.frame(0.0);
+        frames(&mut rt, 30);
+
+        for route in [Route::Overview, Route::NetWorth, Route::Expenses, Route::CashFlow, Route::Projections, Route::Pay, Route::Retirement, Route::Settings] {
+            rt.update(move |s, tx| { s.navigate(route); s.land_switch(tx); });
+            frames(&mut rt, 2);
+            let els = rt.elements();
+            let toggle = els.iter().find(|e| e.key.as_deref() == Some("privacy/toggle") && !e.exiting).unwrap_or_else(|| panic!("no toggle on {route:?}"));
+            let banner = els.iter().find(|e| e.key.as_deref() == Some("privacy/banner") && !e.exiting).unwrap_or_else(|| panic!("no banner on {route:?}"));
+            assert!(toggle.rect[0] >= 0.0 && toggle.rect[0] + toggle.rect[2] <= 860.5 && toggle.rect[2] > 20.0,
+                "{route:?} (sidebar={sidebar_open}): toggle out of bounds {:?}", toggle.rect);
+            assert!(banner.rect[0] >= 0.0 && banner.rect[0] + banner.rect[2] <= 860.5 && banner.rect[3] > 20.0,
+                "{route:?} (sidebar={sidebar_open}): banner out of bounds {:?}", banner.rect);
+        }
+
+        // View row y-position stays fixed across tabs on Expenses and Net worth.
+        rt.update(|s, tx| { s.navigate(Route::Expenses); s.land_switch(tx); });
+        frames(&mut rt, 2);
+        let y_of = |rt: &Runtime<App>| {
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some("view-row") && !e.exiting).expect("view-row").rect[1]
+        };
+        let base_y = y_of(&rt);
+        for view in [crate::expenses::View::Budgets, crate::expenses::View::Recurring, crate::expenses::View::WhatChanged, crate::expenses::View::Trends] {
+            rt.update(move |s, tx| { s.set_expenses_view(view); s.land_switch(tx); });
+            frames(&mut rt, 2);
+            assert!((y_of(&rt) - base_y).abs() < 0.5, "sidebar={sidebar_open}, view={view:?}: view-row shifted from {base_y} to {}", y_of(&rt));
+        }
+    }
+}

@@ -273,7 +273,8 @@ pub fn items_for(hidden: bool) -> Vec<MenuItem<App>> {
     items
 }
 
-/// The native menu items with privacy mode off (default).
+/// The native menu items with privacy mode off (default, for tests).
+#[cfg(test)]
 pub fn items() -> Vec<MenuItem<App>> {
     items_for(false)
 }

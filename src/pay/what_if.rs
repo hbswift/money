@@ -19,7 +19,7 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
     let edit = crate::ui::masked_edit(&draft.edit, hidden, &mut view_edit);
     let field = crate::ui::apply_numeric_mask(
         TextInput::new(edit).width(None).height(40.0).label("What if my salary were")
-            .description("Annual salary for comparison only").placeholder("120,000").text_style(theme::SECTION_TITLE)
+            .description("Annual salary for comparison only").placeholder(if s.hide_amounts { "Amount" } else { "120,000" }).text_style(theme::SECTION_TITLE)
             .leading(symbol_before(k, sym, &draft.edit.text, theme::SECTION_TITLE).pl(4.0))
             .trailing(text("per year").font(k.ty.small).color(k.c.text_muted).pr(4.0))
             .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k)),
