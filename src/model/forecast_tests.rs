@@ -133,19 +133,19 @@ fn edge_cases_refunds_zero_gaps_and_expected_selection() {
     assert_eq!(none.outcome, AverageOutcome::NoBills);
 
     // Refund exceeding bills -> NegativeRefunds.
-    data.add_bill(BillInput { date: d(2026, 10, 5), category: cat, amount: Money::from_cents(-5_000), payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None });
+    data.add_bill(BillInput { date: d(2026, 10, 5), category: cat, amount: Money::from_cents(-5_000), payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let h = data.spending_history(today);
     assert_eq!(h.outcome, AverageOutcome::NegativeRefunds(Money::from_cents(5_000)));
 
     // True zero observed month (bill + equal refund) -> Available($0.00).
-    data.add_bill(BillInput { date: d(2026, 10, 6), category: cat, amount: Money::from_cents(5_000), payee: "Purchase".into(), note: String::new(), tags: Vec::new(), debt: None });
+    data.add_bill(BillInput { date: d(2026, 10, 6), category: cat, amount: Money::from_cents(5_000), payee: "Purchase".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let h0 = data.spending_history(today);
     assert_eq!(h0.observed_months, 1);
     assert_eq!(h0.contiguous, Some((d(2026, 10, 1), d(2026, 10, 1))));
     assert_eq!(h0.outcome, AverageOutcome::Available(Money::ZERO));
 
     // Non-contiguous gap (Jan and Oct only): observed = 2, contiguous = None.
-    data.add_bill(BillInput { date: d(2026, 1, 10), category: cat, amount: Money::from_cents(10_001), payee: "Store".into(), note: String::new(), tags: Vec::new(), debt: None });
+    data.add_bill(BillInput { date: d(2026, 1, 10), category: cat, amount: Money::from_cents(10_001), payee: "Store".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let hg = data.spending_history(today);
     assert_eq!(hg.observed_months, 2);
     assert_eq!(hg.contiguous, None);

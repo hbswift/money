@@ -281,7 +281,7 @@ fn spending_readout_text_colors_land_on_first_frame_across_refund_month() {
             payee: payee.into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     };
     add(&mut d, 1, 10, elec, 8_000, "City Power");
@@ -312,7 +312,7 @@ fn trends_readout_text_colors_land_on_first_frame_across_record_gap() {
             payee: "Costco".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     let mut app = App::scene(d, Route::Expenses);
@@ -342,7 +342,7 @@ fn spending_long_payee_keeps_16pt_gap_after_month_name() {
         payee: payee.into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let mut rt = boxed_runtime_at(App::scene(d, Route::Expenses), (860.0, 560.0));
     rt.enable_key_warnings();

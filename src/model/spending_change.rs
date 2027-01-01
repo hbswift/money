@@ -153,13 +153,15 @@ pub fn format_unsigned_percent(ratio: f64) -> String {
     }
 }
 
-/// One individual bill behind a payee's change.
+/// One individual bill (or split portion) behind a payee's change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangeBill {
     pub id: BillId,
     pub date: Date,
     pub amount: Money,
     pub category: CategoryId,
+    /// Whole bill amount when `amount` is a split portion; `None` when the full bill counts.
+    pub bill_total: Option<Money>,
 }
 
 /// One payee's contribution inside a category group.
@@ -350,36 +352,28 @@ fn push_bill<'a>(
     b: &'a Bill,
     is_current: bool,
 ) {
-    let group = if scope == Scope::All && utilities.contains(&b.category) {
-        ChangeGroup::Utilities
-    } else {
-        ChangeGroup::Category(b.category)
-    };
-    let acc = groups.entry(group).or_default();
     let pkey = payees::key(&b.payee);
-    if pkey.is_empty() {
-        acc.has_unnamed = true;
-    }
-    let p = acc.payees.entry(pkey).or_default();
     let tie = (b.date, b.id);
-    if p.latest.is_none_or(|(d, id, _)| tie > (d, id)) {
-        p.latest = Some((b.date, b.id, b.payee.as_str()));
+    // Combine parts that land in the same ChangeGroup (possible only for `Utilities` under Scope::All).
+    let mut per_group: Vec<(ChangeGroup, CategoryId, Money)> = Vec::new();
+    for (cat, amt) in b.parts() {
+        let is_u = utilities.contains(&cat);
+        if scope == Scope::Utilities && !is_u { continue; }
+        let g = if scope == Scope::All && is_u { ChangeGroup::Utilities } else { ChangeGroup::Category(cat) };
+        if let Some(slot) = per_group.iter_mut().find(|(eg, _, _)| *eg == g) { slot.2 += amt; }
+        else { per_group.push((g, cat, amt)); }
     }
-    let item = ChangeBill {
-        id: b.id,
-        date: b.date,
-        amount: b.amount,
-        category: b.category,
-    };
-    if is_current {
-        acc.current += b.amount;
-        p.current += b.amount;
-        p.current_bills.push(item);
-    } else {
-        acc.prior += b.amount;
-        acc.prior_count += 1;
-        p.prior += b.amount;
-        p.prior_bills.push(item);
+    for (group, cat, amt) in per_group {
+        let acc = groups.entry(group).or_default();
+        if pkey.is_empty() { acc.has_unnamed = true; }
+        let p = acc.payees.entry(pkey.clone()).or_default();
+        if p.latest.is_none_or(|(d, id, _)| tie > (d, id)) { p.latest = Some((b.date, b.id, b.payee.as_str())); }
+        let item = ChangeBill { id: b.id, date: b.date, amount: amt, category: cat, bill_total: (amt != b.amount).then_some(b.amount) };
+        if is_current {
+            acc.current += amt; p.current += amt; p.current_bills.push(item);
+        } else {
+            acc.prior += amt; acc.prior_count += 1; p.prior += amt; p.prior_bills.push(item);
+        }
     }
 }
 
@@ -399,22 +393,17 @@ impl Data {
         let mut groups: HashMap<ChangeGroup, GroupAcc<'_>> = HashMap::new();
 
         for b in &self.bills {
-            if !selection.matches(b, &utilities) {
-                continue;
-            }
-            if window.full.contains(b.date) {
-                full_count += 1;
-            }
+            if !selection.matches(b, &utilities) { continue; }
+            let amt = b.scope_amount(selection.scope, &utilities);
+            if window.full.contains(b.date) { full_count += 1; }
             if window.this.contains(b.date) {
                 current_count += 1;
-                current_total += b.amount;
+                current_total += amt;
                 push_bill(&mut groups, &utilities, selection.scope, b, true);
             }
-            if let Some(last) = window.last
-                && last.contains(b.date)
-            {
+            if let Some(last) = window.last && last.contains(b.date) {
                 prior_count += 1;
-                prior_total += b.amount;
+                prior_total += amt;
                 push_bill(&mut groups, &utilities, selection.scope, b, false);
             }
         }

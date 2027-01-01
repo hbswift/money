@@ -246,7 +246,7 @@ fn thousands_of_bills_mount_only_the_visible_rows() {
             amount: Money::from_cents(1_000 + i),
             payee: format!("Payee {i}"),
             note: String::new(),
-            tags: Vec::new(), debt: None });
+            tags: Vec::new(), debt: None, splits: Vec::new() });
     }
     let mut app = App::scene(data, Route::Expenses);
     app.expenses.period = Some(crate::model::periods::Choice::Year(2026));

@@ -54,7 +54,7 @@ fn the_current_year_as_reference_counts_through_today_over_the_months_elapsed() 
     let groceries = cat(&d, "Groceries");
     let on = |m, day| Date::new(2026, m, day).unwrap_or_else(|| panic!("date"));
     for date in [on(1, 10), on(2, 10), on(12, 20)] {
-        d.add_bill(BillInput { date, category: groceries, amount: Money::from_units(1_200), payee: String::new(), note: String::new(), tags: vec![], debt: None });
+        d.add_bill(BillInput { date, category: groceries, amount: Money::from_units(1_200), payee: String::new(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     // Editing 2027's budgets on Feb 15, 2026: January and February, a bill in December ahead.
     let today = on(2, 15);

@@ -13,7 +13,7 @@ fn preview_and_file_share_the_filtered_bills_including_rows_beyond_the_sample() 
     let debt = data.add_account("Loan", AccountCategory::Loan);
     let input = BillInput {
         date: demo::today(), category: data.categories[0].id, amount: Money::from_units(10),
-        payee: "Maple  Ridge".into(), tags: vec!["Work".into(), "Shared".into()], note: "paid".into(), debt: Some(debt),
+        payee: "Maple  Ridge".into(), tags: vec!["Work".into(), "Shared".into()], note: "paid".into(), debt: Some(debt), splits: Vec::new()
     };
     // The first bill entered on this date is fourth in the file, outside the preview.
     let guarded = data.add_bill(BillInput { note: "=paid".into(), ..input.clone() });
@@ -203,7 +203,7 @@ fn the_no_payee_drill_is_named_in_the_dialog() {
     let cat = app.data.categories[0].id;
     let input = crate::model::expenses::BillInput {
         date: crate::model::demo::today(), category: cat, amount: crate::model::Money::from_cents(1_000),
-        payee: String::new(), note: String::new(), tags: Vec::new(), debt: None,
+        payee: String::new(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new()
     };
     app.edit(|d| {
         d.add_bill(input.clone());

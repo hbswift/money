@@ -81,14 +81,14 @@ fn many_data_with_multi_bill_overflow() -> (Data, CategoryId, CategoryId) {
     let mut d = demo::data();
     let day = |m, dd| Date::new(2026, m, dd).unwrap();
     let dining = d.add_category("Dining out", false);
-    d.add_bill(BillInput { date: day(11, 5), category: dining, amount: Money::from_cents(16_750), payee: "Bistro".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day(11, 5), category: dining, amount: Money::from_cents(16_750), payee: "Bistro".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let travel = d.add_category("Travel", false);
     for dd in 1..=4 {
-        d.add_bill(BillInput { date: day(11, dd), category: travel, amount: Money::from_cents(3_500), payee: "Air".into(), note: String::new(), tags: Vec::new(), debt: None });
+        d.add_bill(BillInput { date: day(11, dd), category: travel, amount: Money::from_cents(3_500), payee: "Air".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     }
     for i in 1..=14 {
         let id = d.add_category(&format!("Extra {i:02}"), false);
-        d.add_bill(BillInput { date: day(11, 6), category: id, amount: Money::from_cents(1_500 + i * 200), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None });
+        d.add_bill(BillInput { date: day(11, 6), category: id, amount: Money::from_cents(1_500 + i * 200), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     }
     (d, dining, travel)
 }
@@ -131,7 +131,7 @@ fn opening_category_shows_head_and_first_three_bills_at_both_sizes_from_all_sour
             payee: "StreamFlix".into(),
             note: "Refund".into(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
         let mut app = App::scene(d, Route::Expenses);
         app.set_expenses_flow(true);
@@ -381,7 +381,7 @@ fn no_positive_streams_total_shows_active_tags_with_any_and_all_wording() {
         payee: "StreamFlix".into(),
         note: "Refund".into(),
         tags: vec!["trip".into(), "tax".into()],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let mut app = App::scene(d, Route::Expenses);
     app.set_expenses_flow(true);

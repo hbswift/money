@@ -79,15 +79,15 @@ fn differential_pair() -> (Data, Data) {
         let (groceries, dining, housing, fourth) = (cats[0], cats[1], cats[2], cats[3]);
         // Same category order, near-equal positive in A vs skewed + net-refund + zero-net in B.
         let [g_amt, d_amt, h_amt] = if !adverse { [70_400, 50_300, 50_200] } else { [900_000, 20_000, 10_000] };
-        data.add_bill(BillInput { date: d(2026, 11, 5), category: groceries, amount: Money::from_cents(g_amt), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None });
-        data.add_bill(BillInput { date: d(2026, 11, 6), category: dining, amount: Money::from_cents(d_amt), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None });
-        data.add_bill(BillInput { date: d(2026, 11, 7), category: housing, amount: Money::from_cents(h_amt), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(mort) });
-        data.add_bill(BillInput { date: d(2026, 11, 8), category: fourth, amount: Money::from_cents(if adverse { -15_000 } else { 50_100 }), payee: "Rail".into(), note: String::new(), tags: Vec::new(), debt: None });
+        data.add_bill(BillInput { date: d(2026, 11, 5), category: groceries, amount: Money::from_cents(g_amt), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+        data.add_bill(BillInput { date: d(2026, 11, 6), category: dining, amount: Money::from_cents(d_amt), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+        data.add_bill(BillInput { date: d(2026, 11, 7), category: housing, amount: Money::from_cents(h_amt), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(mort), splits: Vec::new() });
+        data.add_bill(BillInput { date: d(2026, 11, 8), category: fourth, amount: Money::from_cents(if adverse { -15_000 } else { 50_100 }), payee: "Rail".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         // Equal purchase + refund netting to $0 in B vs positive in A (for Month by category grid).
-        data.add_bill(BillInput { date: d(2026, 10, 10), category: dining, amount: Money::from_cents(10_000), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None });
-        data.add_bill(BillInput { date: d(2026, 10, 11), category: dining, amount: Money::from_cents(if adverse { -10_000 } else { 5_000 }), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None });
+        data.add_bill(BillInput { date: d(2026, 10, 10), category: dining, amount: Money::from_cents(10_000), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+        data.add_bill(BillInput { date: d(2026, 10, 11), category: dining, amount: Money::from_cents(if adverse { -10_000 } else { 5_000 }), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         // Prior-year bill for What changed? comparison (opposite-sign #1 change: down in A, up in B).
-        data.add_bill(BillInput { date: d(2025, 11, 5), category: groceries, amount: Money::from_cents(if adverse { 60_000 } else { 400_000 }), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None });
+        data.add_bill(BillInput { date: d(2025, 11, 5), category: groceries, amount: Money::from_cents(if adverse { 60_000 } else { 400_000 }), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         // Budget: under limit in A, over limit in B.
         data.budgets.push(BudgetTarget { category: groceries, year: 2026, amount: Some(Money::from_cents(100_000)), cadence: BudgetCadence::Monthly });
 

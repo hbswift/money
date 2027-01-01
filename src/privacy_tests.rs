@@ -438,7 +438,7 @@ fn expenses_grid_widths_do_not_leak_amount_magnitude_while_hidden() {
         let amt = Money::from_cents(if big { 98_765_432_100 } else { 500 });
         d.add_bill(crate::model::expenses::BillInput {
             date: demo::today(), category: cat, amount: amt,
-            payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None,
+            payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new()
         });
         let mut app = App::scene(d, Route::Expenses);
         app.hide_amounts = true;
@@ -472,7 +472,7 @@ fn flow_overflow_cap_stays_fixed_when_net_refunds_are_folded() {
             let amt = if with_refund && i + 1 == total { -500 } else { ((total - i) as i64) * 1000 };
             d.add_bill(crate::model::expenses::BillInput {
                 date: demo::today(), category: cat, amount: Money::from_cents(amt),
-                payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None,
+                payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new()
             });
         }
         let mut app = App::scene(d, Route::Expenses);

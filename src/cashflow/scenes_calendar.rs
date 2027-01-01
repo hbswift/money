@@ -95,7 +95,7 @@ pub const SCENES: &[Scene] = &[
                 payee: payee.into(),
                 note: String::new(),
                 tags: Vec::new(),
-                debt: None,
+                debt: None, splits: Vec::new()
             });
             let rid = ReminderId(d.new_id());
             d.reminders.push(Reminder {
@@ -144,7 +144,7 @@ pub const SCENES: &[Scene] = &[
             payee: "Zurich Metropolitan Residential Property Management Association".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
         let rid = ReminderId(d.new_id());
         d.reminders.push(Reminder {

@@ -151,7 +151,7 @@ fn net_refund_splits_below_chart_and_opens_its_bills() {
         payee: "StreamFlix".into(),
         note: "Annual plan refund".into(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let mut rt = flow_runtime(d);
     let tree = rt.accessibility_json();
@@ -181,7 +181,7 @@ fn overflow_row_opens_remaining_categories_and_escape_steps_back() {
             payee: "Shop".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     let mut rt = flow_runtime(d);
@@ -340,7 +340,7 @@ fn month_submenu_fits_and_scrolls_in_860x560_with_years_of_bills() {
                 payee: "Market".into(),
                 note: String::new(),
                 tags: Vec::new(),
-                debt: None,
+                debt: None, splits: Vec::new()
             });
         }
     }
@@ -380,7 +380,7 @@ fn long_names_huge_amounts_archived_unknown_and_all_tags_render_cleanly() {
         payee: "Hospital".into(),
         note: String::new(),
         tags: vec!["work".into(), "tax".into()],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     d.add_bill(BillInput {
         date: day,
@@ -389,7 +389,7 @@ fn long_names_huge_amounts_archived_unknown_and_all_tags_render_cleanly() {
         payee: "Club".into(),
         note: String::new(),
         tags: vec!["work".into(), "tax".into()],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     // Unknown category id (not present in d.categories).
     d.add_bill(BillInput {
@@ -399,7 +399,7 @@ fn long_names_huge_amounts_archived_unknown_and_all_tags_render_cleanly() {
         payee: "Mystery".into(),
         note: String::new(),
         tags: vec!["work".into(), "tax".into()],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let mut app = App::scene(d, Route::Expenses);
@@ -434,8 +434,8 @@ fn no_positive_streams_wording_uses_book_symbol_and_compacts_huge_total() {
     let day = Date::new(2026, 11, 10).unwrap();
     let health = cat_id(&d, "Health");
     // Pure net zero in a euro book: must not hardcode "$0.00".
-    d.add_bill(BillInput { date: day, category: health, amount: Money::from_cents(5_000), payee: "A".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d.add_bill(BillInput { date: day, category: health, amount: Money::from_cents(-5_000), payee: "B".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day, category: health, amount: Money::from_cents(5_000), payee: "A".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: day, category: health, amount: Money::from_cents(-5_000), payee: "B".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let rt = flow_runtime(d);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "€0.00"), "uses book symbol");
@@ -448,9 +448,9 @@ fn no_positive_streams_wording_uses_book_symbol_and_compacts_huge_total() {
     d2.settings.currency_symbol = "€".into();
     let subs = cat_id(&d2, "Subscriptions");
     let health2 = cat_id(&d2, "Health");
-    d2.add_bill(BillInput { date: day, category: subs, amount: Money::from_cents(-2_500_000_000_000), payee: "Giant".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d2.add_bill(BillInput { date: day, category: health2, amount: Money::from_cents(2_000), payee: "A".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d2.add_bill(BillInput { date: day, category: health2, amount: Money::from_cents(-2_000), payee: "B".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d2.add_bill(BillInput { date: day, category: subs, amount: Money::from_cents(-2_500_000_000_000), payee: "Giant".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d2.add_bill(BillInput { date: day, category: health2, amount: Money::from_cents(2_000), payee: "A".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d2.add_bill(BillInput { date: day, category: health2, amount: Money::from_cents(-2_000), payee: "B".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let rt2 = flow_runtime(d2);
     let tree2 = rt2.accessibility_json();
     assert!(!shows_text(&tree2, "Every category in this period is a net refund"));
@@ -466,8 +466,8 @@ fn left_column_with_few_categories_refund_and_many_tags_never_spills_past_diagra
     let g = cat_id(&d, "Groceries");
     let s = cat_id(&d, "Subscriptions");
     let tags = vec!["conference".into(), "reimbursable".into(), "vacation 2027".into(), "shared house".into()];
-    d.add_bill(BillInput { date: day, category: g, amount: Money::from_cents(45_000), payee: "Market".into(), note: String::new(), tags: tags.clone(), debt: None });
-    d.add_bill(BillInput { date: day, category: s, amount: Money::from_cents(-12_000), payee: "Refund".into(), note: String::new(), tags: tags.clone(), debt: None });
+    d.add_bill(BillInput { date: day, category: g, amount: Money::from_cents(45_000), payee: "Market".into(), note: String::new(), tags: tags.clone(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: day, category: s, amount: Money::from_cents(-12_000), payee: "Refund".into(), note: String::new(), tags: tags.clone(), debt: None, splits: Vec::new() });
 
     let mut app = App::scene(d, Route::Expenses);
     app.set_expenses_flow(true);

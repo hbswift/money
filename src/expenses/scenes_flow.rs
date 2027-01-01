@@ -31,7 +31,7 @@ fn many_data() -> Data {
             payee: payees[i % payees.len()].into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     d
@@ -44,11 +44,11 @@ fn all_refund_data(tags: &[&str]) -> Data {
     let day = Date::new(2026, 11, 10).unwrap_or_else(demo::today);
     let tags: Vec<String> = tags.iter().map(|t| (*t).to_owned()).collect();
     if let Some(c) = subs {
-        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-9_583), payee: "StreamFlix".into(), note: "Refund".into(), tags: tags.clone(), debt: None });
+        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-9_583), payee: "StreamFlix".into(), note: "Refund".into(), tags: tags.clone(), debt: None, splits: Vec::new() });
     }
     if let Some(c) = health {
-        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(4_500), payee: "Clinic".into(), note: String::new(), tags: tags.clone(), debt: None });
-        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-4_500), payee: "Clinic".into(), note: "Reversal".into(), tags, debt: None });
+        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(4_500), payee: "Clinic".into(), note: String::new(), tags: tags.clone(), debt: None, splits: Vec::new() });
+        d.add_bill(BillInput { date: day, category: c, amount: Money::from_cents(-4_500), payee: "Clinic".into(), note: "Reversal".into(), tags, debt: None, splits: Vec::new() });
     }
     d
 }
@@ -70,7 +70,7 @@ pub const SCENES: &[Scene] = &[
                 payee: "StreamFlix".into(),
                 note: "Annual plan refund".into(),
                 tags: Vec::new(),
-                debt: None,
+                debt: None, splits: Vec::new()
             });
         }
     }),
@@ -105,7 +105,7 @@ pub const SCENES: &[Scene] = &[
     ("expenses-flow-one", |s| {
         let mut d = Data::new_file();
         if let Some(g) = d.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id) {
-            d.add_bill(BillInput { date: Date::new(2026, 11, 12).unwrap_or_else(demo::today), category: g, amount: Money::from_cents(44_720), payee: "Costco".into(), note: String::new(), tags: Vec::new(), debt: None });
+            d.add_bill(BillInput { date: Date::new(2026, 11, 12).unwrap_or_else(demo::today), category: g, amount: Money::from_cents(44_720), payee: "Costco".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         }
         *s = App::scene(d, Route::Expenses);
         s.set_expenses_flow(true);

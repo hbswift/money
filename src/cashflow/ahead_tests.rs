@@ -200,14 +200,14 @@ fn forecast_edge_cases_and_projections_isolation() {
     let mut d = Data::new_file();
     let cat = d.categories[0].id;
     // True zero ($0.00 net across a bill + exact refund in Oct) -> AverageOutcome::Available(0).
-    d.add_bill(BillInput { date: day(2026, 10, 5), category: cat, amount: Money::from_cents(5_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d.add_bill(BillInput { date: day(2026, 10, 8), category: cat, amount: Money::from_cents(-5_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day(2026, 10, 5), category: cat, amount: Money::from_cents(5_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: day(2026, 10, 8), category: cat, amount: Money::from_cents(-5_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let h = d.spending_history(today);
     assert_eq!(h.outcome, AverageOutcome::Available(Money::ZERO));
     assert_eq!(h.observed_months, 1);
 
     // Extra refund -> NegativeRefunds.
-    d.add_bill(BillInput { date: day(2026, 10, 9), category: cat, amount: Money::from_cents(-2_500), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day(2026, 10, 9), category: cat, amount: Money::from_cents(-2_500), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let h2 = d.spending_history(today);
     assert_eq!(h2.outcome, AverageOutcome::NegativeRefunds(Money::from_cents(2_500)));
 

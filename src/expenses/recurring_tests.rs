@@ -117,7 +117,7 @@ fn deleting_a_bill_that_answered_a_reminder_opens_it_again() {
 fn using_a_bill_already_logged_links_it_to_the_loan_and_changes_no_spending() {
     let mut app = App::scene(missing_student_loan(), Route::Expenses);
     let other = app.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
-    let bill = app.data.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 15), category: other, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None });
+    let bill = app.data.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 15), category: other, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let ed = reminder(&app, "EdLoan Services");
     let (i, _) = app.data.reminder(ed).map(|r| r.next()).unwrap_or_else(|| panic!("next"));
     let total = app.data.bills.iter().map(|b| b.amount).sum::<Money>();

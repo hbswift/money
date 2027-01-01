@@ -219,7 +219,7 @@ impl Data {
             .filter(|b| {
                 b.amount > super::Money::ZERO
                     && payees::key(&b.payee) == key
-                    && b.category == r.category
+                    && b.has_category(r.category)
                     && b.date.year() == due.year()
                     && b.date.month() == due.month()
                     && !self.bill_resolves_any(b.id, None)
@@ -268,7 +268,7 @@ impl Data {
         let key = payees::key(&b.payee);
         let month = b.date.first_of_month();
         let mut found = self.reminders.iter()
-            .filter(|r| !r.paused && r.debt == Some(debt) && r.category == b.category && payees::key(&r.payee) == key)
+            .filter(|r| !r.paused && r.debt == Some(debt) && b.has_category(r.category) && payees::key(&r.payee) == key)
             .filter_map(|r| {
                 let mut i = 0u32;
                 loop {

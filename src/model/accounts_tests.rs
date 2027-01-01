@@ -310,7 +310,7 @@ fn a_debt_archived_or_deleted_takes_its_links_with_it_as_designed() {
     // A loan with no balances: delete it.
     let loan = d.add_account("Car loan", AccountCategory::Loan);
     let cat = d.categories[0].id;
-    let bill = d.add_bill(crate::model::expenses::BillInput { date: d.snapshots[0].date, category: cat, amount: crate::model::Money::from_cents(100), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(loan) });
+    let bill = d.add_bill(crate::model::expenses::BillInput { date: d.snapshots[0].date, category: cat, amount: crate::model::Money::from_cents(100), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(loan), splits: Vec::new() });
     let rid = crate::model::ReminderId(d.new_id());
     d.reminders.push(crate::model::reminders::Reminder { id: rid, payee: "Lender".into(), category: cat, debt: Some(loan), seed: None, every: 1, anchor: d.snapshots[0].date, paused: false, fill_amount: true, resolved: Vec::new(), earlier: Vec::new() });
     assert!(!d.delete_account(loan), "removed, not archived");

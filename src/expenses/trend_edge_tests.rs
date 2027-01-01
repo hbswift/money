@@ -91,7 +91,7 @@ fn virtualized_month_bills_and_breakdown_payees_render_without_duplicate_keys() 
             payee,
             note: format!("Visit {i}"),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     let mut app = App::scene(d, Route::Expenses);
@@ -125,7 +125,7 @@ fn deleting_last_bill_prunes_stale_subject_and_cache_reuses_across_hover() {
         payee: "Solo Clinic".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     d.add_bill(BillInput {
         date: on(2026, 6, 12),
@@ -134,7 +134,7 @@ fn deleting_last_bill_prunes_stale_subject_and_cache_reuses_across_hover() {
         payee: "Costco".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let mut app = App::scene(d, Route::Expenses);
@@ -183,7 +183,7 @@ fn empty_see_trend_hidden_future_month_honest_and_long_history_reveals_selected_
         payee: "Marina".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     app.expenses.category = Some(boat);
     let mut rt = runtime(app);
@@ -201,7 +201,7 @@ fn empty_see_trend_hidden_future_month_honest_and_long_history_reveals_selected_
         payee: "Costco".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     app.set_expenses_view(View::Trends);
     app.expenses.trends.selected_category = Some(TrendCategory::Category(groc));
@@ -350,7 +350,7 @@ fn round2_return_sync_default_prior_column_and_fixed_month_comparison() {
         payee: "New 2026 Bakery".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     search_app.expenses.payee = Some("new 2026 bakery".into());
     search_app.expenses.search = rune::TextEdit::new("zzznomatch");

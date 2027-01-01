@@ -134,19 +134,49 @@ fn level_2_csv_import_format_guard_both_ways_and_omitted_when_empty() {
         HandledOutcome, HandledRow, RowIdentity, SourceKind, layout_signature,
     };
 
-    assert_eq!(LEVEL, 2);
-    // An untouched book writes no `import` section and matches level-1 JSON apart from `level`.
+    assert_eq!(LEVEL, 3);
+    // An untouched book writes no `import` section and no `splits` on unsplit bills, and matches level-1 JSON apart from `level`.
     let untouched = demo::data();
     let bytes = to_bytes(&untouched).unwrap();
     let text = String::from_utf8(bytes.clone()).unwrap();
     assert!(!text.contains("\"import\""), "unused import section must be omitted");
-    assert!(text.contains("\"level\": 2"));
-    // A level-1 book from 0.2.x (same bytes with `"level": 1`) opens writable and upgrades to 2.
-    let level_1 = text.replacen("\"level\": 2", "\"level\": 1", 1);
-    let upgraded = parse(level_1.as_bytes()).unwrap();
-    assert!(!upgraded.is_newer());
-    assert_eq!(upgraded.level, LEVEL);
-    assert_eq!(to_bytes(&upgraded).unwrap(), bytes);
+    assert!(!text.contains("\"splits\""), "unsplit bills must omit splits");
+    assert!(text.contains("\"level\": 3"));
+    // Level-1 and level-2 books open writable and upgrade to 3 on save.
+    for old_level in [1, 2] {
+        let older = text.replacen("\"level\": 3", &format!("\"level\": {old_level}"), 1);
+        let upgraded = parse(older.as_bytes()).unwrap();
+        assert!(!upgraded.is_newer());
+        assert_eq!(upgraded.level, LEVEL);
+        assert_eq!(to_bytes(&upgraded).unwrap(), bytes);
+    }
+
+    // A book with a split bill round-trips cleanly (plain and encrypted) and stamps level 3.
+    let mut with_split = demo::data();
+    let g = with_split.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    let h = with_split.categories.iter().find(|c| c.name == "Housing").unwrap().id;
+    let sid = with_split.add_bill(crate::model::expenses::BillInput {
+        date: crate::model::Date::new(2026, 11, 16).unwrap(),
+        category: g,
+        amount: crate::model::Money::from_units(120),
+        payee: "Costco".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+        splits: vec![
+            crate::model::SplitLine { category: g, amount: crate::model::Money::from_units(85) },
+            crate::model::SplitLine { category: h, amount: crate::model::Money::from_units(35) },
+        ],
+    });
+    let split_bytes = to_bytes(&with_split).unwrap();
+    let split_read = parse(&split_bytes).unwrap();
+    assert_eq!(split_read.bill(sid).unwrap().splits.len(), 2);
+    // Simulate a level-2 build opening a level-3 book (a book whose level exceeds LEVEL opens read-only and refuses writes).
+    let mut future_split: serde_json::Value = serde_json::from_slice(&split_bytes).unwrap();
+    future_split["level"] = serde_json::json!(LEVEL + 1);
+    let guarded = parse(&serde_json::to_vec(&future_split).unwrap()).unwrap();
+    assert!(guarded.is_newer());
+    assert!(to_bytes(&guarded).is_err());
 
     // Populated `import` round-trips cleanly and stamps level 2.
     let mut d = demo::data();

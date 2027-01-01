@@ -150,7 +150,7 @@ fn cedar_open() -> (App, crate::model::AccountId, crate::model::BillId, crate::m
     let rid = d.reminders.iter().find(|r| r.payee == "Cedar Mortgage").map(|r| r.id).unwrap_or_else(|| panic!("reminder"));
     if let Some(r) = d.reminder_mut(rid) { r.resolved.retain(|x| x.bill != Some(cedar)); }
     let other = d.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
-    let extra = d.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 10), category: other, amount: Money::from_cents(50_000), payee: "Extra principal".into(), note: String::new(), tags: Vec::new(), debt: None });
+    let extra = d.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 10), category: other, amount: Money::from_cents(50_000), payee: "Extra principal".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     (App::scene(d, Route::CashFlow), mortgage, cedar, extra, rid)
 }
 
@@ -200,7 +200,7 @@ fn link_a_bill_links_only_what_is_shown_and_saved_vs_grew_takes_any_sign() {
     // Saved vs grew: a refund in Oct 1 – Oct 31 can be linked, and the dates are the interval's.
     let other = rt.state.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
     rt.update(move |s, _| {
-        s.edit(|d| { d.add_bill(crate::model::expenses::BillInput { date: day(2026, 10, 20), category: other, amount: Money::from_cents(-1_500), payee: "Lender refund".into(), note: String::new(), tags: Vec::new(), debt: None }); });
+        s.edit(|d| { d.add_bill(crate::model::expenses::BillInput { date: day(2026, 10, 20), category: other, amount: Money::from_cents(-1_500), payee: "Lender refund".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() }); });
         s.open_link_bill_span(mortgage, day(2026, 10, 1), day(2026, 11, 1));
     });
     crate::testutil::frames(&mut rt, 3);
@@ -354,7 +354,7 @@ fn reviews_list_every_loan_and_stay_until_resolved() {
     app.cashflow.review = Some(day(2026, 11, 1));
     let mortgage = app.data.accounts.iter().find(|a| a.name == "Mortgage").map(|a| a.id).unwrap_or_else(|| panic!("mortgage"));
     let other = app.data.categories.iter().find(|c| c.name == "Housing").map(|c| c.id).unwrap_or_default();
-    let bill = app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 5), category: other, amount: Money::from_cents(264_000), payee: "Cedar Mortgage".into(), note: String::new(), tags: Vec::new(), debt: None }));
+    let bill = app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 5), category: other, amount: Money::from_cents(264_000), payee: "Cedar Mortgage".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() }));
     app.open_link_bill(mortgage, day(2026, 11, 1));
     if let Some(l) = &mut app.cashflow.link { l.chosen = Some(bill); }
     app.link_bill();
@@ -483,7 +483,7 @@ fn review_months_stays_while_another_month_is_missing_a_payment() {
     assert_eq!(app.data.loan_gaps(app.cashflow_span(), app.today).len(), 2);
     app.cashflow.review = Some(day(2026, 11, 1));
     let settle = |app: &mut App, date: Date| {
-        let bill = app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date, category, amount: Money::from_cents(31_500), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None }));
+        let bill = app.edit(|d| d.add_bill(crate::model::expenses::BillInput { date, category, amount: Money::from_cents(31_500), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() }));
         app.open_link_bill(student, date.first_of_month());
         if let Some(l) = &mut app.cashflow.link { l.chosen = Some(bill); }
         app.link_bill();
@@ -501,7 +501,7 @@ fn kept_that_rounds_to_nothing_has_no_minus() {
     let mut d = Data::new_file();
     let cat = d.categories[0].id;
     d.add_receipt(ReceiptInput { date: day(2026, 1, 5), amount: Money::from_units(100), source: "Pay".into(), note: String::new() });
-    d.add_bill(BillInput { date: day(2026, 1, 6), category: cat, amount: Money::from_cents(10_025), payee: "Shop".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: day(2026, 1, 6), category: cat, amount: Money::from_cents(10_025), payee: "Shop".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     let mut app = App::scene(d, Route::CashFlow);
     app.today = day(2026, 3, 15);
     let mut rt = crate::testutil::runtime(app);

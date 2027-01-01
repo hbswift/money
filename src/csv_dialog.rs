@@ -212,19 +212,28 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
     let mut cols: Vec<(String, f32, bool)> = vec![("Date".into(), 1.0, false), ("Payee".into(), 1.27, false), ("Category".into(), 1.09, false), (format!("Amount ({code})"), 1.0, true)];
     if d.tags { cols.push(("Tags".into(), 1.0, false)); }
     if d.notes { cols.push(("Note".into(), 1.0, false)); }
-    let rows = summary.sample.iter().filter_map(|&i| s.data.bills.get(i)).map(|b| {
+    let rows = summary.sample.iter().filter_map(|r| s.data.bills.get(r.bill).map(|b| (b, r))).map(|(b, r)| {
         // Each cell as the file holds it (its apostrophe, if guarded), without the quoting.
         let g = crate::model::csv::guarded;
-        let category = d_category(s, b.category);
-        let amt = if s.hide_amounts { crate::model::MASK.to_owned() } else { crate::model::csv::amount(b.amount) };
+        let category = d_category(s, r.category);
+        let amt = if s.hide_amounts { crate::model::MASK.to_owned() } else { crate::model::csv::amount(r.amount) };
         let mut vals = vec![b.date.iso(), g(&b.payee), g(&category), amt];
         if d.tags { vals.push(g(&b.tags.join(", "))); }
         if d.notes { vals.push(g(&b.note)); }
         vals
     }).collect();
-    let count = format!("{}  \u{b7}  {}", plural(summary.count, "bill"), total.format(sym));
+    let count = if summary.row_count != summary.count {
+        format!("{} ({})  \u{b7}  {}", plural(summary.count, "bill"), plural(summary.row_count, "row"), total.format(sym))
+    } else {
+        format!("{}  \u{b7}  {}", plural(summary.count, "bill"), total.format(sym))
+    };
     let table = preview_table(k, format!("CSV preview, {count}"), &cols, rows);
-    let mut lines = vec![format!("One row per bill. Amounts are in {code}. Refunds have a minus sign.")];
+    let first_line = if summary.has_splits {
+        format!("Split bills export as one row per category so category totals add up. Amounts are in {code}. Refunds have a minus sign.")
+    } else {
+        format!("One row per bill. Amounts are in {code}. Refunds have a minus sign.")
+    };
+    let mut lines = vec![first_line];
     if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
     (form.field(privacy_note(s, k)).field(preview(k, count, table, lines)), summary.count)
 }
@@ -290,7 +299,8 @@ fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog, form: &crate:
                 format!("{}  \u{b7}  {}", plural(crate::model::csv::snapshot_count(&rows), "snapshot"), plural(rows.len(), "balance"))
             } else {
                 let bills = s.csv_bills_in(p);
-                let total: Money = bills.iter().map(|b| b.amount).sum();
+                let utilities = s.data.categories.iter().filter(|c| c.utility).map(|c| c.id).collect();
+                let total: Money = bills.iter().filter_map(|b| b.visible_amount(d.filters.scope, d.filters.category, &utilities)).sum();
                 format!("{}  \u{b7}  {}", plural(bills.len(), "bill"), total.format(s.money_fmt()))
             };
             text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_base).role("status")

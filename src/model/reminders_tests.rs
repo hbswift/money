@@ -30,7 +30,7 @@ fn logging_skipping_and_reopening() {
     assert!(d.unskip_reminder(water, 0, date(2026, 11, 20)));
     // Log a bill for it: one bill, the occurrence resolved; the next is Dec 20.
     let category = d.reminder(water).map(|r| r.category).unwrap_or_default();
-    let bill = d.add_bill(crate::model::expenses::BillInput { date: today, category, amount: Money::from_cents(4_768), payee: "Municipal Water".into(), note: String::new(), tags: Vec::new(), debt: None });
+    let bill = d.add_bill(crate::model::expenses::BillInput { date: today, category, amount: Money::from_cents(4_768), payee: "Municipal Water".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     assert!(d.resolve_reminder(water, 0, Some(bill)));
     assert_eq!(d.reminder(water).map(|r| r.next().1), Some(date(2026, 12, 20)));
     // The same bill can't answer another occurrence.

@@ -62,12 +62,12 @@ pub(super) fn canary_book() -> Data {
     // Bills (regular, utility, refund, debt-linked), budgets, and reminders.
     let cat = |d: &Data, name: &str| d.categories.iter().find(|c| c.name == name).map(|c| c.id).unwrap_or_default();
     let (groceries, elec, housing, dining) = (cat(&d, "Groceries"), cat(&d, "Electric"), cat(&d, "Housing"), cat(&d, "Dining"));
-    d.add_bill(BillInput { date: date(2026, 11, 5), category: groceries, amount: Money::from_cents(384_729), payee: "Fresh Market".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d.add_bill(BillInput { date: date(2026, 11, 8), category: dining, amount: Money::from_cents(192_463), payee: "Bistro".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d.add_bill(BillInput { date: date(2026, 11, 9), category: dining, amount: Money::from_cents(-41_892), payee: "Bistro Refund".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d.add_bill(BillInput { date: date(2026, 11, 10), category: elec, amount: Money::from_cents(53_917), payee: "City Power".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d.add_bill(BillInput { date: date(2026, 11, 12), category: housing, amount: Money::from_cents(261_458), payee: "Home Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(mort) });
-    d.add_bill(BillInput { date: date(2026, 10, 12), category: groceries, amount: Money::from_cents(74_281), payee: "Fresh Market".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: date(2026, 11, 5), category: groceries, amount: Money::from_cents(384_729), payee: "Fresh Market".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: date(2026, 11, 8), category: dining, amount: Money::from_cents(192_463), payee: "Bistro".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: date(2026, 11, 9), category: dining, amount: Money::from_cents(-41_892), payee: "Bistro Refund".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: date(2026, 11, 10), category: elec, amount: Money::from_cents(53_917), payee: "City Power".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: date(2026, 11, 12), category: housing, amount: Money::from_cents(261_458), payee: "Home Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(mort), splits: Vec::new() });
+    d.add_bill(BillInput { date: date(2026, 10, 12), category: groceries, amount: Money::from_cents(74_281), payee: "Fresh Market".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     d.budgets.push(BudgetTarget { category: groceries, year: 2026, amount: Some(Money::from_cents(412_500)), cadence: BudgetCadence::Monthly });
     d.budgets.push(BudgetTarget { category: dining, year: 2026, amount: Some(Money::from_cents(168_000)), cadence: BudgetCadence::Monthly });
 

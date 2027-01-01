@@ -71,7 +71,7 @@ pub fn heavy() -> Data {
                 amount,
                 payee: format!("Payee {}", i % 17),
                 note: String::new(),
-                tags: Vec::new(), debt: None });
+                tags: Vec::new(), debt: None, splits: Vec::new() });
         }
     }
     d
@@ -195,7 +195,7 @@ fn large_book() -> Data {
                 amount: b.amount,
                 payee: b.payee.clone(),
                 note: String::new(),
-                tags: Vec::new(), debt: None });
+                tags: Vec::new(), debt: None, splits: Vec::new() });
         }
     }
     d

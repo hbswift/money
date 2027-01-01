@@ -78,7 +78,7 @@ fn percent_mode_explains_undefined_percentages_and_refunds() {
         payee: "StreamFlix".into(),
         note: "Annual refund".into(),
         tags: vec![],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     d.add_bill(BillInput {
         date: on(2026, 7, 10),
@@ -87,7 +87,7 @@ fn percent_mode_explains_undefined_percentages_and_refunds() {
         payee: "Cancelled App".into(),
         note: "One-time refund".into(),
         tags: vec![],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let mut app = App::scene(d, Route::Expenses);
     app.set_expenses_view(View::WhatChanged);

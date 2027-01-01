@@ -51,13 +51,26 @@ pub fn guarded(s: &str) -> String {
     if needs_guard(s) { format!("'{s}") } else { s.to_owned() }
 }
 
+/// One sample row for the Export CSV preview (either a whole bill or one split part).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BillsPreviewRow {
+    pub bill: usize,
+    pub category: CategoryId,
+    pub amount: Money,
+}
+
 /// Summary of matching bills for the Export CSV preview, computed in one pass without sorting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BillsPreviewSummary {
+    /// Distinct bills matched.
     pub count: usize,
+    /// CSV rows that will be written (a split bill writes one row per matching category part).
+    pub row_count: usize,
+    /// Whether any matched bill is split across categories.
+    pub has_splits: bool,
     pub total: Money,
-    /// Indices into `Data::bills` of the first three newest bills (same order as export).
-    pub sample: Vec<usize>,
+    /// First three newest CSV rows (same order as export).
+    pub sample: Vec<BillsPreviewRow>,
     pub guarded_base: bool,
     pub guarded_tags: bool,
     pub guarded_notes: bool,
@@ -68,7 +81,7 @@ pub fn tags_need_guard(tags: &[String]) -> bool {
     tags.first().is_some_and(|first| needs_guard(first))
 }
 
-/// Computes preview count, total, top-3 newest indices and guard flags in one linear pass.
+/// Computes preview count, total, top-3 newest rows and guard flags in one linear pass.
 pub fn bills_preview_summary(
     d: &Data,
     p: Period,
@@ -85,14 +98,16 @@ pub fn bills_preview_summary(
         d.categories.iter().filter(|c| needs_guard(&c.name)).map(|c| c.id).collect();
 
     let mut count = 0usize;
+    let mut row_count = 0usize;
+    let mut has_splits = false;
     let mut total = Money::ZERO;
     let mut top: Vec<(Date, super::BillId, usize)> = Vec::with_capacity(4);
     let (mut guarded_base, mut guarded_tags, mut guarded_notes) = (false, false, false);
 
     for (i, b) in d.bills.iter().enumerate() {
         if !p.contains(b.date)
-            || utilities.as_ref().is_some_and(|u| !u.contains(&b.category))
-            || category.is_some_and(|c| b.category != c)
+            || utilities.as_ref().is_some_and(|u| !b.has_utility(u))
+            || category.is_some_and(|c| !b.has_category(c))
             || !keep(b)
         {
             continue;
@@ -101,7 +116,11 @@ pub fn bills_preview_summary(
             && !(b.payee.to_lowercase().contains(&query)
                 || b.note.to_lowercase().contains(&query)
                 || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
-                || d.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
+                || b.parts().any(|(c, a)| {
+                    d.category(c).is_some_and(|cat| cat.name.to_lowercase().contains(&query))
+                        || a.format_plain().contains(&query)
+                        || a.format_unmasked(&symbol).contains(&query)
+                })
                 || b.amount.format_plain().contains(&query)
                 || b.amount.format_unmasked(&symbol).contains(&query)
                 || b.date.short().to_lowercase().contains(&query))
@@ -109,9 +128,20 @@ pub fn bills_preview_summary(
             continue;
         }
         count += 1;
-        total += b.amount;
-        if !guarded_base && (needs_guard(&b.payee) || guarded_cats.contains(&b.category)) {
-            guarded_base = true;
+        if b.is_split() {
+            has_splits = true;
+        }
+        for (cat, amt) in b.parts() {
+            if utilities.as_ref().is_some_and(|u| !u.contains(&cat))
+                || category.is_some_and(|c| cat != c)
+            {
+                continue;
+            }
+            row_count += 1;
+            total += amt;
+            if !guarded_base && (needs_guard(&b.payee) || guarded_cats.contains(&cat)) {
+                guarded_base = true;
+            }
         }
         if !guarded_tags && tags_need_guard(&b.tags) {
             guarded_tags = true;
@@ -127,10 +157,31 @@ pub fn bills_preview_summary(
         }
     }
 
+    let mut sample = Vec::with_capacity(3);
+    for (_, _, idx) in top {
+        let b = &d.bills[idx];
+        for (cat, amt) in b.parts() {
+            if utilities.as_ref().is_some_and(|u| !u.contains(&cat))
+                || category.is_some_and(|c| cat != c)
+            {
+                continue;
+            }
+            sample.push(BillsPreviewRow { bill: idx, category: cat, amount: amt });
+            if sample.len() == 3 {
+                break;
+            }
+        }
+        if sample.len() == 3 {
+            break;
+        }
+    }
+
     BillsPreviewSummary {
         count,
+        row_count,
+        has_splits,
         total,
-        sample: top.into_iter().map(|(_, _, i)| i).collect(),
+        sample,
         guarded_base,
         guarded_tags,
         guarded_notes,
@@ -153,34 +204,55 @@ pub fn text_cell(s: &str) -> (String, bool) {
     (v, guard)
 }
 
-/// The selected bills in preview order as a file.
+/// The selected bills in preview order as a file (one row per category part for split bills).
+#[cfg(test)]
 pub fn bills(d: &Data, bills: &[&Bill], tags: bool, notes: bool) -> Csv {
+    bills_filtered(d, bills, super::expenses::Scope::All, None, tags, notes)
+}
+
+/// Like [`bills`], emitting only the category parts that match `scope` and `category`.
+pub fn bills_filtered(
+    d: &Data,
+    bills: &[&Bill],
+    scope: super::expenses::Scope,
+    category: Option<CategoryId>,
+    tags: bool,
+    notes: bool,
+) -> Csv {
+    let utilities: Option<HashSet<CategoryId>> = (scope == super::expenses::Scope::Utilities)
+        .then(|| d.categories.iter().filter(|c| c.utility).map(|c| c.id).collect());
     let code = d.currency().map_or("", |c| c.code);
     let mut head = vec!["Date".to_owned(), "Payee".to_owned(), "Category".to_owned(), format!("Amount ({code})")];
     if tags { head.push("Tags".into()); }
     if notes { head.push("Note".into()); }
     let mut text = head.iter().map(|h| text_cell(h).0).collect::<Vec<_>>().join(",");
     text.push_str("\r\n");
+    let mut rows = 0usize;
     for b in bills {
-        let category = d.category(b.category).map_or_else(|| "Unknown category".to_owned(), |c| c.name.clone());
-        let mut cells = vec![b.date.iso()];
-        for t in [b.payee.clone(), category] {
-            let c = text_cell(&t).0;
-            cells.push(c);
+        for (cat, amt) in b.parts() {
+            if utilities.as_ref().is_some_and(|u| !u.contains(&cat))
+                || category.is_some_and(|c| cat != c)
+            {
+                continue;
+            }
+            let cat_name = d.category(cat).map_or_else(|| "Unknown category".to_owned(), |c| c.name.clone());
+            let mut cells = vec![b.date.iso()];
+            for t in [b.payee.clone(), cat_name] {
+                cells.push(text_cell(&t).0);
+            }
+            cells.push(amount(amt));
+            if tags {
+                cells.push(text_cell(&b.tags.join(", ")).0);
+            }
+            if notes {
+                cells.push(text_cell(&b.note).0);
+            }
+            text.push_str(&cells.join(","));
+            text.push_str("\r\n");
+            rows += 1;
         }
-        cells.push(amount(b.amount));
-        if tags {
-            let c = text_cell(&b.tags.join(", ")).0;
-            cells.push(c);
-        }
-        if notes {
-            let c = text_cell(&b.note).0;
-            cells.push(c);
-        }
-        text.push_str(&cells.join(","));
-        text.push_str("\r\n");
     }
-    Csv { text, rows: bills.len() }
+    Csv { text, rows }
 }
 
 /// One recorded balance as the CSV has it.
