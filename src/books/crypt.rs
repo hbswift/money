@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use crate::model::attachments::{FILE_DIGITS, FileKey};
 use crate::model::{BookColor, BookIcon};
 
 /// The envelope's format version.
@@ -330,6 +331,44 @@ impl Envelope {
         }
         self.decrypt(lock.key_bytes())
     }
+}
+
+/// How an encrypted receipt's file begins: what it is, and its format's version.
+const FILE_MARK: &[u8; 16] = b"money-receipt:1\n";
+
+/// A new key for one receipt's file, and the random digits that name it.
+pub fn file_key() -> Result<FileKey, String> {
+    Ok(FileKey(B64.encode(Zeroizing::new(random::<KEY_LEN>()?).as_slice())))
+}
+
+pub fn file_digits() -> Result<String, String> {
+    Ok(random::<{ FILE_DIGITS / 2 }>()?.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn file_cipher(key: &FileKey) -> Option<Aes256Gcm> {
+    let bytes = Zeroizing::new(B64.decode(&key.0).ok()?);
+    Aes256Gcm::new_from_slice(&bytes).ok()
+}
+
+/// What a receipt's file authenticates: its format and its own name, so one encrypted file
+/// can't be put in another's place.
+fn file_aad(digits: &str) -> Vec<u8> {
+    [FILE_MARK.as_slice(), digits.as_bytes()].concat()
+}
+
+/// Encrypts a receipt's bytes as the file named `digits` (see ENCRYPTION.md, "Receipts").
+pub fn seal_file(plain: &[u8], key: &FileKey, digits: &str) -> Result<Vec<u8>, String> {
+    let nonce = random::<NONCE_LEN>()?;
+    let sealed = file_cipher(key)
+        .and_then(|c| c.encrypt(Nonce::from_slice(&nonce), Payload { msg: plain, aad: &file_aad(digits) }).ok())
+        .ok_or("the file couldn't be encrypted")?;
+    Ok([FILE_MARK.as_slice(), &nonce, &sealed].concat())
+}
+
+/// A receipt's bytes from its encrypted file; `None` when it isn't that file, whole.
+pub fn open_file(bytes: &[u8], key: &FileKey, digits: &str) -> Option<Vec<u8>> {
+    let (nonce, sealed) = bytes.strip_prefix(FILE_MARK.as_slice())?.split_at_checked(NONCE_LEN)?;
+    file_cipher(key)?.decrypt(Nonce::from_slice(nonce), Payload { msg: sealed, aad: &file_aad(digits) }).ok()
 }
 
 #[cfg(test)]

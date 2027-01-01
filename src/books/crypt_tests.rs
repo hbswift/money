@@ -215,3 +215,26 @@ fn an_envelope_without_an_icon_opens_as_the_book_and_an_unknown_icon_is_the_book
     assert_eq!((e.icon, e.color), (BookIcon::Book, BookColor::Teal));
     assert_eq!(e.open("right").map(|(p, _)| p).ok().as_deref(), Some(BOOK));
 }
+
+#[test]
+fn a_receipts_file_opens_only_whole_with_its_own_key_and_under_its_own_name() {
+    let (key, digits) = (file_key().unwrap(), file_digits().unwrap());
+    assert_eq!(digits.len(), FILE_DIGITS);
+    for plain in [&b""[..], b"%PDF-1.7 a receipt"] {
+        let sealed = seal_file(plain, &key, &digits).unwrap();
+        assert!(sealed.starts_with(b"money-receipt:1\n"));
+        assert_eq!(sealed.len() as u64, plain.len() as u64 + crate::model::attachments::SEALED_EXTRA);
+        assert_eq!(open_file(&sealed, &key, &digits).as_deref(), Some(plain));
+        assert_eq!(open_file(&sealed, &file_key().unwrap(), &digits), None, "another key");
+        assert_eq!(open_file(&sealed, &key, &file_digits().unwrap()), None, "another file's place");
+        for at in 0..sealed.len() {
+            let mut bad = sealed.clone();
+            bad[at] ^= 1;
+            assert_eq!(open_file(&bad, &key, &digits), None, "byte {at}");
+            assert_eq!(open_file(&sealed[..at], &key, &digits), None, "cut at {at}");
+        }
+    }
+    let a = seal_file(b"same", &key, &digits).unwrap();
+    assert_ne!(a, seal_file(b"same", &key, &digits).unwrap(), "a new nonce every time");
+    assert_eq!(open_file(&a, &FileKey("not base64".into()), &digits), None);
+}
