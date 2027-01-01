@@ -1,5 +1,6 @@
-// `unsafe` is denied everywhere but one small macOS-only module, `books::touch_id`, which
-// calls LocalAuthentication (its binding marks every call unsafe). Nowhere else relaxes it.
+// `unsafe` is denied everywhere but two small macOS-only modules, whose bindings mark every call
+// unsafe: `books::touch_id`, which calls LocalAuthentication, and `receipts::heic`, which has
+// ImageIO decode a photo. Nowhere else relaxes it.
 #![deny(unsafe_code)]
 
 mod exit;
@@ -68,6 +69,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(expenses::scenes_flow::SCENES);
     all.extend_from_slice(expenses::scenes_more::SCENES);
     all.extend_from_slice(expenses::scenes_split::SCENES);
+    all.extend_from_slice(receipts::scenes::SCENES);
     all.extend_from_slice(cashflow::SCENES);
     all.extend_from_slice(cashflow::scenes_schedules::SCENES);
     all.extend_from_slice(cashflow::scenes_calendar::SCENES);
@@ -114,7 +116,7 @@ pub fn spec() -> AppSpec<App> {
                 s.unlanded += 1;
                 tx.instant();
             }
-            let changed = s.poll() | s.poll_recovery(tx) | s.poll_updates(tx) | s.poll_trends(tx);
+            let changed = s.poll() | s.poll_recovery(tx) | s.poll_updates(tx) | s.poll_trends(tx) | s.poll_receipt_focus(tx);
             s.schedule_lock_wake(tx);
             if s.page_switched() {
                 tx.instant();

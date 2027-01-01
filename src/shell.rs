@@ -317,6 +317,10 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     // Making, opening or exporting books never changes the one on screen.
     crate::books::dialogs(s, &k, &mut layer);
     crate::csv::dialog(s, &k, &mut layer);
+    if s.books.locked.is_none() {
+        crate::receipts::export::dialog(s, &k, &mut layer);
+        crate::receipts::viewer::dialog(s, &k, &mut layer, cx.window_size());
+    }
     // The dialogs the screens share are a newer book's too: built disabled the same way.
     let off = crate::ui::edits::Off::new(s.read_only());
     if s.books.locked.is_none() {

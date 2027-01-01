@@ -255,3 +255,17 @@ fn the_issues_example_exports_four_files_and_a_list_of_four_bills() {
         assert!(matches!(&b.ask(Job::SaveReceipt { book: "Home".into(), from, dest })[0], Reply::ReceiptSaved { result, .. } if result.is_ok() == ok));
     }
 }
+
+#[test]
+fn a_folder_money_cant_lock_still_shows_and_saves_receipts_and_takes_none() {
+    let mut b = Bench::new("rc-read-only");
+    b.store = None;
+    b.store = Some(Store::open_with(b.root().to_owned(), trash_of(b.root()), Default::default(), b.vault.clone(), false, Default::default()));
+    assert!(look(&b).0.is_empty());
+    let one = Box::new(b.data.attachments().next().unwrap().1.clone());
+    assert!(matches!(&b.ask(Job::ReadReceipt { book: "Home".into(), file: one.clone() })[0], Reply::ReceiptRead { result: Ok(_), .. }));
+    let dest = b.root().join("copy.pdf");
+    assert!(matches!(&b.ask(Job::SaveReceipt { book: "Home".into(), from: ReceiptSource::Book(one), dest })[0], Reply::ReceiptSaved { result: Ok(()), .. }));
+    assert!(matches!(&b.ask(Job::AddReceipts { book: "Home".into(), request: 1, files: vec![(pdf(9), FileKind::Pdf)] })[0], Reply::ReadOnly));
+    assert_eq!(receipts::stored_in(&b.live()).len(), 4);
+}

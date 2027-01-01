@@ -379,6 +379,12 @@ fn password_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &PasswordForm) {
             "Remove password",
         ),
     };
+    // Changing one rewrites no receipt: their keys are inside the book.
+    let about = match (f.step, s.data.attachments().count()) {
+        (_, 0) | (PasswordStep::Change, _) => about,
+        (PasswordStep::Set, n) => format!("{about} Its {} encrypted too.", if n == 1 { "receipt is".to_owned() } else { format!("{n} receipts are") }),
+        (PasswordStep::Remove, n) => format!("{about} Its {} no longer be encrypted either.", if n == 1 { "receipt will".to_owned() } else { format!("{n} receipts will") }),
+    };
     let mut d = FormDialog::new("books/password", title).open(true).width(440.0).description(about).field(username(k, name, "books/password/name"));
     if f.step != PasswordStep::Set {
         d = d.field(PasswordInput::new(&f.current, "Current password").key("books/password/current").build(k, |s: &mut App| &mut form(s).current));

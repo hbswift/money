@@ -35,6 +35,8 @@ impl Worker {
         if !self.owns_folder && !matches!(job,
             Job::List | Job::Open { .. } | Job::Unlock { .. } | Job::UnlockWithTouchId { .. }
             | Job::Lock { .. } | Job::Expire { .. } | Job::SecureSession { .. } | Job::Inspect { .. }
+            // These only read the book's folder (a saved copy goes outside it).
+            | Job::LookReceipts { .. } | Job::ReadReceipt { .. } | Job::SaveReceipt { .. } | Job::ExportReceipts { .. }
         ) {
             return Some(Reply::ReadOnly);
         }

@@ -100,6 +100,7 @@ pub fn summary_words(p: &Preview, hidden: bool) -> String {
         _ => snaps,
     });
     parts.push(plural(sum.bills, "bill"));
+    parts.extend(p.receipt_words());
     if sum.last_snapshot.is_some() {
         let fmt = crate::model::MoneyFmt::new(&sum.symbol, hidden);
         parts.push(format!("net worth {}", sum.net_worth.format_whole(fmt)));

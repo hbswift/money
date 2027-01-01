@@ -135,5 +135,7 @@ outline!(COPY, r#"<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 1
 outline!(TABLE, r#"<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M3 14.5h18M10 9v11"/>"#);
 outline!(SHOP, r#"<path d="M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM5 13v7h14v-7M10 20v-4h4v4"/>"#);
 outline!(EYE, r#"<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>"#);
+outline!(PAPERCLIP, r#"<path d="m20.5 11.2-8.6 8.5a5.4 5.4 0 0 1-7.6-7.6l8.9-8.8a3.6 3.6 0 0 1 5.1 5.1l-8.7 8.6a1.8 1.8 0 0 1-2.6-2.5l7.9-7.8"/>"#);
+outline!(EXPORT, r#"<path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M4 13v5.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V13"/>"#);
 outline!(EYE_OFF, r#"<path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-3.2 4.3M6.7 6.7A17.8 17.8 0 0 0 2 12s3.6 7 10 7a10.2 10.2 0 0 0 5.3-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>"#);
 line_icon!(ALERT_CIRCLE, "money-alert-circle", r#"<circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 10.8h.01"/>"#);

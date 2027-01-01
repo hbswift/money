@@ -287,6 +287,7 @@ fn summary(s: &App, k: &Kit, p: &Preview) -> El {
         _ => snaps,
     });
     parts.push(plural(sum.bills, "bill"));
+    parts.extend(p.receipt_words());
     parts.push(format!("net worth {}", sum.net_worth.format_whole(s.money_fmt_for(&sum.symbol))));
     let kind = if p.encrypted { "An encrypted Money file" } else { "A Money file" };
     if p.encrypted {

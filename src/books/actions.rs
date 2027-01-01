@@ -60,7 +60,7 @@ impl App {
     }
 
     /// [`App::send`] for the books' other modules.
-    pub(super) fn send_job(&mut self, job: Job, busy: Busy) -> bool {
+    pub(crate) fn send_job(&mut self, job: Job, busy: Busy) -> bool {
         self.send(job, busy)
     }
 
@@ -124,6 +124,7 @@ impl App {
         // A refresh under way was for the book being left: its answers are dropped.
         self.stop_refresh();
         self.prices = Default::default();
+        self.receipts = Default::default();
         let horizon = self.projections.horizon;
         let real_books = std::mem::take(&mut self.projections.real_books);
         self.data = data;

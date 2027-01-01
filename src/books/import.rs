@@ -22,6 +22,21 @@ pub struct Preview {
     pub receipts_found: usize,
 }
 
+impl Preview {
+    /// `12 receipts`, or `12 receipts, 11 of them found`; none for a file that lists none.
+    pub fn receipt_words(&self) -> Option<String> {
+        let (n, found) = (self.summary.receipts, self.receipts_found);
+        let files = crate::model::book::plural(n, "receipt");
+        match (n, found) {
+            (0, _) => None,
+            (n, found) if n == found => Some(files),
+            (1, _) => Some(format!("{files}, not found")),
+            (_, 0) => Some(format!("{files}, none of them found")),
+            (_, found) => Some(format!("{files}, {found} of them found")),
+        }
+    }
+}
+
 #[cfg(test)]
 /// Reads `source` for the import preview. Changes nothing anywhere.
 pub fn inspect(source: &Path) -> Result<Preview, ReadError> {

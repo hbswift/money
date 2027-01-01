@@ -110,6 +110,8 @@ pub struct App {
     /// unless a test supplies canned ones; only `main` supplies the network).
     pub prices: crate::prices::Ui,
     pub price_source: Option<std::sync::Arc<dyn crate::prices::Source>>,
+    pub receipts: crate::receipts::Ui,
+    pub receipt_system: std::sync::Arc<dyn crate::receipts::draw::System>,
 
     /// Updates of Money itself, and where they come from (`None` in scenes and in tests that
     /// bring none; only `main` supplies GitHub).
@@ -171,6 +173,8 @@ impl App {
             gallery: Default::default(),
             prices: Default::default(),
             price_source: None,
+            receipts: Default::default(),
+            receipt_system: std::sync::Arc::new(crate::receipts::draw::Mac),
             updates: Default::default(),
             update_source: None,
             store,
@@ -212,6 +216,7 @@ impl App {
         match (startup.open, startup.locked) {
             (Some((name, data)), _) => {
                 app.open_book(name, data);
+                app.look_for_receipts();
             }
             (None, _) if startup.newer.is_some() => {
                 if let Some((name, color, icon)) = startup.newer {
@@ -268,7 +273,9 @@ impl App {
         }
         self.dirty = true;
         self.data_revision = self.data_revision.wrapping_add(1);
-        f(&mut self.data)
+        let done = f(&mut self.data);
+        self.keep_all_years();
+        done
     }
 
     /// Do not accept late edits into a document the worker may already have
@@ -371,7 +378,7 @@ impl App {
     /// errors. Returns whether anything on screen changed.
     pub fn poll(&mut self) -> bool {
         self.send_save();
-        let mut changed = crate::books::chooser::poll(self);
+        let mut changed = crate::books::chooser::poll(self) | self.poll_receipts();
         // Only the real app follows the clock: scenes and tests keep the date they were given.
         if self.remember_view {
             changed |= self.roll_date(Date::today());
