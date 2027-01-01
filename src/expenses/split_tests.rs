@@ -398,17 +398,9 @@ fn six_line_invalid_split_at_min_size_scrolls_error_into_view_and_focuses_line()
 fn choose_dates_utilities_preview_category_toggle_archived_slot_and_privacy_sign() {
     let (mut data, groceries, household, water) = book_with_household();
     let id = data.add_bill(BillInput {
-        date: Date::new(2026, 11, 16).unwrap(),
-        category: groceries,
-        amount: Money::from_units(120),
-        payee: "City Combo".into(),
-        note: String::new(),
-        tags: Vec::new(),
-        debt: None,
-        splits: vec![
-            SplitLine { category: groceries, amount: Money::from_units(85) },
-            SplitLine { category: water, amount: Money::from_units(35) },
-        ],
+        date: Date::new(2026, 11, 16).unwrap(), category: groceries, amount: Money::from_units(120),
+        payee: "City Combo".into(), note: String::new(), tags: Vec::new(), debt: None,
+        splits: vec![SplitLine { category: groceries, amount: Money::from_units(85) }, SplitLine { category: water, amount: Money::from_units(35) }],
     });
     let mut rt = runtime(App::scene(data, Route::Expenses));
     rt.frame(0.0);
@@ -423,8 +415,7 @@ fn choose_dates_utilities_preview_category_toggle_archived_slot_and_privacy_sign
     });
     frames(&mut rt, 10);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "$35.00"));
-    assert!(!shows_text(&tree, "$120.00"));
+    assert!(shows_text(&tree, "$35.00") && !shows_text(&tree, "$120.00"));
     rt.click("expenses/dates/cancel");
     rt.settle_all();
 
@@ -436,7 +427,6 @@ fn choose_dates_utilities_preview_category_toggle_archived_slot_and_privacy_sign
         s.submit_category_form();
     });
     assert_eq!(rt.state.expenses.category, None);
-    // Restore Water as utility.
     rt.update(|s, _| {
         s.open_edit_category(water);
         s.expenses.category_form.utility = true;
@@ -448,16 +438,10 @@ fn choose_dates_utilities_preview_category_toggle_archived_slot_and_privacy_sign
 
     // 3. Retained archived category on an edited split bill does NOT consume an active slot.
     rt.update(|s, _| {
-        for c in &mut s.data.categories {
-            if c.id != groceries && c.id != household {
-                c.archived = true;
-            }
-        }
+        for c in &mut s.data.categories { if c.id != groceries && c.id != household { c.archived = true; } }
         s.open_edit_bill(id);
     });
     frames(&mut rt, 10);
-    // Book has 2 active categories (Groceries, Household) and bill has Groceries + archived Water:
-    // Household is still unused, so Add category must remain enabled!
     rt.click("expenses/bill/split/add");
     frames(&mut rt, 5);
     assert_eq!(rt.state.expenses.form.as_ref().unwrap().splits.as_ref().unwrap().lines.len(), 3);
@@ -478,8 +462,27 @@ fn choose_dates_utilities_preview_category_toggle_archived_slot_and_privacy_sign
     frames(&mut rt, 10);
     let hidden_tree = rt.accessibility_json();
     let line2 = node(&hidden_tree, "expenses/bill/split/line-2").expect("split line 2");
-    assert!(shows_text(line2, "Enter a valid amount."));
-    assert!(!shows_text(line2, "refund"));
-    assert!(!shows_text(line2, "negative"));
-    assert!(!shows_text(line2, "positive"));
+    assert!(shows_text(line2, "Enter a valid amount.") && !shows_text(line2, "refund") && !shows_text(line2, "negative") && !shows_text(line2, "positive"));
+
+    // 5. Turning off utility during a budget drill clears restored filter on end_drill, and Payees
+    // never falls back to full bill amount on (Scope::Utilities, Some(non_utility)).
+    rt.update(|s, _| {
+        s.expenses.form = None;
+        s.hide_amounts = false;
+        for c in &mut s.data.categories { c.archived = false; }
+        s.set_expense_scope(Scope::Utilities);
+        s.expenses.category = Some(water);
+        s.expenses.payees_tab = true;
+        s.show_budget_bills(water, crate::model::expenses::Period::year(2026));
+        s.open_edit_category(water);
+        s.expenses.category_form.utility = false;
+        s.submit_category_form();
+        s.expenses.categories = None;
+        s.end_drill();
+    });
+    assert_eq!((rt.state.expenses.scope, rt.state.expenses.category), (Scope::Utilities, None));
+    rt.update(|s, _| s.expenses.category = Some(water));
+    let w = rt.state.data.window(rt.state.expenses.choice(rt.state.today), rt.state.today);
+    let r = crate::expenses::payees::ranking(&rt.state, &rt.state.data, &w);
+    assert!(r.rows.is_empty() && r.total.is_zero());
 }

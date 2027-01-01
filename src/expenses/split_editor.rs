@@ -63,12 +63,16 @@ pub fn editor(
     let locked = crate::ui::edits::locked();
     let chosen_cats: Vec<CategoryId> = draft.lines.iter().filter_map(|l| l.category).collect();
     let active_total = d.categories.iter().filter(|c| !c.archived).count();
-    let active_or_blank = draft
-        .lines
-        .iter()
-        .filter(|l| l.category.is_none_or(|id| d.category(id).is_some_and(|c| !c.archived)))
-        .count();
-    let can_add = !locked && active_or_blank < active_total;
+    let retained_archived = if allow_archived {
+        draft
+            .lines
+            .iter()
+            .filter(|l| l.category.is_some_and(|id| d.category(id).is_some_and(|c| c.archived)))
+            .count()
+    } else {
+        0
+    };
+    let can_add = !locked && draft.lines.len().saturating_sub(retained_archived) < active_total;
 
     let head = row()
         .w_full()

@@ -20,11 +20,21 @@ use crate::ui::{EmptyState, MoneyText, badges, icons, theme};
 
 /// The bills a ranking is made from: the period, scope, tags (already in `d`), the category
 /// filter and the payee search.
-fn chosen<'a>(s: &App, d: &'a Data, p: crate::model::expenses::Period) -> Vec<&'a Bill> {
+fn chosen<'a>(
+    s: &App,
+    d: &'a Data,
+    p: crate::model::expenses::Period,
+    utilities: &std::collections::HashSet<crate::model::CategoryId>,
+) -> Vec<&'a Bill> {
     let ui = &s.expenses;
+    if ui.scope == crate::model::expenses::Scope::Utilities
+        && ui.category.is_some_and(|c| !utilities.contains(&c))
+    {
+        return Vec::new();
+    }
     let query = payees::key(&ui.payee_search.text);
     d.bills_in(p, ui.scope)
-        .filter(|b| ui.category.is_none_or(|c| b.has_category(c)))
+        .filter(|b| b.visible_amount(ui.scope, ui.category, utilities).is_some())
         .filter(|b| query.is_empty() || label_key(b).contains(&query))
         .collect()
 }
@@ -39,12 +49,12 @@ fn label_key(b: &Bill) -> String {
 pub fn ranking(s: &App, d: &Data, w: &Window) -> Payees {
     let ui = &s.expenses;
     let utilities = d.utility_id_set();
-    let current = chosen(s, d, w.full);
-    let prior: Option<Vec<&Bill>> = w.last.map(|p| chosen(s, d, p)).filter(|b| !b.is_empty());
+    let current = chosen(s, d, w.full, &utilities);
+    let prior: Option<Vec<&Bill>> = w.last.map(|p| chosen(s, d, p, &utilities)).filter(|b| !b.is_empty());
     let mut r = payees::rank(
         current.iter().copied(),
         prior.as_ref().map(|p| (w.this, p.as_slice())),
-        |b| b.visible_amount(ui.scope, ui.category, &utilities).unwrap_or(b.amount),
+        |b| b.visible_amount(ui.scope, ui.category, &utilities).unwrap_or(crate::model::Money::ZERO),
     );
     if s.expenses.payees.sort() == Some(("spent", rune_kit::SortDir::Ascending)) {
         r.rows.reverse();
@@ -201,7 +211,8 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
             let k = if picked.as_deref() == Some(&p.key) { &chosen } else { &kit };
             match column {
                 "payee" => {
-                    let category = category_label(&s.data, p.category);
+                    let badge_cat = s.expenses.category.unwrap_or(p.category);
+                    let category = category_label(&s.data, badge_cat);
                     Cell::el(row().w_full().gap(8.0).items_center().pl(8.0)
                         .child(badges::bill(k, &category, &p.label).disc(24.0))
                         .child(text(p.label.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(p.label.clone()).shrink().min_w(0.0)))
@@ -286,8 +297,14 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
 /// How many payees the period has without the search.
 fn all_payees(s: &App, d: &Data, w: &Window) -> usize {
     let ui = &s.expenses;
+    let utilities = d.utility_id_set();
+    if ui.scope == crate::model::expenses::Scope::Utilities
+        && ui.category.is_some_and(|c| !utilities.contains(&c))
+    {
+        return 0;
+    }
     let mut keys: Vec<String> = d.bills_in(w.full, ui.scope)
-        .filter(|b| ui.category.is_none_or(|c| b.has_category(c)))
+        .filter(|b| b.visible_amount(ui.scope, ui.category, &utilities).is_some())
         .map(|b| payees::key(&b.payee)).collect();
     keys.sort_unstable();
     keys.dedup();

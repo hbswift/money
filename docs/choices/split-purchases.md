@@ -32,7 +32,7 @@ category total, budget, chart, export, and CSV import stays reconciled to the ce
   (not a dialog), so **Split** / **Finish split** / **Edit split** opens a `Split purchase` (or
   `Split refund`) modal `FormDialog` matching the mockups.
 - **Unfinished splits in CSV review.** CSV review's split dialog offers **Save split** (validates
-  and moves the row to `Ready` with status `Split`) and, while unbalanced, **Save unfinished**
+  and moves the row to `Ready` with status `Split`) and, while incomplete, **Save unfinished**
   (persists `DraftSplitLine`s into `UserOutcome::Split` in the book's saved draft). Unfinished
   splits stay in `To review` (`Finish split`), explain plainly what is left to assign or fix,
   survive Save draft and reopen (plain and encrypted), and block posting until balanced or

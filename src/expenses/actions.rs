@@ -60,8 +60,13 @@ impl App {
         self.expenses.outside = self.outside_bill();
         if let Some(d) = self.expenses.drill.take() {
             let b = d.before;
+            let keep_cat = b.category.filter(|&id| {
+                self.data
+                    .category(id)
+                    .is_some_and(|c| b.scope != Scope::Utilities || c.utility)
+            });
             let ui = &mut self.expenses;
-            ui.category = b.category;
+            ui.category = keep_cat;
             ui.scope = b.scope;
             ui.tags = b.tags;
             ui.search = rune::TextEdit::new(&b.search);

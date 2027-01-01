@@ -290,7 +290,7 @@ fn render_bill_row(
 
     let amt = MoneyText::new(b.amount, sym).compact_if_huge().style(k.ty.ui_medium).column(k, amt_w);
     let of_whole = b.bill_total.map(|whole| {
-        text(format!("of {}", whole.format(sym)))
+        text(format!("of {}", MoneyText::new(whole, sym).compact_if_huge().shown()))
             .font(theme::tabular(k.ty.small))
             .color(k.c.text_muted)
             .single_line()

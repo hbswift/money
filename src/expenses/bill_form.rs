@@ -107,6 +107,12 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
             |s: &mut App| {
                 if let Some(sp) = form(s).splits.as_mut() {
                     sp.error = None;
+                    for l in &mut sp.lines {
+                        if l.amount_wrong_sign {
+                            l.amount.error = None;
+                            l.amount_wrong_sign = false;
+                        }
+                    }
                 }
             },
         );

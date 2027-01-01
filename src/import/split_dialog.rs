@@ -233,7 +233,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 pub fn detail_split_section(s: &App, k: &Kit, r: &ReviewRow) -> El {
     let sym = s.money_fmt();
     let mut lines_col = col().w_full().gap(4.0);
+    let mut line_count = 0usize;
     if !r.state.splits().is_empty() {
+        line_count = r.state.splits().len();
         for part in r.state.splits() {
             lines_col = lines_col.child(
                 row()
@@ -253,6 +255,7 @@ pub fn detail_split_section(s: &App, k: &Kit, r: &ReviewRow) -> El {
             );
         }
     } else if let Some(UserOutcome::Split { lines }) = &r.decision.action {
+        line_count = lines.len();
         for line in lines {
             let cat_str = line
                 .category
@@ -280,13 +283,18 @@ pub fn detail_split_section(s: &App, k: &Kit, r: &ReviewRow) -> El {
             );
         }
     }
+    let lines_el = if line_count > 4 {
+        k.scroll_bar(lines_col.max_h(100.0).scroll(rune::ScrollSpec::default()))
+    } else {
+        lines_col
+    };
 
     row()
         .w_full()
         .gap(8.0)
         .items_start()
         .child(text("Split").font(k.ty.small).color(k.c.text_muted).w(super::detail::DETAIL_LABEL_W))
-        .child(lines_col.grow(1.0).w(0.0).min_w(0.0))
+        .child(lines_el.grow(1.0).w(0.0).min_w(0.0))
 }
 
 /// Detail-card action bar for a CSV row that is currently split (finished or unfinished).
