@@ -7,7 +7,7 @@ use std::rc::Rc;
 use rune::{Align, El, Tx, col, el, icon, row, text};
 use rune_kit::{Cell, Kit, Select, SelectOption, SortDir, Table, TableColumn, TableStyle, TextInput};
 
-use super::summary::category_label;
+use super::summary::{bill_category_summary, bill_split_tooltip, category_label};
 use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::expenses::Scope;
@@ -238,7 +238,12 @@ pub fn outside_line(s: &App, k: &Kit) -> Option<El> {
 }
 
 pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[BillId]) -> El {
-    let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
+    let utilities = d.utility_id_set();
+    let sum: crate::model::Money = ids
+        .iter()
+        .filter_map(|id| d.bill(*id))
+        .filter_map(|b| b.visible_amount(s.expenses.scope, s.expenses.category, &utilities))
+        .sum();
     let mut line = row().key("expenses/budget-line").w_full().gap(12.0).items_center().flex_wrap();
     let dates = crate::model::periods::range_words(drill.span);
     let Some(category) = drill.category else {
@@ -361,6 +366,9 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
     let amount_w = if width >= 740.0 { 125.0 } else { 93.0 };
     let amount_min = 84.0;
     let cell_w = s.expenses.bills.column_width("amount").unwrap_or(amount_w).max(amount_min) - 2.0 * style.cell_pad;
+    let scope = s.expenses.scope;
+    let cat_filter = s.expenses.category;
+    let utilities = Rc::new(s.data.utility_id_set());
     let table = table
     .column(TableColumn::new("amount", "Amount").width(amount_w).min(amount_min).align(Align::End))
     .column(TableColumn::new("open", "").label("Edit bill").width(32.0).min(32.0).resizable(false))
@@ -368,10 +376,20 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
         let Some(b) = idx_at(&cells, i).and_then(|j| s.data.bills.get(j)) else { return Cell::text("") };
         match column {
             "date" => Cell::text(b.date.short()),
-            "category" => Cell::text(category_label(&s.data, b.category)),
+            "category" => {
+                let summary = bill_category_summary(&s.data, b);
+                if let Some(tip) = bill_split_tooltip(&s.data, b, symbol.as_fmt()) {
+                    let k = if picked == Some(b.id) { &chosen } else { &kit };
+                    Cell::el(text(summary).font(k.ty.ui).color(k.c.text_base).single_line().truncate().help(tip))
+                } else {
+                    Cell::text(summary)
+                }
+            }
             "detail" => {
-                let category = category_label(&s.data, b.category);
-                let payee = if b.payee.is_empty() { &category } else { &b.payee };
+                let badge_cat = cat_filter.filter(|&c| b.has_category(c)).unwrap_or(b.category);
+                let badge_name = category_label(&s.data, badge_cat);
+                let summary = bill_category_summary(&s.data, b);
+                let payee = if b.payee.is_empty() { &summary } else { &b.payee };
                 let mut lead = col().w(0.0).min_w(0.0).grow(1.0)
                     .child(text(payee.clone()).font(kit.ty.ui_medium).color(kit.c.text_base).single_line().truncate().help_when_truncated(payee.clone()));
                 let pays = b.debt.map(|d| format!("Pays {}", s.data.debt_label(d)));
@@ -384,7 +402,7 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
                 if let Some(second) = second {
                     lead = lead.child(text(second.clone()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().help_when_truncated(second));
                 }
-                Cell::el(row().w_full().gap(8.0).items_center().child(badges::bill(&kit, &category, payee).disc(24.0)).child(lead))
+                Cell::el(row().w_full().gap(8.0).items_center().child(badges::bill(&kit, &badge_name, payee).disc(24.0)).child(lead))
             }
             "open" => {
                 let id = b.id;
@@ -405,7 +423,20 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
             }
             _ => {
                 let k = if picked == Some(b.id) { &chosen } else { &kit };
-                Cell::el(MoneyText::new(b.amount, symbol.as_fmt()).compact_if_huge().style(k.ty.ui_medium).column(k, cell_w))
+                let shown = b.visible_amount(scope, cat_filter, &utilities).unwrap_or(b.amount);
+                let main = MoneyText::new(shown, symbol.as_fmt()).compact_if_huge().style(k.ty.ui_medium).column(k, cell_w);
+                if shown != b.amount {
+                    let of_whole = format!("of {}", b.amount.format(symbol.as_fmt()));
+                    Cell::el(
+                        col()
+                            .w(cell_w)
+                            .items_end()
+                            .child(main)
+                            .child(text(of_whole).font(theme::tabular(k.ty.small)).color(k.c.text_muted).single_line().align(Align::End)),
+                    )
+                } else {
+                    Cell::el(main)
+                }
             }
         }
     })

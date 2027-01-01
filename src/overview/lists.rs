@@ -135,9 +135,10 @@ fn bills(s: &App, k: &Kit, count: usize) -> Option<El> {
     // A bill from another year shows its year too, and needs the room.
     let date_w = if latest.iter().any(|b| b.date.year() != s.today.year()) { 92.0 } else { 52.0 };
     let lines = latest.iter().enumerate().map(|(i, b)| {
-        let category = d.category(b.category).map(|c| c.name.as_str()).unwrap_or("");
-        let (name, kind) = if b.payee.trim().is_empty() { (category, "") } else { (b.payee.as_str(), category) };
-        let mark = badges::bill(k, category, &b.payee);
+        let badge_cat = d.category(b.category).map(|c| c.name.as_str()).unwrap_or("");
+        let category = crate::expenses::bill_category_summary(d, b);
+        let (name, kind) = if b.payee.trim().is_empty() { (category.as_str(), "") } else { (b.payee.as_str(), category.as_str()) };
+        let mark = badges::bill(k, badge_cat, &b.payee);
         let date = text(day(b.date, s.today)).font(k.ty.small).color(k.c.text_muted).single_line().align(Align::End).w(date_w);
         let amount = MoneyText::new(b.amount, sym).compact_if_huge().style(theme::CARD_LABEL).build(k).min_w(84.0);
         line(k, format!("overview/bill-{}", b.id), mark, name, kind, vec![date, amount], i + 1 == n)

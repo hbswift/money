@@ -121,12 +121,15 @@ impl App {
             if !in_this && !in_last {
                 continue;
             }
-            let b_group = if sel.scope == Scope::All && utilities.contains(&b.category) {
-                ChangeGroup::Utilities
-            } else {
-                ChangeGroup::Category(b.category)
-            };
-            if b_group != group {
+            let in_group = b.parts().any(|(cat, _)| {
+                let b_group = if sel.scope == Scope::All && utilities.contains(&cat) {
+                    ChangeGroup::Utilities
+                } else {
+                    ChangeGroup::Category(cat)
+                };
+                b_group == group
+            });
+            if !in_group {
                 continue;
             }
             if in_this {

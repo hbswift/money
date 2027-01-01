@@ -73,6 +73,8 @@ fn bills_start_on_category_and_submit_from_date_with_either_tab_policy() {
             type_text(&mut rt, "City");
             press(&mut rt, Key::Tab);
             if navigation {
+                assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/split"));
+                press(&mut rt, Key::Tab);
                 assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/debt-trigger"));
                 press(&mut rt, Key::Tab);
             }
@@ -133,7 +135,7 @@ fn bill_fields_and_buttons_follow_the_system_tab_policy() {
     for navigation in [false, true] {
         let mut rt = open(navigation);
         let mut order = vec!["amount", "payee"];
-        if navigation { order.push("debt-trigger"); }
+        if navigation { order.extend(["split", "debt-trigger"]); }
         order.extend(["date-month", "date-day", "date-year"]);
         if navigation { order.push("date-picker"); }
         order.extend(["tags", "note"]);

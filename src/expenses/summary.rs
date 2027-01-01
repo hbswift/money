@@ -34,6 +34,36 @@ pub fn category_label(d: &Data, id: CategoryId) -> String {
     }
 }
 
+/// How a bill's category (or split categories) reads on a single line.
+///
+/// Ordinary bill: `"Groceries"`. Split bill: `"Groceries, Household"` (or `"Groceries, Household +1"`
+/// for three or more lines).
+pub fn bill_category_summary(d: &Data, b: &crate::model::Bill) -> String {
+    if !b.is_split() {
+        return category_label(d, b.category);
+    }
+    let names: Vec<String> = b.parts().map(|(c, _)| category_label(d, c)).collect();
+    match names.as_slice() {
+        [] => category_label(d, b.category),
+        [one] => one.clone(),
+        [a, b_name] => format!("{a}, {b_name}"),
+        [a, b_name, rest @ ..] => format!("{a}, {b_name} +{}", rest.len()),
+    }
+}
+
+/// Detailed hover tooltip for a split bill's breakdown (`"Split: Groceries $85.00 · Household $35.00"`),
+/// masked through `sym` in privacy mode. `None` for an ordinary bill.
+pub fn bill_split_tooltip(d: &Data, b: &crate::model::Bill, sym: crate::model::MoneyFmt<'_>) -> Option<String> {
+    if !b.is_split() {
+        return None;
+    }
+    let parts: Vec<String> = b
+        .parts()
+        .map(|(c, a)| format!("{} {}", category_label(d, c), a.format(sym)))
+        .collect();
+    Some(format!("Split: {}", parts.join(" \u{b7} ")))
+}
+
 /// `Jan 4` / `Dec 31`.
 pub fn day(d: Date) -> String {
     format!("{} {}", d.month_short(), d.day())
@@ -258,13 +288,18 @@ fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, larges
     let largest = largest_id.and_then(|id| d.bill(id));
     let month_key = format!("{}-{}", m.from.iso(), m.to.iso());
     let trailing = if let Some(b) = largest {
-        let payee = if b.payee.is_empty() { category_label(d, b.category) } else { b.payee.clone() };
-        let label = if !sym.is_hidden() && b.amount.is_negative() { "Refund" } else { "Largest bill" };
+        let payee = if b.payee.is_empty() { bill_category_summary(d, b) } else { b.payee.clone() };
+        let shown = if s.expenses.scope == Scope::Utilities {
+            b.utility_amount(&d.utility_id_set())
+        } else {
+            b.amount
+        };
+        let label = if !sym.is_hidden() && shown.is_negative() { "Refund" } else { "Largest bill" };
         row().key(format!("bill-{month_key}")).transition(rune::Transition::none()).mount_whole().ride_trailing()
             .shrink().min_w(0.0).gap(8.0).items_center()
             .child(text(label).font(k.ty.small).color(k.c.text_muted))
             .child(text(payee.clone()).font(k.ty.small_medium).color(k.c.text_base).shrink().min_w(0.0).truncate().single_line().help_when_truncated(payee))
-            .child(MoneyText::new(b.amount, sym).style(k.ty.small_medium).column(k, 86.0))
+            .child(MoneyText::new(shown, sym).style(k.ty.small_medium).column(k, 86.0))
     } else {
         text("No bills logged").key(format!("empty-{month_key}")).transition(rune::Transition::none()).ride_trailing()
             .font(k.ty.small).color(k.c.text_muted)

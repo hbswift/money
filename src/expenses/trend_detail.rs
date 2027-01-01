@@ -289,6 +289,12 @@ fn render_bill_row(
     }
 
     let amt = MoneyText::new(b.amount, sym).compact_if_huge().style(k.ty.ui_medium).column(k, amt_w);
+    let of_whole = b.bill_total.map(|whole| {
+        text(format!("of {}", whole.format(sym)))
+            .font(theme::tabular(k.ty.small))
+            .color(k.c.text_muted)
+            .single_line()
+    });
     let mut base = row()
         .key(format!("expenses/trends/bill-{}", b.id))
         .w_full()
@@ -304,14 +310,19 @@ fn render_bill_row(
                 .single_line(),
         )
         .child(mid)
+        .children(of_whole)
         .child(amt);
     base = match fixed_h {
         Some(h) => base.h(h),
         None => base.min_h(32.0).py(4.0),
     };
 
+    let amt_desc = match b.bill_total {
+        Some(whole) => format!("{} of {}", b.amount.format(sym), whole.format(sym)),
+        None => b.amount.format(sym),
+    };
     if ro {
-        base.label(format!("{}, {}, {}", b.date.short(), primary, b.amount.format(sym)))
+        base.label(format!("{}, {}, {amt_desc}", b.date.short(), primary))
     } else {
         let id = b.id;
         let subj_press = subject.clone();
@@ -323,7 +334,7 @@ fn render_bill_row(
             .cursor(Cursor::Pointer)
             .hover_fill(k.c.hover)
             .press_fill(k.c.pressed)
-            .label(format!("Edit bill on {}, {}, {}", b.date.short(), primary, b.amount.format(sym)))
+            .label(format!("Edit bill on {}, {}, {amt_desc}", b.date.short(), primary))
             .on_press(move |s: &mut App, tx: &mut Tx| s.open_trend_bill(subj_press.clone(), ym, id, tx))
             .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
                 if ev.mods == Mods::default() && matches!(&ev.key, Key::Text(t) if t == " ") {

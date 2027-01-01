@@ -24,7 +24,7 @@ fn chosen<'a>(s: &App, d: &'a Data, p: crate::model::expenses::Period) -> Vec<&'
     let ui = &s.expenses;
     let query = payees::key(&ui.payee_search.text);
     d.bills_in(p, ui.scope)
-        .filter(|b| ui.category.is_none_or(|c| b.category == c))
+        .filter(|b| ui.category.is_none_or(|c| b.has_category(c)))
         .filter(|b| query.is_empty() || label_key(b).contains(&query))
         .collect()
 }
@@ -37,9 +37,15 @@ fn label_key(b: &Bill) -> String {
 
 /// The ranking for the page as it stands.
 pub fn ranking(s: &App, d: &Data, w: &Window) -> Payees {
+    let ui = &s.expenses;
+    let utilities = d.utility_id_set();
     let current = chosen(s, d, w.full);
     let prior: Option<Vec<&Bill>> = w.last.map(|p| chosen(s, d, p)).filter(|b| !b.is_empty());
-    let mut r = payees::rank(current.iter().copied(), prior.as_ref().map(|p| (w.this, p.as_slice())));
+    let mut r = payees::rank_with(
+        current.iter().copied(),
+        prior.as_ref().map(|p| (w.this, p.as_slice())),
+        |b| b.visible_amount(ui.scope, ui.category, &utilities).unwrap_or(b.amount),
+    );
     if s.expenses.payees.sort() == Some(("spent", rune_kit::SortDir::Ascending)) {
         r.rows.reverse();
     }
@@ -281,7 +287,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
 fn all_payees(s: &App, d: &Data, w: &Window) -> usize {
     let ui = &s.expenses;
     let mut keys: Vec<String> = d.bills_in(w.full, ui.scope)
-        .filter(|b| ui.category.is_none_or(|c| b.category == c))
+        .filter(|b| ui.category.is_none_or(|c| b.has_category(c)))
         .map(|b| payees::key(&b.payee)).collect();
     keys.sort_unstable();
     keys.dedup();
@@ -293,7 +299,12 @@ fn all_payees(s: &App, d: &Data, w: &Window) -> usize {
 pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
     let label = d.bills.iter().filter(|b| payees::key(&b.payee) == key).max_by_key(|b| (b.date, b.id))
         .map_or_else(|| "No payee".to_owned(), |b| payees::label(&payees::tidy(&b.payee), key, d.bills.iter().any(|b| b.payee.trim().is_empty())));
-    let sum: crate::model::Money = ids.iter().filter_map(|id| d.bill(*id)).map(|b| b.amount).sum();
+    let utilities = d.utility_id_set();
+    let sum: crate::model::Money = ids
+        .iter()
+        .filter_map(|id| d.bill(*id))
+        .filter_map(|b| b.visible_amount(s.expenses.scope, s.expenses.category, &utilities))
+        .sum();
     let chip = crate::ui::chip::Chip::new(label.clone()).max_width(220.0)
         .on_remove("expenses/payee-chip/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_payee()))
         .build(k)

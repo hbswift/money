@@ -9,11 +9,12 @@
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Kit, Select, SelectOption, SelectState, TextInput};
 
-use super::summary::category_label;
+use super::split_editor::{self, SplitDraft};
+use super::summary::{bill_category_summary, category_label};
 use super::tag_input::TagsDraft;
 use crate::app::App;
-use crate::model::{AccountId, Bill, BillId, CategoryId, Date, ReminderId};
-use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, icons, form_group, form_row, theme};
+use crate::model::{AccountId, Bill, BillId, CategoryId, Date, Money, ReminderId};
+use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, buttons, icons, form_group, form_row, theme};
 
 /// Where focus goes when the dialog opens and after each bill is added.
 pub const FIRST_FIELD: &str = "expenses/bill/category-trigger";
@@ -27,6 +28,8 @@ pub struct BillForm {
     pub category: Option<CategoryId>,
     pub category_menu: SelectState,
     pub category_error: Option<String>,
+    /// When `Some`, this bill is being split across two or more categories.
+    pub splits: Option<SplitDraft>,
     pub amount: AmountDraft,
     pub payee: TextDraft,
     pub note: TextDraft,
@@ -57,6 +60,7 @@ impl BillForm {
             editing: Some(bill.id),
             date: DateDraft::new(bill.date),
             category: Some(bill.category),
+            splits: bill.is_split().then(|| SplitDraft::from_splits(&bill.splits)),
             amount: AmountDraft::new(Some(bill.amount)),
             payee: TextDraft::new(&bill.payee),
             note: TextDraft::new(&bill.note),
@@ -68,6 +72,10 @@ impl BillForm {
 
     /// Ready for the next bill: date and category kept, everything else cleared.
     pub fn next(&mut self) {
+        if let Some(first) = self.splits.as_ref().and_then(|s| s.lines.first()).and_then(|l| l.category) {
+            self.category = Some(first);
+        }
+        self.splits = None;
         self.amount = AmountDraft::default();
         self.payee = TextDraft::default();
         self.note = TextDraft::default();
@@ -196,22 +204,62 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let payee = detail(k, &f.payee, "Payee", "Add a payee", "expenses/bill/payee", |f| &mut f.payee);
     let note = detail(k, &f.note, "Note", "Add a note", "expenses/bill/note", |f| &mut f.note);
     let (tags, tag_list) = super::tag_input::field(s, k, f);
+    let active_cats = d.categories.iter().filter(|c| !c.archived).count();
     let mut details = form_group(k)
-        .child(form_row(k, "Payee", payee, None, false))
-        .child(form_row(k, "Category", select, f.category_error.as_deref(), false));
+        .key("expenses/bill/details")
+        .child(form_row(k, "Payee", payee, None, false).key("expenses/bill/row-payee"));
+    if f.splits.is_none() {
+        let mut cat_ctrl = row().gap(8.0).items_center().child(select);
+        if active_cats >= 2 && !crate::ui::edits::locked() {
+            cat_ctrl = cat_ctrl.child(
+                buttons::row_edit("Split")
+                    .on_press(|s: &mut App, tx: &mut Tx| s.start_bill_split(tx))
+                    .build(k)
+                    .key("expenses/bill/split"),
+            );
+        }
+        details = details.child(form_row(k, "Category", cat_ctrl, f.category_error.as_deref(), false).key("expenses/bill/row-category"));
+    }
     if let Some(debt) = debt_select(s, k, layer, f.debt, &f.debt_menu, false, "expenses/bill/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| form(s).debt = id) {
-        details = details.child(form_row(k, "Pays debt", debt.max_w(280.0), None, false));
+        details = details.child(form_row(k, "Pays debt", debt.max_w(280.0), None, false).key("expenses/bill/row-debt"));
     }
     let details = details
-        .child(form_row(k, "Date", date, f.date.error.as_deref(), false))
-        .child(form_row(k, "Tags", tags, None, false))
-        .child(form_row(k, "Note", note, None, true));
+        .child(form_row(k, "Date", date, f.date.error.as_deref(), false).key("expenses/bill/row-date"))
+        .child(form_row(k, "Tags", tags, None, false).key("expenses/bill/row-tags"))
+        .child(form_row(k, "Note", note, None, true).key("expenses/bill/row-note"));
+    let split_block = f.splits.as_ref().map(|sp| {
+        let parsed_total = Money::parse(f.amount.edit.text.trim(), s.currency_symbol()).ok();
+        let inner = split_editor::editor(
+            s,
+            k,
+            layer,
+            "expenses/bill/split",
+            sp,
+            parsed_total,
+            true,
+            |s: &mut App| {
+                if let Some(sp) = s.expenses.form.as_mut().and_then(|f| f.splits.as_mut()) {
+                    sp
+                } else {
+                    &mut s.expenses.split_scratch.draft
+                }
+            },
+            |s: &mut App, lid: u64, tx: &mut Tx| s.remove_bill_split_line(lid, tx),
+            |s: &mut App, tx: &mut Tx| s.add_bill_split_line(tx),
+        );
+        form_group(k).key("expenses/bill/split-group").px(12.0).py(12.0).child(inner)
+    });
     let editing = f.editing.is_some();
+    let width = if f.splits.is_some() { 504.0 } else { 462.0 };
     let mut dialog = FormDialog::new("expenses/bill", if editing { "Edit bill" } else { "Add bill" })
         .open(true)
-        .in_book(s, k).width(462.0)
+        .in_book(s, k).width(width)
         .privacy(crate::ui::privacy::dialog_notice(s, k, "expenses/bill"))
-        .field(amount(s, k, f)).field(details)
+        .field(amount(s, k, f).key("expenses/bill/amount-wrap"));
+    if let Some(sb) = split_block {
+        dialog = dialog.field(sb);
+    }
+    let mut dialog = dialog.field(details)
         .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| {
             s.submit_bill_form_tx(tx);
         })
@@ -221,7 +269,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     if let Some(last) = f.added.last().and_then(|id| d.bill(*id)) {
         let n = f.added.len();
-        let mut what = vec![category_label(d, last.category), last.amount.format(s.money_fmt()), last.date.short()];
+        let mut what = vec![bill_category_summary(d, last), last.amount.format(s.money_fmt()), last.date.short()];
         if !last.payee.is_empty() {
             what.insert(0, last.payee.clone());
         }
@@ -284,7 +332,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(bill) = s.expenses.delete.and_then(|id| s.data.bill(id)) else { return };
     let mut what = format!(
         "{} · {} · {}. This can't be undone.",
-        category_label(&s.data, bill.category),
+        bill_category_summary(&s.data, bill),
         bill.amount.format(s.money_fmt()),
         bill.date.short()
     );
