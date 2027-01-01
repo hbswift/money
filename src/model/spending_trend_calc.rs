@@ -276,13 +276,17 @@ impl Data {
                 }
             }
             match &subject {
-                TrendSubject::Category(_) => {
+                TrendSubject::Category(tc) => {
                     let acc = breakdown_payees.entry(pk).or_default();
                     if in_full { acc.full += amt; acc.bills += 1; }
                     if in_this { acc.current += amt; }
                     if in_last { acc.prior += amt; acc.prior_bills += 1; }
                     if acc.latest.as_ref().is_none_or(|(d, id, ..)| tie > (*d, *id)) {
-                        acc.latest = Some((b.date, b.id, b.payee.clone(), b.category));
+                        let icon_cat = match tc {
+                            TrendCategory::Category(id) => *id,
+                            TrendCategory::Utilities => b.parts().find(|(c, _)| utilities.contains(c)).map(|(c, _)| c).unwrap_or(b.category),
+                        };
+                        acc.latest = Some((b.date, b.id, b.payee.clone(), icon_cat));
                     }
                 }
                 TrendSubject::Payee(_) => {

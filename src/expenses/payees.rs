@@ -211,7 +211,17 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
             let k = if picked.as_deref() == Some(&p.key) { &chosen } else { &kit };
             match column {
                 "payee" => {
-                    let badge_cat = s.expenses.category.unwrap_or(p.category);
+                    let badge_cat = s.expenses.category.or_else(|| {
+                        if s.expenses.scope == crate::model::expenses::Scope::Utilities
+                            && !s.data.category(p.category).is_some_and(|c| c.utility)
+                        {
+                            let utils = s.data.utility_id_set();
+                            s.data.bills.iter().filter(|b| payees::key(&b.payee) == p.key).max_by_key(|b| (b.date, b.id))
+                                .and_then(|b| b.parts().find(|(c, _)| utils.contains(c)).map(|(c, _)| c))
+                        } else {
+                            None
+                        }
+                    }).unwrap_or(p.category);
                     let category = category_label(&s.data, badge_cat);
                     Cell::el(row().w_full().gap(8.0).items_center().pl(8.0)
                         .child(badges::bill(k, &category, &p.label).disc(24.0))

@@ -77,7 +77,7 @@ pub fn card(
     );
 
     let matching = draft.matching_merchant_rows(r.id, &s.import.filter);
-    let fields = detail_fields(s, k, layer, draft, r, parsed, &matching, false);
+    let fields = detail_fields(s, k, layer, draft, r, parsed, &matching, false, !compact);
     let actions = actions_bar(s, k, draft, r, parsed, matching.len(), false).key("import/detail/actions");
 
     let fields_slot = if compact {
@@ -113,7 +113,7 @@ pub fn detail_body(
     fields_max_h: Option<f32>,
 ) -> El {
     let matching = draft.matching_merchant_rows(r.id, &s.import.filter);
-    let fields = detail_fields(s, k, layer, draft, r, parsed, &matching, true);
+    let fields = detail_fields(s, k, layer, draft, r, parsed, &matching, true, fields_max_h.is_none());
     let fields = match fields_max_h {
         Some(h) => fields.max_h(h).scroll(ScrollSpec::default()),
         None => fields,
@@ -136,6 +136,7 @@ fn detail_fields(
     parsed: &ParsedRow,
     matching: &[ImportRowId],
     in_merchant_group: bool,
+    bound_split_scroll: bool,
 ) -> El {
     let sym = s.money_fmt();
     let mut explanation = why_text(s, draft, r, parsed);
@@ -202,7 +203,7 @@ fn detail_fields(
             }
     );
     if is_split_row {
-        body = body.child(super::split_dialog::detail_split_section(s, k, r).key("import/detail/split-row"));
+        body = body.child(super::split_dialog::detail_split_section(s, k, r, bound_split_scroll).key("import/detail/split-row"));
     } else if show_category {
         body = body.child(category_row(s, k, layer, draft, r, parsed).key("import/detail/cat-row"));
     }

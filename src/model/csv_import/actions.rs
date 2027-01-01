@@ -169,6 +169,16 @@ impl ImportReview {
                 let d = &mut self.rows[idx].decision;
                 if matches!(d.action, Some(UserOutcome::Skip)) {
                     d.action = d.before_skip.take();
+                } else if matches!(d.action, Some(UserOutcome::Split { .. }))
+                    && (!d.dismissed_bills.is_empty()
+                        || !d.dismissed_income.is_empty()
+                        || d.allow_already_imported
+                        || d.allow_transfer_override)
+                {
+                    d.dismissed_bills.clear();
+                    d.dismissed_income.clear();
+                    d.allow_already_imported = false;
+                    d.allow_transfer_override = false;
                 } else {
                     d.action = None;
                     d.before_skip = None;

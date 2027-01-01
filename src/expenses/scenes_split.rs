@@ -117,6 +117,26 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(data, Route::Expenses);
         s.expenses.form = Some(form);
     }),
+    ("expenses-split-six-invalid", |s| {
+        let (data, groceries, household, water) = split_book();
+        let elec = cat(&data, "Electricity");
+        let health = cat(&data, "Health");
+        let other = cat(&data, "Other");
+        let mut form = BillForm::new(d(2026, 11, 19), Some(groceries));
+        form.amount = crate::ui::AmountDraft::new(Some(Money::from_units(320)));
+        form.payee = crate::ui::TextDraft::new("Department Store");
+        form.splits = Some(SplitDraft::from_splits(&[
+            SplitLine { category: groceries, amount: Money::from_units(80) },
+            SplitLine { category: household, amount: Money::from_units(65) },
+            SplitLine { category: health, amount: Money::from_units(55) },
+            SplitLine { category: water, amount: Money::from_units(45) },
+            SplitLine { category: elec, amount: Money::from_units(40) },
+            SplitLine { category: other, amount: Money::from_units(20) },
+        ]));
+        *s = App::scene(data, Route::Expenses);
+        s.expenses.form = Some(form);
+        s.submit_bill_form();
+    }),
     ("expenses-split-invalid", |s| {
         let (data, groceries, household, _) = split_book();
         let mut form = BillForm::new(d(2026, 11, 19), Some(groceries));

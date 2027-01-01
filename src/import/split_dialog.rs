@@ -230,7 +230,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 /// Detail-card breakdown section shown when a CSV row has a finished or unfinished split.
-pub fn detail_split_section(s: &App, k: &Kit, r: &ReviewRow) -> El {
+pub fn detail_split_section(s: &App, k: &Kit, r: &ReviewRow, bound_scroll: bool) -> El {
     let sym = s.money_fmt();
     let mut lines_col = col().w_full().gap(4.0);
     let mut line_count = 0usize;
@@ -283,8 +283,8 @@ pub fn detail_split_section(s: &App, k: &Kit, r: &ReviewRow) -> El {
             );
         }
     }
-    let lines_el = if line_count > 4 {
-        k.scroll_bar(lines_col.max_h(100.0).scroll(rune::ScrollSpec::default()))
+    let lines_el = if bound_scroll && line_count > 4 {
+        k.scroll_bar(lines_col.key("import/detail/split-scroll").max_h(100.0).scroll(rune::ScrollSpec::default()))
     } else {
         lines_col
     };
