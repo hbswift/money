@@ -261,7 +261,6 @@ fn bill_entry(
     amount: Option<Money>,
     status: EntryStatus,
     note: String,
-    possible_match_date: Option<Date>,
     reminder: ReminderId,
 ) -> CalendarEntry {
     CalendarEntry {
@@ -274,7 +273,7 @@ fn bill_entry(
         moved_from: None,
         changed: false,
         note,
-        possible_match_date,
+        possible_match_date: None,
         schedule: None,
         reminder: Some(reminder),
     }
@@ -459,7 +458,7 @@ impl Data {
                 let title = if b.payee.trim().is_empty() { r.payee.clone() } else { b.payee.clone() };
                 entries.push(bill_entry(
                     EntryId::RecordedBill(b.id), b.date, title, Some(b.amount),
-                    EntryStatus::Recorded, b.note.clone(), None, r.id,
+                    EntryStatus::Recorded, b.note.clone(), r.id,
                 ));
             }
             if r.paused {
@@ -478,10 +477,12 @@ impl Data {
             let estimate = self.last_logged(r).map(|b| b.amount);
             let match_date = self.reminder_matches(r, occ_idx).first().map(|b| b.date);
             let status = if due <= today { EntryStatus::UsuallyLoggedByNow } else { EntryStatus::Estimated };
-            entries.push(bill_entry(
+            let mut entry = bill_entry(
                 EntryId::ReminderOccurrence { reminder: r.id, occurrence: occ_idx }, due,
-                r.payee.clone(), estimate, status, String::new(), match_date, r.id,
-            ));
+                r.payee.clone(), estimate, status, String::new(), r.id,
+            );
+            entry.possible_match_date = match_date;
+            entries.push(entry);
         }
     }
 }
