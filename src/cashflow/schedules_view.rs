@@ -179,7 +179,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
             let mut b = Button::new(label)
                 .variant(ButtonVariant::Neutral)
                 .icon(&icons::PLUS)
-                .disabled(amt.is_none() || crate::ui::edits::locked())
+                .disabled((amt.is_none() && !sym.is_hidden()) || crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.open_new_schedule_from_pay(pid, tx))
                 .build(k)
                 .key(format!("cashflow/schedules/from-pay-{pid}"));
@@ -376,11 +376,10 @@ fn pay_change_words(status: &PayLinkStatus, sym: crate::model::MoneyFmt<'_>) -> 
         return None;
     };
     Some(match current_amount {
-        Some(cur) if cur != copied_amount && current_frequency != copied_frequency => {
-            format!("Pay is now {} \u{b7} {}", cur.format(sym), current_frequency.label())
-        }
+        Some(cur) if cur != copied_amount && current_frequency != copied_frequency => format!("Pay is now {} \u{b7} {}", cur.format(sym), current_frequency.label()),
         Some(cur) if cur != copied_amount => format!("Pay is now {}", cur.format(sym)),
         Some(_) => format!("Pay is now {}", current_frequency.label()),
+        None if sym.is_hidden() && current_frequency != copied_frequency => format!("Pay is now {} \u{b7} {}", crate::model::MASK, current_frequency.label()),
         None if sym.is_hidden() => format!("Pay is now {}", crate::model::MASK),
         None => "Pay has no take-home now".to_owned(),
     })

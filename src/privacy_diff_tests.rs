@@ -93,8 +93,8 @@ fn differential_pair() -> (Data, Data) {
 
         // Pay person: positive take-home in A vs deductions exceeding salary (non-positive) in B.
         let pid = data.add_person("Alex", Frequency::Monthly, Money::from_cents(if adverse { 120_000 } else { 12_000_000 }), d(2026, 1, 1));
-        if adverse && let Some(p) = data.person_mut(pid) {
-            p.lines.push(PayLine { id: crate::model::PayLineId(1), name: "Health".into(), kind: LineKind::BeforeTax, value: PayValue::Amount(Money::from_cents(200_000)) });
+        if let Some(p) = data.person_mut(pid) {
+            p.lines.push(PayLine { id: crate::model::PayLineId(1), name: "Health".into(), kind: LineKind::BeforeTax, value: PayValue::Amount(Money::from_cents(if adverse { 200_000 } else { 1_000 })) });
         }
 
         // Income & Pay-linked schedule (changed amount in both, positive vs non-positive in Pay).
@@ -149,6 +149,17 @@ fn frame_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> 
             out.push((src, t, None));
         }
     }
+    fn walk_disabled(n: &rune::rune_json::Value, anc: &str, out: &mut Vec<(String, String, Option<[u8; 4]>)>) {
+        let k = n.get("key").and_then(|v| v.as_str()).unwrap_or("node");
+        let p = if anc.is_empty() { k.to_owned() } else { format!("{anc}/{k}") };
+        if n.get("disabled").and_then(|v| v.as_bool()) == Some(true) {
+            out.push((format!("a11y-disabled:{p}"), "disabled".into(), None));
+        }
+        if let Some(cs) = n.get("children").and_then(|v| v.as_array()) {
+            for c in cs { walk_disabled(c, &p, out); }
+        }
+    }
+    walk_disabled(&rt.accessibility_json(), "", &mut out);
     out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     out
 }
@@ -212,8 +223,8 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
             .collect();
         flow_ys.sort_by(|a, b| a.0.cmp(&b.0));
 
-        rt.update(|s, tx| { s.set_expenses_flow(false); s.expenses.grid_tab = true; s.land_switch(tx); });
-        capture(&mut rt, "expenses-grid");
+        rt.update(|s, tx| { s.set_expenses_flow(false); s.expenses.comparison = crate::expenses::Column::Percent; s.expenses.grid_tab = true; s.land_switch(tx); });
+        capture(&mut rt, "expenses-grid-and-yoy-pct");
 
         rt.update(|s, tx| { s.expenses.grid_tab = false; s.set_expenses_view(crate::expenses::View::Budgets); s.land_switch(tx); });
         capture(&mut rt, "expenses-budgets");
@@ -224,9 +235,15 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
         rt.update(|s, tx| { s.navigate(Route::CashFlow); s.set_cashflow_view(crate::cashflow::View::Months); s.land_switch(tx); });
         capture(&mut rt, "cashflow-months");
 
+        rt.update(|s, tx| s.open_receipt_form(tx));
+        capture(&mut rt, "cashflow-add-income");
+        rt.update(|s, _| s.cashflow.form = None);
+
         rt.update(|s, tx| { s.set_cashflow_view(crate::cashflow::View::Schedules); s.land_switch(tx); });
         capture(&mut rt, "cashflow-schedules");
 
+        rt.update(|s, tx| s.open_new_schedule(tx));
+        capture(&mut rt, "cashflow-schedule-new");
         let sc_id = rt.state.data.income_schedules[0].id;
         rt.update(move |s, tx| s.open_edit_schedule(sc_id, tx));
         capture(&mut rt, "cashflow-schedule-edit");
@@ -234,6 +251,9 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
 
         rt.update(|s, tx| { s.set_cashflow_view(crate::cashflow::View::Next12Months); s.land_switch(tx); });
         capture(&mut rt, "cashflow-ahead");
+
+        rt.update(|s, tx| { s.navigate(Route::Pay); s.land_switch(tx); });
+        capture(&mut rt, "pay");
 
         rt.update(|s, tx| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; s.land_switch(tx); });
         capture(&mut rt, "projections-scenarios");
@@ -403,16 +423,15 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     let mut app = App::scene(demo::data(), Route::Expenses);
     app.hide_amounts = true;
     app.open_csv_import(false);
-    // 4-column CSV with Balance so assigning Balance to Payee produces a VALID mapping that
-    // renders preview_box in addition to the sample column.
-    let csv = b"Date,Merchant,Amount,Balance\n2026-11-01,Fresh Market,-4387.21,18429.75\n";
+    // 4-column CSV with Balance (international format too) assigned to Payee: valid mapping
+    // renders preview_box, then Use columns returns to Choose CSV files, then Review transactions.
+    let csv = b"Date,Merchant,Amount,Balance\n2026-11-01,Fresh Market,-4387.21,C$18429.75\n2026-11-02,Bakery,-12.50,18.429,75\n";
     let fid = {
         let p = app.import.picker.as_mut().unwrap();
         let table = crate::model::csv_import::read_csv(csv).unwrap();
         let detected = crate::model::csv_import::detect_layout_for_file("test.csv", &table);
         let outcome = crate::import::files::ReadFileOutcome {
-            path: "test.csv".into(),
-            file_name: "test.csv".into(),
+            path: "test.csv".into(), file_name: "test.csv".into(),
             result: Ok(crate::import::files::ReadCsvFile { table, detected }),
         };
         let id = p.stage_read_outcome(outcome, &app.data, app.today);
@@ -421,25 +440,26 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         id
     };
     app.open_column_mapping(fid, false);
-    if let Some(m) = &mut app.import.mapping {
-        m.date = Some(0);
-        m.amount_col = Some(2);
-        m.description = Some(3); // Balance assigned to Payee: valid mapping -> reaches preview_box!
-        m.category = None;
-    }
+    if let Some(m) = &mut app.import.mapping { (m.date, m.amount_col, m.description, m.category) = (Some(0), Some(2), Some(3), None); }
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 3);
-
-    let strings = collect_frame_strings(&rt);
-    assert!(strings.iter().any(|(_, t)| t.contains("Preview in ")), "expected valid mapping preview box");
-    for bad in ["4387.21", "18429.75", "18,429"] {
-        assert!(
-            strings.iter().all(|(_, t)| !t.contains(bad)),
-            "CSV Match columns leaked {bad:?} in sample or preview"
-        );
-    }
-    assert!(strings.iter().any(|(_, t)| t == MASK), "expected masked sample/preview cell ({MASK})");
+    let check_clean = |rt: &Runtime<App>, stage: &str| {
+        let strings = collect_frame_strings(rt);
+        for bad in ["4387.21", "18429.75", "18,429", "18.429,75"] {
+            assert!(strings.iter().all(|(_, t)| !t.contains(bad)), "{stage}: leaked {bad:?}");
+        }
+        assert!(strings.iter().any(|(_, t)| t == MASK), "{stage}: expected {MASK}");
+    };
+    assert!(collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("Preview in ")));
+    check_clean(&rt, "mapping-preview");
+    rt.update(|s, tx| s.submit_column_mapping(tx));
+    frames(&mut rt, 3);
+    check_clean(&rt, "picker-after-mapping");
+    assert!(collect_frame_strings(&rt).iter().all(|(_, t)| !t.contains("Bill ·") && !t.contains("Refund ·")));
+    rt.update(|s, tx| s.continue_csv_picker(tx));
+    frames(&mut rt, 3);
+    check_clean(&rt, "review-after-mapping");
 }
 
 #[test]

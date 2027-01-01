@@ -18,11 +18,49 @@ use crate::ui::{Banner, FormDialog, MoneyText, icons, theme};
 const MAP_LABEL_W: f32 = 168.0;
 const MAP_SAMPLE_W: f32 = 118.0;
 
-fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
+/// Returns true if `raw` looks like a numeric/currency amount (including international formats
+/// like `18.429,75`, `18429.7500`, `USD 18429.75`, `18429.75 CR`, `C$18429.75`, `18429.75-`),
+/// excluding calendar dates like `2026-11-01` or `11/01/2026`.
+pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
     let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('/') {
+        return false;
+    }
+    // Exclude ISO calendar dates (`YYYY-MM-DD`).
+    let b = trimmed.as_bytes();
+    if b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b[0..4].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
     let inner = trimmed.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(trimmed).trim();
-    let stripped = inner.trim_start_matches(['$', '€', '£', '¥', '+', '-', '\u{2212}', ' ']);
-    crate::model::Money::parse(inner, sym_str).is_ok() || crate::model::Money::parse(stripped, "").is_ok()
+    if crate::model::Money::parse(inner, sym_str).is_ok() {
+        return true;
+    }
+    // Strip common leading/trailing currency codes, symbols, debit/credit tags, and signs.
+    let mut s = inner;
+    for _ in 0..3 {
+        let next = s.trim();
+        let next = ["US$", "C$", "A$", "NZ$", "HK$", "S$", "USD", "EUR", "GBP", "CAD", "AUD", "CHF", "JPY", "INR", "CR", "DR"]
+            .into_iter()
+            .find_map(|tok| next.strip_prefix(tok).or_else(|| next.strip_suffix(tok)))
+            .unwrap_or(next)
+            .trim_matches(|c: char| matches!(c, '$' | '€' | '£' | '¥' | '₹' | '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
+        if next == s {
+            break;
+        }
+        s = next;
+    }
+    !s.is_empty()
+        && s.bytes().any(|c| c.is_ascii_digit())
+        && s.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b','))
+}
+
+/// Masks `raw` to `MASK` when privacy mode is on and `raw` looks like a numeric/currency amount.
+pub(super) fn mask_if_amount(raw: &str, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() && looks_like_amount(raw, sym.currency_symbol()) {
+        crate::model::MASK.to_owned()
+    } else {
+        raw.to_owned()
+    }
 }
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
@@ -51,6 +89,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         if is_mapped_amount || looks_like_amount(&raw, sym_str) { crate::model::MASK.to_owned() } else { raw }
     };
     let amount_cell_of = |col_idx: Option<usize>| -> String {
+        if sym.is_hidden() && col_idx.is_some() {
+            return crate::model::MASK.to_owned();
+        }
         let raw = raw_cell_of(col_idx);
         if raw == "\u{2014}" { raw } else { sym.mask_text(raw) }
     };

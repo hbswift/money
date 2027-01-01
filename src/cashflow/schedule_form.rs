@@ -213,13 +213,13 @@ impl App {
     pub fn fill_schedule_from_pay(&mut self, person: PersonId, tx: &mut Tx) {
         let today = self.today;
         let Some(p) = self.data.pay.people.iter().find(|p| p.id == person) else { return };
-        let Some(link) = self.data.pay_link_for(person, today) else { return };
-        let name = p.name.trim().to_owned();
-        let cad = Cadence::from_pay(link.frequency);
+        let link = self.data.pay_link_for(person, today);
+        if link.is_none() && !self.hide_amounts { return; }
+        let (name, cad) = (p.name.trim().to_owned(), Cadence::from_pay(link.map_or(p.frequency, |l| l.frequency)));
         let f = form(self);
         f.source = TextDraft::new(&name);
         f.source_closed = true;
-        f.amount = AmountDraft::grouped(Some(link.amount));
+        f.amount = AmountDraft::grouped(link.map(|l| l.amount));
         let n = f.amount.edit.text.len();
         f.amount.edit.set_selection(0, n);
         if f.kind != cad.kind() {
@@ -230,7 +230,7 @@ impl App {
                 f.twice_second = second;
             }
         }
-        f.pay_link = Some(link);
+        f.pay_link = link;
         f.first_date.error = None;
         f.twice_error = None;
         f.duplicate_id = None;

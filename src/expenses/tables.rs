@@ -135,7 +135,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
             row().grow(0.75).w(0.0).min_w(0.0).items_center().a11y_hidden()
                 .child(el().w_frac(ratio).h(layout.size(6.0, 10.0)).radius(layout.size(3.0, 5.0)).fill(color))
         };
-        let pct = r.ratio().map(|ratio| format!(" ({})", percent(ratio, sym))).unwrap_or_default();
+        let pct = if sym.is_hidden() { format!(" ({})", crate::model::MASK) } else { r.ratio().map(|ratio| format!(" ({})", percent(ratio, sym))).unwrap_or_default() };
         let mut words = format!("{name}: {} {now_words}", r.full.format(sym));
         if has_last { words += &format!(", {} {then_words}, change {}{pct}", r.last.format(sym), r.diff().format_signed(sym)); }
         let mut lead = row().grow(1.0).w(0.0).min_w(0.0).gap(4.0).items_center()
@@ -157,7 +157,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
                 Column::Difference => rounded(r.diff()).change().good_when_down().column(k, 55.0 + extra).help(r.diff().format_signed(sym)),
                 Column::Previous => rounded(r.last).muted().column(k, 65.0 + extra).help(r.last.format(sym)),
                 Column::Percent => {
-                    let words = r.ratio().map_or_else(|| "—".to_owned(), |ratio| percent(ratio, sym));
+                    let words = if sym.is_hidden() { crate::model::MASK.to_owned() } else { r.ratio().map_or_else(|| "—".to_owned(), |ratio| percent(ratio, sym)) };
                     let ink = if sym.is_hidden() || r.last.is_zero() || r.diff().is_zero() { k.c.text_muted }
                         else if r.diff().is_negative() { crate::ui::gain(k) } else { crate::ui::loss(k) };
                     text(words.clone()).align(Align::End).font(theme::tabular(k.ty.ui)).color(ink)

@@ -35,7 +35,9 @@ pub fn card(
 ) -> El {
     let Some(parsed) = draft.parsed(r) else { return el() };
     let id = r.id;
-    let payee = draft.display_payee(r);
+    let sym = s.money_fmt();
+    let payee = super::mapping_view::mask_if_amount(draft.display_payee(r), sym);
+    let desc = super::mapping_view::mask_if_amount(&parsed.display_description(), sym);
     let acct = account_label(s, r.source_account);
     let badge = row_badge(s, k, draft, r).disc(32.0);
 
@@ -49,9 +51,9 @@ pub fn card(
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .child(text(payee.to_owned()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                .child(text(payee).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(
-                    text(format!("{} \u{b7} {acct}", parsed.display_description()))
+                    text(format!("{desc} \u{b7} {acct}"))
                         .font(k.ty.small)
                         .color(k.c.text_muted)
                         .single_line()

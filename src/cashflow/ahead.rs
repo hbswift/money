@@ -387,6 +387,7 @@ fn spending_status(
                 AverageOutcome::NegativeRefunds(mag) if !sym.is_hidden() => {
                     (format!("Refunds exceeded bills by {} a month.", mag.format(sym)), false)
                 }
+                AverageOutcome::NegativeRefunds(_) => ("Average not available to compare with.".into(), false),
                 _ => ("No past bills to compare with.".into(), false),
             },
         };

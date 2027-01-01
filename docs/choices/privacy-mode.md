@@ -117,5 +117,6 @@ exceptions are tightly scoped to:
   bill amount.
 - **Structural empty and unchanged states:** structural UI cues that reflect whether a record
   exists or changed since the prior snapshot (such as `"Typed · unchanged"` in Update balances,
-  `"–"` for months with no bills in Month by category, or a single `"Chart hidden"` panel when a
-  book has no positive asset balances) remain as structural indicators rather than masked figures.
+  `"–"` for months with no bills in Month by category, `"No streams to draw."` when every
+  category nets to zero, or a single `"Chart hidden"` panel when a book has no positive asset
+  balances) remain as structural indicators rather than masked figures.

@@ -79,6 +79,7 @@ pub fn category_name(d: &Data, id: CategoryId) -> String {
     summary::category_label(d, id)
 }
 pub use categories::{CategoriesDialog, CategoryForm};
+pub use tables::Column;
 pub use tags::TagsDialog;
 
 use crate::instant::PickNow;

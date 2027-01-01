@@ -33,7 +33,7 @@ fn debt_balance_words(c: &Contributor, sym: crate::model::MoneyFmt<'_>, noun: &s
 fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor, sym: crate::model::MoneyFmt<'_>) -> String {
     match kind {
         ChangePartKind::Deposits => {
-            if c.recorded_zero {
+            if !sym.is_hidden() && c.recorded_zero {
                 format!("Recorded as {}", Money::ZERO.format(sym))
             } else if !sym.is_hidden() && c.amount.is_zero() {
                 match (c.earlier, c.later) {
@@ -61,7 +61,7 @@ fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor
                     parts.push("entered amounts".to_owned());
                 }
                 parts.join(" + ")
-            } else if c.recorded_zero {
+            } else if !sym.is_hidden() && c.recorded_zero {
                 format!("Recorded as {}", Money::ZERO.format(sym))
             } else if !sym.is_hidden() && c.amount.is_zero() {
                 format!("Net {} entered in Money in and out", Money::ZERO.format(sym))
