@@ -32,6 +32,7 @@ src/store.rs           data folder; the one background thread: saves + every boo
 src/store_secure.rs    that thread's part for encrypted books: open, write, set a password
 src/store_messages.rs  what the UI asks that thread (`Job`) and what it answers (`Reply`)
 src/store_jobs.rs      that thread's book jobs: what each `Job` does and answers
+src/store_receipts.rs  that thread's part for receipts: which files each book lists, the jobs about them
 src/store_words.rs     what each `Job` and `Reply` is called in the log (never a secret)
 src/store_backups.rs   that thread's part for backups: the copy kept before a save replaces a
                        book, the extra folder, the backup jobs
@@ -58,7 +59,7 @@ src/books/             books: one file each in <data folder>/Books
   vault.rs             Vault (the Keychain, Touch ID and the store’s log), Presence (a fingerprint)
   window.rs            LockAfter, Security and WindowGuard (per-book deadlines and revocation)
   touch_id.rs          LocalAuthentication's LAContext: can a fingerprint be asked for, and
-                       asking (the crate's one module with `unsafe`, macOS only)
+                       asking (one of the crate's two modules with `unsafe`, macOS only)
   lock.rs              the lock screen, set/change/remove password, the one-time Touch ID offer
                        and its switch
   inactivity.rs        per-book timers, Lock now and the system lock and sleep hooks
@@ -72,6 +73,10 @@ src/books/             books: one file each in <data folder>/Books
                        the one-time note after migrating
   chooser.rs           Open / Save dialogs (Rune's, or osascript where Rune has none)
   scenes.rs            Home/Nora/Theo scenes (demo Nora and Theo data)
+  receipts.rs          a book's receipts folder: one stored file at a time, finding files for an import,
+                       copying them out, following a rename
+  receipt_change.rs    a book's receipts written again when a password is set or removed, and what a
+                       crash in the middle leaves for the next start
 src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree queries, focused_key
 src/first_run_tests.rs a new user's first month end to end, quit and reopened
 src/robustness_tests.rs extreme documents, future files, unwritable folders
@@ -94,6 +99,9 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        rollups; `tiers_copy.rs`: debt-rule and membership copy;
                        `tiers_tests.rs`)                                           (net worth)
   balances.rs          the "Update balances" form's data: what it lists, saving it (net worth)
+  attachments.rs       receipts on bills: what the book keeps of each file, what a file is (by its bytes),
+                       its name, the Receipts tab's three lists                          (expenses)
+  receipt_export.rs    the exported files' names and the CSV list beside them            (expenses)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, the projection engine             (projections)
   projection_rates.rs  parsing and formatting annual rates in basis points       (projections)
@@ -306,6 +314,13 @@ src/cashflow/          Cash flow (B2 + recurring income schedules, Calendar & Ne
                        12-month table & bars, Projections comparison), scenes.rs,
                        scenes_schedules.rs, scenes_calendar.rs, tests.rs, schedules_tests.rs,
                        calendar_tests.rs, ahead_tests.rs
+src/receipts/          receipts on bills (issue #59): files.rs (the bill form's files, waiting for Save), form.rs
+                       (the form's section, drops and pastes), actions.rs (attaching, looking for
+                       files, the store's answers), draw.rs (decoding off the UI thread, the preview
+                       cache, the seam for PDF and HEIC), heic.rs (ImageIO; the other module with `unsafe`),
+                       picture.rs (a preview or what stands in for it), viewer.rs and viewer_actions.rs,
+                       export.rs, scenes.rs; the tab is expenses/receipts_tab.rs, the model
+                       model/attachments.rs and model/receipt_export.rs
 src/csv.rs             CSV export (B7, bills and snapshots): state, the filters carried in, the
                        write on the store's thread (never into Books or the history);
                        csv_dialog.rs (the dialog and its preview), csv_scenes.rs
@@ -359,7 +374,8 @@ src/settings/          this book (name, colour, icon, currency, password and Tou
                        unlocked, the log file)
 src/backups/           Backups: mod.rs (Ui), state.rs (what the store says: every book's copies, the
                        extra folder), history.rs (the history on this Mac and its catalog, on the
-                       store's thread), extra.rs (the extra folder), page.rs (the page),
+                       store's thread), receipts.rs (receipts in it, each once), readable.rs
+                       (readable copies and receipts after a password), extra.rs (the extra folder), page.rs (the page),
                        settings_lines.rs (the two lines in Settings), dialogs.rs (choosing and stopping the folder, readable
                        copies after a password, the first-launch recovery list), restore.rs (the
                        import preview in a backup's words), actions.rs, scenes.rs, tests.rs

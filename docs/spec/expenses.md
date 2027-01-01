@@ -36,10 +36,30 @@ year and the utilities switch do (any of them by default, or all of them); one c
 shows its total across all years in place of the monthly average. Tags are tidied in the
 Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
 
+**Receipts.** A bill can have files: PDF, PNG, JPEG and HEIC, told by their content, at most 25 MB
+each, kept exactly as they were added. In the bill form's Receipts section: **Attach file** (several at once),
+dropping files anywhere on the form, or pasting a picture or files, also while a field has the focus (text
+pastes as text). They wait in memory and belong to the bill only on Save; Cancel leaves nothing.
+What can't be attached is said by name, and a file that can't be written keeps the bill and
+everything typed in the form. The same file twice on one bill is refused. Each shows a small preview and its
+name and opens in the **viewer**: the bill, the page at full size, Zoom in, pages, the files
+beside it, Rename, Remove and Save a copy (which says it isn't encrypted). Left and Right move between files,
+Page Up and Page Down between pages. A file that can't be drawn says why and can still be saved. The bill
+list has a paperclip column once any bill has a receipt. Deleting a bill says how many receipts go.
+**The Receipts tab**, beside Payees, takes the page and follows the period, scope, category and
+tags: the total for the bills shown, with and without receipts; a card per bill with its files;
+bills whose files can't be found or opened, with where Money looked; and bills that never had one,
+each with Attach file (saved at once). A split bill under a category filter counts its part. **Export receipts** writes the
+files shown into a folder the person chooses, named `2026-03-14 Riverside Clinic $216.04.pdf` and numbered when a name is
+taken, with a CSV list of every bill that marks those with no receipt or a missing file. Nothing there is ever
+replaced, and it says the files aren't encrypted. A missing folder or file changes nothing else: no error when the book opens, "Receipt
+not found" where it would show, and it shows again by itself once the file is back. Pictures are covered while amounts are
+hidden. In a newer Money's read-only book receipts can be looked at and saved, not changed.
+
 **Expenses' five views** (phase 2 of item 14, What changed? from issue #24, and Trends from issue #37): a fixed row under the toolbar holds the
 switch **Spending / Budgets / Recurring bills / What changed? / Trends** and the view's scope at its end (All spending
 / Utilities only; This month / This year / Grid). **Periods**: the year picker is a menu of
-calendar years, the last 12 months, the last 12 full months, **Month** (a submenu of months
+calendar years, **All years** (from the first bill to the last, with nothing to compare), the last 12 months, the last 12 full months, **Month** (a submenu of months
 that have bills plus the current month, newest first, scrolling in small windows) and Choose
 dates…; a calendar year keeps the year arithmetic; any other period shows its dates and what
 changes compare ("Which dates are compared?"), every amount the full period's and only changes

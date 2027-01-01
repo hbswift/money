@@ -59,6 +59,7 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   source accounts, saved column mappings, merchant rules, handled row identities, and an
   optional open `ImportReview` draft whose `ImportFile`s keep parsed rows plus privacy-safe
   `FileRowError` metadata—line, field and reason, never cell contents; 3 adds optional
+  `Bill::files` (receipts, skipped when empty) and optional
   `Bill::splits`—skipped in JSON when empty so unsplit bills serialize unchanged—and
   `UserOutcome::Split` for split rows in a CSV import draft).
   A book whose level is above this build's
@@ -161,6 +162,20 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   left in the history are swept at start (not in the extra folder: another Mac may write
   there). The copy's time is the vault's clock in local time (`Worker::local_now`), so
   tests move it.
+- **Receipts** (`books::receipts`, `books::receipt_change`, `backups::receipts`, `store_receipts.rs`;
+  the design, with every crash point, is in [receipts](choices/receipts.md)): a book's files are in
+  `Books/<Name> Receipts/`, one folder per book, each `<32 random hex digits>.<pdf|png|jpg|heic>`,
+  or `.enc` under its own key in a book with a password ([encryption](../src/books/ENCRYPTION.md)).
+  `Bill::files` has each one's id, name, kind, size, date added, SHA-256, digits and key; only
+  `Attachment::stored_name` makes a path from it, and only for a name of that shape. A file is written,
+  synced and read back before the book that lists it is saved. After every save the store
+  compares what the book listed before with what it lists now (`Worker::files_saved`) and takes the
+  difference out of the folder, once the history holds what its copies need. An unlisted file
+  is left alone and counted in the log. The history keeps files once in `Backups/<Book>/Receipts/`,
+  hard-linked where it can be, marked `.removed-<when>` once no longer listed, and
+  removed when no copy made by then is left. `Backups/catalog.json` remembers files it couldn't
+  hold (`unheld`) and which ones the extra folder has (`extra.receipts`). Startup finishes a rename
+  (`Books/.renaming.json`) or a password change (`.changing.json` in the folder) a crash cut short.
 - **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before
   books is parsed (unparseable: the corrupt-file rule, no book made); its exact bytes are
   written as a new `Books/Home.json` (`Home 2.json`… if Home exists with other contents; reused

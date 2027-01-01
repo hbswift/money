@@ -8,7 +8,8 @@ What the owner decided, when, and what it replaced. Change none of it without as
 - **Data entry is by hand, plus CSV files the person chooses** (the owner's call, 29 December
   2026, revising "no CSV import"): CSV files are read on the Mac, with nothing posted until the
   person confirms; no bank connections. Each book's data lives in one
-  local file; the Books folder is the list of books. **The one network access of a book is "Refresh
+  local file, with a folder beside it for its receipts (1 January 2027, below); the Books folder
+  is the list of books. **The one network access of a book is "Refresh
   prices"** (the owner's call, December 2026, reversing "no network access at all"): only
   when its button is pressed, and **only in a book whose Prices switch is on** (Settings ›
   This book; off until the owner turns it on, and turning it on is the agreement to both
@@ -112,6 +113,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
   crate now **denies** `unsafe` (it used to forbid it) with **one exception, the macOS half
   of `src/books/touch_id.rs`**: LocalAuthentication's binding marks every call unsafe and
   no crate offers a safe way to ask whether Touch ID can be used. Keep it to that module.
+  (A second was agreed on 1 January 2027 for HEIC photos: see Receipts on bills.)
 - **After the second run on a Mac** (the owner's calls, 14 December 2026): **every field
   where an amount or a quantity is typed groups its thousands as it is typed**
   (`1234567.5` reads `1,234,567.5` without leaving the field; the commas are drawn over
@@ -278,3 +280,21 @@ What the owner decided, when, and what it replaced. Change none of it without as
   active balances with a known date on the latest snapshot, only those whose `Balance as of`
   date is more than 30 days before today ask for review (details in
   [balance freshness](choices/balance-freshness.md)).
+
+- **Receipts on bills** (the owner's calls, 1 January 2027, issue #59; the design is in
+  [receipts](choices/receipts.md)):
+  1. **A book can have a folder of its own for its receipts**, beside its file, revising "one file
+     per book". The book keeps the list and the folder the files. A book with no receipts has no folder.
+  2. **A missing folder or file never breaks the book**: it opens, saves and works, keeps its list,
+     and shows the receipts again by itself if the files come back.
+  3. **Money draws the files itself** and never opens another app. That is a **second exception to
+     the `unsafe` rule**, for HEIC photos on a Mac: `src/receipts/heic.rs`, which calls ImageIO.
+     Keep it to that module.
+  4. **A password covers the files**: setting, changing and removing it, and no readable copy or
+     preview of them is written to disk.
+  5. **Everything that handles a book handles its files**: rename, delete, backups, restore, import
+     and Export a copy. A removed receipt is kept while a backup on this Mac may list it.
+  6. **25 MB a file**, PDF, PNG, JPEG and HEIC, kept exactly as added.
+  7. **Previews are covered while amounts are hidden.**
+  8. **Not built:** reading text from a receipt, matching receipts to bills automatically or in
+     bulk, compressing photos.

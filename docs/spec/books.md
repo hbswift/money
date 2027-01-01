@@ -1,6 +1,7 @@
 # Books, passwords and backups
 
-**Books.** Completely separate sets of finances, one file each. The switcher (first in the
+**Books.** Completely separate sets of finances, one file each, with a folder beside it for its
+receipts once it has any (`Home Receipts` for `Home.json`). The switcher (first in the
 sidebar; in the toolbar when the sidebar is hidden) shows the open book's tile and name and lists
 every book with its net worth, a tick on the open one, a line adding them up (when they share a
 currency: the same code, never just the same symbol), then New book…, Import a Money file…, Manage books… (also under File). Switching
@@ -9,12 +10,15 @@ to start with), an optional password, and always an empty book (standard categor
 scenarios, nothing from other books). **Import a Money file** (the switcher, the File
 menu, the first-launch screen) is a flow of its own: the system's Open dialog, the file
 read as soon as it is chosen, then one preview (the book's tile in the file's own colour
-and icon, the name it will get, what the file holds) and one Import button. Nothing is
+and icon, the name it will get, what the file holds) and one Import button. The preview says
+how many receipts the file lists and how many of their files were found; the new book gets its
+own copies, and a missing one stops nothing. Nothing is
 asked about the book: its name is the file's name (numbered, "Home 2", when a book has it,
 and the preview says so), its colour and icon come from inside the file. An encrypted file
 asks for its password before its contents are shown (its tile and name are known before).
-Rename renames the file. Delete lists what goes and what stays, Cancel is the
-default, and moves the file to the Trash; the next book opens, or the first-launch screen when
+Rename renames the file and the receipts folder. Delete lists what goes (with how many
+receipts) and what stays, Cancel is the
+default, and moves both to the Trash; the next book opens, or the first-launch screen when
 none is left. The book's colour identifies its tile and single-series charts and never
 stands for good or bad. Sidebar selection and navigation use the same blue across books.
 The book's icon (book, house,
@@ -57,6 +61,10 @@ screen) and isn't counted in the line adding books up. "A forgotten password can
 recovered" is said where a password is set (New book, first launch, the password dialogs),
 on the lock screen, and behind the "i" of Settings' Password line. No hint.
 
+**Receipts and a password.** Setting, changing or removing a password covers the book's receipts.
+If one can't be read the password isn't set and the reason is given; one that is missing is said, and is
+encrypted if it comes back.
+
 **Backups.** (The owner's calls, December 2026; the design is Astra's, windows 01–12.)
 **The history on this Mac** is always on, for every book, with no switch: before a save
 replaces a book's file, the version it replaces is kept (the day's first change keeps the
@@ -65,9 +73,11 @@ or a save that changes nothing keep nothing; a change of password is a replaceme
 A copy is an ordinary Money file, encrypted exactly as the book was that day, or readable.
 Copies younger than 30 days are kept as Daily; older, the latest of each of twelve months
 as Monthly; the rest go. A deleted book's copies stay, as they were labelled on the day it
-was deleted, until 60 days after, then go. **The extra folder** (one for this Mac, off
+was deleted, until 60 days after, then go. A copy's receipts are kept beside the copies, each file once, until no backup
+made by the day it was removed is left. **The extra folder** (one for this Mac, off
 until chosen; Google Drive's or iCloud Drive's folder, Dropbox, a disk) gets a copy of
 every backup made after it was chosen, of every book, as `<Book>/<when>/<Book>.json`,
+and each receipt once as `<Book>/Receipts/…`,
 never replacing a file there; a folder that isn't there never holds a save up (the copy
 waits for Try again or the next backup). Choosing one shows what will happen first (who
 can read the copies, that only files are written); Books and the history itself can't
@@ -81,7 +91,7 @@ Restore; a deleted book says when it was deleted and until when its copies stay.
 the book had that day (even when the book is open with Touch ID), then shows what it
 holds; Import makes a new book ("Home 2"), and neither the book nor the copy changes.
 **Setting a password** with readable copies left on this Mac asks "Remove {n} readable
-backups?" (Keep backups the default, Return and Escape; Remove only by a deliberate
+backups?" (and how many readable receipts are kept with them, which go too) (Keep backups the default, Return and Escape; Remove only by a deliberate
 press), naming the extra folders whose copies stay readable. If Money cannot check the
 history, Check again recounts before offering removal. A pending decision is remembered
 on this Mac by book name and salt, then checked again after unlocking. **Deleting a book** says
