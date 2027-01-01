@@ -276,7 +276,7 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                 };
                 Cell::el(el.pr(GUTTER_HALF))
             }
-            "status" => Cell::el(status_pill(k, &r.state).pl(GUTTER_HALF)),
+            "status" => Cell::el(status_pill(k, &r.state, s.hide_amounts).pl(GUTTER_HALF)),
             _ => Cell::el(
                 row()
                     .w_full()

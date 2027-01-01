@@ -366,8 +366,10 @@ impl App {
         }
         let tagged = ui.tags.is_active().then(|| self.data.tagged(&ui.tags));
         let d = tagged.as_ref().unwrap_or(&self.data);
-        let period = d.window(ui.choice(self.today), self.today).full;
-        !d.spending_flow(period, ui.scope, ui.flow.max_rows.get()).overflow.is_empty()
+        let (period, max_rows) = (d.window(ui.choice(self.today), self.today).full, ui.flow.max_rows.get());
+        let mut flow = d.spending_flow(period, ui.scope, max_rows);
+        if self.hide_amounts { detail::fold_refunds_for_privacy(&mut flow, max_rows); }
+        !flow.overflow.is_empty()
     }
 
     /// Switches Spending's By category view between Bars and Flow.

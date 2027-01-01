@@ -136,7 +136,7 @@ pub fn file_preview(
             } else {
                 sample.amount
             };
-            let amt_el = if is_transfer {
+            let amt_el = if is_transfer && !sym.is_hidden() {
                 MoneyText::new(display_amt, sym).muted().style(k.ty.small_medium).align_start().build(k)
             } else {
                 MoneyText::new(display_amt, sym).style(k.ty.small_medium).align_start().build(k)

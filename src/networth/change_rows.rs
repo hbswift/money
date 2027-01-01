@@ -86,6 +86,9 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: crate::model::Money
             }
         }
         ChangePartKind::Growth => {
+            if sym.is_hidden() {
+                return format!("Market changes, interest and costs across {n} {}", plural(n, "account", "accounts"));
+            }
             let mut bits = Vec::new();
             if !b.investment_growth.is_zero() {
                 bits.push(format!("investments {}", signed_compact(b.investment_growth, sym)));

@@ -435,15 +435,10 @@ fn expenses_grid_widths_do_not_leak_amount_magnitude_while_hidden() {
     let build = |big: bool| {
         let mut d = Data::new_file();
         let cat = d.categories[0].id;
-        let amt = if big { Money::from_cents(98_765_432_100) } else { Money::from_cents(500) };
+        let amt = Money::from_cents(if big { 98_765_432_100 } else { 500 });
         d.add_bill(crate::model::expenses::BillInput {
-            date: demo::today(),
-            category: cat,
-            amount: amt,
-            payee: "Shop".into(),
-            note: String::new(),
-            tags: Vec::new(),
-            debt: None,
+            date: demo::today(), category: cat, amount: amt,
+            payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None,
         });
         let mut app = App::scene(d, Route::Expenses);
         app.hide_amounts = true;
@@ -455,8 +450,7 @@ fn expenses_grid_widths_do_not_leak_amount_magnitude_while_hidden() {
         let scrolls = rt.elements().iter().any(|e| e.key.as_deref() == Some("expenses/grid/scrolls") && !e.exiting);
         let headers: Vec<f32> = rt.elements().into_iter()
             .filter(|e| e.path.contains("expenses/grid") && e.text.as_deref().is_some_and(|t| t == "Total" || t.contains('\u{2019}')))
-            .map(|e| e.rect[2])
-            .collect();
+            .map(|e| e.rect[2]).collect();
         (scrolls, headers)
     };
     let (scrolls_small, hdr_small) = build(false);
@@ -470,14 +464,12 @@ fn expenses_grid_widths_do_not_leak_amount_magnitude_while_hidden() {
 
 #[test]
 fn flow_overflow_cap_stays_fixed_when_net_refunds_are_folded() {
-    let run = |with_refund: bool| {
+    let run = |total: usize, with_refund: bool| {
         let mut d = Data::new_file();
         let mut cats: Vec<_> = d.categories.iter().filter(|c| !c.utility).map(|c| c.id).collect();
-        while cats.len() < 11 {
-            cats.push(d.add_category(&format!("Extra {}", cats.len()), false));
-        }
-        for (i, &cat) in cats.iter().take(11).enumerate() {
-            let amt = if with_refund && i == 10 { -500 } else { ((11 - i) as i64) * 1000 };
+        while cats.len() < total { cats.push(d.add_category(&format!("Extra {}", cats.len()), false)); }
+        for (i, &cat) in cats.iter().take(total).enumerate() {
+            let amt = if with_refund && i + 1 == total { -500 } else { ((total - i) as i64) * 1000 };
             d.add_bill(crate::model::expenses::BillInput {
                 date: demo::today(), category: cat, amount: Money::from_cents(amt),
                 payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None,
@@ -491,8 +483,18 @@ fn flow_overflow_cap_stays_fixed_when_net_refunds_are_folded() {
         frames(&mut rt, 3);
         let rows = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("expenses/flow/cat-") || k == "expenses/flow/more")).count();
         let has_more_3 = collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("3 more"));
-        (rows, has_more_3)
+        (rt, rows, has_more_3)
     };
-    assert_eq!(run(false), (9, true));
-    assert_eq!(run(true), (9, true));
+    let (_, r0, m0) = run(11, false);
+    let (_, r1, m1) = run(11, true);
+    assert_eq!((r0, m0, r1, m1), (9, true, 9, true));
+    // 9 positive + 1 net-refund creates overflow only after folding; Escape must still close it.
+    let (mut rt, r10, _) = run(10, true);
+    assert_eq!(r10, 9);
+    rt.update(|s, tx| { s.expenses.flow.overflow = true; s.land_switch(tx); });
+    frames(&mut rt, 2);
+    assert!(rt.state.flow_overflow_shown());
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert!(!rt.state.expenses.flow.overflow, "Escape must close privacy-folded Flow overflow");
 }

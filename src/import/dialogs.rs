@@ -39,6 +39,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let total = saved.len() + pending.len();
     let mut idx = 0usize;
 
+    let sym = s.money_fmt();
     for r in saved {
         idx += 1;
         let cat = category_name(&s.data, r.category);
@@ -55,7 +56,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .grow(1.0)
                     .w(0.0)
                     .min_w(0.0)
-                    .child(text(r.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                    .child(text(super::mapping_view::mask_if_amount(&r.payee, sym)).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                     .child(text(format!("Saved in {book}")).font(k.ty.small).color(k.c.text_muted).single_line()),
             )
             .child(text(cat).font(k.ty.ui).color(k.c.text_base).single_line())
@@ -87,7 +88,7 @@ fn rules_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .grow(1.0)
                     .w(0.0)
                     .min_w(0.0)
-                    .child(text(r.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                    .child(text(super::mapping_view::mask_if_amount(&r.payee, sym)).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                     .child(text("After posting").font(k.ty.small).color(k.c.text_accent).single_line()),
             )
             .child(text(cat).font(k.ty.ui).color(k.c.text_base).single_line())
@@ -187,7 +188,7 @@ fn pair_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let (desc, signed_text) = match sp {
             Some(sp) => {
                 let sign = if sp.amount.is_positive() { "\u{2212}" } else { "+" };
-                (sp.display_description(), sym.format_prefixed(sign, sp.amount.abs()))
+                (super::mapping_view::mask_if_amount(&sp.display_description(), sym), sym.format_prefixed(sign, sp.amount.abs()))
             }
             None => (String::new(), String::new()),
         };
@@ -233,7 +234,7 @@ fn pair_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .key("import/pair/done"),
         );
 
-    Dialog::new("import/pair", draft.display_payee(r).to_owned())
+    Dialog::new("import/pair", super::mapping_view::mask_if_amount(draft.display_payee(r), sym))
         .open(true)
         .width(480.0)
         .fit()

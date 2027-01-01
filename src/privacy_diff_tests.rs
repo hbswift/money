@@ -152,7 +152,7 @@ fn frame_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> 
     fn walk_disabled(n: &rune::rune_json::Value, anc: &str, out: &mut Vec<(String, String, Option<[u8; 4]>)>) {
         let k = n.get("key").and_then(|v| v.as_str()).unwrap_or("node");
         let p = if anc.is_empty() { k.to_owned() } else { format!("{anc}/{k}") };
-        if n.get("disabled").and_then(|v| v.as_bool()) == Some(true) {
+        if crate::testutil::has_state(n, "disabled") {
             out.push((format!("a11y-disabled:{p}"), "disabled".into(), None));
         }
         if let Some(cs) = n.get("children").and_then(|v| v.as_array()) {
@@ -423,12 +423,17 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     let mut app = App::scene(demo::data(), Route::Expenses);
     app.hide_amounts = true;
     app.open_csv_import(false);
-    // 4-column CSV with Balance (international format too) assigned to Payee: valid mapping
-    // renders preview_box, then Use columns returns to Choose CSV files, then Review transactions.
-    let csv = b"Date,Merchant,Amount,Balance\n2026-11-01,Fresh Market,-4387.21,C$18429.75\n2026-11-02,Bakery,-12.50,18.429,75\n";
+    // 4-column CSV with Balance (currency-prefixed, CR suffix, quoted international) assigned to Payee.
+    let csv = concat!(
+        "Date,Merchant,Amount,Balance\n",
+        "2026-11-01,Fresh Market,-4387.21,C$18429.75\n",
+        "2026-11-02,Bakery,12.50,\"18.429,75\"\n",
+        "2026-11-03,Shop,-25.00,USD 18429.75\n",
+        "2026-11-04,Cafe,-9.50,18429.75 CR\n",
+    );
     let fid = {
         let p = app.import.picker.as_mut().unwrap();
-        let table = crate::model::csv_import::read_csv(csv).unwrap();
+        let table = crate::model::csv_import::read_csv(csv.as_bytes()).unwrap();
         let detected = crate::model::csv_import::detect_layout_for_file("test.csv", &table);
         let outcome = crate::import::files::ReadFileOutcome {
             path: "test.csv".into(), file_name: "test.csv".into(),
@@ -459,7 +464,24 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     assert!(collect_frame_strings(&rt).iter().all(|(_, t)| !t.contains("Bill ·") && !t.contains("Refund ·")));
     rt.update(|s, tx| s.continue_csv_picker(tx));
     frames(&mut rt, 3);
-    check_clean(&rt, "review-after-mapping");
+    check_clean(&rt, "review-transactions");
+    assert!(collect_frame_strings(&rt).iter().all(|(_, t)| t != "Refund" && !t.contains("reduces spending")));
+    rt.update(|s, tx| {
+        s.import.view = crate::import::ImportView::Merchants;
+        s.import.detail_open = true;
+        s.import.selected = s.data.import.draft.as_ref().and_then(|d| d.rows.first().map(|r| r.id));
+        s.land_switch(tx);
+    });
+    frames(&mut rt, 3);
+    check_clean(&rt, "review-merchants");
+    assert!(collect_frame_strings(&rt).iter().all(|(_, t)| !t.contains("Purchase and refund")));
+    rt.update(|s, _| {
+        s.import.post_dialog = Some(crate::import::PostDialog {
+            show_bills: true, show_refunds: true, show_income: true, show_skipped: true, show_rules: true, error: None,
+        });
+    });
+    frames(&mut rt, 3);
+    check_clean(&rt, "review-post-dialog");
 }
 
 #[test]
@@ -470,17 +492,8 @@ fn non_sheet_dialog_keeps_12pt_field_gap_with_mask_off() {
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 3);
-
-    let dialog = rt
-        .elements()
-        .into_iter()
+    let dialog = rt.elements().into_iter()
         .find(|e| e.key.as_deref() == Some("networth/add-dialog") && !e.exiting)
         .expect("Add account dialog mounted");
-    // Before PR #51, Add account (non-sheet FormDialog) used 12pt field gap (~478pt tall);
-    // a hardcoded 16pt wrapper gap inflated it to ~494pt.
-    assert!(
-        dialog.rect[3] <= 482.0,
-        "non-sheet FormDialog height regressed with mask off: got {}pt (expected ~478pt)",
-        dialog.rect[3]
-    );
+    assert!(dialog.rect[3] <= 482.0, "non-sheet FormDialog height regressed: {}pt", dialog.rect[3]);
 }

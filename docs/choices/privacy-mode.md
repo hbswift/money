@@ -118,5 +118,7 @@ exceptions are tightly scoped to:
 - **Structural empty and unchanged states:** structural UI cues that reflect whether a record
   exists or changed since the prior snapshot (such as `"Typed · unchanged"` in Update balances,
   `"–"` for months with no bills in Month by category, `"No streams to draw."` when every
-  category nets to zero, or a single `"Chart hidden"` panel when a book has no positive asset
-  balances) remain as structural indicators rather than masked figures.
+  category nets to zero, a single `"Chart hidden"` panel when a book has no positive asset
+  balances, Recurring's suggestion list omitting refund bills, and the CSV Post confirmation
+  dialog / post-import banner summarizing counts of bills, refunds, and receipts about to be
+  posted) remain as structural indicators rather than masked figures.

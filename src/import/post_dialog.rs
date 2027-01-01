@@ -259,7 +259,7 @@ fn disclosure_rows(
                 .items_center()
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
                 .child(
-                    text(format!("{} \u{b7} {} \u{b7} {cat}", p.date.short(), draft.display_payee(r)))
+                    text(format!("{} \u{b7} {} \u{b7} {cat}", p.date.short(), super::mapping_view::mask_if_amount(draft.display_payee(r), sym)))
                         .font(k.ty.small)
                         .color(k.c.text_muted)
                         .single_line()
@@ -309,7 +309,7 @@ fn disclosure_income(
                 .items_center()
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
                 .child(
-                    text(format!("{} \u{b7} {}", p.date.short(), draft.display_payee(r)))
+                    text(format!("{} \u{b7} {}", p.date.short(), super::mapping_view::mask_if_amount(draft.display_payee(r), sym)))
                         .font(k.ty.small)
                         .color(k.c.text_muted)
                         .single_line()
@@ -344,6 +344,7 @@ fn disclosure_skipped(
     if !open || rows.is_empty() {
         return head;
     }
+    let sym = s.money_fmt();
     let list = rows.iter().map(|r| {
         row()
             .w_full()
@@ -353,7 +354,7 @@ fn disclosure_skipped(
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
             .child(
-                text(format!("{} \u{b7} {}", draft.display_payee(r), account_label(s, r.source_account)))
+                text(format!("{} \u{b7} {}", super::mapping_view::mask_if_amount(draft.display_payee(r), sym), account_label(s, r.source_account)))
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .single_line()
@@ -381,6 +382,7 @@ fn disclosure_rules(
     if !open {
         return head;
     }
+    let sym = s.money_fmt();
     let list = rules.iter().map(|r| {
         row()
             .w_full()
@@ -389,7 +391,7 @@ fn disclosure_rules(
             .gap(8.0)
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
-            .child(text(r.payee.clone()).font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0))
+            .child(text(super::mapping_view::mask_if_amount(&r.payee, sym)).font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0))
             .child(text(category_name(&s.data, r.category)).font(k.ty.small).color(k.c.text_base).single_line())
     });
     col().w_full().child(head).children(list)
