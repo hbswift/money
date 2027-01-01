@@ -140,6 +140,7 @@ impl App {
         self.expenses.payees_tab = false;
         if tags_cleared {
             self.prune_what_changed_state();
+            self.prune_trends_state();
         }
         let row = super::bills::row_id(id);
         self.expenses.bills.clear_selection();
@@ -160,6 +161,10 @@ impl App {
         self.expenses.hover = None;
         self.expenses.flow.close_overflow();
         self.expenses.flow.category_from = None;
+        self.expenses.trends.return_to = None;
+        self.expenses.trends.hover = None;
+        self.expenses.trends.focused_month = None;
+        self.expenses.trends.subject_menu.close();
         // A shortcut works over an open Tags menu, and what it shows may have no Tags control.
         self.expenses.tags_menu = false;
     }
@@ -204,6 +209,7 @@ impl App {
             }
             self.prune_what_changed_state();
         }
+        self.align_trends_for_scope(scope);
     }
 
     /// Opens the "Add bill" dialog dated today, on the bill list's filtered category if any.
@@ -318,6 +324,7 @@ impl App {
                 self.settle_saved_adjust();
                 self.prune_change_state();
                 self.prune_what_changed_state();
+                self.prune_trends_state();
                 if let Some((rid, date)) = reopened.first() {
                     let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                     self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
@@ -332,13 +339,14 @@ impl App {
                 });
                 self.prune_change_state();
                 self.prune_what_changed_state();
+                self.prune_trends_state();
                 if let Some((rid, i)) = from {
                     self.answer_reminder(rid, i, id, amount, debt);
                 }
-                // Added on Spending or What changed? outside its period: the period stays, and says so.
+                // Added on Spending, What changed?, or Trends outside its period: the period stays, and says so.
                 let shown = self.expenses.choice(self.today).resolve(self.today);
                 self.expenses.outside = (self.route == crate::app::Route::Expenses
-                    && matches!(self.expenses.view, super::View::Spending | super::View::WhatChanged)
+                    && matches!(self.expenses.view, super::View::Spending | super::View::WhatChanged | super::View::Trends)
                     && !shown.contains(date))
                 .then_some(id);
                 if self.expenses.outside.is_some()
@@ -390,6 +398,7 @@ impl App {
             self.settle_saved_adjust();
             self.prune_change_state();
             self.prune_what_changed_state();
+            self.prune_trends_state();
             if let Some((rid, date)) = reopened.first() {
                 let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
                 self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
@@ -444,6 +453,7 @@ impl App {
                     self.expenses.what_changed.selected_payee = None;
                 }
                 self.prune_what_changed_state();
+                self.prune_trends_state();
                 id
             }
             None => self.edit(|d| d.add_category(&name, utility)),
@@ -467,6 +477,7 @@ impl App {
                 self.expenses.category = None;
             }
             self.prune_what_changed_state();
+            self.prune_trends_state();
         }
         self.expenses.categories = Some(CategoriesDialog::List);
     }

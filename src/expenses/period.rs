@@ -252,6 +252,7 @@ impl App {
         self.expenses.flow.close_overflow();
         self.expenses.flow.category_from = None;
         self.prune_what_changed_state();
+        self.prune_trends_state();
     }
 
     /// A period chosen from the menu: [`App::set_spending_period`], whose ending a drill may

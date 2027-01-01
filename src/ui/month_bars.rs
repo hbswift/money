@@ -4,21 +4,7 @@
 
 use std::rc::Rc;
 
-use rune::Color;
-use rune::Cursor;
-use rune::El;
-use rune::Key;
-use rune::KeyEvent;
-use rune::LineCap;
-use rune::Mods;
-use rune::Shape;
-use rune::StrokeStyle;
-use rune::Tx;
-use rune::canvas;
-use rune::col;
-use rune::el;
-use rune::row;
-use rune::text;
+use rune::{Color, Cursor, El, Key, KeyEvent, LineCap, Mods, Shape, StrokeStyle, Tx, canvas, col, el, row, text};
 use rune_kit::Kit;
 
 use super::chart::nice_range;
@@ -368,7 +354,16 @@ impl MonthBars {
                 let lbl_y = if total < 0.0 {
                     (end + 2.0).min((h - 16.0).max(0.0))
                 } else {
-                    (end - 18.0).max(-16.0)
+                    let mut top_y = end;
+                    if let Some(last) = m.last_year.filter(|l| !l.is_zero()) {
+                        top_y = top_y.min(y(last.to_units_f64() as f32) - 2.0);
+                    }
+                    if let Some((vals, _)) = &self.overlay
+                        && let Some(Some(ov)) = vals.get(i)
+                    {
+                        top_y = top_y.min(y(ov.to_units_f64() as f32) - 5.0);
+                    }
+                    (top_y - 18.0).max(-16.0)
                 };
                 slot = slot.child(
                     row().absolute(0.0, lbl_y).w_full().justify_center()
