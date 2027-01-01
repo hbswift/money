@@ -170,3 +170,134 @@ fn deleting_last_bill_prunes_stale_subject_and_cache_reuses_across_hover() {
     assert_eq!(rt.state.expenses.trends.selected_category, None);
     assert_eq!(rt.state.expenses.trends.selected_payee, None);
 }
+
+#[test]
+fn empty_see_trend_hidden_future_month_honest_and_long_history_reveals_selected_bar() {
+    // 1. Empty category filter on Spending hides "See trend" instead of opening an unrelated category.
+    let mut app = App::scene(household::household(), Route::Expenses);
+    let boat = app.data.add_category("Boat", false);
+    app.data.add_bill(BillInput {
+        date: on(2022, 6, 10),
+        category: boat,
+        amount: Money::from_units(400),
+        payee: "Marina".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+    });
+    app.expenses.category = Some(boat);
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    assert!(rt.find("expenses/bills/category-trend").is_none(), "See trend must hide for empty category");
+
+    // 2. Future bill inside current month must not claim "through Nov 20".
+    let mut app = App::scene(household::household(), Route::Expenses);
+    let groc = app.data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    app.data.add_bill(BillInput {
+        date: on(2026, 11, 28),
+        category: groc,
+        amount: Money::from_units(500),
+        payee: "Costco".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+    });
+    app.set_expenses_view(View::Trends);
+    app.expenses.trends.selected_category = Some(TrendCategory::Category(groc));
+    app.expenses.trends.selected_month = Some((2026, 11));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Groceries in 2026"));
+    assert!(!shows_text(&tree, "Groceries through Nov 20"));
+    assert!(shows_text(&tree, "November 2026 (in progress)"));
+    assert!(!shows_text(&tree, "November 2026 (through Nov 20)"));
+
+    // 3. Switching between RecordGap and Complete month must not shift the chart vertically.
+    let mut gap_app = App::scene(Data::new_file(), Route::Expenses);
+    super::scenes_trends::SCENES
+        .iter()
+        .find(|(name, _)| *name == "expenses-trends-gaps")
+        .unwrap()
+        .1(&mut gap_app);
+    let mut rt = runtime(gap_app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let y_gap = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("expenses/trends/monthly-plot"))
+        .expect("plot on gap")
+        .rect[1];
+    rt.click("expenses/trends/monthly-band-5"); // June (Complete)
+    frames(&mut rt, 3);
+    let y_complete = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("expenses/trends/monthly-plot"))
+        .expect("plot on complete")
+        .rect[1];
+    assert!((y_gap - y_complete).abs() < 0.5, "chart jumped vertically between gap and normal month: {y_gap} vs {y_complete}");
+
+    // 4. Long 35-month history opens with its default selected latest month (Oct 2026, index 33) visible.
+    let mut hist_app = App::scene(Data::new_file(), Route::Expenses);
+    super::scenes_trends::SCENES
+        .iter()
+        .find(|(name, _)| *name == "expenses-trends-history")
+        .unwrap()
+        .1(&mut hist_app);
+    let mut rt = runtime(hist_app);
+    rt.frame(0.0);
+    frames(&mut rt, 5);
+    let oct_band = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("expenses/trends/monthly-band-33"))
+        .expect("Oct 2026 band");
+    assert!(oct_band.visible[2] > 5.0, "selected Oct 2026 bar should be scrolled into view: {oct_band:?}");
+    // Breakdown shows matched-change explanation when window.this != window.full.
+    assert!(shows_text(&rt.accessibility_json(), "Matched change"));
+}
+
+#[test]
+fn view_trend_bills_clears_budget_drill_and_compared_tip_uses_subject_totals() {
+    let mut app = App::scene(household::household(), Route::Expenses);
+    let groc = app.data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    app.set_spending_period(crate::model::periods::Choice::Last12);
+    app.set_expenses_view(View::Trends);
+    app.expenses.trends.selected_category = Some(TrendCategory::Category(groc));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    // Open "Which dates are compared?" -> shows Groceries' own totals, not whole-book spending.
+    rt.click("expenses/compared");
+    frames(&mut rt, 3);
+    let groc_trend = rt.state.data.spending_trend(
+        crate::model::periods::Choice::Last12,
+        rt.state.today,
+        &crate::model::spending::BillSelection::default(),
+        crate::model::spending_trend::TrendSubject::Category(TrendCategory::Category(groc)),
+    );
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, &groc_trend.current_total.format("$")));
+
+    // Opening from a budget drill and clicking View N bills must not leave a stale Budgets drill behind.
+    let mut drill_app = App::scene(household::household(), Route::Expenses);
+    drill_app.start_drill(Some(groc), Period { from: on(2026, 10, 1), to: on(2026, 10, 31) });
+    let mut rt = runtime(drill_app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.update(|_, tx| tx.scroll_center_in_instant("expenses/page", "expenses/bills/category-trend"));
+    frames(&mut rt, 2);
+    rt.click("expenses/bills/category-trend");
+    frames(&mut rt, 3);
+    assert!(rt.state.expenses.drill.is_some());
+    rt.update(|s, tx| {
+        s.view_trend_bills_in_spending(crate::model::spending_trend::TrendSubject::Payee("costco".into()), tx);
+    });
+    frames(&mut rt, 3);
+    assert!(rt.state.expenses.drill.is_none(), "View bills must clear stale budget drill");
+    assert_eq!(rt.state.expenses.payee.as_deref(), Some("costco"));
+}

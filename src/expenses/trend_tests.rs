@@ -3,7 +3,7 @@
 use rune::{Env, Key, Runtime};
 
 use super::super::View;
-use super::super::trend_actions::TrendReturn;
+use super::super::trend_actions::TrendOrigin;
 use crate::app::{App, Route};
 use crate::model::expenses::Scope;
 use crate::model::household;
@@ -54,7 +54,7 @@ fn household_groceries_month_selection_and_breakdown_navigation() {
 
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Groceries through Nov 20"));
-    assert!(shows_text(&tree, "3-month avg uses 3 consecutive complete months"));
+    assert!(shows_text(&tree, "3-month avg uses 3 consecutive whole calendar months"));
     assert!(shows_text(&tree, "October 2026"));
 
     // Hovering another month updates the live hover strip without shifting the chart vertically.
@@ -118,17 +118,25 @@ fn open_from_what_changed_and_return_keeps_selection_and_filters() {
     rt.click("expenses/change/category-trend");
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.view, View::Trends);
-    assert_eq!(rt.state.expenses.trends.return_to, Some(TrendReturn::WhatChanged));
+    assert_eq!(rt.state.expenses.trends.return_to.as_ref().map(|r| r.origin), Some(TrendOrigin::WhatChanged));
     assert_eq!(rt.state.expenses.choice(rt.state.today), Choice::Last12);
     assert_eq!(rt.state.unlanded, 0);
     let wc_group = rt.state.expenses.what_changed.selected_group;
     assert!(wc_group.is_some());
 
-    // Return via Escape -> back to What changed? with exact selection & period kept.
+    // Change scope & period while exploring Trends -> Escape still restores original What changed? filters!
+    rt.update(|s, _| {
+        s.set_expense_scope(Scope::Utilities);
+        s.set_spending_period(Choice::Year(2026));
+    });
+    frames(&mut rt, 2);
+
+    // Return via Escape -> back to What changed? with exact selection, scope, & period kept.
     press(&mut rt, Key::Escape);
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.view, View::WhatChanged);
     assert_eq!(rt.state.expenses.what_changed.selected_group, wc_group);
+    assert_eq!(rt.state.expenses.scope, Scope::All);
     assert_eq!(rt.state.expenses.choice(rt.state.today), Choice::Last12);
     assert_eq!(rt.state.unlanded, 0);
 
@@ -137,7 +145,7 @@ fn open_from_what_changed_and_return_keeps_selection_and_filters() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.view, View::Trends);
     assert_eq!(rt.state.expenses.trends.mode, TrendMode::Payee);
-    assert_eq!(rt.state.expenses.trends.return_to, Some(TrendReturn::WhatChanged));
+    assert_eq!(rt.state.expenses.trends.return_to.as_ref().map(|r| r.origin), Some(TrendOrigin::WhatChanged));
     let wc_payee = rt.state.expenses.what_changed.selected_payee.clone();
     assert!(wc_payee.is_some());
 
@@ -163,11 +171,16 @@ fn open_from_spending_category_and_payee_preserves_state_on_return() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.view, View::Trends);
     assert_eq!(rt.state.expenses.trends.selected_category, Some(TrendCategory::Category(groc_id)));
-    assert_eq!(rt.state.expenses.trends.return_to, Some(TrendReturn::Spending));
+    assert_eq!(rt.state.expenses.trends.return_to.as_ref().map(|r| r.origin), Some(TrendOrigin::Spending));
+
+    // Exploring Utilities only on Trends must not erase Spending's All spending + Groceries on Back.
+    rt.update(|s, _| s.set_expense_scope(Scope::Utilities));
+    frames(&mut rt, 2);
 
     rt.click("expenses/trends/back");
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.view, View::Spending);
+    assert_eq!(rt.state.expenses.scope, Scope::All);
     assert_eq!(rt.state.expenses.category, Some(groc_id));
 
     // Now from Payee drill on Spending.
@@ -239,13 +252,48 @@ fn edit_bill_pins_implicit_selection_and_updates_totals() {
     assert!(rt.state.expenses.trends.selected_month.is_some());
     let pinned_cat = rt.state.expenses.trends.selected_category;
     let pinned_ym = rt.state.expenses.trends.selected_month;
+    let old_total = rt
+        .state
+        .expenses
+        .caches
+        .trend
+        .get_or_compute(
+            (
+                rt.state.data_revision,
+                rt.state.today,
+                rt.state.expenses.choice(rt.state.today),
+                rt.state.expenses.scope,
+                rt.state.expenses.tags.clone(),
+                crate::model::spending_trend::TrendSubject::Category(pinned_cat.unwrap()),
+            ),
+            || panic!("trend must be cached"),
+        )
+        .full_total;
 
-    // Save unchanged (or cancel) -> selection remains pinned.
-    press(&mut rt, Key::Escape);
+    // Actually edit the bill's amount, save it, and verify the headline total updates & selection stays pinned.
+    rt.update(|s, _| {
+        if let Some(f) = s.expenses.form.as_mut() {
+            f.amount.set_text("9999.00");
+        }
+    });
+    frames(&mut rt, 1);
+    rt.click("expenses/bill/submit");
     frames(&mut rt, 4);
     assert!(rt.state.expenses.form.is_none());
     assert_eq!(rt.state.expenses.trends.selected_category, pinned_cat);
     assert_eq!(rt.state.expenses.trends.selected_month, pinned_ym);
+    let new_total = rt
+        .state
+        .data
+        .spending_trend(
+            rt.state.expenses.choice(rt.state.today),
+            rt.state.today,
+            &crate::model::spending::BillSelection::default(),
+            crate::model::spending_trend::TrendSubject::Category(pinned_cat.unwrap()),
+        )
+        .full_total;
+    assert_ne!(new_total, old_total, "saving edited bill must update trend total");
+    assert!(shows_text(&rt.accessibility_json(), &new_total.format("$")));
 }
 
 #[test]

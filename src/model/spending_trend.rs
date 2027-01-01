@@ -19,7 +19,7 @@ mod calc;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use super::expenses::Scope;
+use super::expenses::{Period, Scope};
 use super::payees;
 use super::periods::Choice;
 use super::spending::BillSelection;
@@ -80,6 +80,8 @@ pub struct TrendCatalog {
     pub window: Window,
     pub has_prior: bool,
     pub full_count: usize,
+    /// Bills in `window.full` matching `scope` regardless of active tags (avoids rescanning on hover).
+    pub scope_full_count: usize,
     pub categories: Vec<TrendOption>,
     pub payees: Vec<TrendOption>,
 }
@@ -154,6 +156,10 @@ pub struct TrendMonth {
     pub status: MonthStatus,
     pub total: Money,
     pub prior: Option<Money>,
+    /// Exact prior-year date span compared for this bucket (differs from a whole month on partial/to-date buckets).
+    pub prior_span: Option<Period>,
+    /// True when at least one bill of this subject in this bucket is dated strictly after `today`.
+    pub has_future_bills: bool,
     /// True 3-month rolling average over the 3 consecutive complete calendar months ending at
     /// this month (including earlier recorded months before the chosen period when available).
     pub rolling_avg: Option<Money>,
@@ -220,6 +226,7 @@ pub struct SpendingTrend {
     /// True when at least one plotted 3-month average drew on recorded months before `window.full.from`.
     pub rolling_uses_earlier: bool,
     pub has_incomplete: bool,
+    pub has_future_bills: bool,
     pub has_record_gaps: bool,
     pub has_before_records: bool,
     /// Plotted monthly points in chronological order.
@@ -258,6 +265,16 @@ pub(super) fn category_display(d: &Data, id: CategoryId) -> (String, String) {
     }
 }
 
+/// Label for the combined Utilities group under `Scope::All`. Disambiguates when the user also
+/// has a category literally named "Utilities".
+pub(super) fn utilities_label(d: &Data) -> String {
+    if d.categories.iter().any(|c| c.name.eq_ignore_ascii_case("utilities")) {
+        "All utilities".to_owned()
+    } else {
+        "Utilities".to_owned()
+    }
+}
+
 fn cmp_option(a: &TrendOption, b: &TrendOption) -> Ordering {
     b.full_total
         .abs()
@@ -283,6 +300,7 @@ impl Data {
         let window = self.window_for(choice, today, &selection.tags);
         let utilities = self.utility_id_set();
         let mut full_count = 0usize;
+        let mut scope_full_count = 0usize;
         let mut prior_count = 0usize;
         let mut cats: HashMap<CategoryId, OptAcc> = HashMap::new();
         let mut util_acc = OptAcc::default();
@@ -291,10 +309,13 @@ impl Data {
         let mut has_unnamed = false;
 
         for b in &self.bills {
+            let in_full = window.full.contains(b.date);
+            if in_full && (selection.scope == Scope::All || utilities.contains(&b.category)) {
+                scope_full_count += 1;
+            }
             if !selection.matches(b, &utilities) {
                 continue;
             }
-            let in_full = window.full.contains(b.date);
             let in_last = window.last.is_some_and(|p| p.contains(b.date));
             if in_full { full_count += 1; }
             if in_last { prior_count += 1; }
@@ -339,7 +360,7 @@ impl Data {
         if selection.scope == Scope::All && has_util && (util_acc.count > 0 || (has_prior && util_acc.prior_count > 0)) {
             categories.push(TrendOption {
                 subject: TrendSubject::Category(TrendCategory::Utilities),
-                label: "Utilities".to_owned(),
+                label: utilities_label(self),
                 match_name: "Utilities".to_owned(),
                 full_total: util_acc.full,
                 prior_total: if has_prior { util_acc.prior } else { Money::ZERO },
@@ -367,7 +388,7 @@ impl Data {
             .collect();
         payees.sort_by(cmp_option);
 
-        TrendCatalog { window, has_prior, full_count, categories, payees }
+        TrendCatalog { window, has_prior, full_count, scope_full_count, categories, payees }
     }
 }
 

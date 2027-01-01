@@ -49,12 +49,14 @@ pub(super) fn breakdown_section(
     let name_col = if is_cat { "Payee" } else { "Category" };
     let compact = width < 682.0;
     let has_prior = trend.has_prior;
-    let show_prior_col = has_prior && !compact;
+    let matched_differs = has_prior && trend.window.this != trend.window.full;
+    let show_prior_col = has_prior && !compact && !matched_differs;
 
     let (cur_hdr, pri_hdr) = match trend.window.year() {
         Some(y) => (y.to_string(), (y - 1).to_string()),
         None => ("This period".to_owned(), "Prior".to_owned()),
     };
+    let chg_hdr = if matched_differs { "Matched change" } else { "Change" };
 
     let bills_w = widest_figure(
         trend.breakdown.iter().map(|r| r.bills.to_string()).chain(["Bills".into()]),
@@ -76,7 +78,7 @@ pub(super) fn breakdown_section(
     };
     let chg_w = if has_prior {
         widest_money(trend.breakdown.iter().map(|r| r.diff), sym, k.ty.ui_medium, true)
-            .max(crate::ui::layout::text_width("Change", k.ty.small_medium) + 4.0)
+            .max(crate::ui::layout::text_width(chg_hdr, k.ty.small_medium) + 4.0)
             .max(68.0)
     } else {
         0.0
@@ -131,12 +133,12 @@ pub(super) fn breakdown_section(
     }
     table_head = table_head.child(col_hdr(cur_hdr, cur_w));
     if has_prior {
-        table_head = table_head.child(col_hdr("Change".into(), chg_w));
+        table_head = table_head.child(col_hdr(chg_hdr.into(), chg_w));
     }
     table_head = table_head.child(el().w(12.0));
 
     let row_h = layout.size(38.0, 44.0);
-    let cols = ColWidths { bills_w, avg_w, pri_w, cur_w, chg_w, show_prior_col, has_prior, row_h };
+    let cols = ColWidths { bills_w, avg_w, pri_w, cur_w, chg_w, show_prior_col, has_prior, matched_differs, row_h };
 
     let list = if trend.breakdown.len() <= BREAKDOWN_VIRTUAL_THRESHOLD {
         let mut rows = col().key("expenses/trends/breakdown-rows").w_full();
@@ -191,6 +193,20 @@ pub(super) fn breakdown_section(
         )
     };
 
+    let matched_note = matched_differs.then(|| {
+        let this_span = crate::model::periods::range_words(trend.window.this);
+        let last_span = trend.window.last.map(crate::model::periods::range_words).unwrap_or_default();
+        text(format!(
+            "Matched changes compare {this_span} ({}) with {last_span} ({}).",
+            trend.current_total.format(sym),
+            trend.prior_total.format(sym),
+        ))
+        .key("expenses/trends/breakdown-note")
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .wrap()
+    });
+
     Some(
         col()
             .key("expenses/trends/breakdown")
@@ -198,6 +214,7 @@ pub(super) fn breakdown_section(
             .min_w(0.0)
             .gap(8.0)
             .child(section_head)
+            .children(matched_note)
             .child(col().w_full().child(table_head).child(list)),
     )
 }
@@ -211,6 +228,7 @@ struct ColWidths {
     chg_w: f32,
     show_prior_col: bool,
     has_prior: bool,
+    matched_differs: bool,
     row_h: f32,
 }
 
@@ -228,7 +246,16 @@ fn render_breakdown_row(k: &Kit, r: &TrendBreakdownRow, sym: &str, c: ColWidths)
             PercentChange::Finite(_) => r.percent.short_label(r.diff),
             other => other.plain_reason().unwrap_or("").to_owned(),
         };
-        spoken += &format!(", change {} ({pct})", r.diff.format_signed(sym));
+        if c.matched_differs {
+            spoken += &format!(
+                ", matched {} vs. {}, change {} ({pct})",
+                r.current.format(sym),
+                r.prior.format(sym),
+                r.diff.format_signed(sym),
+            );
+        } else {
+            spoken += &format!(", change {} ({pct})", r.diff.format_signed(sym));
+        }
     }
     let subj_press = r.subject.clone();
     let subj_key = r.subject.clone();

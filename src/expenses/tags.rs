@@ -300,7 +300,7 @@ impl App {
             self.expenses.flow.close_overflow();
             self.expenses.bills.clear_selection();
             self.prune_what_changed_state();
-        self.prune_trends_state();
+            self.prune_trends_state();
         }
     }
 

@@ -105,7 +105,7 @@ pub fn spec() -> AppSpec<App> {
                 s.unlanded += 1;
                 tx.instant();
             }
-            let changed = s.poll() | s.poll_recovery(tx) | s.poll_updates(tx);
+            let changed = s.poll() | s.poll_recovery(tx) | s.poll_updates(tx) | s.poll_trends(tx);
             s.schedule_lock_wake(tx);
             if s.page_switched() {
                 tx.instant();
