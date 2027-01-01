@@ -62,7 +62,6 @@ impl Worker {
     /// Opens `name`'s file and answers. `how`: with a password, with a fingerprint, or with
     /// what this Mac already holds (this session's key, then the Keychain's unlock window).
     pub(super) fn open_book(&mut self, name: String, how: How) -> Vec<Reply> {
-        self.leave_open_book(&folder::book_path(&self.root, &name));
         let expired = self.expire_keys();
         let mut replies = self.try_open(name, how);
         // The dropped keys can no longer wake the UI. Replace stale summaries
@@ -136,7 +135,7 @@ impl Worker {
                     // The file here is a plain book.
                     self.keys.unseal(&path);
                 }
-                self.keys.set_open(Some(&path));
+                self.now_open(&path);
                 self.files_opened(&path, &data);
                 changed = recalled || !matches!(how, How::Held);
                 replies.push(Reply::Opened { name: name.clone(), result: Ok(*data) });
@@ -150,14 +149,14 @@ impl Worker {
             Opened::Newer { color, icon } => {
                 // Shown as it is: nothing can be done to it here, and it is never set aside.
                 self.keys.remove(&path);
-                self.keys.set_open(Some(&path));
+                self.now_open(&path);
                 replies.push(Reply::Newer { name, color, icon });
             }
             Opened::Locked { color, icon, salt } => {
                 // A key that no longer fits (the file was replaced) is dropped.
                 self.keys.mark_locked(&path);
                 changed = true;
-                self.keys.set_open(Some(&path));
+                self.now_open(&path);
                 self.vault.block_window(&salt);
                 let touch_id = self.vault.touch_id_on(&salt) && self.vault.can_touch_id();
                 replies.push(Reply::Locked { name, color, icon, touch_id });

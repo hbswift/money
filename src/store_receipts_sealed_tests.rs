@@ -458,3 +458,14 @@ fn a_book_left_with_a_returned_receipt_still_readable_is_left_encrypted() {
         assert_eq!(d.attachments().filter(|(_, a)| a.key.is_some() && receipts::read(&b.live(), a).is_ok()).count(), 4, "{leaves}");
     }
 }
+
+#[test]
+fn a_book_that_wouldnt_open_leaves_the_one_on_screen_as_the_app_has_it() {
+    let mut b = returned("rz-wont-open");
+    std::fs::write(book_path(b.root(), "Broken"), b"not a book").unwrap();
+    let replies = b.ask(Job::Open { name: "Broken".into() });
+    assert!(replies.iter().any(|r| matches!(r, Reply::Opened { result: Err(_), .. })), "{replies:?}");
+    // The app is still in Home, with what it had, and goes on saving.
+    b.edit_on(2);
+    b.check(4);
+}
