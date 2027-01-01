@@ -5,7 +5,7 @@ use crate::app::{App, Route};
 use crate::model::holdings::{HoldingInput, Quantity};
 use crate::model::prices::{Ask, By, Price, Quote};
 use crate::model::{AccountCategory, Balance, Data, Date, Money};
-use crate::testutil::{frames, node, runtime, shows_text};
+use crate::testutil::{frames, node, press, runtime, shows_text, type_text};
 
 fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("date"))
@@ -21,11 +21,18 @@ fn reviewing_with_a_future_snapshot_opens_unfiltered_whether_today_has_a_snapsho
         let mut d = Data::new_file();
         let checking = d.add_account("Checking", AccountCategory::Cash);
         let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
+        // Checking was last typed Oct 1 (>30 days before Nov 20) so it genuinely needs review,
+        // while Brokerage was priced in the future snapshot (Nov 21, never old).
+        d.upsert_snapshot(
+            day(2026, 10, 1),
+            "",
+            vec![bal(checking, 300_000, By::Typed), bal(brokerage, 6_000_000, By::Typed)],
+        );
         if today_exists {
             d.upsert_snapshot(
                 day(2026, 11, 20),
                 "",
-                vec![bal(checking, 300_000, By::Typed), bal(brokerage, 6_000_000, By::Typed)],
+                vec![bal(checking, 300_000, By::Carried), bal(brokerage, 6_200_000, By::Typed)],
             );
         }
         // Future-dated latest snapshot (Nov 21) while app.today is Nov 20.
@@ -238,4 +245,211 @@ fn deleting_default_latest_snapshot_and_recording_holdings_or_prices_reset_fresh
     }
     assert_eq!(rt.state.networth.freshness_snapshot, None);
     assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::All);
+}
+
+#[test]
+fn day_rollover_updates_review_counts_and_clears_empty_filter() {
+    let mut d = Data::new_file();
+    let checking = d.add_account("Checking", AccountCategory::Cash);
+    let savings = d.add_account("Savings", AccountCategory::Cash);
+    let car = d.add_account("Car", AccountCategory::Vehicle);
+
+    d.upsert_snapshot(day(2026, 10, 20), "", vec![bal(car, 2_600_000, By::Typed)]);
+    d.upsert_snapshot(day(2026, 10, 21), "", vec![bal(car, 2_600_000, By::Kept), bal(savings, 3_500_000, By::Typed)]);
+    d.upsert_snapshot(
+        day(2026, 11, 19),
+        "",
+        vec![bal(checking, 300_000, By::Typed), bal(savings, 3_500_000, By::Kept), bal(car, 2_600_000, By::Kept)],
+    );
+
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = AccountsView::Freshness;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+
+    // On Nov 20: only Car (31 days) needs review; select the review filter.
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "1 balance older than 30 days"));
+    assert!(shows_text(&tree, "Review 1 balance"));
+    rt.click("networth/freshness/filter/segment1");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::Attention);
+    assert!(node(&rt.accessibility_json(), &format!("networth/freshness/account-{savings}")).is_none());
+
+    // Day rolls over to Nov 21: Savings (Oct 21) is now 31 days old and enters the list.
+    rt.update(|s, _| assert!(s.roll_date(day(2026, 11, 21))));
+    frames(&mut rt, 2);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "2 balances older than 30 days"));
+    assert!(shows_text(&tree, "Review 2 balances"));
+    assert!(node(&tree, &format!("networth/freshness/account-{car}")).is_some());
+    assert!(node(&tree, &format!("networth/freshness/account-{savings}")).is_some());
+    assert!(node(&tree, &format!("networth/freshness/account-{checking}")).is_none());
+
+    // Rolling to a day where nothing needs review clears the selected filter and shows all rows.
+    rt.update(|s, _| assert!(s.roll_date(day(2026, 11, 19))));
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::All);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "No balances need review"));
+    assert!(node(&tree, "networth/freshness/filter").is_none());
+    assert!(node(&tree, "networth/freshness/review").is_none());
+    assert!(node(&tree, &format!("networth/freshness/account-{checking}")).is_some());
+    assert!(node(&tree, &format!("networth/freshness/account-{savings}")).is_some());
+    assert!(node(&tree, &format!("networth/freshness/account-{car}")).is_some());
+}
+
+#[test]
+fn later_day_review_and_undo_refresh_and_archiving_keep_state_clean() {
+    // 1. Later-day review: Checking typed Nov 19, Car carried from Oct 10 (41d).
+    // Reviewing Car on Nov 20 creates Nov 20 with Checking Kept (Nov 19, 1d) -> nothing needs review!
+    let mut d = Data::new_file();
+    let checking = d.add_account("Checking", AccountCategory::Cash);
+    let car = d.add_account("Car", AccountCategory::Vehicle);
+    d.upsert_snapshot(day(2026, 10, 10), "", vec![bal(checking, 290_000, By::Typed), bal(car, 2_600_000, By::Typed)]);
+    d.upsert_snapshot(day(2026, 11, 19), "", vec![bal(checking, 310_000, By::Typed), bal(car, 2_600_000, By::Kept)]);
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = AccountsView::Freshness;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    assert!(shows_text(&rt.accessibility_json(), "1 balance older than 30 days"));
+    rt.click("networth/freshness/review");
+    frames(&mut rt, 3);
+    type_text(&mut rt, "25000");
+    frames(&mut rt, 1);
+    press(&mut rt, rune::Key::Enter);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "No balances need review"));
+    assert!(shows_text(&tree, "1 kept unchanged"));
+    let chk = node(&tree, &format!("networth/freshness/account-{checking}")).unwrap();
+    assert!(shows_text(chk, "Kept unchanged") && shows_text(chk, "Nov 19, 2026"));
+
+    // 2. Archiving the sole account needing review clears freshness_filter.
+    let mut d = Data::new_file();
+    let fresh = d.add_account("Fresh", AccountCategory::Cash);
+    let old = d.add_account("Old", AccountCategory::Cash);
+    d.upsert_snapshot(day(2026, 10, 1), "", vec![bal(fresh, 100_000, By::Typed), bal(old, 50_000, By::Typed)]);
+    d.upsert_snapshot(day(2026, 11, 20), "", vec![bal(fresh, 110_000, By::Typed), bal(old, 50_000, By::Carried)]);
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = AccountsView::Freshness;
+    app.networth.freshness_filter = FreshnessFilter::Attention;
+    app.open_edit_account(old);
+    app.set_account_archived(true);
+    assert_eq!(app.networth.freshness_filter, FreshnessFilter::All);
+
+    // 3. Undoing a price refresh resets freshness_snapshot/filter and restores prior counts.
+    let mut d = Data::new_file();
+    d.allow_prices_in("USD");
+    let checking = d.add_account("Checking", AccountCategory::Cash);
+    let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
+    d.upsert_snapshot(day(2026, 10, 1), "", vec![bal(checking, 100_000, By::Typed), bal(brokerage, 6_000_000, By::Typed)]);
+    d.add_holding(
+        brokerage,
+        HoldingInput {
+            ticker: "VTI".into(),
+            quantity: Quantity::parse("100").unwrap(),
+            value: Money::from_cents(2_800_000),
+            ..Default::default()
+        },
+    );
+    let mut app = App::scene(d, Route::NetWorth);
+    app.price_source = Some(std::sync::Arc::new(crate::prices::source::Canned(vec![(
+        Ask::Ticker("VTI".into()),
+        Ok(Quote { price: Price::sample(296.10), currency: "USD".into(), at: 1_795_190_400 }),
+    )])));
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = AccountsView::Freshness;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    // Before refresh: both Oct 1 balances (50 days old) need review.
+    assert!(shows_text(&rt.accessibility_json(), "2 balances older than 30 days"));
+    rt.state.refresh_prices();
+    for _ in 0..40 {
+        rt.frame(crate::testutil::DT);
+        if !rt.state.prices.running() {
+            break;
+        }
+    }
+    // After refresh: Brokerage is Priced today, only Checking (Oct 1) needs review.
+    assert!(shows_text(&rt.accessibility_json(), "1 balance older than 30 days"));
+    rt.click("networth/freshness/filter/segment1");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::Attention);
+    rt.click("prices/banner/undo");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::All);
+    assert!(shows_text(&rt.accessibility_json(), "2 balances older than 30 days"));
+}
+
+#[test]
+fn balance_dates_and_review_form_respect_privacy_mode() {
+    let mut app = App::scene(super::scenes_freshness::freshness_sample(), Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = AccountsView::Freshness;
+    app.hide_amounts = true;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "2 balances older than 30 days"));
+    assert!(shows_text(&tree, "Review 2 balances"));
+    assert!(shows_text(&tree, "Jun 1, 2026"));
+    assert!(shows_text(&tree, "Carried forward"));
+    assert!(shows_text(&tree, crate::model::MASK));
+    assert!(!shows_text(&tree, "532,510"), "Home balance must be masked: {tree}");
+    assert!(!shows_text(&tree, "3,278"), "Checking balance must be masked: {tree}");
+
+    // Review form also masks figures while showing review metadata and privacy notice.
+    rt.click("networth/freshness/review");
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Amounts are hidden"));
+    assert!(shows_text(&tree, "Carried · Jun 1"));
+    assert!(!shows_text(&tree, "532,510"), "Update balances must mask figures: {tree}");
+    assert!(!shows_text(&tree, "26,017"), "Update balances must mask figures: {tree}");
+}
+
+#[test]
+fn future_snapshot_with_all_future_dates_needs_no_review() {
+    let mut d = Data::new_file();
+    let checking = d.add_account("Checking", AccountCategory::Cash);
+    let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
+    d.upsert_snapshot(
+        day(2026, 12, 1),
+        "",
+        vec![bal(checking, 300_000, By::Typed), bal(brokerage, 6_500_000, By::Priced)],
+    );
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = AccountsView::Freshness;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "No balances need review"));
+    assert!(node(&tree, "networth/freshness/review").is_none());
+    assert!(node(&tree, "networth/freshness/filter").is_none());
+}
+
+#[test]
+fn balance_as_of_and_last_typed_distinguish_priced_then_carried_dates() {
+    let mut d = Data::new_file();
+    let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
+    let checking = d.add_account("Checking", AccountCategory::Cash);
+    d.upsert_snapshot(day(2026, 9, 1), "", vec![bal(brokerage, 6_000_000, By::Typed), bal(checking, 100_000, By::Typed)]);
+    d.upsert_snapshot(day(2026, 10, 15), "", vec![bal(brokerage, 6_400_000, By::Priced), bal(checking, 100_000, By::Carried)]);
+    d.upsert_snapshot(day(2026, 11, 20), "", vec![bal(brokerage, 6_400_000, By::Carried), bal(checking, 120_000, By::Typed)]);
+
+    let mut app = App::scene(d, Route::NetWorth);
+    app.networth.tab = Tab::Accounts;
+    app.networth.accounts_view = AccountsView::Freshness;
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    let tree = rt.accessibility_json();
+    let brk = node(&tree, &format!("networth/freshness/account-{brokerage}")).unwrap();
+    assert!(shows_text(brk, "as of Oct 15, 2026"), "Balance as of uses priced date: {brk}");
+    assert!(shows_text(brk, "last typed Sep 1, 2026"), "Last typed stays on typed date: {brk}");
 }

@@ -62,6 +62,9 @@ pub struct UpdateBalances {
     pub break_ok: Option<Proposal>,
     /// Opened from this goal's page: saved or cancelled, the owner is taken back to it.
     pub back_to: Option<crate::model::GoalId>,
+    /// Opened from Balance dates' "Review N balances" button (used to keep keyboard focus
+    /// sensible when saving clears the review button).
+    pub from_review: bool,
     /// Accounts selected for focused review (from Balance dates). All accounts stay in `lines`
     /// so saving never omits hidden accounts; `review_only` only narrows what is displayed
     /// while on `review_date` (edited lines always stay visible).
@@ -111,6 +114,7 @@ impl UpdateBalances {
     /// `review_ids` while keeping every account in the form so saving preserves the rest.
     pub fn review(data: &Data, today: Date, review_ids: Vec<AccountId>, review_label: &'static str) -> UpdateBalances {
         let mut form = Self::new(data, None, today);
+        form.from_review = true;
         let kept: Vec<AccountId> = review_ids
             .into_iter()
             .filter(|id| form.lines.iter().any(|l| l.account == *id))

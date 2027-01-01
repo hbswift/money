@@ -6,7 +6,9 @@ use rune_kit::{Kit, SegmentedControl};
 
 use crate::app::App;
 use crate::instant::PickNow;
-use crate::model::freshness::{AccountFreshness, BalanceOrigin, FreshnessCounts, MeaningfulBy};
+use crate::model::freshness::{
+    AccountFreshness, BalanceOrigin, FreshnessCounts, MeaningfulBy, REVIEW_AFTER_DAYS, ReviewCounts,
+};
 use crate::model::{BookColor, Date};
 use crate::ui::theme;
 
@@ -28,71 +30,103 @@ pub(super) fn dot(k: &Kit, status: BalanceOrigin) -> El {
     if status == BalanceOrigin::Missing { base.border(1.5, c) } else { base.fill(c) }
 }
 
-/// Short label for the attention filter and Update balances review toggle.
-pub(super) fn attention_label(c: FreshnessCounts) -> &'static str {
-    let att = c.attention();
-    if att > 0 && c.carried == att {
-        "Carried forward"
-    } else if att > 0 && c.kept == att {
-        "Kept unchanged"
-    } else if att > 0 && c.missing == att {
+/// Short label for the review filter and Update balances review toggle.
+pub(super) fn review_filter_label(r: ReviewCounts) -> &'static str {
+    let n = r.total();
+    if n > 0 && r.old == n {
+        "Older than 30 days"
+    } else if n > 0 && r.missing == n {
         "Not recorded"
+    } else if n > 0 && r.unknown_date == n {
+        "Unknown date"
     } else {
         "To review"
     }
 }
 
 /// Headline and subtitle for Balance dates' summary block.
-pub(super) fn summary_copy(active: FreshnessCounts, all: FreshnessCounts) -> (String, &'static str) {
+pub(super) fn summary_copy(
+    is_latest: bool,
+    date: Date,
+    review: ReviewCounts,
+    all: FreshnessCounts,
+    has_active: bool,
+    has_archived: bool,
+) -> (String, String) {
     if all.total() == 0 {
         return (
             "No balances in this snapshot".to_owned(),
-            "None of your accounts have a balance recorded here.",
+            "None of your accounts have a balance recorded here.".to_owned(),
         );
     }
-    let att = active.attention();
-    if att == 0 {
-        if all.attention() > 0 {
-            (
-                "No active balances to review".to_owned(),
-                "Every active account in this snapshot was typed or refreshed from prices.",
-            )
-        } else if all.priced > 0 {
-            (
-                "No balances carried forward".to_owned(),
-                "Every account in this snapshot was typed or refreshed from prices.",
-            )
-        } else {
-            let title = if all.typed == 1 {
-                "1 balance typed".to_owned()
+    if !is_latest {
+        let title = if all.typed == all.total() {
+            if all.typed == 1 { "1 balance typed".to_owned() } else { format!("All {} balances typed", all.typed) }
+        } else if all.typed + all.priced == all.total() {
+            if all.total() == 1 {
+                "1 balance refreshed from prices".to_owned()
             } else {
-                format!("All {} balances typed", all.typed)
-            };
-            (title, "Every account in this snapshot was entered by hand.")
-        }
-    } else if active.carried == att {
-        let title = format!("{att} {} carried forward", if att == 1 { "balance" } else { "balances" });
-        let sub = if att == 1 {
-            "This account kept a balance from an earlier snapshot."
+                format!("All {} balances typed or repriced", all.total())
+            }
         } else {
-            "These accounts kept a balance from an earlier snapshot."
+            format!("Balances on {}", date.short())
         };
-        (title, sub)
-    } else if active.kept == att {
-        let title = format!("{att} {} kept unchanged", if att == 1 { "balance" } else { "balances" });
-        (title, "Recorded without entering a new amount.")
-    } else if active.missing == att {
-        let title = format!("{att} {} not recorded", if att == 1 { "account" } else { "accounts" });
-        let sub = if att == 1 {
-            "No balance was recorded for this account in this snapshot."
-        } else {
-            "No balance was recorded for these accounts in this snapshot."
-        };
-        (title, sub)
-    } else {
-        let title = format!("{att} {} to review", if att == 1 { "balance" } else { "balances" });
-        (title, "Carried forward, kept unchanged, or not recorded in this snapshot.")
+        return (title, "Earlier snapshot \u{b7} review applies to the latest snapshot only.".to_owned());
     }
+    let n = review.total();
+    if n == 0 {
+        let sub = if !has_active {
+            "Archived accounts don't need review.".to_owned()
+        } else if has_archived {
+            format!("No active balance is older than {REVIEW_AFTER_DAYS} days.")
+        } else {
+            format!("No balance is older than {REVIEW_AFTER_DAYS} days.")
+        };
+        return ("No balances need review".to_owned(), sub);
+    }
+    if review.old == n {
+        let title = format!("{n} {} older than {REVIEW_AFTER_DAYS} days", if n == 1 { "balance" } else { "balances" });
+        let sub = format!("Last typed or repriced more than {REVIEW_AFTER_DAYS} days ago.");
+        return (title, sub);
+    }
+    if review.missing == n {
+        let title = format!("{n} {} not recorded", if n == 1 { "account" } else { "accounts" });
+        let sub = if n == 1 {
+            "No balance was recorded for this account in this snapshot.".to_owned()
+        } else {
+            "No balance was recorded for these accounts in this snapshot.".to_owned()
+        };
+        return (title, sub);
+    }
+    if review.unknown_date == n {
+        let title = if n == 1 {
+            "1 balance with an unknown date".to_owned()
+        } else {
+            format!("{n} balances with unknown dates")
+        };
+        let sub = if n == 1 {
+            "Carried or kept from an earlier snapshot that is no longer in the book.".to_owned()
+        } else {
+            "Carried or kept from earlier snapshots that are no longer in the book.".to_owned()
+        };
+        return (title, sub);
+    }
+    let mut parts = Vec::new();
+    if review.old > 0 {
+        parts.push(format!("{} older than {REVIEW_AFTER_DAYS} days", review.old));
+    }
+    if review.missing > 0 {
+        parts.push(format!("{} not recorded", review.missing));
+    }
+    if review.unknown_date > 0 {
+        let words = if review.unknown_date == 1 {
+            "1 with an unknown date".to_owned()
+        } else {
+            format!("{} with unknown dates", review.unknown_date)
+        };
+        parts.push(words);
+    }
+    (format!("{n} balances to review"), format!("{}.", parts.join(", ")))
 }
 
 /// Plain-language summary for one account's freshness (account page and Update balances tooltip).

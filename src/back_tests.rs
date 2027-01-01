@@ -457,7 +457,7 @@ fn balance_dates_filter_clears_on_escape_without_leaving_the_view() {
     let mut d = Data::new_file();
     let a = d.add_account("Checking", crate::model::AccountCategory::Cash);
     let b = d.add_account("Savings", crate::model::AccountCategory::Cash);
-    d.upsert_snapshot(day(11, 1), "", vec![
+    d.upsert_snapshot(day(10, 15), "", vec![
         crate::model::Balance { account: a, amount: crate::model::Money::from_units(100), by: crate::model::prices::By::Typed },
         crate::model::Balance { account: b, amount: crate::model::Money::from_units(200), by: crate::model::prices::By::Typed },
     ]);

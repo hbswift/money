@@ -249,6 +249,7 @@ impl App {
         self.clear_stale_holding_kind();
         self.close_empty_class_page();
         self.prune_change_state();
+        self.prune_freshness_filter();
         self.networth.edit = None;
     }
 
@@ -264,6 +265,7 @@ impl App {
             self.clear_stale_holding_kind();
             self.close_empty_class_page();
             self.prune_change_state();
+            self.prune_freshness_filter();
         }
     }
 
@@ -284,19 +286,47 @@ impl App {
         self.networth.update = Some(UpdateBalances::review(&self.data, self.today, review, label));
     }
 
-    /// Clears Balance dates' attention filter back to all accounts.
+    /// Clears Balance dates' review filter back to all accounts.
     pub fn clear_freshness_filter(&mut self) {
         self.networth.freshness_filter = super::FreshnessFilter::All;
     }
 
+    /// Drops a stale review filter if the inspected snapshot no longer has anything to review.
+    pub(crate) fn prune_freshness_filter(&mut self) {
+        if self.networth.freshness_filter != super::FreshnessFilter::All {
+            let has_review = super::freshness::inspected_snapshot(self)
+                .and_then(|id| self.data.snapshot_freshness(id, self.today))
+                .is_some_and(|r| r.review.total() > 0);
+            if !has_review {
+                self.networth.freshness_filter = super::FreshnessFilter::All;
+            }
+        }
+    }
+
     /// [`App::submit_update_balances`], focusing and revealing the first invalid field when
-    /// validation fails.
+    /// validation fails, and moving focus onto Balance dates if saving cleared the Review button.
     pub fn submit_update_balances_tx(&mut self, tx: &mut rune::Tx) -> Option<SnapshotId> {
+        let from_review = self.networth.update.as_ref().is_some_and(|f| f.from_review);
         let saved = self.submit_update_balances();
         if saved.is_none()
             && let Some((row, field)) = self.networth.update.as_ref().and_then(|f| f.first_invalid(&self.data))
         {
             crate::ui::reveal_invalid_in_dialog(tx, "networth/update", None, row, field);
+        } else if saved.is_some()
+            && from_review
+            && self.route == crate::app::Route::NetWorth
+            && self.networth.tab == Tab::Accounts
+            && self.networth.accounts_view == super::AccountsView::Freshness
+            && let Some(report) = super::freshness::inspected_snapshot(self)
+                .and_then(|id| self.data.snapshot_freshness(id, self.today))
+            && report.review.total() == 0
+        {
+            let target = report
+                .rows
+                .first()
+                .map(|r| format!("networth/freshness/account-{}", r.account))
+                .unwrap_or_else(|| "networth/accounts-mode".to_owned());
+            tx.focus(target, tx.by_keys());
         }
         saved
     }
@@ -392,6 +422,8 @@ impl App {
             if was_inspected {
                 self.networth.freshness_snapshot = None;
                 self.networth.freshness_filter = super::FreshnessFilter::All;
+            } else {
+                self.prune_freshness_filter();
             }
             self.networth.snapshots.clear_selection();
             self.close_empty_class_page();

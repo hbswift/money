@@ -6,7 +6,7 @@ use super::{AccountsView, FreshnessFilter, Tab};
 use crate::app::{App, Route};
 use crate::model::prices::By;
 use crate::model::{AccountCategory, Balance, Data, Date, Money, demo};
-use crate::testutil::{frames, node, press, runtime, shows_text, type_text};
+use crate::testutil::{focused_key, frames, node, press, runtime, shows_text, type_text};
 
 fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("date"))
@@ -16,12 +16,11 @@ fn bal(account: crate::model::AccountId, cents: i64, by: By) -> Balance {
     Balance { account, amount: Money::from_cents(cents), by }
 }
 
-/// Acceptance check: in a book where a price refresh updates investments today and carries
-/// yesterday's checking balance, checking keeps yesterday's date in Balance dates, on its
-/// account page, and in Update balances; reviewing opens the existing update form focused on
-/// checking and saves both accounts cleanly.
+/// Recent carried balance (yesterday): Checking keeps its earlier date and reads Carried
+/// forward in Balance dates and on its account page, while Balance dates reports nothing
+/// needs review and hides the Review button and filter.
 #[test]
-fn price_refresh_carries_yesterdays_checking_keeping_its_earlier_date_end_to_end() {
+fn price_refresh_carries_yesterdays_checking_keeping_its_earlier_date_without_flagging_review() {
     let mut app = App::scene(super::scenes_freshness::yesterday_carried_sample(), Route::NetWorth);
     app.networth.tab = Tab::Accounts;
     let checking = app.data.accounts.iter().find(|a| a.name == "Everyday Checking").unwrap().id;
@@ -34,22 +33,17 @@ fn price_refresh_carries_yesterdays_checking_keeping_its_earlier_date_end_to_end
     frames(&mut rt, 2);
     assert_eq!(rt.state.networth.accounts_view, AccountsView::Freshness);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "1 balance carried forward"));
-    assert!(shows_text(&tree, "Review 1 balance"));
+    assert!(shows_text(&tree, "No balances need review"));
+    assert!(shows_text(&tree, "No balance is older than 30 days."));
+    assert!(shows_text(&tree, "1 carried forward"));
+    assert!(node(&tree, "networth/freshness/review").is_none(), "recent carried needs no review");
+    assert!(node(&tree, "networth/freshness/filter").is_none(), "filter hidden when nothing needs review");
     let chk_row = node(&tree, &format!("networth/freshness/account-{checking}")).expect("checking row");
     assert!(shows_text(chk_row, "Carried forward"));
     assert!(shows_text(chk_row, "Nov 19, 2026"), "checking retains yesterday's date: {chk_row}");
     let brk_row = node(&tree, &format!("networth/freshness/account-{brokerage}")).expect("brokerage row");
     assert!(shows_text(brk_row, "Prices refreshed"));
     assert!(shows_text(brk_row, "Nov 20, 2026"));
-
-    // Filter to Carried forward · 1: checking stays visible, brokerage is filtered out.
-    rt.click("networth/freshness/filter/segment1");
-    frames(&mut rt, 2);
-    assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::Attention);
-    let tree = rt.accessibility_json();
-    assert!(node(&tree, &format!("networth/freshness/account-{checking}")).is_some());
-    assert!(node(&tree, &format!("networth/freshness/account-{brokerage}")).is_none());
 
     // Opening checking's own page also retains yesterday's date and explains it was carried.
     rt.click(&format!("networth/freshness/account-{checking}"));
@@ -60,38 +54,6 @@ fn price_refresh_carries_yesterdays_checking_keeping_its_earlier_date_end_to_end
     rt.click("networth/account/back");
     frames(&mut rt, 2);
     assert_eq!(rt.state.networth.accounts_view, AccountsView::Freshness);
-
-    // Click "Review 1 balance" -> opens Update balances focused on Checking with Brokerage preserved.
-    rt.click("networth/freshness/review");
-    frames(&mut rt, 3);
-    assert!(rt.state.networth.update.is_some());
-    let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Carried · Nov 19"), "Update balances shows checking's earlier date");
-    assert!(shows_text(&tree, "Showing 1 of 2 accounts. Other balances stay unchanged when saved."));
-    assert!(node(&tree, &format!("networth/update/amount-{checking}")).is_some());
-    assert!(node(&tree, &format!("networth/update/amount-{brokerage}")).is_none(), "filtered to review");
-
-    // Retype the exact same checking balance to confirm it unchanged and save.
-    type_text(&mut rt, "3278.07");
-    frames(&mut rt, 1);
-    let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Typed · unchanged"));
-    press(&mut rt, Key::Enter);
-    frames(&mut rt, 3);
-    assert!(rt.state.networth.update.is_none());
-
-    // Both accounts are in today's snapshot: checking is now Typed (today), brokerage stays Priced.
-    let latest = rt.state.data.latest_snapshot().unwrap();
-    assert_eq!(latest.date, day(2026, 11, 20));
-    assert_eq!(latest.by(checking), Some(By::Typed));
-    assert_eq!(latest.by(brokerage), Some(By::Priced));
-
-    // Balance dates now shows no carried-forward balances and lists checking as Typed · unchanged.
-    let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "No balances carried forward"));
-    let chk_row = node(&tree, &format!("networth/freshness/account-{checking}")).expect("checking row");
-    assert!(shows_text(chk_row, "Typed · unchanged"));
-    assert!(shows_text(chk_row, "Nov 20, 2026"));
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
 
@@ -158,7 +120,9 @@ fn read_only_newer_book_hides_review_button_and_renders_balance_dates() {
     let mut rt = runtime(app);
     rt.frame(0.0);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "3 balances carried forward"));
+    assert!(shows_text(&tree, "2 balances older than 30 days"));
+    assert!(shows_text(&tree, "3 carried forward"));
+    assert!(node(&tree, "networth/freshness/filter").is_some(), "read-only book still allows filtering");
     assert!(node(&tree, "networth/freshness/review").is_none(), "no edit action in read-only book");
 }
 
@@ -188,20 +152,22 @@ fn update_balances_review_filter_can_expand_to_all_accounts() {
 }
 
 #[test]
-fn balance_dates_shows_clear_summary_when_all_balances_were_typed() {
+fn balance_dates_shows_clear_summary_when_all_balances_are_within_30_days() {
     let mut app = App::scene(demo::data(), Route::NetWorth);
     app.networth.tab = Tab::Accounts;
     app.networth.accounts_view = AccountsView::Freshness;
     let mut rt = runtime(app);
     rt.frame(0.0);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "All 11 balances typed"));
+    assert!(shows_text(&tree, "No balances need review"));
+    assert!(shows_text(&tree, "No balance is older than 30 days."));
+    assert!(shows_text(&tree, "11 typed"));
     assert!(node(&tree, "networth/freshness/review").is_none());
     assert!(node(&tree, "networth/freshness/filter").is_none());
 }
 
 #[test]
-fn snapshot_picker_inspects_oldest_snapshot_hides_review_and_preserves_compare() {
+fn snapshot_picker_inspects_earlier_snapshots_without_claiming_review_and_preserves_compare() {
     let mut app = App::scene(super::scenes_freshness::freshness_sample(), Route::NetWorth);
     app.networth.tab = Tab::Accounts;
     app.networth.accounts_view = AccountsView::Freshness;
@@ -220,20 +186,23 @@ fn snapshot_picker_inspects_oldest_snapshot_hides_review_and_preserves_compare()
     assert!(shows_text(&tree, "Net worth on Jun 1, 2026"));
     assert!(shows_text(&tree, "First snapshot"));
     assert!(shows_text(&tree, "All 8 balances typed"));
+    assert!(shows_text(&tree, "Earlier snapshot · review applies to the latest snapshot only."));
     assert!(node(&tree, "networth/freshness/review").is_none());
+    assert!(node(&tree, "networth/freshness/filter").is_none());
 
-    // Pick an intermediate snapshot (Nov 1, 2026) that has kept balances: Review stays hidden
-    // on historical snapshots, while filtering still works for inspection.
+    // Pick an intermediate snapshot (Nov 1, 2026) that has kept balances: shows origins and
+    // dates without claiming anything needs review today (Review and filter both hidden).
     rt.click("networth/freshness/snap-trigger");
     frames(&mut rt, 3);
     rt.click_by_role("list-box-option", "Nov 1, 2026");
     frames(&mut rt, 3);
     assert_eq!(rt.state.networth.freshness_snapshot, Some(nov1));
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "2 balances kept unchanged"));
-    assert!(shows_text(&tree, "Recorded without entering a new amount."));
+    assert!(shows_text(&tree, "Balances on Nov 1, 2026"));
+    assert!(shows_text(&tree, "Earlier snapshot · review applies to the latest snapshot only."));
+    assert!(shows_text(&tree, "2 kept unchanged"));
     assert!(node(&tree, "networth/freshness/review").is_none(), "no Review on historical snapshot");
-    assert!(node(&tree, "networth/freshness/filter").is_some());
+    assert!(node(&tree, "networth/freshness/filter").is_none(), "no review filter on historical snapshot");
 
     // Compare's pair was never overwritten.
     assert_eq!(rt.state.networth.compare.from, None);
@@ -273,7 +242,7 @@ fn filtered_update_keeps_edited_rows_visible_expands_on_date_change_and_matches_
     frames(&mut rt, 2);
     let tree = rt.accessibility_json();
     assert!(node(&tree, &format!("networth/update/amount-{checking}")).is_some(), "edited row stays visible");
-    assert!(shows_text(&tree, "Showing 3 to review and 1 edited"));
+    assert!(shows_text(&tree, "Showing 2 to review and 1 edited"));
 
     // Invalid text does not claim "Typed".
     replace_checking(&mut rt, "12..x");
@@ -325,7 +294,7 @@ fn review_with_places_focuses_first_visual_invalid_row_and_handles_missing_and_d
     let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
     let checking = d.add_account("Checking", AccountCategory::Cash);
     d.set_place(brokerage, "Fidelity");
-    d.upsert_snapshot(day(2026, 11, 1), "", vec![
+    d.upsert_snapshot(day(2026, 10, 15), "", vec![
         bal(home, 50_000_000, By::Typed),
         bal(brokerage, 6_000_000, By::Typed),
         bal(checking, 300_000, By::Typed),
@@ -416,22 +385,115 @@ fn account_page_unknown_origin_and_missing_account_new_day_review_stay_honest() 
     assert!(shows_text(&tree, "Other accounts are kept from their latest balances."));
 }
 
+/// Issue #46 worked example end-to-end: Nov 20 after a price refresh, Checking (Nov 19, 1d)
+/// and Savings (Oct 21, 30d) stay Carried forward without review; Car (Oct 20, 31d) and
+/// Credit card (Not recorded) are reviewed via the filtered Update balances form, saving all
+/// five accounts cleanly and keeping keyboard focus on Balance dates when the button disappears.
 #[test]
-fn balance_as_of_and_last_typed_distinguish_priced_then_carried_dates() {
+fn issue_46_worked_example_end_to_end_review_filter_save_and_focus() {
     let mut d = Data::new_file();
+    d.allow_prices_in("USD");
     let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
     let checking = d.add_account("Checking", AccountCategory::Cash);
-    d.upsert_snapshot(day(2026, 9, 1), "", vec![bal(brokerage, 6_000_000, By::Typed), bal(checking, 100_000, By::Typed)]);
-    d.upsert_snapshot(day(2026, 10, 15), "", vec![bal(brokerage, 6_400_000, By::Priced), bal(checking, 100_000, By::Carried)]);
-    d.upsert_snapshot(day(2026, 11, 20), "", vec![bal(brokerage, 6_400_000, By::Carried), bal(checking, 120_000, By::Typed)]);
+    let savings = d.add_account("Savings", AccountCategory::Cash);
+    let car = d.add_account("Car", AccountCategory::Vehicle);
+    let card = d.add_account("Credit card", AccountCategory::CreditCard);
+
+    d.upsert_snapshot(day(2026, 10, 20), "", vec![bal(car, 2_600_000, By::Typed)]);
+    d.upsert_snapshot(day(2026, 10, 21), "", vec![bal(car, 2_600_000, By::Kept), bal(savings, 3_500_000, By::Typed)]);
+    d.upsert_snapshot(
+        day(2026, 11, 19),
+        "",
+        vec![
+            bal(brokerage, 6_500_000, By::Typed),
+            bal(checking, 327_807, By::Typed),
+            bal(savings, 3_500_000, By::Kept),
+            bal(car, 2_600_000, By::Kept),
+        ],
+    );
+    d.upsert_snapshot(
+        day(2026, 11, 20),
+        "",
+        vec![
+            bal(brokerage, 6_817_685, By::Priced),
+            bal(checking, 327_807, By::Carried),
+            bal(savings, 3_500_000, By::Carried),
+            bal(car, 2_600_000, By::Carried),
+        ],
+    );
 
     let mut app = App::scene(d, Route::NetWorth);
     app.networth.tab = Tab::Accounts;
     app.networth.accounts_view = AccountsView::Freshness;
     let mut rt = runtime(app);
     rt.frame(0.0);
+
     let tree = rt.accessibility_json();
-    let brk = node(&tree, &format!("networth/freshness/account-{brokerage}")).unwrap();
-    assert!(shows_text(brk, "as of Oct 15, 2026"), "Balance as of uses priced date: {brk}");
-    assert!(shows_text(brk, "last typed Sep 1, 2026"), "Last typed stays on typed date: {brk}");
+    assert!(shows_text(&tree, "2 balances to review"));
+    assert!(shows_text(&tree, "1 older than 30 days, 1 not recorded."));
+    assert!(shows_text(&tree, "3 carried forward"));
+    assert!(shows_text(&tree, "Review 2 balances"));
+    let chk = node(&tree, &format!("networth/freshness/account-{checking}")).unwrap();
+    assert!(shows_text(chk, "Carried forward") && shows_text(chk, "Nov 19, 2026"));
+    let sav = node(&tree, &format!("networth/freshness/account-{savings}")).unwrap();
+    assert!(shows_text(sav, "Carried forward") && shows_text(sav, "Oct 21, 2026"));
+
+    // Filter to To review · 2: only Car and Credit card appear; Escape returns to All.
+    rt.click("networth/freshness/filter/segment1");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::Attention);
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("networth/freshness/account-{car}")).is_some());
+    assert!(node(&tree, &format!("networth/freshness/account-{card}")).is_some());
+    assert!(node(&tree, &format!("networth/freshness/account-{checking}")).is_none());
+    assert!(node(&tree, &format!("networth/freshness/account-{savings}")).is_none());
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.networth.freshness_filter, FreshnessFilter::All);
+
+    // Open "Review 2 balances" via keyboard so focus restoration is tested when it disappears.
+    rt.update(|_, tx| tx.focus("networth/freshness/review", true));
+    frames(&mut rt, 2);
+    press(&mut rt, Key::Text(" ".into()));
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.update.is_some());
+    let tree = rt.accessibility_json();
+    assert!(node(&tree, &format!("networth/update/amount-{car}")).is_some());
+    assert!(node(&tree, &format!("networth/update/amount-{card}")).is_some());
+    assert!(node(&tree, &format!("networth/update/amount-{checking}")).is_none());
+    assert!(node(&tree, &format!("networth/update/amount-{savings}")).is_none());
+    assert!(node(&tree, &format!("networth/update/amount-{brokerage}")).is_none());
+
+    // Update Car and Credit card, then save with Enter.
+    type_text(&mut rt, "25500");
+    press(&mut rt, Key::Tab);
+    frames(&mut rt, 1);
+    type_text(&mut rt, "420");
+    frames(&mut rt, 1);
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 4);
+    assert!(rt.state.networth.update.is_none());
+
+    // Saving preserved all five accounts and their origins.
+    let latest = rt.state.data.latest_snapshot().unwrap();
+    assert_eq!(latest.balances.len(), 5);
+    assert_eq!(latest.by(brokerage), Some(By::Priced));
+    assert_eq!(latest.by(checking), Some(By::Carried));
+    assert_eq!(latest.by(savings), Some(By::Carried));
+    assert_eq!(latest.by(car), Some(By::Typed));
+    assert_eq!(latest.by(card), Some(By::Typed));
+
+    // Balance dates now says nothing needs review, hides Review and filter, and focus stays live.
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "No balances need review"));
+    assert!(shows_text(&tree, "2 carried forward"));
+    assert!(node(&tree, "networth/freshness/review").is_none());
+    assert!(node(&tree, "networth/freshness/filter").is_none());
+    let chk = node(&tree, &format!("networth/freshness/account-{checking}")).unwrap();
+    assert!(shows_text(chk, "Carried forward") && shows_text(chk, "Nov 19, 2026"));
+    let fk = focused_key(&rt);
+    assert!(
+        fk.as_deref().is_some_and(|k| k.starts_with("networth/freshness/account-")),
+        "focus should land on Balance dates row when Review disappears, got {fk:?}"
+    );
 }

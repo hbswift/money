@@ -24,6 +24,10 @@ use super::accounts::{Account, AccountCategory, AccountKind};
 use super::prices::By;
 use super::{AccountId, Data, Date, Money, Snapshot, SnapshotId};
 
+/// Balances whose `Balance as of` date is more than this many days before today need review.
+/// Fixed by design (no setting).
+pub const REVIEW_AFTER_DAYS: i64 = 30;
+
 /// How an account's balance stands in a snapshot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BalanceOrigin {
@@ -40,11 +44,6 @@ pub enum BalanceOrigin {
 }
 
 impl BalanceOrigin {
-    /// Whether this balance has not been typed or repriced in this snapshot.
-    pub fn needs_attention(self) -> bool {
-        matches!(self, BalanceOrigin::Carried | BalanceOrigin::Kept | BalanceOrigin::Missing)
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             BalanceOrigin::Typed => "Typed",
@@ -54,6 +53,17 @@ impl BalanceOrigin {
             BalanceOrigin::Missing => "Not recorded",
         }
     }
+}
+
+/// Why an active account's balance needs review today.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewReason {
+    /// Its `Balance as of` date is more than [`REVIEW_AFTER_DAYS`] before today.
+    OlderThanLimit,
+    /// No balance is recorded for this account in the latest snapshot.
+    Missing,
+    /// Carried forward or kept unchanged, and its earlier origin date is unknown.
+    UnknownDate,
 }
 
 /// How the current balance's last meaningful value was obtained (never `Kept` or `Carried`).
@@ -98,10 +108,34 @@ impl AccountFreshness {
         self.category.kind() == AccountKind::Liability
     }
 
-    /// Active accounts whose balance in this snapshot was carried, kept, or not recorded.
-    /// Archived accounts are closed and never flagged for review.
-    pub fn needs_attention(&self) -> bool {
-        !self.archived && self.status.needs_attention()
+    /// Why this account needs review on `today`, if at all.
+    ///
+    /// Single decision rule used by Balance dates' headline, filter, Review button, and the
+    /// filtered Update balances form:
+    /// - Archived accounts never need review.
+    /// - Missing balances (`BalanceOrigin::Missing`) need review.
+    /// - Carried/kept balances whose earlier origin date is unknown (`meaningful_date == None`)
+    ///   need review.
+    /// - Any other active account — whatever its origin (typed, priced, carried, or kept) —
+    ///   needs review strictly when `meaningful_date` is more than [`REVIEW_AFTER_DAYS`] before
+    ///   `today`. Exactly 30 days is fine, and dates on or after `today` are never old.
+    pub fn review_reason(&self, today: Date) -> Option<ReviewReason> {
+        if self.archived {
+            return None;
+        }
+        if self.status == BalanceOrigin::Missing {
+            return Some(ReviewReason::Missing);
+        }
+        match self.meaningful_date {
+            None => Some(ReviewReason::UnknownDate),
+            Some(d) if d.days_until(today) > REVIEW_AFTER_DAYS => Some(ReviewReason::OlderThanLimit),
+            Some(_) => None,
+        }
+    }
+
+    /// Whether this account needs review on `today`.
+    pub fn needs_review(&self, today: Date) -> bool {
+        self.review_reason(today).is_some()
     }
 }
 
@@ -120,11 +154,6 @@ impl FreshnessCounts {
         self.typed + self.priced + self.carried + self.kept + self.missing
     }
 
-    /// Accounts whose balance in this snapshot is carried forward, kept unchanged, or missing.
-    pub fn attention(&self) -> usize {
-        self.carried + self.kept + self.missing
-    }
-
     fn record(&mut self, status: BalanceOrigin) {
         match status {
             BalanceOrigin::Typed => self.typed += 1,
@@ -136,30 +165,55 @@ impl FreshnessCounts {
     }
 }
 
-/// Freshness of every account for one snapshot, ordered so accounts needing attention come
-/// first (oldest first).
+/// Active accounts needing review on the latest snapshot, broken down by reason.
+/// Always zero for earlier snapshots (review applies to the latest snapshot only).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReviewCounts {
+    pub old: usize,
+    pub missing: usize,
+    pub unknown_date: usize,
+}
+
+impl ReviewCounts {
+    pub fn total(&self) -> usize {
+        self.old + self.missing + self.unknown_date
+    }
+
+    fn record(&mut self, reason: ReviewReason) {
+        match reason {
+            ReviewReason::OlderThanLimit => self.old += 1,
+            ReviewReason::Missing => self.missing += 1,
+            ReviewReason::UnknownDate => self.unknown_date += 1,
+        }
+    }
+}
+
+/// Freshness of every account for one snapshot, ordered so accounts needing review come
+/// first on the latest snapshot (missing, unknown date, then oldest first).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotFreshness {
     pub snapshot: SnapshotId,
     pub date: Date,
+    pub is_latest: bool,
+    pub today: Date,
     pub rows: Vec<AccountFreshness>,
     pub counts: FreshnessCounts,
+    pub review: ReviewCounts,
 }
 
 impl SnapshotFreshness {
-    /// Ids of the active accounts needing attention, in display order.
-    pub fn attention_ids(&self) -> Vec<AccountId> {
-        self.rows.iter().filter(|r| r.needs_attention()).map(|r| r.account).collect()
+    /// Whether `row` needs review in this snapshot report (latest snapshot only).
+    pub fn row_needs_review(&self, row: &AccountFreshness) -> bool {
+        self.is_latest && row.needs_review(self.today)
     }
 
-    /// Origin counts for active accounts only (drives the actionable headline, filter count
-    /// and Review button so archived accounts never inflate review counts).
-    pub fn attention_counts(&self) -> FreshnessCounts {
-        let mut c = FreshnessCounts::default();
-        for r in self.rows.iter().filter(|r| !r.archived) {
-            c.record(r.status);
+    /// Ids of the active accounts needing review in this snapshot, in display order.
+    /// Always empty for earlier snapshots.
+    pub fn review_ids(&self) -> Vec<AccountId> {
+        if !self.is_latest {
+            return Vec::new();
         }
-        c
+        self.rows.iter().filter(|r| r.needs_review(self.today)).map(|r| r.account).collect()
     }
 }
 
@@ -237,31 +291,53 @@ fn trace_origin(earlier: &[Snapshot], account: AccountId, amount: Money) -> (Opt
     (None, None)
 }
 
-/// Sort key placing active attention-needed accounts first (Missing, then Carried/Kept oldest
-/// first), then Prices refreshed (oldest `last_typed` first), then Typed in creation order,
-/// and archived accounts last.
-fn sort_key(r: &AccountFreshness, order: usize) -> (u8, Option<Date>, Option<Date>, usize) {
+/// Sort key for a snapshot's rows.
+///
+/// On the latest snapshot, active accounts needing review come first (Missing, then Unknown
+/// date, then OlderThanLimit oldest first), followed by up-to-date active accounts (Carried/Kept
+/// oldest first, then Priced oldest `last_typed` first, then Typed in creation order), and
+/// archived accounts last. On an earlier snapshot (where review does not apply), active accounts
+/// sort by origin and date (Missing, Carried/Kept, Priced, Typed) and archived accounts last.
+fn sort_key(
+    r: &AccountFreshness,
+    order: usize,
+    is_latest: bool,
+    today: Date,
+) -> (u8, u8, Option<Date>, Option<Date>, usize) {
     if r.archived {
-        return (4, r.meaningful_date, r.last_typed, order);
+        return (2, 0, r.meaningful_date, r.last_typed, order);
+    }
+    if is_latest
+        && let Some(reason) = r.review_reason(today)
+    {
+        return match reason {
+            ReviewReason::Missing => (0, 0, r.last_typed, None, order),
+            ReviewReason::UnknownDate => (0, 1, r.last_typed, None, order),
+            ReviewReason::OlderThanLimit => (0, 2, r.meaningful_date, r.last_typed, order),
+        };
     }
     match r.status {
-        BalanceOrigin::Missing => (0, r.last_typed, None, order),
-        BalanceOrigin::Carried | BalanceOrigin::Kept => (1, r.meaningful_date, r.last_typed, order),
-        BalanceOrigin::Priced => (2, r.last_typed, r.meaningful_date, order),
-        BalanceOrigin::Typed => (3, None, None, order),
+        BalanceOrigin::Missing => (1, 0, r.last_typed, None, order),
+        BalanceOrigin::Carried | BalanceOrigin::Kept => (1, 1, r.meaningful_date, r.last_typed, order),
+        BalanceOrigin::Priced => (1, 2, r.last_typed, r.meaningful_date, order),
+        BalanceOrigin::Typed => (1, 3, None, None, order),
     }
 }
 
 impl Data {
-    /// Freshness of accounts for `snapshot`, sorted with active accounts needing attention
-    /// first. For the latest snapshot every active account is included (plus any archived
-    /// account recorded in it). For an earlier snapshot, active accounts first recorded only
-    /// in later snapshots (or never yet) are omitted so they don't show as missing in history.
-    pub fn snapshot_freshness(&self, snapshot: SnapshotId) -> Option<SnapshotFreshness> {
+    /// Freshness of accounts for `snapshot` as of `today`.
+    ///
+    /// On the latest snapshot every active account is included (plus any archived account
+    /// recorded in it), review counts are computed via [`AccountFreshness::review_reason`], and
+    /// accounts needing review sort first. On an earlier snapshot, active accounts first
+    /// recorded only later (or never yet) are omitted and `review` is empty (review applies to
+    /// the latest snapshot only).
+    pub fn snapshot_freshness(&self, snapshot: SnapshotId, today: Date) -> Option<SnapshotFreshness> {
         let index = self.snapshots.iter().position(|s| s.id == snapshot)?;
         let snap = &self.snapshots[index];
         let is_latest = index + 1 == self.snapshots.len();
         let mut counts = FreshnessCounts::default();
+        let mut review = ReviewCounts::default();
         let mut keyed: Vec<(usize, AccountFreshness)> = self
             .accounts
             .iter()
@@ -275,12 +351,17 @@ impl Data {
             .map(|(order, a)| {
                 let row = evaluate_at(&self.snapshots, index, a);
                 counts.record(row.status);
+                if is_latest
+                    && let Some(reason) = row.review_reason(today)
+                {
+                    review.record(reason);
+                }
                 (order, row)
             })
             .collect();
-        keyed.sort_by_key(|(order, r)| sort_key(r, *order));
+        keyed.sort_by_key(|(order, r)| sort_key(r, *order, is_latest, today));
         let rows = keyed.into_iter().map(|(_, r)| r).collect();
-        Some(SnapshotFreshness { snapshot, date: snap.date, rows, counts })
+        Some(SnapshotFreshness { snapshot, date: snap.date, is_latest, today, rows, counts, review })
     }
 
     /// Most recent recorded balance for `account` strictly before `date` (ignoring `exclude`,
@@ -313,3 +394,6 @@ impl Data {
 #[cfg(test)]
 #[path = "freshness_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "freshness_review_tests.rs"]
+mod review_tests;

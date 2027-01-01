@@ -11,10 +11,10 @@
 use rune::{Align, Color, Cursor, El, Tx, col, row, text};
 use rune_kit::{Kit, SegmentedControl, Select};
 
-use super::freshness_copy::{attention_label, dot, origin_color, summary_copy};
+use super::freshness_copy::{dot, origin_color, review_filter_label, summary_copy};
 use crate::app::App;
 use crate::instant::PickNow;
-use crate::model::freshness::{AccountFreshness, BalanceOrigin, FreshnessCounts};
+use crate::model::freshness::{AccountFreshness, BalanceOrigin, FreshnessCounts, ReviewCounts, SnapshotFreshness};
 use crate::model::SnapshotId;
 use crate::ui::graphics::split_bar;
 use crate::ui::theme::{self, tabular};
@@ -36,7 +36,7 @@ pub enum AccountsView {
 pub enum FreshnessFilter {
     #[default]
     All,
-    /// Balances carried forward, kept unchanged, or not recorded in this snapshot.
+    /// Active accounts needing review today (older than 30 days, missing, or unknown date).
     Attention,
 }
 
@@ -74,7 +74,7 @@ pub(super) fn inspected_pair(s: &App) -> Option<(Option<SnapshotId>, SnapshotId)
     Some((from, to))
 }
 
-/// Whether the attention filter is visibly active on Balance dates (used by Escape).
+/// Whether the review filter is visibly active on Balance dates (used by Escape).
 pub(crate) fn filter_shown(s: &App) -> bool {
     if s.networth.tab != super::Tab::Accounts
         || s.networth.accounts_view != AccountsView::Freshness
@@ -83,8 +83,8 @@ pub(crate) fn filter_shown(s: &App) -> bool {
         return false;
     }
     inspected_snapshot(s)
-        .and_then(|id| s.data.snapshot_freshness(id))
-        .is_some_and(|r| r.attention_counts().attention() > 0)
+        .and_then(|id| s.data.snapshot_freshness(id, s.today))
+        .is_some_and(|r| r.review.total() > 0)
 }
 
 #[derive(Clone, Copy)]
@@ -108,17 +108,14 @@ impl Cols {
 
 pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui::Layout) -> El {
     let Some(snap_id) = inspected_snapshot(s) else { return col() };
-    let Some(report) = s.data.snapshot_freshness(snap_id) else { return col() };
-    let is_latest = s.data.latest_snapshot().is_some_and(|x| x.id == report.snapshot);
+    let Some(report) = s.data.snapshot_freshness(snap_id, s.today) else { return col() };
     let counts = report.counts;
-    let active = report.attention_counts();
-    let att = active.attention();
-    let active_filter = if att > 0 { s.networth.freshness_filter } else { FreshnessFilter::All };
+    let active_filter = if report.review.total() > 0 { s.networth.freshness_filter } else { FreshnessFilter::All };
     let cols = Cols::for_width(width, layout);
 
-    let summary_block = summary(s, k, is_latest, active, counts, report.attention_ids());
-    let list_head = table_head(s, k, layer, report.date, active, counts.total(), active_filter);
-    let table_rows = table(s, k, &report.rows, active_filter, cols);
+    let summary_block = summary(s, k, &report);
+    let list_head = table_head(s, k, layer, report.date, report.review, counts.total(), active_filter);
+    let table_rows = table(s, k, &report, active_filter, cols);
     let footer = footer_note(k, counts);
 
     col()
@@ -129,33 +126,31 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui
         .child(col().key("networth/freshness/list").w_full().gap(8.0).child(list_head).child(table_rows).child(footer))
 }
 
-fn summary(
-    s: &App,
-    k: &Kit,
-    is_latest: bool,
-    active: FreshnessCounts,
-    counts: FreshnessCounts,
-    attention_ids: Vec<crate::model::AccountId>,
-) -> El {
-    let att = active.attention();
-    let (headline, subtitle) = summary_copy(active, counts);
+fn summary(s: &App, k: &Kit, report: &SnapshotFreshness) -> El {
+    let counts = report.counts;
+    let review = report.review;
+    let rev = review.total();
+    let has_active = report.rows.iter().any(|r| !r.archived);
+    let has_archived = report.rows.iter().any(|r| r.archived);
+    let (headline, subtitle) = summary_copy(report.is_latest, report.date, review, counts, has_active, has_archived);
     let title = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(4.0)
         .child(text(headline).font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading").wrap())
         .child(text(subtitle).font(k.ty.ui).color(k.c.text_muted).wrap());
-    let review = (is_latest && att > 0 && !s.read_only()).then(|| {
-        let label = format!("Review {att} {}", if att == 1 { "balance" } else { "balances" });
-        let filter_name = attention_label(active);
+    let review_btn = (report.is_latest && rev > 0 && !s.read_only()).then(|| {
+        let label = format!("Review {rev} {}", if rev == 1 { "balance" } else { "balances" });
+        let review_ids = report.review_ids();
+        let filter_name = review_filter_label(review);
         buttons::secondary(label)
             .on_press(move |s: &mut App, _: &mut Tx| {
-                s.open_update_balances_review(attention_ids.clone(), filter_name);
+                s.open_update_balances_review(review_ids.clone(), filter_name);
             })
             .build(k)
             .key("networth/freshness/review")
     });
-    let top = row().w_full().gap(12.0).items_start().flex_wrap().child(title).children(review);
+    let top = row().w_full().gap(12.0).items_start().flex_wrap().child(title).children(review_btn);
 
     let total = counts.total().max(1) as f64;
     let bar_items = [
@@ -198,7 +193,7 @@ fn table_head(
     k: &Kit,
     layer: &mut Vec<El>,
     date: crate::model::Date,
-    active: FreshnessCounts,
+    review: ReviewCounts,
     total: usize,
     active_filter: FreshnessFilter,
 ) -> El {
@@ -232,11 +227,11 @@ fn table_head(
         left = left.child(text(date.short()).font(k.ty.small).color(k.c.text_muted).single_line());
     }
 
-    let att = active.attention();
-    let filter = (att > 0).then(|| {
+    let rev = review.total();
+    let filter = (rev > 0).then(|| {
         let all_label = format!("All \u{b7} {total}");
-        let att_label = format!("{} \u{b7} {att}", attention_label(active));
-        let labels = [all_label.as_str(), att_label.as_str()];
+        let rev_label = format!("{} \u{b7} {rev}", review_filter_label(review));
+        let labels = [all_label.as_str(), rev_label.as_str()];
         let current = match active_filter {
             FreshnessFilter::All => 0,
             FreshnessFilter::Attention => 1,
@@ -254,7 +249,7 @@ fn table_head(
     row().w_full().min_h(32.0).gap(8.0).items_center().justify_end().flex_wrap().child(left).children(filter)
 }
 
-fn table(s: &App, k: &Kit, rows: &[AccountFreshness], filter: FreshnessFilter, c: Cols) -> El {
+fn table(s: &App, k: &Kit, report: &SnapshotFreshness, filter: FreshnessFilter, c: Cols) -> El {
     let head = |label: &str| text(label.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).single_line();
     let mut header = row()
         .w_full()
@@ -271,9 +266,10 @@ fn table(s: &App, k: &Kit, rows: &[AccountFreshness], filter: FreshnessFilter, c
     }
     header = header.child(head("Balance").w(c.balance).align(Align::End));
 
-    let shown: Vec<&AccountFreshness> = rows
+    let shown: Vec<&AccountFreshness> = report
+        .rows
         .iter()
-        .filter(|r| filter == FreshnessFilter::All || r.needs_attention())
+        .filter(|r| filter == FreshnessFilter::All || report.row_needs_review(r))
         .collect();
     let mut body = col().w_full().child(header);
     let last_i = shown.len().saturating_sub(1);
