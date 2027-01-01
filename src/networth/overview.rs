@@ -210,13 +210,13 @@ fn tier_strip(
 
     let tile = |tier: Tier, key: &str| {
         let tr = report.tier(tier);
-        let neg = tr.net.is_negative_whole();
+        let neg = !sym.is_hidden() && tr.net.is_negative_whole();
         let explain = match tier {
             Tier::Liquid => if neg { "Short after debts" } else { "Ready to use or sell now" },
             Tier::Investable => if neg { "Investments less debts" } else { "Adds long-term investments" },
             Tier::Total => "All assets less all debts",
         };
-        let membership = report.tier_membership_summary(tier);
+        let membership = report.tier_membership_summary(tier, sym);
         let desc = format!(
             "{} on {}: {}. {explain}. {membership} {debt_line}",
             tier.title(),

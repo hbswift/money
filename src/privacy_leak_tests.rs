@@ -16,7 +16,7 @@ use crate::model::goals::GoalInput;
 use crate::model::holdings::{HoldingInput, Metal, Quantity, WeightUnit};
 use crate::model::income::ReceiptInput;
 use crate::model::pay::{Bonus, Frequency, LineKind, PayLine, Value as PayValue};
-use crate::model::retire::Income as RetireIncome;
+use crate::model::retire::{Income as RetireIncome, Retiree};
 use crate::model::schedules::{Cadence, ScheduleInput};
 use crate::model::{AccountCategory as C, Balance, Data, Date, MASK, Money, demo};
 use crate::testutil::{boxed_runtime, frames};
@@ -76,16 +76,11 @@ pub(super) fn canary_book() -> Data {
     d.add_receipt(ReceiptInput { date: date(2026, 10, 15), amount: Money::from_cents(391_628), source: "Consulting".into(), note: String::new() });
     d.create_income_schedule(
         ScheduleInput {
-            source: "Employer".into(),
-            amount: Money::from_cents(741_382),
-            cadence: Cadence::Monthly { last_day: false },
-            first_date: date(2026, 12, 1),
-            end_date: None,
-            pay_link: None,
+            source: "Employer".into(), amount: Money::from_cents(741_382),
+            cadence: Cadence::Monthly { last_day: false }, first_date: date(2026, 12, 1),
+            end_date: None, pay_link: None,
         },
-        demo::today(),
-        false,
-        false,
+        demo::today(), false, false,
     );
 
     // Goal, Pay person, and Retirement plan.
@@ -95,6 +90,7 @@ pub(super) fn canary_book() -> Data {
         p.lines.push(PayLine { id: crate::model::PayLineId(1), name: "Health".into(), kind: LineKind::BeforeTax, value: PayValue::Amount(Money::from_cents(43_750)) });
         p.bonuses.push(Bonus { id: crate::model::BonusId(1), name: "Annual Bonus".into(), value: PayValue::Amount(Money::from_cents(1_825_000)), withholding_bp: 2200, year: None });
     }
+    d.retire.people.push(Retiree { name: "Alex".into(), born: 1986, retire_age: 62 });
     d.retire.monthly_spend = Money::from_cents(864_500);
     d.retire.incomes.push(RetireIncome { id: 1, name: "Pension".into(), monthly: Money::from_cents(328_500), from_age: 65, to_age: None, person: 0, taxed: true });
     d
@@ -235,45 +231,36 @@ fn disallowed_percent(source: &str, text: &str, scene: &str) -> Option<String> {
 fn allowed_percent_context(source: &str, text: &str, token: &str) -> bool {
     let low = text.to_ascii_lowercase();
     let src = source.replace("%2F", "/").to_ascii_lowercase();
-    // 1. User-typed projection / retirement / inflation / credit-interest / pay / tax / fixed-split rates.
+    // 1. User-typed setting controls and rate-only tables (never derived balance/spending shares).
     let setting_source = [
-        "projections/rate-", "projections/inflation", "projections/horizon",
-        "projections/invest/table",
-        "pay/rate", "pay/line", "pay/bonus", "pay/raise", "pay/tax",
-        "pay/person", "pay/withholding", "/raise",
-        "networth/overview/reconcile-", "networth/overview/class-split",
-        "networth/choices/split-preview",
+        "projections/rate-", "projections/inflation", "projections/horizon", "projections/invest/table",
+        "pay/rate", "pay/line", "pay/bonus", "pay/raise", "pay/tax", "pay/person", "pay/withholding", "/raise",
+        "networth/overview/reconcile-", "networth/overview/class-split", "networth/choices/split-preview",
+        "retirement/in/growth", "retirement/in/inflation", "retirement/in/tax", "retirement/assumptions",
     ];
     if setting_source.iter().any(|p| src.contains(p)) {
         return true;
     }
-    // 2. Static validation-range messages (not user amounts).
-    if text == "Enter a share above 0% and below 100%."
-        || text == "Enter a rate between \u{2212}50% and 50%."
-    {
-        return true;
-    }
-    // 2. Explicit user-typed setting labels & reference text across screens.
-    let allowed_phrases = [
-        "inflation", "growth", "interest", "return", "4% rule", "rule of",
-        "taxed as income", "taxed on gains", "tax rate", "effective rate",
-        "federal", "state tax", "withholding", "raise", "a year", "/yr", "per year",
-        "each year", "of salary", "of pay", "of taxable", "before tax", "after tax",
-        "rate,", "rate:", "apr", "apy", "yield", "match", "contribution",
-        "401(k)", "roth", "social security", "medicare", "bonus",
-        "target split", "fixed split", "target mix", "class split",
-        "conservative", "expected", "optimistic", "today\u{2019}s money", "today's money",
-        "loses ", "grows at", "grows by", "at retirement",
-        // Asset-class fixed split settings (user-typed, e.g. "Stocks 70% · Bonds 30%").
-        "stocks", "bonds", "cash", "real estate", "crypto", "other",
+    // 2. Static validation-range messages and fixed reference copy (never derived from user amounts).
+    let exact_or_fixed = [
+        "enter a share above 0% and below 100%.", "enter a rate between \u{2212}50% and 50%.",
+        "the 4% rule", "4% rule", "rule of 72", "inflation", "today\u{2019}s money", "today's money",
+        "grows at ", "grow at ", "grows by ", "each year", "of salary", "of pay", "of taxable",
+        "taxed as income", "taxed on gains", "tax rate", "state tax", "withholding",
+        "social security", "medicare", "target split", "fixed split", "target mix", "class split",
+        "loses ", "per year", "/yr", "apr", "apy", "yield", "yearly growth", "yearly interest",
+        "expected return", "annual raise", "default growth", "default interest",
+        "after retirement everything grows",
     ];
-    if allowed_phrases.iter().any(|p| low.contains(p)) {
+    if exact_or_fixed.iter().any(|p| low.contains(p)) {
         return true;
     }
-    // 3. Standalone small rate values in Projections assumptions / Retirement inputs / Pay lines
-    //    (e.g. "7.0%", "2.5%", "6.0%", "15%", "22%") when shown inside a rate input or table cell
-    //    without a +/- change arrow.
-    if text.trim() == token && (src.contains("rate") || src.contains("inflation") || src.contains("tax") || src.contains("raise") || src.contains("split")) {
+    // 3. Explicit user-typed fixed asset-class split summaries ("Stocks 70% · Bonds 30%").
+    if src.contains("split") || (low.contains('\u{b7}') && (low.contains("stocks ") || low.contains("bonds "))) {
+        return true;
+    }
+    // 4. Standalone typed rate cells/inputs (e.g. "7.0%", "2.5%", "15%") keyed as a rate setting.
+    if text.trim() == token && (src.contains("rate") || src.contains("inflation") || src.contains("tax") || src.contains("raise") || src.contains("split") || src.contains("growth") || src.contains("interest")) {
         return true;
     }
     false
@@ -360,6 +347,23 @@ fn canary_book_has_no_leaks_on_any_screen_tab_or_dialog() {
         frames(&mut rt, 2);
         assert_no_leaks(&format!("canary/networth/{name}"), &rt, CANARY_TOKENS);
     }
+    // Net worth tier detail and Saved vs grew expanded breakdown.
+    rt.update(|s, tx| {
+        s.networth.tab = crate::networth::Tab::Overview;
+        s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid));
+        s.land_switch(tx);
+    });
+    frames(&mut rt, 2);
+    assert_no_leaks("canary/networth/tier-liquid", &rt, CANARY_TOKENS);
+    rt.update(|s, tx| {
+        s.networth.overview_page = None;
+        s.networth.tab = crate::networth::Tab::Saved;
+        s.networth.change_open.extend(crate::model::saved_change::ChangePartKind::ALL);
+        s.land_switch(tx);
+    });
+    frames(&mut rt, 2);
+    assert_no_leaks("canary/networth/saved-expanded", &rt, CANARY_TOKENS);
+    rt.update(|s, _| s.networth.change_open.clear());
     rt.update(|s, _| s.open_update_balances(None));
     frames(&mut rt, 2);
     assert_no_leaks("canary/networth/update-dialog", &rt, CANARY_TOKENS);
@@ -386,6 +390,10 @@ fn canary_book_has_no_leaks_on_any_screen_tab_or_dialog() {
         frames(&mut rt, 2);
         assert_no_leaks(&format!("canary/expenses/{name}"), &rt, CANARY_TOKENS);
     }
+    rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::Spending); s.set_expenses_flow(true); s.land_switch(tx); });
+    frames(&mut rt, 2);
+    assert_no_leaks("canary/expenses/flow", &rt, CANARY_TOKENS);
+    rt.update(|s, _| s.set_expenses_flow(false));
     let first_bill = rt.state.data.bills.first().unwrap().id;
     rt.update(move |s, _| s.open_edit_bill(first_bill));
     frames(&mut rt, 2);
@@ -422,6 +430,10 @@ fn canary_book_has_no_leaks_on_any_screen_tab_or_dialog() {
     frames(&mut rt, 2);
     assert_no_leaks("canary/projections/goals", &rt, CANARY_TOKENS);
     let first_goal = rt.state.data.goals.first().unwrap().id;
+    rt.update(move |s, tx| { s.projections.goals.open = Some(first_goal); s.land_switch(tx); });
+    frames(&mut rt, 2);
+    assert_no_leaks("canary/projections/goal-page", &rt, CANARY_TOKENS);
+    rt.update(|s, tx| { s.projections.goals.open = None; s.land_switch(tx); });
     rt.update(move |s, _| s.open_goal_form(Some(first_goal)));
     frames(&mut rt, 2);
     assert_no_leaks("canary/projections/edit-goal-dialog", &rt, CANARY_TOKENS);

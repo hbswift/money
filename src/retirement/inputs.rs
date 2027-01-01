@@ -294,7 +294,8 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     let mut look = k.clone();
     if matches!(input, Input::RetireAge(_)) { look.c.text_base = k.c.text_accent; }
     field = match input {
-        Input::Spend => field.leading(crate::ui::symbol_before(k, s.money_fmt(), &raw_edit.text, style).single_line().pl(4.0)),
+        Input::Spend if !hidden => field.leading(crate::ui::symbol_before(k, s.money_fmt(), &raw_edit.text, style).single_line().pl(4.0)),
+        Input::Spend => field,
         Input::Growth => field.trailing(affix("% per year").pr(4.0)),
         Input::Age(_) | Input::RetireAge(_) | Input::EndAge => field
             .description("Use the up and down arrows to change the age by one year.")

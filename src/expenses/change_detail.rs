@@ -29,6 +29,9 @@ pub(super) fn payee_row_key(key: &str) -> String {
 }
 
 fn widest_payee_val(payees: &[PayeeChange], unit: ChangeUnit, sym: crate::model::MoneyFmt<'_>, style: rune::TextStyle) -> f32 {
+    if sym.is_hidden() {
+        return widest_figure([crate::model::MASK.to_owned()], style);
+    }
     match unit {
         ChangeUnit::Amount => widest_money_width(payees.iter().map(|p| p.diff), sym, style, true),
         ChangeUnit::Percent => {

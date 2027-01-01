@@ -195,7 +195,11 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let left_h = source_min_height(s, k, &flow, &caption, left_w, total_size);
     let chart_h = (cap_h - refund_h).max(flow.items.len() as f32 * min_row + 4.0).max(left_h);
 
-    let cents: Vec<i64> = flow.items.iter().map(|i| i.amount.cents()).collect();
+    let cents: Vec<i64> = if sym.is_hidden() {
+        vec![1; flow.items.len()]
+    } else {
+        flow.items.iter().map(|i| i.amount.cents()).collect()
+    };
     let packed = pack_ribbons(&cents, chart_h, min_row, gap, 0.88);
     let active = s.expenses.flow.hover.or(s.expenses.flow.focus);
 

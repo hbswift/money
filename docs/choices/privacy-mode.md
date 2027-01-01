@@ -24,10 +24,15 @@ formatter (`Money::format`, `format_whole`, `format_signed`, `format_compact`, `
 - **Hidden:** every amount, balance, total, change, and delta; derived percentages (shares,
   savings rate, credit utilization, budget progress, effective tax share, YoY changes); share,
   coin, and metal quantities (`Quantity::format_masked`); amounts inside sentences, tooltips,
-  menus, notices, and VoiceOver/accessibility labels; and every chart, ring, Sankey flow, bar,
-  sparkline, and progress meter whose geometry encodes an amount (replaced by `ui::privacy::chart_hidden`
-  at the same height/size, or an even neutral bar `ui::privacy::neutral_bar` where a panel does
-  not fit).
+  menus, notices, and VoiceOver/accessibility labels; currency prefixes beside masked inputs;
+  every chart, ring, Sankey flow, bar, sparkline, and progress meter whose geometry encodes an
+  amount (replaced by `ui::privacy::chart_hidden` at the same height/size, an even neutral bar
+  `ui::privacy::neutral_bar` where a panel does not fit, or uniform vertical spacing in
+  Expenses › Flow); and outcome/polarity copy, status colours, and badges that give away sign
+  or magnitude (negative net worth and tier captions, Saved vs grew debt direction, credit /
+  overdrawn / over-balance notices, Retirement's on-track/shortfall verdict and run-out age,
+  Projections' target-reached dates and debt payoff status, Cash flow's months-short count,
+  and Overview's over-budget line).
 - **Visible:** names, dates, notes, counts, ages, and rates the person typed as settings
   (growth, inflation, interest, withdrawal tax rates, Pay tax/deduction/bonus/raise rates, and
   fixed asset-class split percentages).
@@ -45,24 +50,30 @@ formatter (`Money::format`, `format_whole`, `format_signed`, `format_compact`, `
   open. First launch shows a banner with an inline `"Show amounts"` button when privacy mode is
   on.
 - **Instant:** `hide_amounts` is part of `instant::Shown`. Turning privacy mode on clears the
-  plot cache (`ui::plot::clear_cache`) and transient chart hover state, and lands immediately
-  via `App::land_switch(tx)` with nothing fading out under it.
+  plot cache (`ui::plot::clear_cache`) and transient chart hover state, calls `tx.settle()` so
+  any already-fading dialog or popover drops immediately without lingering unmasked text, and
+  lands immediately via `App::land_switch(tx)`.
 - **Amount & quantity inputs:** `AmountField`, `LabeledInput::masked`, and custom numeric inputs
   (`ui::privacy::{masked_edit, sync_mask, draw_masked, apply_numeric_mask, numeric_drawn}`) keep
   `TextEdit` non-secure and apply Rune's `replace_ranges([(0..text.len(), MASK)])` whenever the
-  field is non-empty, so every non-empty field draws the exact same six dots (`••••••`) at the
-  same measured width—at rest, focused, selected, and while typing—never revealing character count
-  (unlike single-line `TextEdit::secure()`, which draws one dot per character and discards undo).
-  Copy, Cut, `Ctrl+K` kill-buffer, drag-out, spellcheck, and context-menu Copy/Cut are blocked;
-  typing or pasting into a clicked untouched prefilled field replaces the unseen value instead of
-  appending to it; Backspace clears a prefilled/selected value back to the placeholder and deletes
-  one character at a time while typing with full undo/redo support; validation errors never repeat
-  typed text; toggling privacy mode off immediately restores visible digits and drawn thousands
-  grouping.
+  field is non-empty, hiding any leading currency symbol so every non-empty field draws the
+  exact same six dots (`••••••`) at the same measured width—at rest, focused, selected, and
+  while typing—never revealing character count (unlike single-line `TextEdit::secure()`, which
+  draws one dot per character and discards undo). Copy, Cut, all word/line delete & kill-buffer
+  shortcuts (`⌃K`, `⌃W`, `⌃H`, `⌃D`, `⌥⌫`, `⌘⌫`, `⌥⌦`, `⌘⌦`), drag-out, spellcheck, and
+  context-menu Copy/Cut are blocked so hidden digits never reach the clipboard or macOS kill
+  buffer; typing or pasting (via keyboard or context-menu Paste through `on_input_paste`) into
+  a clicked untouched prefilled field replaces the unseen value instead of appending to it;
+  plain Backspace and forward Delete clear a prefilled/selected value back to the placeholder
+  and delete one character at a time while typing with full undo/redo support; validation
+  errors never repeat typed text; toggling privacy mode off immediately restores visible
+  digits, currency prefixes, and drawn thousands grouping.
 - **Dialogs & exports:** dialogs that display or edit amounts include an inline `"Amounts are
   hidden"` / `"Show amounts"` bar (`ui::privacy::dialog_notice` / `FormDialog::privacy`).
   Export CSV masks its preview and warns that the exported CSV contains full figures; Settings'
-  File section notes the same for exported copies and CSV files.
+  File section notes the same for exported copies and CSV files. CSV Match columns also masks
+  any sample cell that looks like an amount or comes from an amount column, even if temporarily
+  assigned to Date, Payee, or Category.
 - **Caches:** every `virtual_rows_version` hash includes `s.hide_amounts` so virtualized lists
   refresh immediately on toggle.
 
@@ -71,7 +82,11 @@ formatter (`Money::format`, `format_whole`, `format_signed`, `format_compact`, `
 `src/privacy_leak_tests.rs` runs a canary book (with distinctive digit strings across every
 domain) and every registered scene with `hide_amounts = true`, walking every drawn element
 (including exiting elements) and every accessibility node (`name`, `description`, `value`).
-Documented allowlist exceptions are limited to:
+`src/privacy_diff_tests.rs` also compares structurally identical books with different amounts,
+signs, and outcomes (positive vs. negative net worth, overdrawn/credit accounts, uneven vs.
+even Flow spending, on-track vs. shortfall Retirement, Cash flow, and Projections) to verify
+identical drawn text, colours, and Flow row geometry while hidden. Documented percent-allowlist
+exceptions are tightly scoped to:
 
 1. User-typed setting rates (growth, inflation, interest, tax, withholding, bonus, raise, fixed
    asset-class splits, Pay 5-year raise cells, Invest rate column headers, `"4% rule"`).
@@ -91,3 +106,11 @@ Documented allowlist exceptions are limited to:
   navigate while sharing.
 - **Notes may hold typed figures:** notes are kept visible (and the privacy banner says so), so
   any amount a person typed inside a note stays visible.
+- **IME composition and mid-text editing in masked inputs:** pinned Rune only suppresses
+  uncommitted `NSTextInputClient` preedit text on `.secure()` fields, which leak character
+  count and discard undo. On non-secure masked inputs, an open IME composition may show
+  uncommitted preedit text until committed, and moving the caret away from the end with arrow
+  keys edits blindly with only the caret position as a cue.
+- **Bills search:** privacy mode is display-only and does not alter search matching or CSV
+  exports, so searching by an exact amount in Expenses › Bills still filters by the underlying
+  bill amount.

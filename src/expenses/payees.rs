@@ -250,7 +250,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
         .child(sized(0, if compact { 1.63 } else { 1.92 }).min_w(0.0).pl(8.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
         .child(cell(1, if compact { 0.38 } else { 0.46 }, strong(rows.bills.to_string())));
     if !compact {
-        let share = if rows.total.is_positive() { s.money_fmt().mask_text("100%") } else { String::new() };
+        let share = if s.hide_amounts || rows.total.is_positive() { s.money_fmt().mask_text("100%") } else { String::new() };
         total = total.child(match columns {
             Some(c) => rune::el().w(c[2] + c[3]),
             None => rune::el().grow(0.83 + 1.55).w(0.0),

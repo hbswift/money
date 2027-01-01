@@ -94,7 +94,7 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: crate::model::Money
                 bits.push(format!("other assets {}", signed_compact(b.other_asset_growth, sym)));
             }
             if !b.debt_growth.is_zero() {
-                let label = if b.debt_growth.is_negative() { "debt costs" } else { "debts" };
+                let label = if sym.is_hidden() || !b.debt_growth.is_negative() { "debts" } else { "debt costs" };
                 bits.push(format!("{label} {}", signed_compact(b.debt_growth, sym)));
             }
             if let Some(first) = bits.first_mut() {

@@ -406,7 +406,7 @@ fn overdraft_and_credit_debt_copy_stays_accurate() {
     );
     let rep3 = d3.net_worth_overview().unwrap();
     assert_eq!(rep3.tier(Tier::Investable).net, Money::from_units(1_120));
-    let mem = rep3.tier_membership_summary(Tier::Investable);
+    let mem = rep3.tier_membership_summary(Tier::Investable, crate::model::MoneyFmt::visible("$"));
     assert_eq!(mem, "Includes Checking, plus Visa credit.");
 
     // 4. Fallback debt summary + overdraft separates sentences with a period.
@@ -430,13 +430,13 @@ fn overdraft_and_credit_debt_copy_stays_accurate() {
         b5.push(Balance { account: id, amount: Money::from_units(-10 * i), by: Default::default() });
     }
     d5.upsert_snapshot(on(2026, 11, 1), "", b5);
-    let m5 = d5.net_worth_overview().unwrap().tier_membership_summary(Tier::Liquid);
+    let m5 = d5.net_worth_overview().unwrap().tier_membership_summary(Tier::Liquid, crate::model::MoneyFmt::visible("$"));
     assert_eq!(m5, "No assets, plus 4 credits (Credit card).");
 
     let mut d6 = Data::new_file();
     let v0 = d6.add_account("Visa", AccountCategory::CreditCard);
     d6.upsert_snapshot(on(2026, 11, 1), "", vec![Balance { account: v0, amount: Money::ZERO, by: Default::default() }]);
-    assert_eq!(d6.net_worth_overview().unwrap().tier_membership_summary(Tier::Liquid), "No assets, less Visa.");
+    assert_eq!(d6.net_worth_overview().unwrap().tier_membership_summary(Tier::Liquid, crate::model::MoneyFmt::visible("$")), "No assets, less Visa.");
 
     // 6. Colliding archived + active debt names across different tiers fall back to exact amounts.
     let mut d7 = Data::new_file();

@@ -189,7 +189,9 @@ pub(super) fn refund_section(
 pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str, region_label: &str, page_w: f32, tiny: bool) -> El {
     let sym = s.money_fmt();
     let total_color = if sym.is_hidden() || !flow.net_total.is_negative() { k.c.text_base } else { loss(k) };
-    let note = if flow.refunds.is_empty() {
+    let note = if sym.is_hidden() {
+        "No streams to draw.".to_owned()
+    } else if flow.refunds.is_empty() {
         format!("Bills and refunds balance to {}, so no category has spending left after refunds.", Money::ZERO.format(sym))
     } else {
         "No category has spending left after refunds, so there are no streams to draw.".to_owned()
@@ -199,7 +201,7 @@ pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str,
     let amount = headline_label(k, Some(flow.net_total), &exact, &compact, (page_w - 32.0).max(120.0), 28.0)
         .color(total_color);
     let mut card = col().key("expenses/flow/empty-positive").w_full().py(16.0).px(16.0).radius(8.0).fill(theme::tint(k)).gap(4.0)
-        .child(text(if flow.refunds.is_empty() { "Total spent" } else { "Net refund" }).font(k.ty.small_medium).color(k.c.text_muted))
+        .child(text(if sym.is_hidden() || flow.refunds.is_empty() { "Total spent" } else { "Net refund" }).font(k.ty.small_medium).color(k.c.text_muted))
         .child(amount)
         .child(text(format!("{caption} \u{b7} {note}")).font(k.ty.small).color(k.c.text_muted).wrap());
     if s.expenses.tags.is_active() {

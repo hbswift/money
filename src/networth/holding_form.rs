@@ -328,7 +328,9 @@ fn after(s: &App, k: &Kit, f: &HoldingForm) -> El {
     // When editing, the holding's saved value is replaced by what's typed.
     let was = f.editing.and_then(|id| d.holding(id)).map(|h| h.value).unwrap_or_default();
     let al = d.allocation_with(f.account, balance, f.typed_value(s.currency_symbol()) - was);
-    let (words, warn) = if al.is_over() {
+    let (words, warn) = if sym.is_hidden() {
+        (format!("{name} after this: {} left unallocated. Net worth won\u{2019}t change.", crate::model::MASK), false)
+    } else if al.is_over() {
         (
             format!(
                 "{name} has a balance of {}. Holdings would total {}, leaving it over-allocated. You can {} it anyway. Net worth won't change.",

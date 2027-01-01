@@ -31,6 +31,9 @@ fn note(s: &App, g: &Goal, st: &Status) -> String {
         let end = st.as_of.first_of_month().add_months(st.months as i32);
         return format!("{} is more than 40 years after the latest snapshot. Money projects 40 years at most, so these estimates end in {}. {tail}", due.month_year(), end.month_year());
     }
+    if sym.is_hidden() {
+        return tail.into();
+    }
     let (Some(d), Some(due)) = (st.due_months.filter(|d| *d >= 0), g.due()) else { return tail.into() };
     let target = g.target.format_whole(sym);
     let n = st.tracks.len();
@@ -142,7 +145,7 @@ pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
             .child(row().grow(1.0).w(0.0).gap(8.0).items_center().child(el().size(8.0, 8.0).radius(4.0).fill(series_color(k, i))).child(text(sc.name.clone()).font(k.ty.ui).color(k.c.text_base).single_line().truncate()))
             .child(text(value.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).grow(1.0).w(0.0))
             .child(text(gw).font(theme::tabular(k.ty.ui)).color(ink(k, tone)).align(Align::End).grow(1.0).w(0.0))
-            .child(text(first_words(start, t.first)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).align(Align::End).grow(1.0).w(0.0)));
+            .child(text(first_words(start, t.first, sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).align(Align::End).grow(1.0).w(0.0)));
     }
     let mut lower = col().w_full().gap(12.0).pt(24.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)
         .child(row().w_full().items_center().child(text("Estimated progress").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0)).child(scen))

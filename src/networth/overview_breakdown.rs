@@ -25,7 +25,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
         return no_positive_assets_empty(s, k, report);
     }
 
-    let has_split_or_overdraft = !report.overdrawn_assets.is_empty() || !report.active_splits.is_empty();
+    let has_split_or_overdraft = (!sym.is_hidden() && !report.overdrawn_assets.is_empty()) || !report.active_splits.is_empty();
     let heading_title = if has_split_or_overdraft { "Assets before debts" } else { "Assets by class" };
     let info = info_tip(
         k,
@@ -62,7 +62,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
         } else {
             layout.size(224.0, if s.data.snapshots.len() == 1 { 410.0 } else { 325.0 })
         }.min(table_w * 0.41);
-        let liquid = if liq_pos.is_positive() { wide_ring(s, k, report, true, size) } else { no_liquid_box(k, size) };
+        let liquid = if sym.is_hidden() || liq_pos.is_positive() { wide_ring(s, k, report, true, size) } else { no_liquid_box(k, size) };
         let rings = row().key("networth/overview/comparison").w_full().items_center()
             .child(col().grow(1.0).w(0.0).items_center().child(wide_ring(s, k, report, false, size)))
             .child(col().grow(1.0).w(0.0).items_center().child(liquid));
@@ -140,7 +140,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
             .child(classes_table(s, k, report, width, true, 0.0))
     } else {
         let all_ring = wide_ring(s, k, report, false, 192.0);
-        let liq_ring = if liq_pos.is_positive() {
+        let liq_ring = if sym.is_hidden() || liq_pos.is_positive() {
             wide_ring(s, k, report, true, 192.0)
         } else {
             no_liquid_box(k, 192.0)
@@ -160,7 +160,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
 
 fn breakdown_note(report: &OverviewReport, sym: crate::model::MoneyFmt<'_>, compact: bool) -> String {
     let mut parts = Vec::new();
-    if !report.overdrawn_assets.is_empty() {
+    if !sym.is_hidden() && !report.overdrawn_assets.is_empty() {
         let n = report.overdrawn_assets.len();
         let sum: Money = report.overdrawn_assets.iter().map(|(_, _, m, _)| m.abs()).sum();
         if compact {
@@ -475,10 +475,15 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
 
 fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
     let sym = s.money_fmt();
+    if sym.is_hidden() {
+        return col().key("networth/overview/breakdown").w_full().gap(8.0)
+            .child(text("Assets by class").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").single_line())
+            .child(crate::ui::privacy::chart_hidden(k, "networth/overview/breakdown-hidden", "Assets by class", 200.0));
+    }
     let has_active_assets = s.data.active_accounts().any(|a| !a.is_liability());
     let has_archived_assets = s.data.accounts.iter().any(|a| a.archived && !a.is_liability());
     let only_debts = report.tier(Tier::Total).asset_entries.is_empty();
-    let msg = if !report.overdrawn_assets.is_empty() {
+    let msg = if !sym.is_hidden() && !report.overdrawn_assets.is_empty() {
         let n = report.overdrawn_assets.len();
         let sum: Money = report.overdrawn_assets.iter().map(|(_, _, m, _)| m.abs()).sum();
         if n == 1 {
@@ -505,20 +510,14 @@ fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
     }
     let mut out = col().key("networth/overview/empty-assets").w_full().gap(8.0).child(empty.build(k));
     if !has_active_assets && has_archived_assets && !s.read_only() {
-        out = out.child(
-            row().w_full().justify_center().child(
-                buttons::link(
-                    k,
-                    "networth/overview/restore-accounts",
-                    "View archived accounts".into(),
-                    crate::instant::switching(|s: &mut App, _: &mut Tx| {
-                        s.networth.tab = Tab::Accounts;
-                        s.networth.accounts_view = super::AccountsView::Compare;
-                        s.networth.show_archived = true;
-                    }),
-                ),
-            ),
-        );
+        out = out.child(row().w_full().justify_center().child(buttons::link(
+            k, "networth/overview/restore-accounts", "View archived accounts".into(),
+            crate::instant::switching(|s: &mut App, _: &mut Tx| {
+                s.networth.tab = Tab::Accounts;
+                s.networth.accounts_view = super::AccountsView::Compare;
+                s.networth.show_archived = true;
+            }),
+        )));
     }
     out
 }

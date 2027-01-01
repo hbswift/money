@@ -30,7 +30,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
         .build(&accent)
         .key(format!("pay/schedule-income/{pid}"))
         .ml(-8.0);
-    if !pay.is_positive() {
+    if !pay.is_positive() && !sym.is_hidden() {
         schedule_btn = schedule_btn.append_control_description("No positive take-home amount is available. Enter an amount yourself.");
     }
     let left = col().w(left_w).min_w(0.0).gap(4.0)

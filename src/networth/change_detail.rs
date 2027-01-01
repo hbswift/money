@@ -13,6 +13,9 @@ use crate::ui::{MoneyText, badges, icons, owed_words};
 const PAD: f32 = 12.0;
 
 fn debt_balance_words(c: &Contributor, sym: crate::model::MoneyFmt<'_>, noun: &str) -> String {
+    if sym.is_hidden() {
+        return format!("{noun} {}", crate::model::MASK);
+    }
     if let (Some(e), Some(l)) = (c.earlier, c.later)
         && (e.is_negative() || l.is_negative())
     {

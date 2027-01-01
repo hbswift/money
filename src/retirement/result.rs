@@ -50,6 +50,19 @@ fn status(s: &App, k: &Kit, a: &Answer, narrow: bool) -> El {
     let r = s.retirement_preview();
     let timing = ages(s, &a.asked_ages);
     let end = r.end_age;
+    if s.hide_amounts {
+        let head = row().w_full().items_center().gap(8.0)
+            .child(icon(&icons::EYE_OFF, 16.0).color(k.c.icon_muted))
+            .child(text("Retirement estimate hidden").key("retirement/verdict").role("status").font(k.ty.ui_medium).color(k.c.text_muted)
+                .grow(1.0).shrink().min_w(0.0).wrap())
+            .children(narrow.then(|| buttons::link(k, "retirement/edit-plan", "Edit plan".into(),
+                |_: &mut App, tx| jump(tx, "retirement/in/age-0"))));
+        return col().w_full().gap(8.0).child(head)
+            .child(text(format!("Retiring {timing} \u{b7} through age {end}")).key("retirement/outcome").role("heading")
+                .font(theme::TILE_FIGURE).color(k.c.text_base).wrap())
+            .child(text("Turn off privacy mode to see whether savings last and the earliest retirement age.")
+                .key("retirement/earliest").font(k.ty.ui).color(k.c.text_muted).wrap());
+    }
     let (summary, heading) = match a.asked.runs_out_at {
         _ if !a.asked.tested() => (
             "Nothing to test".to_string(),
@@ -164,7 +177,7 @@ fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
     };
     let total = s.data.retirement_counted();
     let n = s.data.retirement_accounts().into_iter().filter(|a| s.data.counts_toward_retirement(a)).count();
-    let accounts = tile("retirement/show-accounts", "Retirement savings", Some(total), total.format_whole(sym), total.format_compact(sym),
+    let accounts = tile("retirement/show-accounts", "Retirement savings", (!sym.is_hidden()).then_some(total), total.format_whole(sym), total.format_compact(sym),
         format!("{n} account{} included", if n == 1 { "" } else { "s" }), "retirement/accounts");
     // Pensions can start and stop at different ages. Adding the nominal
     // payments of several lines can invent a monthly income that never exists.
@@ -173,7 +186,7 @@ fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
         [i] => {
             let when = i.to_age.map_or_else(|| format!("from age {}", i.from_age), |to| format!("ages {}–{}", i.from_age, to.saturating_sub(1)));
             let who = if i.person == 0 { "" } else { "Partner’s " };
-            (Some(i.monthly), format!("{} / month", i.monthly.format_whole(sym)), format!("{} / mo", i.monthly.format_compact(sym)),
+            ((!sym.is_hidden()).then_some(i.monthly), format!("{} / month", i.monthly.format_whole(sym)), format!("{} / mo", i.monthly.format_compact(sym)),
                 format!("{who}{} {when}", i.name))
         }
         lines => {

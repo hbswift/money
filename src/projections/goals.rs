@@ -43,8 +43,11 @@ pub fn quick_target(s: &App) -> Option<Money> {
     }
 }
 
-/// `Aug 2027`, `Reached`, `Not within 10 years`, `Not by Mar 2047`.
-pub fn first_words(start: Date, first: First) -> String {
+/// `Aug 2027`, `Reached`, `Not within 10 years`, `Not by Mar 2047`, or `••••••` while hidden.
+pub fn first_words(start: Date, first: First, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     match first {
         First::Now => "Reached".into(),
         First::At(t) => start.add_months(t as i32).month_year(),
@@ -173,8 +176,8 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
             }
             None => (None, None),
         };
-        let first_text = first.map_or("\u{2014}".to_owned(), |f| first_words(start, f));
-        let strong = matches!(first, Some(First::At(_) | First::Now));
+        let first_text = first.map_or("\u{2014}".to_owned(), |f| first_words(start, f, sym));
+        let strong = !sym.is_hidden() && matches!(first, Some(First::At(_) | First::Now));
         let gap_el = match &gap {
             Some((w, tone, m)) => text(w.clone()).font(theme::tabular(k.ty.ui)).color(ink(k, *tone)).help(m.format(sym)),
             None => text("\u{2014}").font(k.ty.ui).color(k.c.text_muted),
@@ -233,7 +236,7 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
                 .role("progressbar").label(format!("Progress toward {}", g.name)).a11y_value(format!("{} of {}, {}", st.balance.format(sym), g.target.format_whole(sym), percent_words(tenths, sym)))
                 .child(meter(s, k, tenths, None, 6.0).grow(1.0).w(0.0)).child(pct);
             let (words, tone) = assessment(s, g, st, scenario);
-            let first = st.tracks.get(scenario).map_or(String::new(), |t| first_words(st.as_of.first_of_month(), t.first));
+            let first = st.tracks.get(scenario).map_or(String::new(), |t| first_words(st.as_of.first_of_month(), t.first, sym));
             let date = col().items_end().gap(4.0)
                 .child(text(first).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
                 .child(text(words).font(k.ty.small).color(ink(k, tone)).single_line());

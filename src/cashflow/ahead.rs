@@ -366,7 +366,7 @@ fn spending_status(
         && spending.is_none()
     {
         return (
-            format!("Refunds exceeded bills by {} a month. Enter a spending amount.", mag.format(sym)),
+            if sym.is_hidden() { "Enter a spending amount.".into() } else { format!("Refunds exceeded bills by {} a month. Enter a spending amount.", mag.format(sym)) },
             false,
         );
     }
@@ -384,7 +384,7 @@ fn spending_status(
                 else { (format!("Your average matches this amount.{suffix}"), false) }
             }
             None => match hist.outcome {
-                AverageOutcome::NegativeRefunds(mag) => {
+                AverageOutcome::NegativeRefunds(mag) if !sym.is_hidden() => {
                     (format!("Refunds exceeded bills by {} a month.", mag.format(sym)), false)
                 }
                 _ => ("No past bills to compare with.".into(), false),
@@ -472,17 +472,10 @@ fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact
 
     let col3 = match f.months_short {
         Some(n) => {
-            let sub = match f.single_short_month {
-                Some(m) => format!("{} {}", m.month_long(), m.year()),
-                None => "Out of 12".into(),
-            };
-            cell(
-                "cashflow/ahead/stat-short",
-                label("Months short"),
-                text(n.to_string()).font(theme::display(size)).color(k.c.text_base),
-                under(sub),
-                format!("Months short: {n} out of 12"),
-            )
+            let sub = if sym.is_hidden() { "Out of 12".into() } else { f.single_short_month.map_or_else(|| "Out of 12".into(), |m| format!("{} {}", m.month_long(), m.year())) };
+            let shown = if sym.is_hidden() { crate::model::MASK.to_owned() } else { n.to_string() };
+            let spoken = if sym.is_hidden() { format!("Months short: {}", crate::model::MASK) } else { format!("Months short: {n} out of 12") };
+            cell("cashflow/ahead/stat-short", label("Months short"), text(shown).font(theme::display(size)).color(k.c.text_base), under(sub), spoken)
         }
         None => cell("cashflow/ahead/stat-short", label("Months short"), dash(), under("Enter spending".into()), "Months short: enter spending".into()),
     };

@@ -108,20 +108,25 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
         } else {
             amount.format_whole(fmt)
         };
-        let label = match hit {
-            Some(0) => format!("{target} reached"),
-            Some(m) => {
-                let at = start.add_months(m as i32);
-                format!("{target} in {} {}", at.month_long(), at.year())
-            }
-            None => format!("{target} not reached in {}", super::years_word(selected.years())),
-        };
         // B5: "Future dollars" in a dollar book, "Future amounts" in any other.
         let units = if s.todays_money() { "Today\u{2019}s money" } else if s.currency_symbol().contains('$') { "Future dollars" } else { "Future amounts" };
         let time = format!("{}  \u{b7}  {units}", sc.name);
-        let named = match hit {
-            Some(_) => format!("{} first reaches {}, {units}", sc.name, label),
-            None => format!("{}, {label}, {units}", sc.name),
+        let (label, named) = if fmt.is_hidden() {
+            (format!("{target} target"), format!("{}, {target} target, {units}", sc.name))
+        } else {
+            let label = match hit {
+                Some(0) => format!("{target} reached"),
+                Some(m) => {
+                    let at = start.add_months(m as i32);
+                    format!("{target} in {} {}", at.month_long(), at.year())
+                }
+                None => format!("{target} not reached in {}", super::years_word(selected.years())),
+            };
+            let named = match hit {
+                Some(_) => format!("{} first reaches {}, {units}", sc.name, label),
+                None => format!("{}, {label}, {units}", sc.name),
+            };
+            (label, named)
         };
         let goal = amount;
         body = body.child(k.focus_ring(row().key("projections/crossing").w_full().mt(12.0).padding(12.0).min_h(64.0)

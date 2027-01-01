@@ -277,7 +277,7 @@ impl<S: 'static> FormDialog<S> {
         if locked {
             body = body.child(text(super::edits::WHY).font(k.ty.ui).color(k.c.text_muted).wrap().role("status").key(format!("{}/locked", self.key)));
         }
-        body = body.children(self.privacy).child(col().key(format!("{}/fields", self.key)).w_full().gap(16.0).children(self.fields));
+        body = body.children(self.privacy).child(col().key(format!("{}/fields", self.key)).w_full().gap(if sheet { 16.0 } else { 12.0 }).children(self.fields));
         if let Some((label, handler)) = self.secondary.filter(|_| !super::edits::locked()) {
             let second = keycap(Button::new(label).variant(ButtonVariant::Neutral), k, STAY_KEYCAP).shortcut("cmd+enter");
             let second = press(second, &Some(handler.clone())).build(k);

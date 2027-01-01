@@ -214,7 +214,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         t = t.child(line(row_h).fill(theme::group(k)).radius(8.0)
             .child(cell(0, text("In holdings").font(k.ty.ui_medium).color(k.c.text_base), false))
             .child(cell(1, text(p.accounts.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
-            .child(cell(2, text(if p.total.is_positive() { sym.mask_text("100%") } else { "\u{2014}".to_owned() }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
+            .child(cell(2, text(if sym.is_hidden() || p.total.is_positive() { sym.mask_text("100%") } else { "\u{2014}".to_owned() }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(cell(3, text(p.total.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(el().w(12.0)));
     }
@@ -249,9 +249,20 @@ fn review_note(s: &App, k: &Kit, compact: bool) -> Option<El> {
     for m in &missing {
         parts.push(format!("No balance recorded for {}.", name(m.account)));
     }
-    let warn = !over.is_empty();
     let button = rune_kit::Button::new("Review balances").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
         .on_press(|s: &mut App, _: &mut Tx| s.networth.portfolio.review = true).build(k).key("networth/portfolio/review");
+    if sym.is_hidden() {
+        let msg = if !over.is_empty() || !unalloc.is_empty() {
+            "Some account balances and holdings differ.".to_owned()
+        } else {
+            parts.join(" ")
+        };
+        return Some(crate::ui::Banner::Info.row(k, compact).key("networth/portfolio/note").flex_wrap()
+            .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
+            .child(text(msg).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0).min_w(160.0))
+            .child(button));
+    }
+    let warn = !over.is_empty();
     let banner = if warn { crate::ui::Banner::Warning } else { crate::ui::Banner::Info };
     Some(banner.row(k, compact).key("networth/portfolio/note").flex_wrap()
         .child(icon(if warn { &icons::WARNING } else { &icons::INFO }, 16.0).color(if warn { k.c.warning.fg } else { k.c.icon_muted }))
@@ -284,11 +295,15 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     for (i, x) in r.iter().enumerate() {
         let Some(a) = d.account(x.account) else { continue };
         let id = a.id;
-        let (amount, caption) = match (x.over(), x.unallocated()) {
-            (Some(o), _) if o.is_positive() => (o.format(sym), "over balance"),
-            (_, Some(u)) if u.is_positive() => (u.format(sym), "unallocated"),
-            (Some(_), _) => (Money::ZERO.format(sym), "matched"),
-            _ => ("\u{2014}".to_owned(), "Not recorded"),
+        let (amount, caption) = if sym.is_hidden() {
+            if x.balance.is_some() { (crate::model::MASK.to_owned(), "difference") } else { ("\u{2014}".to_owned(), "Not recorded") }
+        } else {
+            match (x.over(), x.unallocated()) {
+                (Some(o), _) if o.is_positive() => (o.format(sym), "over balance"),
+                (_, Some(u)) if u.is_positive() => (u.format(sym), "unallocated"),
+                (Some(_), _) => (Money::ZERO.format(sym), "matched"),
+                _ => ("\u{2014}".to_owned(), "Not recorded"),
+            }
         };
         let line = row().key(format!("networth/portfolio/review-{id}")).w_full().h(56.0).gap(8.0).items_center()
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).label(format!("Review balances for {}", a.name))
@@ -398,6 +413,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
     if let Some(q) = g.quantity {
         strip = strip.child(rule()).child(figure(if ticker { "Shares" } else { "Quantity" }, amount_words(q), format!("In {}", crate::model::book::plural(g.accounts, "account"))))
             .child(rule()).child(match all {
+                _ if sym.is_hidden() => figure(per, crate::model::MASK.to_owned(), "See each account below".into()),
                 Prices::Same(pr) => figure(per, pr.words(sym), "From your holdings".into()),
                 Prices::Vary => figure(per, "Prices vary".into(), "See each account below".into()),
                 // A holding with no price to compare: unknown, not varying (B8 point 6).
@@ -424,13 +440,14 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
             .child(cell(0, text(acc.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate(), false))
             .child(cell(1, text(if *known { amount_words(*units) } else { "\u{2014}".into() }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(2, text(match price {
+                _ if sym.is_hidden() => crate::model::MASK.to_owned(),
                 Prices::Same(p) => p.words(sym),
                 Prices::Vary => "Varies".into(),
                 Prices::Unknown => "\u{2014}".into(),
             }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, row().w_full().gap(8.0).items_center()
-                .child(row().grow(1.0).w(0.0).pl(8.0).children(share.map(|f| if sym.is_hidden() { crate::ui::privacy::neutral_bar(k, 8.0) } else { el().w_frac(f).h(8.0).radius(4.0).fill(theme::book_ink(k, s.book_color())) })))
-                .child(text(share.map_or_else(|| "\u{2014}".to_owned(), |f| sym.mask_text(format!("{:.1}%", f * 100.0)))).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
+                .child(row().grow(1.0).w(0.0).pl(8.0).children(if sym.is_hidden() { Some(crate::ui::privacy::neutral_bar(k, 8.0)) } else { share.map(|f| el().w_frac(f).h(8.0).radius(4.0).fill(theme::book_ink(k, s.book_color()))) }))
+                .child(text(if sym.is_hidden() { crate::model::MASK.to_owned() } else { share.map_or_else(|| "\u{2014}".to_owned(), |f| sym.mask_text(format!("{:.1}%", f * 100.0))) }).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
             .child(cell(4, text(value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
         t = t.child(k.focus_ring(crate::ui::describe_row(position), 2.0, 1.0));
@@ -439,7 +456,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
         .child(cell(0, text("Total").font(k.ty.ui_medium).color(k.c.text_base), false))
         .child(cell(1, text(g.quantity.map_or_else(String::new, amount_words)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(2, el(), true))
-        .child(cell(3, text(if g.value.is_positive() { sym.mask_text("100%") } else { "\u{2014}".to_owned() }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
+        .child(cell(3, text(if sym.is_hidden() || g.value.is_positive() { sym.mask_text("100%") } else { "\u{2014}".to_owned() }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(4, text(g.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(el().w(12.0)));
     let body = col().w_full().gap(24.0)

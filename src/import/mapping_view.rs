@@ -27,15 +27,30 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let book = s.book_name();
     let sym = s.money_fmt();
     let sample_row = table.rows.first();
-    let cell_of = |col_idx: Option<usize>| -> String {
+    let sym_str = s.currency_symbol();
+    let raw_cell_of = |col_idx: Option<usize>| -> String {
         col_idx
             .and_then(|c| sample_row.and_then(|r| r.fields.get(c)))
             .map(|s| collapse_whitespace(s))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "\u{2014}".to_owned())
     };
+    let looks_like_amount = |raw: &str| -> bool {
+        let trimmed = raw.trim();
+        let inner = trimmed.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(trimmed).trim();
+        let stripped = inner.trim_start_matches(['$', '€', '£', '¥', '+', '-', '\u{2212}', ' ']);
+        crate::model::Money::parse(inner, sym_str).is_ok() || crate::model::Money::parse(stripped, "").is_ok()
+    };
+    let cell_of = |col_idx: Option<usize>| -> String {
+        let raw = raw_cell_of(col_idx);
+        if raw == "\u{2014}" || !sym.is_hidden() {
+            return raw;
+        }
+        let is_mapped_amount = col_idx.is_some() && (col_idx == m.amount_col || col_idx == m.out_col || col_idx == m.in_col);
+        if is_mapped_amount || looks_like_amount(&raw) { crate::model::MASK.to_owned() } else { raw }
+    };
     let amount_cell_of = |col_idx: Option<usize>| -> String {
-        let raw = cell_of(col_idx);
+        let raw = raw_cell_of(col_idx);
         if raw == "\u{2014}" { raw } else { sym.mask_text(raw) }
     };
 

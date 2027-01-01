@@ -107,12 +107,12 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
         .child(text(heading_text).font(theme::CARD_LABEL).color(k.c.text_muted))
         .children(total_button.then(|| icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden()));
     let figure = headline(k, now.net_worth, sym, left_w, layout.size(theme::HEADLINE.size, 64.0))
-        .color(if now.net_worth.is_negative_whole() { theme::loss(k) } else { k.c.text_base })
+        .color(if !sym.is_hidden() && now.net_worth.is_negative_whole() { theme::loss(k) } else { k.c.text_base })
         .key("networth/headline")
         .mt(if layout.wide() { 8.0 } else { 4.0 });
     let top_head = if let Some(rep) = latest_overview {
         let debt_line = rep.debt_summary(sym);
-        let membership = rep.tier_membership_summary(Tier::Total);
+        let membership = rep.tier_membership_summary(Tier::Total, sym);
         let desc = format!(
             "Total net worth on {}: {}. All assets less all debts. {membership} {debt_line}",
             to_entry.date.short(),
