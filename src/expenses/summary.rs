@@ -260,16 +260,16 @@ fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, larges
     let trailing = if let Some(b) = largest {
         let payee = if b.payee.is_empty() { category_label(d, b.category) } else { b.payee.clone() };
         let label = if !sym.is_hidden() && b.amount.is_negative() { "Refund" } else { "Largest bill" };
-        row().key(format!("t-{month_key}")).transition(rune::Transition::none()).mount_whole().ride_trailing()
+        row().key(format!("bill-{month_key}")).transition(rune::Transition::none()).mount_whole().ride_trailing()
             .shrink().min_w(0.0).gap(8.0).items_center()
             .child(text(label).font(k.ty.small).color(k.c.text_muted))
             .child(text(payee.clone()).font(k.ty.small_medium).color(k.c.text_base).shrink().min_w(0.0).truncate().single_line().help_when_truncated(payee))
             .child(MoneyText::new(b.amount, sym).style(k.ty.small_medium).column(k, 86.0))
     } else {
-        text("No bills logged").key(format!("t-{month_key}")).transition(rune::Transition::none()).ride_trailing()
+        text("No bills logged").key(format!("empty-{month_key}")).transition(rune::Transition::none()).ride_trailing()
             .font(k.ty.small).color(k.c.text_muted)
     };
-    let head = row().key("head").w_full().gap(8.0).items_center().justify_between()
+    let head = row().key("head").w_full().gap(16.0).items_center().justify_between()
         .child(text(name).key(format!("m-{month_key}")).transition(rune::Transition::none()).font(k.ty.ui_medium).color(k.c.text_base).single_line())
         .child(trailing);
     let all = s.expenses.scope == Scope::All;

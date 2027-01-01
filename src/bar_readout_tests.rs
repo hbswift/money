@@ -7,8 +7,8 @@ use crate::app::{App, Route};
 use crate::expenses::View as ExpensesView;
 use crate::model::expenses::BillInput;
 use crate::model::spending_trend::TrendCategory;
-use crate::model::{Data, Date, Money, household};
-use crate::testutil::{DT, boxed_runtime, frames};
+use crate::model::{Data, Date, Money, currency::Currency, household};
+use crate::testutil::{DT, boxed_runtime, boxed_runtime_at, frames};
 
 /// Covers the full sidebar animation (~24 frames at 60 fps) with margin.
 const SIDEBAR_FRAMES: usize = 26;
@@ -328,4 +328,89 @@ fn trends_readout_text_colors_land_on_first_frame_across_record_gap() {
     assert!(!color_close(apr_det, may_det, 0.05), "expected gap amber ink to differ from muted ink ({apr_det:?} vs {may_det:?})");
 
     assert_first_frame_colors_match_settled(&mut rt, "expenses/trends/monthly-band-3", &rpath, "trends may gap -> apr");
+}
+
+#[test]
+fn spending_long_payee_keeps_16pt_gap_after_month_name() {
+    let mut d = Data::new_file();
+    let groc = d.categories.iter().find(|c| c.name == "Groceries").expect("Groceries").id;
+    let payee = "International Consolidated Regional Market & Provisioners Supply Company Incorporated";
+    d.add_bill(BillInput {
+        date: Date::new(2026, 11, 10).unwrap(),
+        category: groc,
+        amount: Money::from_cents(24_500),
+        payee: payee.into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+    });
+    let mut rt = boxed_runtime_at(App::scene(d, Route::Expenses), (860.0, 560.0));
+    rt.enable_key_warnings();
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(DT);
+
+    let rpath = readout_path(&rt, "expenses/monthly/readout");
+    let prefix = format!("{rpath}/");
+    let elems = rt.elements();
+    let in_readout = |needle: &str| {
+        elems
+            .iter()
+            .find(|e| e.path.starts_with(&prefix) && !e.exiting && e.text.as_deref() == Some(needle))
+            .unwrap_or_else(|| panic!("missing readout text {needle:?}"))
+    };
+    let month = in_readout("November 2026");
+    let label = in_readout("Largest bill");
+    let payee_el = in_readout(payee);
+    assert!(payee_el.text_cut, "expected long payee to truncate at 860x560");
+    let gap = label.rect[0] - (month.rect[0] + month.rect[2]);
+    assert!(gap >= 15.5, "expected >= 16pt gap between month name and Largest bill, got {gap:.2}pt");
+}
+
+#[test]
+fn trends_long_details_clipped_during_sidebar_hide_with_early_month_change() {
+    let mut app = trends_app();
+    if let Some(c) = Currency::by_code("CHF") {
+        app.data.set_currency(c);
+    }
+    for b in &mut app.data.bills {
+        b.amount = Money::from_cents(b.amount.cents() * 1_237 + 42);
+    }
+    let mut rt = boxed_runtime_at(app, (860.0, 560.0));
+    rt.enable_key_warnings();
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+
+    let (x, y) = rt.find("expenses/trends/monthly-band-9").expect("oct band");
+    rt.pointer_move(x, y);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.expenses.trends.hover, Some(9));
+
+    rt.click("sidebar-toggle-button");
+    let mut saw_wide_details = false;
+    for f in 0..SIDEBAR_FRAMES {
+        if f == 2 {
+            let (bx, by) = rt.find("expenses/trends/monthly-band-10").expect("nov band");
+            rt.pointer_move(bx, by);
+        }
+        rt.frame(DT);
+        let elems = rt.elements();
+        let strip = elems
+            .iter()
+            .find(|e| e.key.as_deref() == Some("expenses/trends/readout") && !e.exiting)
+            .expect("trends readout");
+        let sr = strip.rect;
+        let prefix = format!("{}/", strip.path);
+        for e in elems.iter().filter(|e| e.path.starts_with(&prefix) && !e.exiting && e.text.is_some()) {
+            if e.rect[0] + e.rect[2] > sr[0] + sr[2] + 1.0 {
+                saw_wide_details = true;
+            }
+            assert!(
+                e.visible[0] >= sr[0] - 0.5 && e.visible[0] + e.visible[2] <= sr[0] + sr[2] + 0.5,
+                "frame {f}: trends text {:?} visible {:?} overruns strip {:?} (rect {:?}, clips={})",
+                e.text, e.visible, sr, e.rect, strip.clips
+            );
+        }
+    }
+    assert!(saw_wide_details, "expected newly mounted long details to overrun growing strip before clipping");
 }

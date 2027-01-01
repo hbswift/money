@@ -45,9 +45,10 @@ Rules from Rune that apply to this app:
   text or branch by what it describes (the month, or `"hint"`), and give it
   `.transition(Transition::none())` (plus `.mount_whole()` when it holds children, and
   `.ride_trailing()` on right-aligned content so a swap mid-resize stays pinned to the
-  trailing edge). Fresh elements start at their target ink, so no colour spring runs. Avoid
-  `.instant_changes()` here: it also lands the container's own layout (jumping ahead of
-  easing siblings on a sidebar toggle) and leaves colour springs easing both inside and
+  trailing edge). Fresh elements start at their target ink (so no colour spring runs) and take
+  their final width, so a row that truncates can briefly overrun a container that is still
+  growing. Avoid `.instant_changes()` here: it also lands the container's own layout (jumping
+  ahead of easing siblings on a sidebar toggle) and leaves colour springs easing both inside and
   outside it.
 - **`Dialog` bodies are flush** to the panel's edges unless `.body_padded(true)`; `FormDialog` sets
   it (and `body_scrollable`). Use `FormDialog` rather than a bare `Dialog`.
