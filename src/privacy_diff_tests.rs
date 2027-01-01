@@ -211,7 +211,12 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
 
         rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::WhatChanged); s.land_switch(tx); });
         capture(&mut rt, "expenses-what-changed");
-        rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::Trends); s.land_switch(tx); });
+        rt.update(|s, tx| {
+            let fourth = crate::model::spending_trend::TrendCategory::Category(s.data.categories.iter().filter(|c| !c.utility).nth(3).unwrap().id);
+            s.set_expenses_view(crate::expenses::View::Trends);
+            (s.expenses.trends.selected_category, s.expenses.trends.selected_month) = (Some(fourth), Some((2026, 11)));
+            s.land_switch(tx);
+        });
         capture(&mut rt, "expenses-trends");
 
         rt.update(|s, tx| { s.navigate(Route::CashFlow); s.set_cashflow_view(crate::cashflow::View::Months); s.land_switch(tx); });
@@ -381,15 +386,15 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         key: crate::model::payees::key("Nt$18429.75"), payee: "Nt$18429.75".into(), category: cat0,
     });
     app.open_csv_import(false);
-    // 4-column CSV with Balance (all currency tags, CR suffix, quoted international) mapped to Payee.
+    // 4-column CSV with Balance (all currency tags, parenthesized, curly apostrophe) mapped to Payee.
     let csv = concat!(
-        "Date,Merchant,Amount,Balance\n",
-        "2026-11-01,Fresh Market,-4387.21,C$18429.75\n",
+        "Date,Merchant,-18429.75,NZD 18429.75\n",
+        "2026-11-01,Fresh Market,-4387.21,NZD (18429.75)\n",
         "2026-11-02,Bakery,12.50,\"18.429,75\"\n",
-        "2026-11-03,Shop,-25.00,USD 18429.75\n",
+        "2026-11-03,Shop,-25.00,CHF 18\u{2019}429.75\n",
         "2026-11-04,Cafe,-9.50,18429.75 CR\n",
         "2026-11-05,Tea,-15.00,NT$18429.75\n",
-        "2026-11-06,Kiwi,15.00,NZD 18429.75\n",
+        "2026-11-06,Kiwi,15.00,CA$18429.75\n",
         "2026-11-07,Kiwi2,15.00,NT$18429.75\n",
     );
     let fid = {
@@ -413,7 +418,7 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     frames(&mut rt, 3);
     let check_clean = |rt: &Runtime<App>, stage: &str| {
         let strings = collect_frame_strings(rt);
-        for bad in ["4387.21", "18429.75", "18,429", "18.429,75"] {
+        for bad in ["4387.21", "18429.75", "18,429", "18.429,75", "18\u{2019}429"] {
             assert!(strings.iter().all(|(_, t)| !t.contains(bad)), "{stage}: leaked {bad:?}");
         }
         assert!(strings.iter().any(|(_, t)| t == MASK), "{stage}: expected {MASK}");
@@ -468,8 +473,28 @@ fn non_sheet_dialog_keeps_12pt_field_gap_with_mask_off() {
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 3);
-    let dialog = rt.elements().into_iter()
-        .find(|e| e.key.as_deref() == Some("networth/add-dialog") && !e.exiting)
-        .expect("Add account dialog mounted");
+    let dialog = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("networth/add-dialog") && !e.exiting).unwrap();
     assert!(dialog.rect[3] <= 482.0, "non-sheet FormDialog height regressed: {}pt", dialog.rect[3]);
+}
+
+#[test]
+fn pay_quick_fill_clears_amount_on_non_positive_take_home_while_hidden() {
+    let (_, mut data) = differential_pair();
+    let sam = data.add_person("Sam", Frequency::Monthly, Money::from_cents(6_000_000), d(2026, 1, 1));
+    let (alex, sc_id) = (data.pay.people[0].id, data.income_schedules[0].id);
+    let mut app = App::scene(data, Route::CashFlow);
+    app.hide_amounts = true;
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    // Receipt: Fill from Sam ($5,000+), then Fill from Alex ($0) must clear amount and block saving.
+    rt.update(move |s, tx| { s.open_receipt_form(tx); s.fill_receipt_from_pay(sam, tx); s.fill_receipt_from_pay(alex, tx); });
+    assert_eq!((rt.state.cashflow.form.as_ref().unwrap().source.edit.text.as_str(), rt.state.cashflow.form.as_ref().unwrap().amount.edit.text.as_str()), ("Alex", ""));
+    assert!(rt.state.save_receipt(false, false).is_none(), "must not save Sam's hidden amount under Alex");
+    // Schedule: Edit linked schedule, Fill from Alex ($0) must clear amount and block saving.
+    rt.update(move |s, tx| {
+        s.open_edit_schedule(sc_id, tx);
+        s.fill_schedule_from_pay(alex, tx);
+        assert!(!s.submit_schedule_form(tx), "must not save stale amount when Pay take-home is non-positive");
+    });
+    assert_eq!(rt.state.cashflow.schedule_form.as_ref().unwrap().amount.edit.text, "");
 }

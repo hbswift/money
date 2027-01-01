@@ -48,8 +48,9 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
         if tok.is_empty() { return None; }
         text.strip_prefix(tok).or_else(|| text.strip_suffix(tok))
     }
-    for _ in 0..3 {
+    for _ in 0..4 {
         let trimmed = s.trim_matches(|c: char| matches!(c, '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
+        let trimmed = trimmed.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(trimmed).trim();
         let mut best: Option<(usize, &str)> = None;
         let mut consider = |tok: &str| {
             if let Some(rest) = strip_tok(trimmed, tok)
@@ -59,7 +60,7 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
             }
         };
         consider(&book_sym);
-        for tok in ["US$", "C$", "A$", "NZ$", "HK$", "S$", "CR", "DR"] {
+        for tok in ["US$", "CA$", "AU$", "MX$", "NZ$", "HK$", "C$", "A$", "S$", "RMB", "CR", "DR"] {
             consider(tok);
         }
         for cur in crate::model::currency::CURRENCIES {
@@ -77,7 +78,7 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
     }
     !s.is_empty()
         && s.bytes().any(|c| c.is_ascii_digit())
-        && s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '\'' | ' ' | '\u{a0}'))
+        && s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '\'' | '\u{2019}' | ' ' | '\u{a0}'))
 }
 
 /// Masks `raw` to `MASK` when privacy mode is on and `raw` looks like a numeric/currency amount.
@@ -124,7 +125,12 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     let mut header_opts = vec![SelectOption::new("", "Choose column")];
     for (i, h) in table.headers.iter().enumerate() {
-        let label = if h.trim().is_empty() { format!("Column {}", i + 1) } else { h.trim().to_owned() };
+        let trimmed = h.trim();
+        let label = if trimmed.is_empty() || (sym.is_hidden() && looks_like_amount(trimmed, sym_str)) {
+            format!("Column {}", i + 1)
+        } else {
+            trimmed.to_owned()
+        };
         header_opts.push(SelectOption::new(i.to_string(), label));
     }
     let mut optional_opts = vec![SelectOption::new("", "None")];
