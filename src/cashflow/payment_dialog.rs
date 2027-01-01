@@ -76,7 +76,7 @@ impl App {
         let mut amount = AmountDraft::grouped(Some(eff_amt));
         let n = amount.edit.text.len();
         amount.edit.set_selection(0, n);
-        self.cashflow.schedules_undo = None;
+        (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
         self.cashflow.change_payment = Some(ChangePaymentForm {
             schedule,
             nominal,
@@ -193,7 +193,13 @@ impl App {
         self.cashflow.change_payment = None;
 
         if let Some(previous) = prev {
-            let outside_month = self.cashflow.schedules_month.is_some_and(|m| m != date.first_of_month());
+            let on_calendar = self.cashflow.view == super::View::Calendar;
+            let outside_month = if on_calendar {
+                let (cy, cm) = self.calendar_month();
+                date.year() != cy || date.month() != cm
+            } else {
+                self.cashflow.schedules_month.is_some_and(|m| m != date.first_of_month())
+            };
             let message = if outside_month {
                 format!("Moved {} to {}.", sc.source, date_short(date, today))
             } else if date != nominal {
@@ -201,13 +207,19 @@ impl App {
             } else {
                 format!("Changed {}\u{2019}s {} payment.", sc.source, date_short(nominal, today))
             };
-            self.cashflow.schedules_undo = Some(ExceptionUndo {
+            let undo = ExceptionUndo {
                 schedule: sid,
                 nominal,
                 previous,
                 message,
                 moved_to: outside_month.then_some(date),
-            });
+            };
+            if on_calendar {
+                self.cashflow.calendar.undo = Some(undo);
+                self.cashflow.calendar.status = None;
+            } else {
+                self.cashflow.schedules_undo = Some(undo);
+            }
         }
         true
     }

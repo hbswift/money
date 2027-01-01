@@ -18,8 +18,8 @@ use crate::model::Date;
 use crate::ui::{MoneyText, buttons, theme};
 
 /// Uniform row height for the virtualized dated list.
-pub fn list_row_height(entries: &[&CalendarEntry]) -> f32 {
-    if entries.iter().any(|e| entry_subtitle(e, e.date).is_some()) { 56.0 } else { 44.0 }
+pub fn list_row_height(entries: &[&CalendarEntry], today: Date) -> f32 {
+    if entries.iter().any(|e| entry_subtitle(e, today).is_some()) { 56.0 } else { 44.0 }
 }
 
 /// Computes the quiet status/detail line shown under an entry's title, when applicable.
@@ -69,10 +69,10 @@ pub fn list(
     selected_date: Option<Date>,
     selected_entry: Option<EntryId>,
     max_list_h: f32,
-) -> (El, f32, usize) {
+) -> El {
     let filtered: Vec<CalendarEntry> = cal.filtered(filter).into_iter().cloned().collect();
     let refs: Vec<&CalendarEntry> = filtered.iter().collect();
-    let row_h = list_row_height(&refs);
+    let row_h = list_row_height(&refs, cal.today);
     let visible = ((max_list_h / row_h).floor() as usize).max(4);
 
     let first = cal.first_of_month();
@@ -98,13 +98,17 @@ pub fn list(
         .child(text(count_words).font(k.ty.small).color(k.c.text_muted).single_line());
 
     if filtered.is_empty() {
-        let panel = col()
+        return col()
             .key("cashflow/calendar/list")
             .w_full()
             .child(head)
             .child(empty_month_box(s, k, cal, filter));
-        return (panel, row_h, visible);
     }
+
+    let tab_entry = selected_entry
+        .filter(|id| filtered.iter().any(|e| e.id == *id))
+        .or_else(|| selected_date.and_then(|d| filtered.iter().find(|e| e.date == d).map(|e| e.id)))
+        .or_else(|| filtered.first().map(|e| e.id));
 
     let items = Rc::new(filtered);
     let (items_k, items_r, kit) = (items.clone(), items.clone(), k.clone());
@@ -130,8 +134,8 @@ pub fn list(
             },
             move |s: &App, i| match items_r.get(i) {
                 Some(entry) => {
-                    let prev_id = i.checked_sub(1).and_then(|j| items_r.get(j)).map(|e| (e.id, e.date));
-                    let next_id = items_r.get(i + 1).map(|e| (e.id, e.date));
+                    let prev_id = i.checked_sub(1).and_then(|j| items_r.get(j)).map(|e| (e.id, e.date, i - 1));
+                    let next_id = items_r.get(i + 1).map(|e| (e.id, e.date, i + 1));
                     let is_highlighted = |e: &CalendarEntry| match selected_entry {
                         Some(id) => id == e.id,
                         None => selected_date == Some(e.date),
@@ -145,7 +149,10 @@ pub fn list(
                         &sym,
                         today,
                         row_h,
+                        visible,
+                        total_len,
                         highlighted,
+                        Some(entry.id) == tab_entry,
                         i + 1 == total_len || next_highlighted,
                         prev_id,
                         next_id,
@@ -166,13 +173,12 @@ pub fn list(
 
     let action_bar = selected_entry_bar(s, k, &items, selected_date, selected_entry);
 
-    let panel = col()
+    col()
         .key("cashflow/calendar/list")
         .w_full()
         .gap(8.0)
         .child(col().w_full().child(head).child(scroll))
-        .children(action_bar);
-    (panel, row_h, visible)
+        .children(action_bar)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -183,10 +189,13 @@ fn entry_row(
     sym: &str,
     today: Date,
     row_h: f32,
+    visible: usize,
+    total_len: usize,
     highlighted: bool,
+    is_tab_stop: bool,
     last: bool,
-    prev: Option<(EntryId, Date)>,
-    next: Option<(EntryId, Date)>,
+    prev: Option<(EntryId, Date, usize)>,
+    next: Option<(EntryId, Date, usize)>,
 ) -> El {
     let row_k = if highlighted { theme::selected_inks(k) } else { k.clone() };
     let id = entry.id;
@@ -224,14 +233,11 @@ fn entry_row(
     }
 
     let amount_el = match (entry.kind, entry.amount) {
-        (EntryKind::Income, Some(m)) => {
-            let formatted = format!("+{}", m.format(sym));
-            text(formatted)
-                .font(theme::tabular(k.ty.ui_medium))
-                .color(crate::ui::gain(&row_k))
-                .single_line()
-                .align(Align::End)
-        }
+        (EntryKind::Income, Some(m)) => MoneyText::new(m, sym)
+            .change()
+            .compact_if_huge()
+            .style(theme::tabular(k.ty.ui_medium))
+            .build(&row_k),
         (EntryKind::Bill, Some(m)) => MoneyText::new(m, sym)
             .compact_if_huge()
             .style(theme::tabular(k.ty.ui_medium))
@@ -246,7 +252,7 @@ fn entry_row(
     let amount_spoken = match (entry.kind, entry.amount) {
         (EntryKind::Income, Some(m)) => format!("+{}", m.format(sym)),
         (EntryKind::Bill, Some(m)) => m.format(sym),
-        (_, None) => "amount unknown".to_owned(),
+        (_, None) => "Amount unknown".to_owned(),
     };
     let status_spoken = sub.as_ref().map_or_else(String::new, |(w, _)| format!(", {w}"));
     let a11y = format!("{}, {}, {amount_spoken}{status_spoken}", date.short(), entry.title);
@@ -263,6 +269,7 @@ fn entry_row(
         .label(a11y)
         .a11y_selected(highlighted)
         .focusable(true)
+        .tab_index(if is_tab_stop { 0 } else { -1 })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App, _: &mut Tx| s.select_calendar_entry(id, date))
         .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
@@ -283,16 +290,14 @@ fn entry_row(
                     true
                 }
                 Key::Down => {
-                    if let Some((nid, nd)) = next {
-                        s.select_calendar_entry(nid, nd);
-                        tx.focus_when_shown(format!("cashflow/calendar/entry-{}", nid.key_suffix()), true);
+                    if let Some((nid, nd, nidx)) = next {
+                        s.step_calendar_entry(nid, nd, nidx, row_h, visible, total_len, tx);
                     }
                     true
                 }
                 Key::Up => {
-                    if let Some((pid, pd)) = prev {
-                        s.select_calendar_entry(pid, pd);
-                        tx.focus_when_shown(format!("cashflow/calendar/entry-{}", pid.key_suffix()), true);
+                    if let Some((pid, pd, pidx)) = prev {
+                        s.step_calendar_entry(pid, pd, pidx, row_h, visible, total_len, tx);
                     }
                     true
                 }
@@ -357,7 +362,7 @@ fn selected_entry_bar(
                 .key("cashflow/calendar/action-rule")
                 .label(format!("{lbl} for {}", entry.title))
         });
-        let caption = format!("{} \u{b7} {}", entry.title, date_short(date, s.today));
+        let date_suffix = format!("\u{b7} {}", date_short(date, s.today));
         return Some(
             row()
                 .key("cashflow/calendar/entry-bar")
@@ -370,14 +375,23 @@ fn selected_entry_bar(
                 .radius(k.radius.md)
                 .fill(theme::tint(k))
                 .child(
-                    text(caption)
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_muted)
-                        .single_line()
-                        .truncate()
+                    row()
+                        .gap(4.0)
+                        .items_center()
                         .grow(1.0)
                         .w(0.0)
-                        .min_w(100.0),
+                        .min_w(80.0)
+                        .child(
+                            text(entry.title.clone())
+                                .font(k.ty.small_medium)
+                                .color(k.c.text_muted)
+                                .single_line()
+                                .truncate()
+                                .shrink()
+                                .min_w(0.0)
+                                .help_when_truncated(entry.title.clone()),
+                        )
+                        .child(text(date_suffix).font(k.ty.small_medium).color(k.c.text_muted).single_line()),
                 )
                 .child(row().gap(4.0).items_center().children(secondary).child(primary)),
         );
@@ -437,14 +451,14 @@ fn empty_month_box(s: &App, k: &Kit, cal: &CalendarMonth, filter: CalendarFilter
     let action = if filter != CalendarFilter::All && has_other_kind {
         Some(
             buttons::section_action("Show all")
-                .on_press(|s: &mut App, _: &mut Tx| s.set_calendar_filter(CalendarFilter::All))
+                .on_press(|s: &mut App, tx: &mut Tx| s.set_calendar_filter_tx(CalendarFilter::All, tx))
                 .build(k)
                 .key("cashflow/calendar/show-all"),
         )
     } else if (cal.year, cal.month) != (s.today.year(), s.today.month()) {
         Some(
             buttons::section_action("Go to this month")
-                .on_press(|s: &mut App, _: &mut Tx| s.go_calendar_today())
+                .on_press(|s: &mut App, tx: &mut Tx| s.go_calendar_today(tx))
                 .build(k)
                 .key("cashflow/calendar/go-today"),
         )

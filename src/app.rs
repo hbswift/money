@@ -463,6 +463,12 @@ impl App {
             if !self.cashflow.ahead_draft_dirty {
                 self.cashflow.ahead_draft = None;
             }
+            if self.cashflow.calendar.month.is_none()
+                && self.cashflow.calendar.selected_date.is_some_and(|d| d.year() != now.year() || d.month() != now.month())
+            {
+                self.cashflow.calendar.selected_date = None;
+                self.cashflow.calendar.selected_entry = None;
+            }
             self.run_due_schedules();
             self.recompute_import_draft();
         }

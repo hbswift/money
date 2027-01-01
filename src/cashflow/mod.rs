@@ -2,8 +2,8 @@
 //! was spent, month by month; the receipts themselves; recurring income schedules with
 //! upcoming occurrences; and the next 12 months forecast against one monthly spending figure.
 //!
-//! Its own screen, fourth in the sidebar (View › Cash Flow ⌘4), with four views in the fixed
-//! row under the toolbar: By month, Income, Schedules, Next 12 months.
+//! Its own screen, fourth in the sidebar (View › Cash Flow ⌘4), with five views in the fixed
+//! row under the toolbar: By month, Income, Schedules, Calendar, Next 12 months.
 //!
 //! Keys are `cashflow/…`.
 
@@ -32,6 +32,8 @@ pub mod scenes_schedules;
 mod source_input;
 #[cfg(test)]
 mod calendar_tests;
+#[cfg(test)]
+mod calendar_more_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -276,6 +278,10 @@ impl App {
                 self.cashflow.schedules_source = d.prev_source;
             }
         }
+        if next != View::Calendar {
+            self.cashflow.calendar.undo = None;
+            self.cashflow.calendar.status = None;
+        }
         self.cashflow.view = next;
     }
 
@@ -363,7 +369,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let show_period = matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.review_batch.is_none();
     if show_period {
         header = header.context(picker(s, k, layer));
-    } else if s.cashflow.view == View::Calendar {
+    } else if s.cashflow.view == View::Calendar && s.data.calendar_has_sources() {
         header = header.context(calendar::month_context(s, k, layer));
     }
 

@@ -98,8 +98,8 @@ fn acceptance_check_dec4_payday_and_dec5_mortgage_logged_removes_estimate() {
     assert_eq!(rt.state.cashflow.calendar.selected_date, Some(on(2026, 12, 5)));
     let cal = rt.state.calendar_data();
     assert_eq!(cal.entries_on(on(2026, 12, 5), CalendarFilter::All).len(), 1);
-    assert_eq!(cal.estimated_bills, Money::from_cents(369_908 - 264_000));
-    assert_eq!(cal.recorded_bills, Money::from_cents(264_000));
+    assert_eq!(cal.estimated_bills, Some(Money::from_cents(369_908 - 264_000)));
+    assert_eq!(cal.recorded_bills, Some(Money::from_cents(264_000)));
 
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "$1,059.08"));
@@ -402,6 +402,6 @@ fn reminder_with_possible_match_opens_match_review_and_replaces_estimate() {
     let cal = rt.state.calendar_data();
     assert_eq!(cal.entries.len(), 1);
     assert_eq!(cal.entries[0].id, EntryId::RecordedBill(bid));
-    assert_eq!(cal.recorded_bills, Money::from_cents(6_250));
+    assert_eq!(cal.recorded_bills, Some(Money::from_cents(6_250)));
     assert_eq!(cal.estimated_bills_count, 0);
 }

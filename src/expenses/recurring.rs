@@ -131,17 +131,26 @@ impl App {
         let _ = FIRST_FIELD;
     }
 
+    /// Routes reminder feedback to Calendar when acting from Cash flow › Calendar, else Expenses.
+    pub(super) fn set_reminder_status(&mut self, msg: String) {
+        if self.route == crate::app::Route::CashFlow && self.cashflow.view == crate::cashflow::View::Calendar {
+            self.cashflow.calendar.status = Some(msg);
+        } else {
+            self.expenses.status = Some(Status::said(msg));
+        }
+    }
+
     /// A bill saved from a reminder: answers its occurrence when it is a charge on the
     /// reminder's debt; says why not otherwise.
     pub(super) fn answer_reminder(&mut self, rid: ReminderId, i: u32, bill: BillId, amount: Money, debt: Option<AccountId>) {
         let Some(r) = self.data.reminder(rid).cloned() else { return };
         if !amount.is_positive() {
-            self.expenses.status = Some(Status::said("Refund recorded. The reminder is still open.".into()));
+            self.set_reminder_status("Refund recorded. The reminder is still open.".to_owned());
             return;
         }
         if r.debt.is_some() && r.debt != debt {
             let name = r.debt.map(|d| self.data.debt_label(d)).unwrap_or_default();
-            self.expenses.status = Some(Status::said(format!("Bill saved. The {name} reminder is still open.")));
+            self.set_reminder_status(format!("Bill saved. The {name} reminder is still open."));
             return;
         }
         self.edit(|d| d.resolve_reminder(rid, i, Some(bill)));

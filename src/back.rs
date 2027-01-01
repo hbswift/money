@@ -213,7 +213,8 @@ impl App {
             View::Schedules if ui.schedules_source.is_some() => Some(Step::ScheduleSource),
             View::Schedules if ui.schedules_drill.is_some() => Some(Step::ScheduleDrill),
             View::Schedules => ui.schedules_month.is_some().then_some(Step::ScheduleMonth),
-            View::Calendar => (ui.calendar.filter != crate::model::cashflow_calendar::CalendarFilter::All)
+            View::Calendar => (ui.calendar.filter != crate::model::cashflow_calendar::CalendarFilter::All
+                && self.data.calendar_has_sources())
                 .then_some(Step::CalendarFilter),
         }
     }
@@ -251,7 +252,7 @@ impl App {
             Step::ScheduleSource => self.show_all_schedule_sources(),
             Step::ScheduleDrill => self.return_to_ahead(tx),
             Step::ScheduleMonth => self.show_all_schedule_dates(),
-            Step::CalendarFilter => self.set_calendar_filter(crate::model::cashflow_calendar::CalendarFilter::All),
+            Step::CalendarFilter => self.set_calendar_filter_tx(crate::model::cashflow_calendar::CalendarFilter::All, tx),
             Step::Account => self.close_account(),
             Step::FreshnessFilter => self.clear_freshness_filter(),
             Step::ChangeParts => self.close_change_parts(),

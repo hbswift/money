@@ -96,7 +96,7 @@ impl App {
             return false;
         }
         // Due processing clears any in-session Undo for a single upcoming change/skip.
-        self.cashflow.schedules_undo = None;
+        (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
         let outcome = self.edit(|d| d.process_due_schedules(today));
         if !outcome.recorded.is_empty() || outcome.new_pending > 0 || !outcome.invalid_schedules.is_empty() {
             self.record_due_outcome(&outcome.recorded, outcome.new_pending > 0, outcome.invalid_schedules);
