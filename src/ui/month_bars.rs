@@ -1,34 +1,56 @@
-//! Twelve months of spending as bars: each month's utilities stacked under everything else,
-//! and last year's month as a tick across the bar. Drawn on a canvas like [`super::plot`].
-//!
-//! ```ignore
-//! MonthBars::new("expenses/monthly", sym)
-//!     .label("Spending by month, 2026")
-//!     .months(months)                 // [(utilities, everything else, last year); 12]
-//!     .colors(dark, light)
-//!     .hovered(ui.hover).on_hover(|s: &mut App, i| s.expenses.hover = i)
-//!     .build(k)
-//! ```
+//! Monthly spending bars: stacked or single-series monthly totals with optional last-year
+//! ticks, rolling-average overlay line, incomplete-month / record-gap marks, and clickable
+//! month selection. Drawn on a canvas like [`super::plot`].
 
 use std::rc::Rc;
 
-use rune::{Color, El, LineCap, Shape, StrokeStyle, canvas, col, el, row, text};
+use rune::Color;
+use rune::Cursor;
+use rune::El;
+use rune::Key;
+use rune::KeyEvent;
+use rune::LineCap;
+use rune::Mods;
+use rune::Shape;
+use rune::StrokeStyle;
+use rune::Tx;
+use rune::canvas;
+use rune::col;
+use rune::el;
+use rune::row;
+use rune::text;
 use rune_kit::Kit;
 
 use super::chart::nice_range;
 use super::theme;
-use crate::model::{Money, month_short};
+use crate::model::Money;
+use crate::model::month_short;
 
 const VIEW: f32 = 100.0;
 
 type Hover = Rc<dyn Fn(El, Option<usize>) -> El>;
+type SelectFn = Rc<dyn Fn(El, usize, usize, String) -> El>;
 
-/// One month: the stacked parts (bottom first) and last year's total, if shown.
+/// Visual status of one month slot on [`MonthBars`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BarKind {
+    #[default]
+    Normal,
+    /// In-progress or partial-range month: translucent bar with a solid outline.
+    Incomplete,
+    /// Complete month with no bills recorded in the book: amber gap mark on baseline.
+    RecordGap,
+    /// Strictly before records began: faint baseline dot.
+    BeforeRecords,
+}
+
+/// One month: the stacked parts (bottom first), last year's total, and optional status.
 #[derive(Clone, Copy, Default)]
 pub struct Month {
     pub low: Money,
     pub high: Money,
     pub last_year: Option<Money>,
+    pub kind: BarKind,
 }
 
 pub struct MonthBars {
@@ -40,8 +62,12 @@ pub struct MonthBars {
     colors: (Color, Color),
     height: f32,
     hovered: Option<usize>,
+    selected: Option<usize>,
+    selected_label: Option<String>,
+    overlay: Option<(Vec<Option<Money>>, Color)>,
     focus: Option<Hover>,
     hover: Option<Hover>,
+    select: Option<SelectFn>,
     /// Labels under the bars, one per bucket (blank to skip one); January-first month names
     /// when not given.
     axis: Option<Vec<String>>,
@@ -62,8 +88,12 @@ impl MonthBars {
             colors: (Color::BLACK, Color::BLACK),
             height: 200.0,
             hovered: None,
+            selected: None,
+            selected_label: None,
+            overlay: None,
             focus: None,
             hover: None,
+            select: None,
             axis: None,
             spoken: None,
             room: None,
@@ -121,6 +151,20 @@ impl MonthBars {
         self
     }
 
+    /// Marks one month bar as selected (accent blue, with an optional compact value label).
+    pub fn selected(mut self, i: Option<usize>, value_label: Option<String>) -> Self {
+        self.selected = i;
+        self.selected_label = value_label;
+        self
+    }
+
+    /// Draws an optional overlay series (e.g., rolling average) across `Some` points, breaking
+    /// cleanly across `None` entries.
+    pub fn overlay_line(mut self, values: Vec<Option<Money>>, color: Color) -> Self {
+        self.overlay = Some((values, color));
+        self
+    }
+
     pub fn on_focus<S: 'static>(mut self, f: impl Fn(&mut S, Option<usize>) + 'static) -> Self {
         let f = Rc::new(f);
         self.focus = Some(Rc::new(move |e, at| {
@@ -148,6 +192,39 @@ impl MonthBars {
         self
     }
 
+    /// Makes each month bar clickable and keyboard-selectable (Left/Right/Home/End + Return/Space).
+    pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S, usize, &mut Tx) + 'static) -> Self {
+        let f = Rc::new(f);
+        self.select = Some(Rc::new(move |e: El, i: usize, n: usize, prefix: String| {
+            let f_press = f.clone();
+            let f_key = f.clone();
+            e.role("button")
+                .focusable(true)
+                .press_on_return()
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut S, tx: &mut Tx| f_press(s, i, tx))
+                .on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
+                    if ev.mods != Mods::default() {
+                        return false;
+                    }
+                    let target = match &ev.key {
+                        Key::Text(t) if t == " " => {
+                            f_key(s, i, tx);
+                            return true;
+                        }
+                        Key::Right if n > 0 => (i + 1) % n,
+                        Key::Left if n > 0 => (i + n - 1) % n,
+                        Key::Home if n > 0 => 0,
+                        Key::End if n > 0 => n - 1,
+                        _ => return false,
+                    };
+                    tx.focus(format!("{prefix}-band-{target}"), true);
+                    true
+                })
+        }));
+        self
+    }
+
     fn item(&self, i: usize, m: &Month) -> String {
         if let Some(name) = self.spoken.as_ref().and_then(|s| s.get(i)) {
             return name.clone();
@@ -171,7 +248,16 @@ impl MonthBars {
     pub fn build(self, k: &Kit) -> El {
         let c = &k.c;
         let n = self.months.len().max(1);
-        let tops = self.months.iter().flat_map(|m| [m.low + m.high, m.last_year.unwrap_or_default()]).chain([Money::ZERO]);
+        let overlay_vals = self
+            .overlay
+            .iter()
+            .flat_map(|(vals, _)| vals.iter().copied().flatten());
+        let tops = self
+            .months
+            .iter()
+            .flat_map(|m| [m.low + m.high, m.last_year.unwrap_or_default()])
+            .chain(overlay_vals)
+            .chain([Money::ZERO]);
         let (lo, hi) = nice_range(tops);
         let h = self.height;
         let y = |v: f32| (1.0 - (v - lo) / (hi - lo)).clamp(0.0, 1.0) * h;
@@ -202,75 +288,179 @@ impl MonthBars {
             axis = axis.child(text(words).font(font).color(c.text_muted).single_line()
                 .w(axis_w).align(rune::Align::End).absolute(0.0, at - 8.0));
         }
+
+        let active_any = self.hovered.or(self.selected);
         let mut bars = row().key("bars").absolute(0.0, 0.0).w_full().h_full().a11y_hidden();
         for (i, m) in self.months.iter().enumerate() {
-            let selected = self.hovered == Some(i);
-            let fade = |c: Color| if !selected && self.hovered.is_some() { c.alpha(c.a * 0.78) } else { c };
-            let high_ink = if selected { theme::blue(k) } else { fade(self.colors.1) };
-            // A refund can bring a component below zero. Draw the net
-            // total (including wholly negative months), with the utility
-            // share clipped to that total. The readout gives both figures.
+            let is_selected = self.selected == Some(i);
+            let is_hovered = self.hovered == Some(i);
+            let emphasized = if self.selected.is_some() { is_selected } else { is_hovered };
+            let fade = |col: Color| {
+                if !emphasized && !is_hovered && active_any.is_some() {
+                    col.alpha(col.a * 0.78)
+                } else {
+                    col
+                }
+            };
+            let high_ink = if emphasized { theme::blue(k) } else { fade(self.colors.1) };
             let total = (m.low + m.high).to_units_f64() as f32;
             let utilities = (m.low.to_units_f64() as f32).clamp(total.min(0.0), total.max(0.0));
-            let (zero, split, end) = (y(0.0), y(utilities), y(total));
+            let (zero, split, mut end) = (y(0.0), y(utilities), y(total));
+            // Keep tiny non-zero bars visibly drawn (at least 2pt) without misplacing zero.
+            if total != 0.0 && (end - zero).abs() < 2.0 {
+                end = if total > 0.0 { (zero - 2.0).max(0.0) } else { (zero + 2.0).min(h) };
+            }
             let mut bar = col().w_frac(0.56).h_full();
             let outer = if total < 0.0 { [0.0, 0.0, 4.5, 4.5] } else { [4.5, 4.5, 0.0, 0.0] };
-            if utilities != 0.0 {
-                bar = bar.child(el().absolute(0.0, zero.min(split)).w_full().h((zero - split).abs())
-                    .corners(if split == end { outer } else { [0.0; 4] }).fill(fade(self.colors.0)));
-            }
-            if split != end {
-                let gap = if utilities != 0.0 { 1.0_f32.min((end - split).abs() / 2.0) } else { 0.0 };
-                let top = if total < 0.0 { split + gap } else { end };
-                bar = bar.child(el().absolute(0.0, top).w_full().h((end - split).abs() - gap).corners(outer).fill(high_ink));
+            match m.kind {
+                BarKind::RecordGap => {
+                    let mark_y = (zero - 4.0).clamp(0.0, (h - 8.0).max(0.0));
+                    bar = bar.child(
+                        el().absolute(0.0, mark_y).w_full().h(6.0).radius(3.0)
+                            .fill(theme::amber(k).alpha(if k.dark { 0.22 } else { 0.16 }))
+                            .border(1.5, theme::amber(k)),
+                    );
+                }
+                BarKind::BeforeRecords => {
+                    let dot_y = (zero - 2.0).clamp(0.0, (h - 4.0).max(0.0));
+                    bar = bar.child(
+                        row().absolute(0.0, dot_y).w_full().h(4.0).justify_center()
+                            .child(el().size(4.0, 4.0).radius(2.0).fill(c.border_strong)),
+                    );
+                }
+                BarKind::Normal | BarKind::Incomplete => {
+                    if utilities != 0.0 {
+                        bar = bar.child(el().absolute(0.0, zero.min(split)).w_full().h((zero - split).abs())
+                            .corners(if split == end { outer } else { [0.0; 4] }).fill(fade(self.colors.0)));
+                    }
+                    if split != end {
+                        let gap = if utilities != 0.0 { 1.0_f32.min((end - split).abs() / 2.0) } else { 0.0 };
+                        let top = if total < 0.0 { split + gap } else { end };
+                        let seg_h = ((end - split).abs() - gap).max(2.0);
+                        let seg = el().absolute(0.0, top).w_full().h(seg_h).corners(outer);
+                        let seg = if m.kind == BarKind::Incomplete {
+                            seg.fill(high_ink.alpha(if k.dark { 0.34 } else { 0.28 })).border(1.5, high_ink)
+                        } else {
+                            seg.fill(high_ink)
+                        };
+                        bar = bar.child(seg);
+                    } else if m.kind == BarKind::Incomplete {
+                        // Incomplete month with $0 logged so far: subtle outlined baseline cap.
+                        let cap_y = (zero - 4.0).clamp(0.0, (h - 4.0).max(0.0));
+                        bar = bar.child(el().absolute(0.0, cap_y).w_full().h(4.0).corners([3.0, 3.0, 0.0, 0.0])
+                            .fill(high_ink.alpha(0.18)).border(1.0, high_ink));
+                    }
+                }
             }
             if let Some(last) = m.last_year.filter(|l| !l.is_zero()) {
                 let at = y(last.to_units_f64() as f32);
                 bar = bar.child(el().absolute(0.0, at - 0.85).w_full().h(1.7).radius(1.0).fill(theme::secondary(k)));
             }
-            let slot = row().w_frac(1.0 / n as f32).h_full().justify_center();
-            let slot = if selected {
-                slot.child(el().absolute(2.0, -8.0).w_frac(0.9).h(h + 8.0).radius(7.0).fill(theme::blue(k).alpha(0.09)))
-            } else { slot };
-            bars = bars.child(slot.child(bar));
+            let mut slot = row().w_frac(1.0 / n as f32).h_full().justify_center();
+            if is_hovered || is_selected {
+                let alpha = if is_selected { 0.11 } else { 0.07 };
+                slot = slot.child(el().absolute(2.0, -8.0).w_frac(0.9).h(h + 8.0).radius(7.0).fill(theme::blue(k).alpha(alpha)));
+            }
+            slot = slot.child(bar);
+            if is_selected
+                && let Some(lbl) = &self.selected_label
+            {
+                let lbl_y = if total < 0.0 {
+                    (end + 2.0).min((h - 16.0).max(0.0))
+                } else {
+                    (end - 18.0).max(-16.0)
+                };
+                slot = slot.child(
+                    row().absolute(0.0, lbl_y).w_full().justify_center()
+                        .child(text(lbl.clone()).font(theme::tabular(k.ty.small_medium)).color(theme::blue(k)).single_line().mx(-16.0)),
+                );
+            }
+            bars = bars.child(slot);
         }
+
+        // Optional rolling-average overlay line drawn above the bars in normalized canvas space.
+        let mut overlay_shape = Shape::new();
+        if let Some((vals, line_ink)) = &self.overlay {
+            let x_of = |i: usize| (i as f32 + 0.5) / n as f32 * VIEW;
+            let y_of = |m: Money| y(m.to_units_f64() as f32) * VIEW / h;
+            let mut run: Vec<[f32; 2]> = Vec::new();
+            for i in 0..n {
+                if let Some(Some(v)) = vals.get(i) {
+                    run.push([x_of(i), y_of(*v)]);
+                } else if run.len() > 1 {
+                    overlay_shape = overlay_shape.stroke(std::mem::take(&mut run), 2.2, *line_ink);
+                } else {
+                    run.clear();
+                }
+            }
+            if run.len() > 1 {
+                overlay_shape = overlay_shape.stroke(run, 2.2, *line_ink);
+            }
+            for i in 0..n {
+                if let Some(Some(v)) = vals.get(i) {
+                    let pt = [x_of(i), y_of(*v)];
+                    let active = self.hovered == Some(i) || self.selected == Some(i);
+                    let outer_d = if active { 9.5 } else { 7.0 };
+                    let inner_d = if active { 6.0 } else { 4.2 };
+                    overlay_shape = overlay_shape
+                        .line(pt, [pt[0] + 1e-3, pt[1]], outer_d, LineCap::Round, c.bg_base)
+                        .line(pt, [pt[0] + 1e-3, pt[1]], inner_d, LineCap::Round, *line_ink);
+                }
+            }
+        }
+
         let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
             .child(canvas(grid.view_box(VIEW, VIEW)).key("grid").absolute(0.0, 0.0).w_full().h_full().a11y_hidden())
-            .child(bars);
-        // A horizontal group also supports Left/Right. Rune treats lists as vertical.
+            .child(bars)
+            .child(canvas(overlay_shape.view_box(VIEW, VIEW)).key("overlay").absolute(0.0, 0.0).w_full().h_full().a11y_hidden());
+
         let mut hits = row().key("bands").focus_group().role("group").label("Months").absolute(0.0, 0.0).w_full().h_full();
         for (i, m) in self.months.iter().enumerate() {
-            let band = el().key(format!("{}-band-{i}", self.key)).role("group").label(self.item(i, m)).position_in_set(i + 1, n).w_frac(1.0 / n as f32).h_full();
-            let band = match &self.focus { Some(f) => f(band, Some(i)), None => band };
-            hits = hits.child(match &self.hover {
+            let mut band = el().key(format!("{}-band-{i}", self.key)).role("group").label(self.item(i, m)).position_in_set(i + 1, n).w_frac(1.0 / n as f32).h_full();
+            if self.selected.is_some() {
+                band = band.a11y_selected(self.selected == Some(i));
+            }
+            band = match &self.select {
+                Some(sel) => sel(band, i, n, self.key.clone()),
+                None => band,
+            };
+            band = match &self.focus { Some(f) => f(band, Some(i)), None => band };
+            band = match &self.hover {
                 Some(hv) => hv(band, Some(i)),
                 None => band,
-            });
+            };
+            if self.select.is_some() {
+                band = k.focus_ring(band, 2.0, -2.0);
+            }
+            hits = hits.child(band);
         }
         plot = plot.child(hits);
         if let Some(hv) = &self.hover {
             plot = hv(plot, None);
         }
+
         let mut xs = row().key("x-axis").w_full().pt(8.0).a11y_hidden();
         for i in 0..n {
-            let ink = if self.hovered == Some(i) { theme::blue(k) } else { c.text_muted };
+            let active = self.selected == Some(i) || (self.selected.is_none() && self.hovered == Some(i));
+            let ink = if active { theme::blue(k) } else { c.text_muted };
             let words = match &self.axis {
                 Some(labels) => labels.get(i).cloned().unwrap_or_default(),
                 None => month_short(i as u32 + 1).to_owned(),
             };
-            // Labels may run past a narrow slot (`Nov ’25`): centred on it, never clipped.
+            let style = if active { k.ty.small_medium } else { font };
             xs = xs.child(row().w_frac(1.0 / n as f32).justify_center()
-                .child(text(words).font(font).color(ink).single_line().min_w(0.0).mx(-12.0)));
+                .child(text(words).font(style).color(ink).single_line().min_w(0.0).mx(-12.0)));
         }
-        let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
+        let top_pad = if self.selected_label.is_some() { 16.0 } else { 8.0 };
+        let body = col().grow(1.0).w(0.0).min_w(0.0).pt(top_pad).child(plot).child(xs);
         let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 12.0)).is_some_and(|over| over > 0.0);
         let body = if wide {
-            k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0).scroll_x()
+            k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0 + top_pad).scroll_x()
                 .child(body.grow(0.0).w(n as f32 * 35.0).min_w(n as f32 * 35.0)))
         } else {
             body
         };
-        col().key(self.key.clone()).role("group").label(self.label).w_full().child(row().w_full().items_start().pt(8.0).child(axis).child(body))
+        col().key(self.key.clone()).role("group").label(self.label).w_full().child(row().w_full().items_start().child(axis.mt(top_pad)).child(body))
     }
 }
 
@@ -278,4 +468,31 @@ impl MonthBars {
 pub fn legend_item(k: &Kit, color: Color, words: &str, tick: bool) -> El {
     let mark = if tick { el().size(14.0, 2.0).fill(color) } else { el().size(8.0, 8.0).radius(4.0).fill(color) };
     row().gap(8.0).items_center().child(mark.a11y_hidden()).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+}
+
+/// A legend entry for an overlay line (e.g., rolling average): line with centered dot.
+pub fn legend_line(k: &Kit, color: Color, words: &str) -> El {
+    let mark = el().size(16.0, 8.0)
+        .child(el().absolute(0.0, 3.0).size(16.0, 2.0).radius(1.0).fill(color))
+        .child(el().absolute(5.0, 1.0).size(6.0, 6.0).radius(3.0).fill(color))
+        .a11y_hidden();
+    row().gap(8.0).items_center().child(mark).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+}
+
+/// A legend entry for an incomplete month: translucent swatch with a solid border.
+pub fn legend_incomplete(k: &Kit, color: Color, words: &str) -> El {
+    let mark = el().size(8.0, 8.0).radius(2.0)
+        .fill(color.alpha(if k.dark { 0.34 } else { 0.28 }))
+        .border(1.5, color)
+        .a11y_hidden();
+    row().gap(8.0).items_center().child(mark).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+}
+
+/// A legend entry for a record gap: outlined amber pill.
+pub fn legend_gap(k: &Kit, color: Color, words: &str) -> El {
+    let mark = el().size(12.0, 6.0).radius(3.0)
+        .fill(color.alpha(if k.dark { 0.22 } else { 0.16 }))
+        .border(1.5, color)
+        .a11y_hidden();
+    row().gap(8.0).items_center().child(mark).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
 }

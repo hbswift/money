@@ -207,7 +207,7 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, b: &SpendingBundle, room: f32, height
     let has_last = buckets.iter().any(|m| m.prior.is_some());
     let ink = theme::teal(k);
     let other = theme::pair(k, "#a6caff", "#5174a2");
-    let months: Vec<Month> = buckets.iter().map(|m| Month { low: m.utilities, high: m.total - m.utilities, last_year: m.prior }).collect();
+    let months: Vec<Month> = buckets.iter().map(|m| Month { low: m.utilities, high: m.total - m.utilities, last_year: m.prior, ..Default::default() }).collect();
     let what = if scope == Scope::Utilities { "Utilities" } else { "Spending" };
     let selected = s.expenses.hover.or(s.expenses.focused_month);
     // Keep the readout clear of the axes and out of the scrolling plot. When no bar
