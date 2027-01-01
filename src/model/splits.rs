@@ -282,6 +282,13 @@ impl Bill {
     }
 }
 
+impl super::Data {
+    /// How many bills use category `id` (including split lines).
+    pub fn category_bill_count(&self, id: CategoryId) -> usize {
+        self.bills.iter().filter(|b| b.has_category(id)).count()
+    }
+}
+
 #[cfg(test)]
 #[path = "splits_tests.rs"]
 mod tests;

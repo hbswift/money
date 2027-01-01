@@ -66,7 +66,8 @@ pub(crate) fn window_with_first(choice: Choice, today: Date, first_bill: Option<
         return Window { choice, full: Period::year(year), this: cmp.this, last: Some(cmp.last), to_date: cmp.to_date, since: cmp.since };
     }
     let full = choice.resolve(today);
-    match periods::matched(full, first_bill) {
+    let matched = if matches!(choice, Choice::All(_)) { None } else { periods::matched(full, first_bill) };
+    match matched {
         Some(m) => Window { choice, full, this: m.current, last: Some(m.prior), to_date: false, since: m.clipped },
         None => Window { choice, full, this: full, last: None, to_date: false, since: None },
     }
@@ -179,6 +180,12 @@ impl Data {
         months.sort_unstable_by(|a, b| b.cmp(a));
         months.dedup();
         months
+    }
+
+    /// From the first bill to the last (today alone when there is none).
+    pub fn all_years(&self, today: Date) -> Period {
+        let dates = || self.bills.iter().map(|b| b.date);
+        Period { from: dates().min().unwrap_or(today), to: dates().max().unwrap_or(today) }
     }
 
     /// The window `choice` stands for on `today`.

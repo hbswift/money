@@ -155,7 +155,8 @@ impl App {
         let mut d = Dialog::default();
         if let Some(origin) = from {
             let ui = &self.expenses;
-            d.period = Some(ui.choice(self.today));
+            // All years is this dialog's own All dates.
+            d.period = Some(ui.choice(self.today)).filter(|c| !matches!(c, Choice::All(_)));
             if let Some(Choice::Dates(p)) = d.period {
                 d.custom = Some(p);
             }

@@ -228,7 +228,7 @@ fn add_bills(d: &mut Data, rng: &mut Rng) {
     bills.sort_by_key(|b| b.0);
     for (date, category, amount, payee, note) in bills {
         let id = BillId(d.new_id());
-        d.bills.push(Bill { id, date, category, amount: money(amount), payee: payee.into(), note: note.into(), tags: Vec::new(), debt: None, splits: Vec::new() });
+        d.bills.push(Bill { id, date, category, amount: money(amount), payee: payee.into(), note: note.into(), tags: Vec::new(), debt: None, splits: Vec::new(), files: Vec::new() });
     }
 }
 

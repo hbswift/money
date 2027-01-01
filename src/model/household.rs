@@ -75,7 +75,7 @@ pub fn household() -> Data {
                 payee: payee.into(),
                 note: String::new(),
                 tags: Vec::new(),
-                debt: account(&d, debt), splits: Vec::new()
+                debt: account(&d, debt), splits: Vec::new(), files: Vec::new()
             });
         }
         month = month.add_months(1);

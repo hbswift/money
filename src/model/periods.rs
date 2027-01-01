@@ -7,6 +7,8 @@
 //!   through today (Feb 29 clamped, then a day added): on Nov 20, 2026, Nov 21, 2025 – Nov 20,
 //!   2026. **Last 12 full months** runs from the first of this month less 12 months to the day
 //!   before this month: Nov 1, 2025 – Oct 31, 2026. A fixed range never moves.
+//! - **All years** is from the first bill to the last, carried in the choice and kept up as
+//!   bills change (`App::edit`), so it resolves like a fixed range. It has nothing to compare.
 //! - **The comparison** of a non-calendar period [a, b] is [a − 1 year, b − 1 year] (Feb 29
 //!   clamped), its start moved up to the first of the month of the first bill when tracking
 //!   began later, the current window's start moved by the same calendar boundary (never
@@ -36,6 +38,8 @@ pub enum Choice {
     Last12,
     Last12Full,
     Dates(Period),
+    /// Every bill there is: the dates of the first and the last.
+    All(Period),
 }
 
 impl Default for Choice {
@@ -76,7 +80,7 @@ impl Choice {
             Choice::Year(y) => Period::year(y),
             Choice::Last12 => last_12(today),
             Choice::Last12Full => last_12_full(today),
-            Choice::Dates(p) => p,
+            Choice::Dates(p) | Choice::All(p) => p,
         }
     }
 
@@ -92,6 +96,7 @@ impl Choice {
             Choice::Last12 => "Last 12 months".into(),
             Choice::Last12Full => "Last 12 full months".into(),
             Choice::Dates(p) => range_label(p),
+            Choice::All(_) => "All years".into(),
         }
     }
 
@@ -102,6 +107,7 @@ impl Choice {
             Choice::Last12 => "Through today",
             Choice::Last12Full => "Full months",
             Choice::Dates(_) => "Fixed dates",
+            Choice::All(_) => "Every bill",
         }
     }
 }

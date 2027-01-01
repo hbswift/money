@@ -30,6 +30,8 @@ id_type! {
     CategoryId,
     /// A [`super::Bill`].
     BillId,
+    /// An [`super::Attachment`].
+    AttachmentId,
     /// A [`super::Scenario`].
     ScenarioId,
     /// A [`super::holdings::Holding`].

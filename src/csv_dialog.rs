@@ -90,6 +90,8 @@ fn period_select(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog) -> El {
         Some(Choice::Last12) => "last12".into(),
         Some(Choice::Last12Full) => "full".into(),
         Some(Choice::Dates(_)) => "custom".into(),
+        // Spending's All years opens this dialog on All dates (`open_csv_export`).
+        Some(Choice::All(_)) => "all".into(),
     };
     Select::options("csv/period", &options).appearance(rune_kit::SelectAppearance::Field).fill().label("Period").current(Some(&current))
         .open_state(&d.period_menu, |s: &mut App| &mut s.csv.dialog.get_or_insert_with(Dialog::default).period_menu)
