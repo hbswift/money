@@ -177,30 +177,33 @@ impl App {
         {
             self.expenses.category = None;
         }
-        // Keep What changed?'s selected group aligned with utility grouping across scope switches.
-        match (scope, self.expenses.what_changed.selected_group) {
-            (Scope::All, Some(crate::model::spending_change::ChangeGroup::Category(c)))
-                if self.data.category(c).is_some_and(|cat| cat.utility) =>
-            {
-                self.expenses.what_changed.selected_group = Some(crate::model::spending_change::ChangeGroup::Utilities);
-                self.expenses.what_changed.selected_payee = None;
+        // Keep What changed?'s selected group aligned with utility grouping across scope switches,
+        // except when Spending is temporarily in a budget/Cash flow drill (whose scope is temporary).
+        if self.expenses.drill.is_none() {
+            match (scope, self.expenses.what_changed.selected_group) {
+                (Scope::All, Some(crate::model::spending_change::ChangeGroup::Category(c)))
+                    if self.data.category(c).is_some_and(|cat| cat.utility) =>
+                {
+                    self.expenses.what_changed.selected_group = Some(crate::model::spending_change::ChangeGroup::Utilities);
+                    self.expenses.what_changed.selected_payee = None;
+                }
+                (Scope::Utilities, Some(crate::model::spending_change::ChangeGroup::Utilities)) => {
+                    self.expenses.what_changed.selected_group = None;
+                    self.expenses.what_changed.selected_payee = None;
+                }
+                (Scope::Utilities, Some(crate::model::spending_change::ChangeGroup::Category(c)))
+                    if !self.data.category(c).is_some_and(|cat| cat.utility) =>
+                {
+                    self.expenses.what_changed.selected_group = None;
+                    self.expenses.what_changed.selected_payee = None;
+                }
+                (_, None) => {
+                    self.expenses.what_changed.selected_payee = None;
+                }
+                _ => {}
             }
-            (Scope::Utilities, Some(crate::model::spending_change::ChangeGroup::Utilities)) => {
-                self.expenses.what_changed.selected_group = None;
-                self.expenses.what_changed.selected_payee = None;
-            }
-            (Scope::Utilities, Some(crate::model::spending_change::ChangeGroup::Category(c)))
-                if !self.data.category(c).is_some_and(|cat| cat.utility) =>
-            {
-                self.expenses.what_changed.selected_group = None;
-                self.expenses.what_changed.selected_payee = None;
-            }
-            (_, None) => {
-                self.expenses.what_changed.selected_payee = None;
-            }
-            _ => {}
+            self.prune_what_changed_state();
         }
-        self.prune_what_changed_state();
     }
 
     /// Opens the "Add bill" dialog dated today, on the bill list's filtered category if any.
@@ -427,12 +430,13 @@ impl App {
         let id = match editing {
             Some(id) => {
                 self.edit(|d| d.update_category(id, &name, utility));
-                if self.expenses.scope == Scope::All
+                let wc_scope = self.expenses.drill.as_ref().map_or(self.expenses.scope, |d| d.before.scope);
+                if wc_scope == Scope::All
                     && utility
                     && self.expenses.what_changed.selected_group == Some(crate::model::spending_change::ChangeGroup::Category(id))
                 {
                     self.expenses.what_changed.selected_group = Some(crate::model::spending_change::ChangeGroup::Utilities);
-                } else if self.expenses.scope == Scope::Utilities
+                } else if wc_scope == Scope::Utilities
                     && !utility
                     && self.expenses.what_changed.selected_group == Some(crate::model::spending_change::ChangeGroup::Category(id))
                 {
