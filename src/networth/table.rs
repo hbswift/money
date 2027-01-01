@@ -327,7 +327,7 @@ pub fn view(s: &App, k: &Kit, fit: Fit) -> El {
             continue;
         }
         let (title, note, key) = if liability {
-            let owed = if accounts.is_empty() || (pick(tt).is_zero() && tf.is_none_or(|t| pick(t).is_zero())) { "Nothing owed" } else { "Amounts owed" };
+            let owed = if !s.hide_amounts && (accounts.is_empty() || (pick(tt).is_zero() && tf.is_none_or(|t| pick(t).is_zero()))) { "Nothing owed" } else { "Amounts owed" };
             ("Liabilities", Some(owed), "networth/total-liabilities")
         } else {
             ("Assets", None, "networth/total-assets")

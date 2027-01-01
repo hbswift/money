@@ -34,8 +34,7 @@ pub fn toolbar_toggle<S: 'static>(k: &Kit, hidden: bool, on_press: impl Fn(&mut 
     }
 }
 
-/// The calm blue status banner shown under the toolbar whenever privacy mode is on.
-pub fn banner(k: &Kit, width: f32) -> El {
+fn banner_strip(k: &Kit, width: f32, trailing: Option<El>) -> El {
     let border = theme::pair(k, "#c7ddf8", "#2d5580");
     let strip = row()
         .key("privacy/banner")
@@ -66,8 +65,14 @@ pub fn banner(k: &Kit, width: f32) -> El {
                         .shrink()
                         .min_w(0.0),
                 ),
-        );
+        )
+        .children(trailing);
     super::strip(width, [strip])
+}
+
+/// The calm blue status banner shown under the toolbar whenever privacy mode is on.
+pub fn banner(k: &Kit, width: f32) -> El {
+    banner_strip(k, width, None)
 }
 
 /// Placeholder panel shown in place of any chart, ring or diagram while privacy mode is on.
@@ -140,7 +145,6 @@ pub fn dialog_notice(s: &crate::app::App, k: &Kit, key_prefix: &str) -> Option<E
 
 /// Banner with an inline "Show amounts" button for screens without a toolbar (first launch).
 pub fn banner_with_toggle<S: 'static>(k: &Kit, width: f32, on_show: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    let border = theme::pair(k, "#c7ddf8", "#2d5580");
     let show = Button::new("Show amounts")
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Small)
@@ -148,38 +152,7 @@ pub fn banner_with_toggle<S: 'static>(k: &Kit, width: f32, on_show: impl Fn(&mut
         .on_press(on_show)
         .build(k)
         .key("privacy/toggle");
-    let strip = row()
-        .key("privacy/banner")
-        .w_full()
-        .px(16.0)
-        .py(12.0)
-        .gap(8.0)
-        .items_center()
-        .radius(k.radius.md)
-        .fill(theme::selected(k))
-        .border(1.0, border)
-        .role("status")
-        .child(icon(&icons::EYE_OFF, 16.0).color(k.c.text_accent).a11y_hidden())
-        .child(
-            row()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0)
-                .flex_wrap()
-                .gaps(4.0, 8.0)
-                .items_center()
-                .child(text("Privacy mode is on").font(k.ty.ui_medium).color(k.c.text_accent).single_line())
-                .child(
-                    text(BANNER_BODY)
-                        .font(k.ty.ui)
-                        .color(k.c.text_base)
-                        .wrap()
-                        .shrink()
-                        .min_w(0.0),
-                ),
-        )
-        .child(show);
-    super::strip(width, [strip])
+    banner_strip(k, width, Some(show))
 }
 
 /// Prepends the compact in-dialog reveal bar to an optional `ConfirmDialog` body while privacy
@@ -283,6 +256,7 @@ pub fn apply_numeric_mask<S: 'static>(
     if !hidden {
         return if grouped { input.replace_ranges(grouping::commas(text)) } else { input };
     }
+    let paste_lens = edit_lens.clone();
     input
         .replace_ranges(mask_ranges(text))
         .drag_selection(false)
@@ -290,6 +264,17 @@ pub fn apply_numeric_mask<S: 'static>(
         .autocorrect(false)
         .text_substitutions(TextSubstitutions::NONE)
         .on_input_copy(|_: &mut S, _, _| Some(ClipboardContent::new("")))
+        .on_input_paste(move |s: &mut S, _, _| {
+            // Covers keyboard Cmd+V, context-menu Paste, and macOS native Edit › Paste:
+            // an untouched prefilled field with a collapsed caret selects all so Paste replaces
+            // the unseen value instead of silently appending to it.
+            let edit = paste_lens(s);
+            let (a, b) = edit.range();
+            if edit.is_pristine() && a == b && !edit.text.is_empty() {
+                edit.set_selection(0, edit.text.len());
+            }
+            false
+        })
         .field_menu(
             |_: &mut S, _, _| {
                 let mut m = PopupMenu::new().item(PopupItem::new("paste", "Paste"));
@@ -307,8 +292,9 @@ pub fn apply_numeric_mask<S: 'static>(
                 Key::Text(t) => matches!(t.as_str(), "c" | "C" | "x" | "X"),
                 _ => false,
             };
+            // Block Ctrl+K / Ctrl+W kill-ring commands so masked digits never enter Rune's kill buffer.
             let is_kill = ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt
-                && matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("k"));
+                && matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("k") || t.eq_ignore_ascii_case("w"));
             if is_copy_or_cut || is_kill {
                 return true;
             }
@@ -327,16 +313,35 @@ pub fn apply_numeric_mask<S: 'static>(
                 }
                 return false;
             }
-            if ev.key == Key::Backspace && !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt {
+            // Intercept every Backspace, Delete, and Ctrl+H / Ctrl+D directly on TextEdit::key
+            // (which has no kill buffer) so Option+Backspace / Cmd+Backspace / Option+Delete can
+            // never copy masked digits into Rune's macOS kill buffer, and plain Backspace/Delete
+            // while typing remove one character at a time with full undo support.
+            let ctrl_del = ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt
+                && matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("h") || t.eq_ignore_ascii_case("d"));
+            if matches!(ev.key, Key::Backspace | Key::Delete) || ctrl_del {
                 let edit = edit_lens(s);
                 let (a, b) = edit.range();
-                if a == b && !edit.is_pristine() && a > 0 {
-                    edit.set_replacements(std::iter::empty::<(Range<usize>, &str)>());
-                    edit.key(ev, None);
-                    edit.set_replacements(mask_ranges(&edit.text));
-                    after_edit(s, tx);
-                    return true;
+                let word_or_line = ev.mods.cmd || ev.mods.alt;
+                edit.set_replacements(std::iter::empty::<(Range<usize>, &str)>());
+                if word_or_line || a != b || edit.is_pristine() {
+                    if !edit.text.is_empty() {
+                        if a == b {
+                            edit.set_selection(0, edit.text.len());
+                        }
+                        edit.insert("");
+                    }
+                } else {
+                    let key = if ctrl_del {
+                        if matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("d")) { Key::Delete } else { Key::Backspace }
+                    } else {
+                        ev.key.clone()
+                    };
+                    edit.key(&KeyEvent { key, mods: rune::Mods::default() }, None);
                 }
+                edit.set_replacements(mask_ranges(&edit.text));
+                after_edit(s, tx);
+                return true;
             }
             false
         })

@@ -23,7 +23,7 @@ pub const SCENES: &[Scene] = &[
     ("privacy-cashflow", |a| mask_route(a, Route::CashFlow)),
     ("privacy-projections", |a| mask_route(a, Route::Projections)),
     ("privacy-pay", |a| mask_route(a, Route::Pay)),
-    ("privacy-retirement", |a| mask_route(a, Route::Retirement)),
+    ("privacy-retirement", |a| { *a = App::scene(crate::model::demo_more::retiring(), Route::Retirement); a.hide_amounts = true; }),
     ("privacy-settings", |a| mask_route(a, Route::Settings)),
     ("privacy-add-bill", |a| { mask_route(a, Route::Expenses); a.open_add_bill(); }),
     ("privacy-csv", |a| { mask_route(a, Route::Settings); a.open_csv_export(None); }),
@@ -64,6 +64,9 @@ impl App {
         if hide {
             crate::ui::plot::clear_cache();
             self.clear_privacy_hovers();
+            // Settle any already-fading dialog or popover immediately so unmasked exiting
+            // text cannot linger on screen after privacy mode turns on.
+            tx.settle();
         }
         if let Some(handle) = &self.menu_handle {
             let _ = handle.set_menu(crate::menu::items_for(self.hide_amounts));
@@ -82,10 +85,13 @@ impl App {
     fn clear_privacy_hovers(&mut self) {
         self.overview.hover = None;
         self.networth.hover = None;
+        self.networth.account_hover = None;
         self.networth.change_hover = None;
         self.expenses.hover = None;
+        self.expenses.focused_month = None;
         self.expenses.flow.clear_hover();
         self.expenses.trends.hover = None;
+        self.expenses.trends.focused_month = None;
         self.projections.hover = None;
         self.projections.invest.hover = None;
         self.retirement.hover = None;
@@ -100,3 +106,7 @@ mod leak_tests;
 #[cfg(test)]
 #[path = "privacy_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "privacy_diff_tests.rs"]
+mod diff_tests;

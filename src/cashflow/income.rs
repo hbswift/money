@@ -224,7 +224,7 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
         for r in &recent {
             let (source, amount, note, date) = (r.source.clone(), r.amount, r.note.clone(), r.date);
             let same_label = recent.iter().any(|other| {
-                r.id != other.id && r.source_label() == other.source_label() && r.amount == other.amount
+                r.id != other.id && r.source_label() == other.source_label() && (s.hide_amounts || r.amount == other.amount)
             });
             let mut spoken = format!("Use {} income of {} from {}", r.source_label(), amount.format(s.money_fmt()), date.short());
             let description = if note.is_empty() { "No note".to_owned() } else { format!("Note \u{201c}{note}\u{201d}") };

@@ -1,0 +1,407 @@
+//! Differential two-book privacy tests and targeted regression checks for Round 1 findings:
+//! sign/colour/copy parity, Flow vertical spacing, kill-buffer blocking, context-menu paste,
+//! forward delete, currency-prefix hiding, mid-exit dialog settling, CSV Match columns sample
+//! masking, and mask-off non-sheet dialog gap parity.
+
+use rune::{Key, KeyEvent, Mods, Runtime};
+
+use super::leak_tests::collect_frame_strings;
+use crate::app::{App, Route};
+use crate::model::budgets::{Cadence as BudgetCadence, Target as BudgetTarget};
+use crate::model::expenses::BillInput;
+use crate::model::goals::GoalInput;
+use crate::model::holdings::{HoldingInput, Quantity};
+use crate::model::income::ReceiptInput;
+use crate::model::retire::{Income as RetireIncome, Retiree};
+use crate::model::schedules::{Cadence, ScheduleInput};
+use crate::model::{AccountCategory as C, Assumption, Balance, Data, Date, MASK, Money, demo};
+use crate::testutil::{DT, boxed_runtime, frames, press, type_text};
+
+fn d(y: i32, m: u32, day: u32) -> Date {
+    Date::new(y, m, day).unwrap_or_else(demo::today)
+}
+
+/// Builds two structurally identical books with opposite financial outcomes so any leak of
+/// sign, direction, status colour, verdict copy, or proportional geometry shows up as a diff.
+fn differential_pair() -> (Data, Data) {
+    let build = |adverse: bool| {
+        let mut data = Data::new_file();
+        let chk = data.add_account("Checking", C::Cash);
+        let inv = data.add_account("Brokerage", C::Investment);
+        let mort = data.add_account("Mortgage", C::Mortgage);
+        let card = data.add_account("Visa", C::CreditCard);
+
+        let bal = |account, cents| Balance { account, amount: Money::from_cents(cents), by: Default::default() };
+        if !adverse {
+            data.upsert_snapshot(d(2026, 10, 1), "", vec![
+                bal(chk, 4_000_000), bal(inv, 140_000_000), bal(mort, 20_000_000), bal(card, 200_000),
+            ]);
+            data.upsert_snapshot(d(2026, 11, 1), "", vec![
+                bal(chk, 4_500_000), bal(inv, 150_000_000), bal(mort, 19_000_000), bal(card, 150_000),
+            ]);
+            // Holdings under balance.
+            data.add_holding(inv, HoldingInput { name: "Index".into(), ticker: "VTI".into(), quantity: Quantity::parse("100").unwrap(), value: Money::from_cents(100_000_000), cost: Some(Money::from_cents(90_000_000)), ..Default::default() });
+        } else {
+            // Negative net worth, card in credit, debt rose (keep Checking > 0 so both books have identical class rows).
+            data.upsert_snapshot(d(2026, 10, 1), "", vec![
+                bal(chk, 50_000), bal(inv, 1_500_000), bal(mort, 50_000_000), bal(card, -10_000),
+            ]);
+            data.upsert_snapshot(d(2026, 11, 1), "", vec![
+                bal(chk, 20_000), bal(inv, 1_000_000), bal(mort, 55_000_000), bal(card, -25_000),
+            ]);
+            // Holdings over balance.
+            data.add_holding(inv, HoldingInput { name: "Index".into(), ticker: "VTI".into(), quantity: Quantity::parse("100").unwrap(), value: Money::from_cents(2_500_000), cost: Some(Money::from_cents(500_000)), ..Default::default() });
+        }
+
+        // Debt projection assumption: paid off quickly vs grows every month.
+        if let Some(sc) = data.scenarios.first_mut() {
+            sc.assumptions.push(Assumption {
+                account: mort,
+                annual_rate_bp: if adverse { 1200 } else { 300 },
+                monthly: Money::from_cents(if adverse { 50_000 } else { 400_000 }),
+            });
+        }
+
+        let cats: Vec<_> = data.categories.iter().filter(|c| !c.utility).take(4).map(|c| c.id).collect();
+        let (groceries, dining, housing, fourth) = (cats[0], cats[1], cats[2], cats[3]);
+        // Same category order, but near-equal vs heavily skewed!
+        let [g_amt, d_amt, h_amt, t_amt] = if !adverse {
+            [50_400, 50_300, 50_200, 50_100]
+        } else {
+            [900_000, 20_000, 10_000, 5_000]
+        };
+        data.add_bill(BillInput { date: d(2026, 11, 5), category: groceries, amount: Money::from_cents(g_amt), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None });
+        data.add_bill(BillInput { date: d(2026, 11, 6), category: dining, amount: Money::from_cents(d_amt), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None });
+        data.add_bill(BillInput { date: d(2026, 11, 7), category: housing, amount: Money::from_cents(h_amt), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(mort) });
+        data.add_bill(BillInput { date: d(2026, 11, 8), category: fourth, amount: Money::from_cents(t_amt), payee: "Rail".into(), note: String::new(), tags: Vec::new(), debt: None });
+        // Prior-year bill for What changed? comparison (opposite-sign #1 change: down in A, up in B).
+        data.add_bill(BillInput { date: d(2025, 11, 5), category: groceries, amount: Money::from_cents(if adverse { 60_000 } else { 400_000 }), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None });
+        // Budget: under limit in A, over limit in B.
+        data.budgets.push(BudgetTarget { category: groceries, year: 2026, amount: Some(Money::from_cents(100_000)), cadence: BudgetCadence::Monthly });
+
+        // Income & schedule: surplus (0 months short) vs deficit (12 months short).
+        data.add_receipt(ReceiptInput { date: d(2026, 11, 1), amount: Money::from_cents(if adverse { 50_000 } else { 1_000_000 }), source: "Job".into(), note: String::new() });
+        data.create_income_schedule(
+            ScheduleInput {
+                source: "Job".into(),
+                amount: Money::from_cents(if adverse { 50_000 } else { 1_000_000 }),
+                cadence: Cadence::Monthly { last_day: false },
+                first_date: d(2026, 12, 1),
+                end_date: None,
+                pay_link: None,
+            },
+            demo::today(),
+            false,
+            false,
+        );
+
+        // Goal: reached vs far short.
+        data.add_goal(&GoalInput { name: "Reserve".into(), target: Some(Money::from_cents(100_000_000)), by: Some((2030, 6)), accounts: vec![inv] });
+
+        // Retirement: on track vs shortfall.
+        data.retire.people.push(Retiree { name: "Alex".into(), born: 1974, retire_age: 52 });
+        data.retire.monthly_spend = Money::from_cents(if adverse { 1_200_000 } else { 300_000 });
+        data.retire.incomes.push(RetireIncome { id: 1, name: "Pension".into(), monthly: Money::from_cents(100_000), from_age: 65, to_age: None, person: 0, taxed: true });
+        data
+    };
+    (build(false), build(true))
+}
+
+fn drawn_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> {
+    let mut out: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| {
+            let t = e.text?;
+            if t.trim().is_empty() {
+                return None;
+            }
+            let color = e.text_color.map(|c| [
+                (c.r * 255.0).round() as u8,
+                (c.g * 255.0).round() as u8,
+                (c.b * 255.0).round() as u8,
+                (c.a * 255.0).round() as u8,
+            ]);
+            Some((e.key.unwrap_or(e.path), t, color))
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    out
+}
+
+#[test]
+fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidden() {
+    let (book_a, book_b) = differential_pair();
+    let run_views = |data: Data| {
+        let mut app = App::scene(data, Route::Overview);
+        app.hide_amounts = true;
+        let mut rt = boxed_runtime(app);
+        rt.frame(0.0);
+        frames(&mut rt, 2);
+
+        let mut snapshots: Vec<(&'static str, Vec<(String, String, Option<[u8; 4]>)>)> = Vec::new();
+        let mut capture = |rt: &mut Runtime<App>, label: &'static str| {
+            frames(rt, 2);
+            snapshots.push((label, drawn_signature(rt)));
+        };
+
+        capture(&mut rt, "overview");
+
+        rt.update(|s, tx| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Overview; s.land_switch(tx); });
+        capture(&mut rt, "networth-overview");
+
+        rt.update(|s, tx| { s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid)); s.land_switch(tx); });
+        capture(&mut rt, "networth-tier-liquid");
+
+        rt.update(|s, tx| { s.networth.overview_page = None; s.networth.tab = crate::networth::Tab::Accounts; s.land_switch(tx); });
+        capture(&mut rt, "networth-accounts");
+
+        rt.update(|s, tx| { s.networth.tab = crate::networth::Tab::Saved; s.networth.change_open.extend(crate::model::saved_change::ChangePartKind::ALL); s.land_switch(tx); });
+        capture(&mut rt, "networth-saved-open");
+
+        rt.update(|s, tx| { s.networth.change_open.clear(); s.networth.tab = crate::networth::Tab::Holdings; s.land_switch(tx); });
+        capture(&mut rt, "networth-holdings");
+
+        rt.update(|s, tx| { s.navigate(Route::Expenses); s.set_expenses_view(crate::expenses::View::Spending); s.set_expenses_flow(true); s.land_switch(tx); });
+        capture(&mut rt, "expenses-flow");
+        let mut flow_ys: Vec<(String, i32)> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("expenses/flow/cat-")))
+            .map(|e| (e.key.unwrap(), e.rect[1].round() as i32))
+            .collect();
+        flow_ys.sort_by(|a, b| a.0.cmp(&b.0));
+
+        rt.update(|s, tx| { s.set_expenses_flow(false); s.set_expenses_view(crate::expenses::View::Budgets); s.land_switch(tx); });
+        capture(&mut rt, "expenses-budgets");
+
+        rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::WhatChanged); s.land_switch(tx); });
+        capture(&mut rt, "expenses-what-changed");
+
+        rt.update(|s, tx| { s.navigate(Route::CashFlow); s.set_cashflow_view(crate::cashflow::View::Months); s.land_switch(tx); });
+        capture(&mut rt, "cashflow-months");
+
+        rt.update(|s, tx| { s.set_cashflow_view(crate::cashflow::View::Next12Months); s.land_switch(tx); });
+        capture(&mut rt, "cashflow-ahead");
+
+        rt.update(|s, tx| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; s.land_switch(tx); });
+        capture(&mut rt, "projections-scenarios");
+
+        rt.update(|s, tx| { s.projections.view = crate::projections::View::Goals; s.land_switch(tx); });
+        capture(&mut rt, "projections-goals");
+
+        let gid = rt.state.data.goals[0].id;
+        rt.update(move |s, tx| { s.projections.goals.open = Some(gid); s.land_switch(tx); });
+        capture(&mut rt, "projections-goal-page");
+
+        rt.update(|s, tx| { s.projections.goals.open = None; s.navigate(Route::Retirement); s.land_switch(tx); });
+        capture(&mut rt, "retirement");
+
+        (snapshots, flow_ys)
+    };
+
+    let (snaps_a, flow_a) = run_views(book_a);
+    let (snaps_b, flow_b) = run_views(book_b);
+
+    assert_eq!(flow_a.len(), 4, "expected 4 Flow category rows");
+    assert_eq!(flow_a, flow_b, "Flow category y-positions must not encode spending proportions while hidden");
+
+    let mut diffs = Vec::new();
+    for ((name, sig_a), (_, sig_b)) in snaps_a.iter().zip(&snaps_b) {
+        if sig_a != sig_b {
+            let only_a: Vec<_> = sig_a.iter().filter(|x| !sig_b.contains(x)).take(6).collect();
+            let only_b: Vec<_> = sig_b.iter().filter(|x| !sig_a.contains(x)).take(6).collect();
+            diffs.push(format!("=== {name} ===\n  only in A: {only_a:#?}\n  only in B: {only_b:#?}"));
+        }
+    }
+    assert!(diffs.is_empty(), "Differential privacy leak(s):\n{}", diffs.join("\n"));
+
+    // Overdrawn asset account must not leak "overdrawn", "below zero", or "Assets before debts".
+    let mut od = Data::new_file();
+    let chk = od.add_account("Checking", C::Cash);
+    let inv = od.add_account("Brokerage", C::Investment);
+    od.upsert_snapshot(d(2026, 11, 1), "", vec![
+        Balance { account: chk, amount: Money::from_cents(-80_000), by: Default::default() },
+        Balance { account: inv, amount: Money::from_cents(500_000), by: Default::default() },
+    ]);
+    let mut app = App::scene(od, Route::NetWorth);
+    app.hide_amounts = true;
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    let all_text: Vec<String> = collect_frame_strings(&rt).into_iter().map(|(_, t)| t).collect();
+    for bad in ["overdrawn", "below zero", "Assets before debts", "overdraft"] {
+        assert!(
+            all_text.iter().all(|t| !t.to_ascii_lowercase().contains(&bad.to_ascii_lowercase())),
+            "overdrawn account leaked {bad:?} in Net worth Overview"
+        );
+    }
+}
+
+#[test]
+fn masked_field_blocks_kill_buffer_handles_paste_and_forward_delete() {
+    let mut app = App::scene(demo::data(), Route::Expenses);
+    app.hide_amounts = true;
+    let first_bill = app.data.bills[0].id;
+    app.open_edit_bill(first_bill);
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    // 1. No currency symbol drawn beside a masked AmountField.
+    let amount_prefix_texts: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.path.contains("expenses%2Fbill%2Famount"))
+        .filter_map(|e| e.text)
+        .filter(|t| t.contains('$'))
+        .collect();
+    assert!(amount_prefix_texts.is_empty(), "masked AmountField must not draw currency symbol: {amount_prefix_texts:?}");
+
+    // 2. Native / context-menu paste into a clicked untouched prefilled masked field replaces it.
+    rt.update(|s, tx| {
+        if let Some(f) = &mut s.expenses.form {
+            f.amount.edit.set_caret(0);
+        }
+        tx.focus("expenses/bill/amount", false);
+    });
+    frames(&mut rt, 2);
+    rt.paste("250");
+    frames(&mut rt, 2);
+    assert_eq!(
+        rt.state.expenses.form.as_ref().unwrap().amount.edit.text,
+        "250",
+        "native/context-menu paste into untouched prefilled masked field must replace, not append"
+    );
+
+    // 3. Forward Delete while typing removes one character instead of clearing the whole amount.
+    rt.update(|s, _| {
+        if let Some(f) = &mut s.expenses.form {
+            f.amount.edit.set_caret(0);
+        }
+    });
+    press(&mut rt, Key::Delete);
+    frames(&mut rt, 1);
+    assert_eq!(
+        rt.state.expenses.form.as_ref().unwrap().amount.edit.text,
+        "50",
+        "forward Delete at start of typed masked value should delete one character"
+    );
+
+    // 4. Word/line delete shortcuts (Option+Backspace, Cmd+Backspace, Ctrl+K, Ctrl+W, Option+Delete)
+    //    must NEVER populate Rune's kill buffer for Ctrl+Y yank into a visible text field.
+    type_text(&mut rt, "9876");
+    frames(&mut rt, 1);
+    rt.key(KeyEvent { key: Key::Backspace, mods: Mods::ALT });
+    rt.key(KeyEvent { key: Key::Backspace, mods: Mods::CMD });
+    rt.key(KeyEvent { key: Key::Text("k".into()), mods: Mods::CTRL });
+    rt.key(KeyEvent { key: Key::Text("w".into()), mods: Mods::CTRL });
+    rt.key(KeyEvent { key: Key::Delete, mods: Mods::ALT });
+    frames(&mut rt, 2);
+
+    // Focus the visible Note field and yank (Ctrl+Y): nothing from the masked amount may appear!
+    rt.update(|s, tx| {
+        if let Some(f) = &mut s.expenses.form {
+            f.note.edit.text.clear();
+            f.note.edit.set_caret(0);
+        }
+        tx.focus("expenses/bill/note", true);
+    });
+    frames(&mut rt, 2);
+    rt.key(KeyEvent { key: Key::Text("y".into()), mods: Mods::CTRL });
+    frames(&mut rt, 2);
+    assert_eq!(
+        rt.state.expenses.form.as_ref().unwrap().note.edit.text,
+        "",
+        "kill-buffer yank into Note must not paste masked digits"
+    );
+}
+
+#[test]
+fn enabling_privacy_mode_settles_already_closing_dialog() {
+    let mut app = App::scene(demo::data(), Route::Expenses);
+    let bill = app.data.bills[0].clone();
+    let needle = bill.amount.format_plain();
+    app.open_edit_bill(bill.id);
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    // Close the dialog so it begins its exit fade (1 frame).
+    press(&mut rt, Key::Escape);
+    rt.frame(DT);
+    assert!(rt.state.expenses.form.is_none());
+
+    // Turn privacy mode on mid-exit: tx.settle() must clear any already-fading dialog text.
+    rt.key(KeyEvent { key: Key::Command('h'), mods: Mods::CMD | Mods::SHIFT });
+    rt.frame(DT);
+    assert!(rt.state.hide_amounts);
+    let leaked: Vec<_> = collect_frame_strings(&rt)
+        .into_iter()
+        .filter(|(_, t)| t.contains(&needle))
+        .collect();
+    assert!(leaked.is_empty(), "already-closing dialog leaked unmasked text after enabling privacy mode: {leaked:?}");
+}
+
+#[test]
+fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
+    let mut app = App::scene(demo::data(), Route::Expenses);
+    app.hide_amounts = true;
+    app.open_csv_import(false);
+    let csv = b"Date,Merchant,Amount\n2026-11-01,Fresh Market,4387.21\n";
+    let fid = {
+        let p = app.import.picker.as_mut().unwrap();
+        let table = crate::model::csv_import::read_csv(csv).unwrap();
+        let detected = crate::model::csv_import::detect_layout_for_file("test.csv", &table);
+        let outcome = crate::import::files::ReadFileOutcome {
+            path: "test.csv".into(),
+            file_name: "test.csv".into(),
+            result: Ok(crate::import::files::ReadCsvFile { table, detected }),
+        };
+        let id = p.stage_read_outcome(outcome, &app.data, app.today);
+        p.files[0].account_status = crate::import::files::AccountStatus::Chosen;
+        p.selected = Some(id);
+        id
+    };
+    app.open_column_mapping(fid, false);
+    // Deliberately point Payee, Date, and Category at the Amount column (index 2).
+    if let Some(m) = &mut app.import.mapping {
+        m.description = Some(2);
+        m.date = Some(2);
+        m.category = Some(2);
+    }
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    let strings = collect_frame_strings(&rt);
+    assert!(
+        strings.iter().all(|(_, t)| !t.contains("4387.21")),
+        "CSV Match columns must mask amount sample even when mapped to Payee/Date/Category"
+    );
+    assert!(strings.iter().any(|(_, t)| t == MASK), "expected masked sample cell ({MASK})");
+}
+
+#[test]
+fn non_sheet_dialog_keeps_12pt_field_gap_with_mask_off() {
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    app.hide_amounts = false;
+    app.open_add_account();
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    let dialog = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("networth/add-dialog") && !e.exiting)
+        .expect("Add account dialog mounted");
+    // Before PR #51, Add account (non-sheet FormDialog) used 12pt field gap (~478pt tall);
+    // a hardcoded 16pt wrapper gap inflated it to ~494pt.
+    assert!(
+        dialog.rect[3] <= 482.0,
+        "non-sheet FormDialog height regressed with mask off: got {}pt (expected ~478pt)",
+        dialog.rect[3]
+    );
+}

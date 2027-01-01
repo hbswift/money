@@ -218,7 +218,8 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.expenses.reminder_form else { return };
     let editing = f.editing.is_some();
     let title = if editing { "Edit reminder" } else if f.seed.is_some() { "Repeat a bill" } else { "New reminder" };
-    let mut dialog = FormDialog::new("expenses/reminder", title).in_book(s, k).width(457.0).open(true);
+    let mut dialog = FormDialog::new("expenses/reminder", title).in_book(s, k).width(457.0).open(true)
+        .privacy(f.seed.and_then(|_| crate::ui::privacy::dialog_notice(s, k, "expenses/reminder")));
     if let Some((id, date)) = f.duplicate {
         dialog = dialog.field(crate::ui::Banner::Warning.row(k, true).key("expenses/reminder/duplicate").role("alert")
             .child(text(format!("There\u{2019}s already a reminder for this bill on {}.", date_words(date, s.today))).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))

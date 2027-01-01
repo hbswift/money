@@ -321,16 +321,20 @@ fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>, end_w: f32) -> El
     let end = MoneyText::new(path.end, s.money_fmt()).whole().compact_if_huge().style(k.ty.ui_medium);
     c = c.child(if path.liability { end.owed() } else { end }.build(k).w_full().truncate().help(whole_words(path.liability, path.end, s.money_fmt())));
     let horizon_months = s.projections.horizon * 12;
-    let note = match path.payoff {
-        Some(Payoff::InMonths(m)) => {
-            let when = s.data.latest_snapshot().map_or(s.today, |snap| snap.date).add_months(m as i32).month_year();
-            let color = if m <= horizon_months { crate::ui::gain(k) } else { k.c.text_muted };
-            Some((format!("Paid off {when}"), color))
+    let note = if s.hide_amounts {
+        None
+    } else {
+        match path.payoff {
+            Some(Payoff::InMonths(m)) => {
+                let when = s.data.latest_snapshot().map_or(s.today, |snap| snap.date).add_months(m as i32).month_year();
+                let color = if m <= horizon_months { crate::ui::gain(k) } else { k.c.text_muted };
+                Some((format!("Paid off {when}"), color))
+            }
+            Some(Payoff::Grows) => Some(("Grows every month".to_owned(), k.c.warning.fg)),
+            Some(Payoff::Never) => Some(("Never paid off".to_owned(), k.c.text_muted)),
+            Some(Payoff::Beyond) => Some(("Paid off in 100+ yrs".to_owned(), k.c.text_muted)),
+            Some(Payoff::Clear) | None => None,
         }
-        Some(Payoff::Grows) => Some(("Grows every month".to_owned(), k.c.warning.fg)),
-        Some(Payoff::Never) => Some(("Never paid off".to_owned(), k.c.text_muted)),
-        Some(Payoff::Beyond) => Some(("Paid off in 100+ yrs".to_owned(), k.c.text_muted)),
-        Some(Payoff::Clear) | None => None,
     };
     if let Some((words, color)) = note {
         c = c.child(text(words).key("payoff").font(k.ty.caption()).color(color).wrap().w_full().align(Align::End));

@@ -261,7 +261,7 @@ fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, larges
         .child(rune::el().grow(1.0));
     if let Some(b) = largest {
         let payee = if b.payee.is_empty() { category_label(d, b.category) } else { b.payee.clone() };
-        let label = if b.amount.is_negative() { "Refund" } else { "Largest bill" };
+        let label = if !sym.is_hidden() && b.amount.is_negative() { "Refund" } else { "Largest bill" };
         head = head
             .child(text(label).font(k.ty.small).color(k.c.text_muted))
             .child(text(payee.clone()).font(k.ty.small_medium).color(k.c.text_base).shrink().min_w(0.0).truncate().single_line().help_when_truncated(payee))

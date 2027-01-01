@@ -10,9 +10,10 @@ impl OverviewReport {
     pub fn debt_summary(&self, sym: crate::model::MoneyFmt<'_>) -> String {
         let debts = &self.tier(Tier::Total).debt_entries;
         let overdrafts = &self.overdrawn_assets;
-        if debts.is_empty() && overdrafts.is_empty() {
+        if debts.is_empty() && (overdrafts.is_empty() || sym.is_hidden()) {
             let assets = &self.tier(Tier::Total).asset_entries;
-            if assets.len() >= 2
+            if !sym.is_hidden()
+                && assets.len() >= 2
                 && assets.iter().all(|a| {
                     a.amount.is_positive()
                         && a.primary_class == Some(AssetClass::Cash)
@@ -24,7 +25,7 @@ impl OverviewReport {
             }
             return "No debts recorded.".to_owned();
         }
-        if !overdrafts.is_empty() {
+        if !overdrafts.is_empty() && !sym.is_hidden() {
             if overdrafts.len() == 1
                 && debts.len() == 1
                 && overdrafts[0].3 == Tier::Liquid
@@ -68,7 +69,7 @@ impl OverviewReport {
                 Tier::Investable => "investable and total",
                 Tier::Total => "total net worth only",
             };
-            if d.amount.is_negative() {
+            if !sym.is_hidden() && d.amount.is_negative() {
                 return format!("Your {} credit adds to {scope}.", d.name);
             }
             if d.category == AccountCategory::Mortgage && d.starts_at == Tier::Total && d.name.eq_ignore_ascii_case("mortgage") {
@@ -77,7 +78,7 @@ impl OverviewReport {
             return format!("{} reduces {scope}.", d.name);
         }
         // Multiple debts: if any individual debt is in credit, use exact per-tier figures.
-        if debts.iter().any(|d| d.amount.is_negative()) {
+        if !sym.is_hidden() && debts.iter().any(|d| d.amount.is_negative()) {
             return self.fallback_debt_summary(sym);
         }
         let all_default = debts.iter().all(|d| d.starts_at == Tier::default_for(d.category));
@@ -92,11 +93,17 @@ impl OverviewReport {
     }
 
     /// Concise accessible summary of which assets and debts participate in `tier`.
-    pub fn tier_membership_summary(&self, tier: Tier) -> String {
+    pub fn tier_membership_summary(&self, tier: Tier, sym: crate::model::MoneyFmt<'_>) -> String {
         let tr = self.tier(tier);
         let assets = summarize_entries(&tr.asset_entries, "asset", "assets");
-        let owed_list: Vec<TierEntry> = tr.debt_entries.iter().filter(|d| !d.amount.is_negative()).cloned().collect();
-        let credit_list: Vec<TierEntry> = tr.debt_entries.iter().filter(|d| d.amount.is_negative()).cloned().collect();
+        let (owed_list, credit_list): (Vec<TierEntry>, Vec<TierEntry>) = if sym.is_hidden() {
+            (tr.debt_entries.clone(), Vec::new())
+        } else {
+            (
+                tr.debt_entries.iter().filter(|d| !d.amount.is_negative()).cloned().collect(),
+                tr.debt_entries.iter().filter(|d| d.amount.is_negative()).cloned().collect(),
+            )
+        };
         let owed = summarize_entries(&owed_list, "debt", "debts");
         let credit = summarize_entries(&credit_list, "credit", "credits");
         let mut parts = Vec::new();

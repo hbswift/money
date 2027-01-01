@@ -125,7 +125,7 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     }
     header = header.child(view_select(s, k, layer));
     let mut body = col().key("networth/holdings").w_full().gap(8.0).child(header);
-    if al.is_over() {
+    if al.is_over() && !sym.is_hidden() {
         body = body.child(over_note(s, k, a, &al));
     }
     let mut table = if cost {
@@ -159,6 +159,16 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     };
     if cost {
         // Cost and gain lists Unallocated itself.
+    } else if sym.is_hidden() {
+        table = table.child(plain_row(
+            "networth/holdings/unallocated",
+            unallocated_ink(k),
+            "Balance difference",
+            "Holdings vs. balance",
+            MoneyText::new(al.unallocated, sym).compact_if_huge().style(tabular(k.ty.ui_medium)).build(k),
+            crate::model::MASK.to_owned(),
+            format!("Balance difference: {}", crate::model::MASK),
+        ));
     } else if al.is_over() {
         // The overshoot has its own row, in amber, instead of a negative Unallocated.
         let ink = if sym.is_hidden() { k.c.text_muted } else { k.c.warning.fg };

@@ -4,7 +4,7 @@
 //! plus its error) in your feature's `Ui`, build the field with a lens to that draft, and call
 //! `validate` on submit. Typing clears the error; a failed `validate` shows it under the field.
 
-use rune::{El, TextEdit, Tx, text};
+use rune::{El, TextEdit, Tx, el, text};
 use rune_kit::{Field, Kit, TextInput};
 
 use super::grouping;
@@ -136,11 +136,12 @@ fn leading_symbol<'a>(symbol: &'a str, typed: &str) -> &'a str {
 }
 
 /// [`leading_symbol`] in grey. With a symbol typed after the digits ("50 €") its room stays,
-/// empty, so that the digits don't move.
+/// empty, so that the digits don't move. Hidden while privacy mode is on so no currency symbol
+/// sits beside masked dots.
 pub fn symbol_before(k: &Kit, fmt: MoneyFmt<'_>, typed: &str, style: rune::TextStyle) -> El {
     let symbol = fmt.currency_symbol();
     if fmt.is_hidden() {
-        return text(symbol.to_owned()).font(style).color(k.c.text_muted);
+        return el().a11y_hidden();
     }
     let shown = leading_symbol(symbol, typed);
     if has_symbol(typed, symbol) {
@@ -150,10 +151,13 @@ pub fn symbol_before(k: &Kit, fmt: MoneyFmt<'_>, typed: &str, style: rune::TextS
 }
 
 /// The least width of [`symbol_before`] where the digits end at the field's edge: the symbol's,
-/// and none of a narrow field's room once the amount has one of its own.
+/// and none of a narrow field's room once the amount has one of its own (or while hidden).
 pub fn symbol_room(fmt: MoneyFmt<'_>, typed: &str, style: rune::TextStyle) -> f32 {
+    if fmt.is_hidden() {
+        return 0.0;
+    }
     let symbol = fmt.currency_symbol();
-    if !fmt.is_hidden() && has_symbol(typed, symbol) { 0.0 } else { rune::text::measure(symbol, &[], style, None).0.ceil() }
+    if has_symbol(typed, symbol) { 0.0 } else { rune::text::measure(symbol, &[], style, None).0.ceil() }
 }
 
 /// A labelled amount field showing the currency symbol and its draft's error.
@@ -290,20 +294,21 @@ impl<'a> AmountField<'a> {
         input = match self.layout {
             AmountLayout::Centered => {
                 let shown = contents();
-                let symbol = if hidden { self.fmt.currency_symbol() } else { leading_symbol(self.fmt.currency_symbol(), typed) };
-                let measure = |font| [symbol, shown.as_str()].into_iter().map(|t| rune::text::measure(t, &[], font, None).0.ceil()).sum::<f32>();
+                let symbol = if hidden { "" } else { leading_symbol(self.fmt.currency_symbol(), typed) };
+                let measure = |font| [symbol, shown.as_str()].into_iter().filter(|t| !t.is_empty()).map(|t| rune::text::measure(t, &[], font, None).0.ceil()).sum::<f32>();
                 let max = 400.0;
                 let size = theme::HEADLINE.size * ((max - reserved) / measure(tabular(theme::HEADLINE))).min(1.0);
                 let font = tabular(theme::display(size.max(20.0)));
-                input.plain().caret_color(k.c.text_accent).text_style(font).height(56.0)
-                    .width(Some((measure(font) + reserved).min(max))).leading(prefix(font))
-                    .description(self.draft.error.as_deref().or(self.help.as_deref()).unwrap_or_default())
+                let centered = input.plain().caret_color(k.c.text_accent).text_style(font).height(56.0)
+                    .width(Some((measure(font) + reserved).min(max)))
+                    .description(self.draft.error.as_deref().or(self.help.as_deref()).unwrap_or_default());
+                if hidden { centered } else { centered.leading(prefix(font)) }
             }
             AmountLayout::Column { width, height } => {
                 let space = width - reserved - rune::text::measure(&contents(), &[], style, None).0.ceil();
                 input.height(height).leading(prefix(style).w(space.max(symbol_room(self.fmt, typed, style))))
             }
-            _ => input.leading(prefix(style).pl(8.0)),
+            _ => if hidden { input } else { input.leading(prefix(style).pl(8.0)) },
         };
         input = input.placeholder(self.placeholder);
         if self.autofocus {
@@ -348,7 +353,7 @@ impl<'a> LabeledInput<'a> {
         self
     }
 
-    /// Masks the field like a password input while privacy mode is on (for share/coin quantities).
+    /// Masks the field as a fixed six-dot replacement while privacy mode is on (for share/coin quantities).
     pub fn masked(mut self, hidden: bool) -> Self {
         self.masked = hidden;
         self

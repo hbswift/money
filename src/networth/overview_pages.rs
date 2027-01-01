@@ -207,7 +207,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, 
         Tier::Investable => "Investable assets",
         Tier::Total => "All assets",
     };
-    let net_credit = tr.debts.is_negative();
+    let net_credit = !sym.is_hidden() && tr.debts.is_negative();
     let debt_title = if net_credit {
         if tr.debt_entries.len() == 1 && tr.debt_entries[0].category == AccountCategory::CreditCard {
             "Card balance"
@@ -326,14 +326,14 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, 
 pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: crate::model::MoneyFmt<'_>, compact: bool) -> String {
     let tr = report.tier(tier);
     let mut bits = Vec::new();
-    if tr.debts.is_negative() {
+    if !sym.is_hidden() && tr.debts.is_negative() {
         if tr.debt_entries.len() == 1 {
             bits.push(format!("{} is in credit. The amount the lender owes you raises net worth.", tr.debt_entries[0].name));
         } else {
             bits.push("Debts in this figure are in net credit. The amount owed to you raises net worth.".to_owned());
         }
     }
-    if tr.overdrafts.is_negative() {
+    if !sym.is_hidden() && tr.overdrafts.is_negative() {
         let ods: Vec<_> = report.overdrawn_assets.iter().filter(|(_, _, _, t)| tier.includes(*t)).collect();
         if ods.len() == 1 {
             bits.push(format!("{} reduces assets. Only positive balances appear in the charts.", ods[0].1));
@@ -355,7 +355,7 @@ pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: crate::mod
         let verb = if tr.debt_entries.len() == 1 { "counts" } else { "count" };
         bits.push(format!("No {} assets. {name} still {verb}.", tier.name().to_lowercase()));
     }
-    if tr.net.is_negative() && tr.debt_entries.len() == 1 && tr.assets.is_positive() {
+    if !sym.is_hidden() && tr.net.is_negative() && tr.debt_entries.len() == 1 && tr.assets.is_positive() {
         bits.push(format!("{} exceeds your assets by {}.", tr.debt_entries[0].name, tr.net.abs().format(sym)));
     }
     match tier {

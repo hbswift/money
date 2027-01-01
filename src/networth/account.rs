@@ -145,7 +145,7 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
     let gap = if width < 825.0 { 24.0 } else { 48.0 };
     let credit = a.is_liability() && balance.cents() < 0;
     let said = if credit { crate::ui::owed_words(balance, sym) } else { balance.format(sym) };
-    let short = if credit { format!("{} credit", balance.abs().format_compact(sym)) } else { balance.format_compact(sym) };
+    let short = if sym.is_hidden() { crate::model::MASK.to_owned() } else if credit { format!("{} credit", balance.abs().format_compact(sym)) } else { balance.format_compact(sym) };
     let mut left = col().w(left_w)
         .child(text(label.clone()).font(theme::CARD_LABEL).color(k.c.text_muted))
         .child(headline_label(k, Some(balance), &said, &short, left_w, theme::HEADLINE.size)
@@ -166,7 +166,9 @@ fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
                     .build(k).shrink().truncate().min_w(0.0))
         };
         left = left.child(part("networth/account/in-holdings", "Holdings", &format!("In {n} holding{}", if n == 1 { "" } else { "s" }), al.allocated));
-        left = if al.is_over() {
+        left = if sym.is_hidden() {
+            left.child(part("networth/account/unallocated", "Difference", "Difference", al.unallocated))
+        } else if al.is_over() {
             left.child(part("networth/account/excess", "Over balance", "Over balance", al.over))
         } else {
             left.child(part("networth/account/unallocated", "Unallocated", "Unallocated", al.unallocated))

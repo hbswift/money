@@ -345,7 +345,7 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
             if muted { t.muted() } else { t }.build(k).w(W).grow(1.0)
         };
         let ages = y.ages.iter().map(u32::to_string).collect::<Vec<_>>().join(" & ");
-        let short = !y.unmet.is_zero();
+        let short = !sym.is_hidden() && !y.unmet.is_zero();
         let first_retired = y.retired && (i == 0 || !a.asked.rows[i - 1].retired);
         let mut r = row()
             .key(format!("retirement/year-{}", y.year))
@@ -379,6 +379,10 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
 /// known cost (`model::retire`, Cost basis).
 fn gains_words(s: &App) -> String {
     let sym = s.money_fmt();
+    let base = "The rate on gains is taken only on the gain in what comes out: the share of an account that isn\u{2019}t its cost. Money paid in before retirement adds to the cost; growth doesn\u{2019}t.";
+    if sym.is_hidden() {
+        return base.to_owned();
+    }
     let (balance, cost) = s.data.retirement_gains_cost();
     let known = if balance.is_zero() {
         "No counted account holds money taxed on gains now.".to_owned()
@@ -389,7 +393,7 @@ fn gains_words(s: &App) -> String {
     } else {
         format!("Of the {} in accounts taxed on gains, {} has a known cost from its holdings; the rest is treated as gain.", balance.format_whole(sym), cost.format_whole(sym))
     };
-    format!("The rate on gains is taken only on the gain in what comes out: the share of an account that isn\u{2019}t its cost. Money paid in before retirement adds to the cost; growth doesn\u{2019}t. {known}")
+    format!("{base} {known}")
 }
 
 /// What the test assumes, in plain words.
@@ -414,16 +418,22 @@ pub fn assumptions(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
     ];
     if let Some(a) = answer {
         let fp = a.four_percent;
-        let check = match (fp.enough(), a.asked.lasts()) {
-            _ if !a.asked.tested() => "There’s no retired year to compare.",
-            (true, true) => "Both estimates suggest you have enough.",
-            (false, false) => "Both estimates show a shortfall.",
-            (true, false) => "This rule suggests you have enough, but the yearly plan runs short.",
-            (false, true) => "This rule suggests a shortfall, but the yearly plan covers every year.",
+        let sym = s.money_fmt();
+        let check = if sym.is_hidden() {
+            String::new()
+        } else {
+            let c = match (fp.enough(), a.asked.lasts()) {
+                _ if !a.asked.tested() => "There’s no retired year to compare.",
+                (true, true) => "Both estimates suggest you have enough.",
+                (false, false) => "Both estimates show a shortfall.",
+                (true, false) => "This rule suggests you have enough, but the yearly plan runs short.",
+                (false, true) => "This rule suggests a shortfall, but the yearly plan covers every year.",
+            };
+            format!(" {c}")
         };
         lines.insert(0, format!(
-            "The 4% rule, as a cross-check: 25 times a year's spending is {}. Your projected savings at retirement are {}. {check} The rule leaves out taxes, other income and how long the money must last.",
-            fp.needs.format_whole(s.money_fmt()), fp.has.format_whole(s.money_fmt())
+            "The 4% rule, as a cross-check: 25 times a year's spending is {}. Your projected savings at retirement are {}.{} The rule leaves out taxes, other income and how long the money must last.",
+            fp.needs.format_whole(sym), fp.has.format_whole(sym), check
         ));
     }
     let items = lines.into_iter().map(|l| {

@@ -204,6 +204,9 @@ fn stale(s: &App, k: &Kit, snapshot: Date) -> Option<El> {
 
 /// A warning listing every debt whose payment doesn't cover its interest, by scenario.
 fn growing_debts(s: &App, k: &Kit, projections: &[Projection]) -> Option<El> {
+    if s.hide_amounts {
+        return None;
+    }
     let mut lines = Vec::new();
     for account in s.data.active_accounts() {
         let names: Vec<&str> = s

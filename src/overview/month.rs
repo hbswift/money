@@ -54,13 +54,17 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             Line { key: "overview/month/reminders".into(), mark: Mark(&icons::CALENDAR, k.c.icon_muted).disc(super::MARK), title: format!("{n} reminders to review"), under: "Usually logged by now".into(), end: End::Button(button), said: format!("{n} reminders to review"), open: None, then: None }
         }
         Signal::Budget { category, spent, limit } => {
+            if sym.is_hidden() {
+                return None;
+            }
             let name = crate::expenses::category_name(d, category);
             let over = spent - limit;
-            let (end_val, ink, under, said) = if sym.is_hidden() {
-                (crate::model::MASK.to_owned(), k.c.text_base, format!("{} of {}", crate::model::MASK, crate::model::MASK), format!("{name} budget, {}", crate::model::MASK))
-            } else {
-                (format!("{} over", over.format(sym)), crate::ui::loss(k), format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), format!("{name} budget, {} over", over.format(sym)))
-            };
+            let (end_val, ink, under, said) = (
+                format!("{} over", over.format(sym)),
+                crate::ui::loss(k),
+                format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)),
+                format!("{name} budget, {} over", over.format(sym)),
+            );
             let open: Action = Box::new(move |s, tx| open_budget(s, category, tx));
             Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(super::MARK), title: format!("{name} budget"), under, end: End::Value(end_val, ink), said, open: None, then: Some(open) }
         }
@@ -97,6 +101,9 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
             Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under: format!("No bills linked to {count} loans"), end: End::Button(button), said: format!("Cash flow, no bills linked to {count} loans"), open: Some(open_cash), then: None }
         }
         Signal::Goal { id, balance, target, tenths, as_of } => {
+            if sym.is_hidden() {
+                return None;
+            }
             let g = d.goal(id)?;
             let first = g.accounts.first().and_then(|a| d.account(*a));
             let mark = first.map_or_else(|| Mark(&icons::BOOK_STAR, k.c.icon_muted).disc(super::MARK), |a| crate::ui::badges::account(k, a.category, &a.name).disc(super::MARK));

@@ -292,11 +292,16 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
         for p in &s.data.pay.people {
             let id = p.id;
             let amount = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
-            let label = match amount { Some(m) => format!("{}  \u{b7}  {}", p.name, m.format(sym)), None => p.name.clone() };
+            let label = match amount {
+                Some(m) => format!("{}  \u{b7}  {}", p.name, m.format(sym)),
+                None if sym.is_hidden() => format!("{}  \u{b7}  {}", p.name, crate::model::MASK),
+                None => p.name.clone(),
+            };
             let mut b = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).disabled(amount.is_none() || crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.fill_receipt_from_pay(id, tx)).build(k).key(format!("cashflow/receipt/pay-{id}"));
             b = match amount {
                 Some(m) => b.label(format!("Fill income from {}, {} take-home per payday", p.name, m.format(sym))),
+                None if sym.is_hidden() => b.label(format!("Fill income from {}", p.name)),
                 None => b.append_control_description("No positive take-home amount is available. Enter what arrived."),
             };
             pay = pay.child(b);
