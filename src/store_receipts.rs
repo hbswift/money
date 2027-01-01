@@ -110,6 +110,11 @@ impl Worker {
         self.target(&folder::book_path(&self.root, book))
     }
 
+    /// Its receipts folder.
+    fn folder_now(&self, book: &str) -> PathBuf {
+        self.book_now(book).map_or_else(|| receipts::dir(&self.root, book), |p| receipts::dir_of(&p))
+    }
+
     fn add_receipts(&mut self, book: &str, files: &[(Arc<[u8]>, FileKind)]) -> Result<Vec<receipts::Stored>, String> {
         let path = self.book_now(book).ok_or("The book was moved to the Trash.")?;
         let sealed = self.sealed(&path)?;
@@ -153,8 +158,8 @@ impl Worker {
                 Vec::new()
             }
             Job::LookReceipts { book, files } => {
+                let dir = self.folder_now(&book);
                 let path = self.book_now(&book).unwrap_or_else(|| folder::book_path(&self.root, &book));
-                let dir = receipts::dir_of(&path);
                 let lost = files.iter().filter_map(|(name, size)| Some((name.clone(), receipts::look_at(&dir.join(name), *size).err()?))).collect::<HashMap<String, Lost>>();
                 let listed: BTreeSet<&String> = files.iter().map(|(n, _)| n).collect();
                 let unlisted: Vec<String> = receipts::stored_in(&dir).into_iter().filter(|n| !listed.contains(n)).collect();
@@ -166,14 +171,13 @@ impl Worker {
                 vec![Reply::ReceiptsLooked { book, lost, readable }]
             }
             Job::ReadReceipt { book, file } => {
-                let dir = receipts::dir(&self.root, &book);
-                let result = receipts::read(&dir, &file).map(Arc::from);
+                let result = receipts::read(&self.folder_now(&book), &file).map(Arc::from);
                 vec![Reply::ReceiptRead { file: file.stored_name().unwrap_or_default(), result }]
             }
             Job::SaveReceipt { book, from, dest } => {
                 let bytes = match &from {
                     ReceiptSource::Form(b) => Ok(b.clone()),
-                    ReceiptSource::Book(a) => receipts::read(&receipts::dir(&self.root, &book), a).map(Arc::from),
+                    ReceiptSource::Book(a) => receipts::read(&self.folder_now(&book), a).map(Arc::from),
                 };
                 let result = match bytes {
                     _ if folder::in_books(&self.root, &dest) || folder::in_history(&self.root, &dest) => Err(folder::MANAGED_EXPORT.to_owned()),
@@ -194,7 +198,7 @@ impl Worker {
                 let result = if folder::in_books(&self.root, &dest.join("x")) || folder::in_history(&self.root, &dest.join("x")) {
                     Err(folder::MANAGED_EXPORT.to_owned())
                 } else {
-                    export(&receipts::dir(&self.root, &book), &dest, &rows, &list, &code)
+                    export(&self.folder_now(&book), &dest, &rows, &list, &code)
                 };
                 vec![Reply::ReceiptsExported { dest, result }]
             }
@@ -206,7 +210,10 @@ impl Worker {
 /// Reads a file chosen for a bill, no further than the largest there may be.
 fn pick(path: &Path) -> Result<Picked, Refused> {
     use std::io::Read as _;
-    let file = std::fs::File::open(path).map_err(|_| Refused::Unreadable)?;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    // A pipe would hold up the store's thread for as long as nobody writes to it.
+    let waits_for_nobody = rustix::fs::OFlags::NONBLOCK.bits() as i32;
+    let file = std::fs::File::options().read(true).custom_flags(waits_for_nobody).open(path).map_err(|_| Refused::Unreadable)?;
     let meta = file.metadata().map_err(|_| Refused::Unreadable)?;
     if !meta.is_file() {
         return Err(if meta.is_dir() { Refused::WrongType } else { Refused::Unreadable });

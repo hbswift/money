@@ -144,12 +144,17 @@ fn file(s: &App, k: &Kit, a: &Attachment, w: f32) -> El {
     k.focus_ring(tile, 2.0, 2.0)
 }
 
+/// `of $120.00`, when only part of a split bill counts.
+fn whole_words(s: &App, r: &ReceiptRow, b: &Bill) -> Option<String> {
+    (r.counted != b.amount).then(|| format!("of {}", MoneyText::new(b.amount, s.money_fmt()).compact_if_huge().shown()))
+}
+
 /// A bill and its files.
 fn card(s: &App, k: &Kit, r: &ReceiptRow, w: f32) -> El {
     let Some(b) = s.data.bills.get(r.at).filter(|b| b.id == r.bill) else { return el().w(w).h(CARD_H) };
     let id = b.id;
     let name = if b.payee.is_empty() { bill_category_summary(&s.data, b) } else { b.payee.clone() };
-    let whole = (r.counted != b.amount).then(|| format!("of {}", MoneyText::new(b.amount, s.money_fmt()).compact_if_huge().shown()));
+    let whole = whole_words(s, r, b);
     let head = row().key(format!("expenses/receipts/bill-{id}")).w_full().h(44.0).px(8.0).gap(8.0).items_center().radius(k.radius.sm)
         .role("button").label(format!("Edit bill, {name}, {}", b.date.short())).cursor(rune::Cursor::Pointer).focusable(true).press_on_return()
         .hover_fill(k.c.hover).press_fill(k.c.pressed)
@@ -217,7 +222,9 @@ fn plain(s: &App, k: &Kit, r: &ReceiptRow, width: f32) -> El {
             .child(row().w(width * 0.15).gap(4.0).items_center().clip_rounded(0.0).label(b.tags.join(", "))
                 .children(b.tags.iter().map(|t| chip::Chip::<App>::new(t.clone()).shrink_to(48.0).build(k).key(format!("tag-{}", crate::model::tags::tag_key(t))))));
     }
-    line.child(MoneyText::new(r.counted, s.money_fmt()).compact_if_huge().style(k.ty.ui_medium).build(k).w(96.0)).child(row().w(112.0).justify_end().child(action))
+    line.child(col().w(96.0).items_end()
+        .child(MoneyText::new(r.counted, s.money_fmt()).compact_if_huge().style(k.ty.ui_medium).build(k))
+        .children(whole_words(s, r, b).map(|w| text(w).font(theme::tabular(k.ty.small)).color(k.c.text_muted).single_line()))).child(row().w(112.0).justify_end().child(action))
 }
 
 fn files_words(b: &Bill) -> String {

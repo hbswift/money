@@ -288,7 +288,10 @@ impl App {
                 self.receipts.said = Some(format!("Attached {} to {payee}.", crate::model::book::plural(n, "file")));
                 self.look_for_receipts();
             }
-            Ok(stored) => self.drop_receipts(stored.into_iter().map(|s| s.name).collect()),
+            Ok(stored) => {
+                self.drop_receipts(stored.into_iter().map(|s| s.name).collect());
+                self.receipts.problem = Some("The book was changing just then, so nothing was attached. Try again.".into());
+            }
             Err(why) => self.receipts.problem = Some(why),
         }
     }
@@ -349,7 +352,8 @@ impl App {
             Reply::ReceiptRead { file, result } => {
                 let was = self.receipts.lost.get(&file).copied();
                 let now = result.as_ref().err().copied();
-                if was != now {
+                // (One asked for a book that has been left since says nothing of this one's.)
+                if was != now && self.data.attachments().any(|(_, a)| a.stored_name().as_ref() == Some(&file)) {
                     match now {
                         Some(why) => self.receipts.lost.insert(file.clone(), why),
                         None => self.receipts.lost.remove(&file),

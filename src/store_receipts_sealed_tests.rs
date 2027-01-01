@@ -183,3 +183,49 @@ fn a_copy_cut_short_in_the_history_is_swept_whatever_its_number() {
     history::sweep_temps(b.root());
     assert_eq!(files_in(&dir), 0);
 }
+
+#[test]
+fn a_moment_when_the_history_cant_be_read_forgets_nothing_that_waits_for_the_extra_folder() {
+    let mut b = Bench::new("rz-waiting");
+    let out = TempDir::new("rz-waiting-extra");
+    let extra = out.0.join("Drive");
+    std::fs::create_dir(&extra).unwrap();
+    b.ask(Job::SetFolder { path: Some(extra.clone()) });
+    std::fs::rename(&extra, out.0.join("away")).unwrap();
+    b.edit_on(2);
+    mode(&b.kept(), 0o000);
+    b.ask(Job::RetryFolder);
+    mode(&b.kept(), 0o700);
+    std::fs::rename(out.0.join("away"), &extra).unwrap();
+    b.ask(Job::RetryFolder);
+    assert_eq!(receipts::stored_in(&extra.join("Home/Receipts")).len(), 4);
+}
+
+#[test]
+fn a_returned_receipt_isnt_left_readable_in_a_deleted_books_history_while_the_catalog_is_away() {
+    let mut b = Bench::new("rz-outage");
+    b.edit_on(2);
+    b.ask(Job::Trash { name: "Home".into() });
+    b.data.bills.iter_mut().for_each(|x| x.files.clear());
+    b.at(3, 9);
+    b.ask(Job::Create { name: "Home".into(), data: Box::new(b.data.clone()), password: None });
+    b.attach(b.bills[0], 10);
+    b.save();
+    let name = b.data.attachments().next().unwrap().1.stored_name().unwrap();
+    let away = b.root().join("away");
+    std::fs::rename(b.live().join(&name), &away).unwrap();
+    b.at(4, 9);
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    std::fs::rename(&away, b.live().join(&name)).unwrap();
+    let catalog = history::backups_dir(b.root()).join("catalog.json");
+    mode(&catalog, 0o000);
+    b.at(5, 9);
+    protect(&mut b);
+    mode(&catalog, 0o600);
+    let left = |b: &Bench| b.readable().into_iter().filter(|p| p.contains(&name)).collect::<Vec<_>>();
+    assert_eq!(left(&b), [format!("Books/Home Receipts/{name}")], "not knowing what the history needs, it stays for now");
+    b.edit_on(6);
+    assert_eq!(left(&b), Vec::<String>::new(), "the next save takes it");
+    b.check(1);
+}

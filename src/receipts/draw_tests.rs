@@ -85,6 +85,20 @@ fn real_pdf_and_heic_drawing_is_the_macs_and_is_said_to_be_missing_elsewhere() {
     assert_eq!(Mac.heic(b"", 100).map(|_| ()), Err(Why::Unsupported));
 }
 
+#[test]
+fn a_heic_that_says_it_is_huge_isnt_decoded() {
+    let heic = |w: u32, h: u32| {
+        let ispe = [b"\0\0\0\x14ispe\0\0\0\0".as_slice(), &w.to_be_bytes(), &h.to_be_bytes()].concat();
+        [b"\0\0\0\x18ftypheic\0\0\0\0mif1heic".as_slice(), &ispe].concat()
+    };
+    assert_eq!(heic_pixels(&heic(4_032, 3_024)), 4_032 * 3_024);
+    assert!(draw(&Fake, FileKind::Heic, heic(8_064, 6_048).into(), 0, 100).is_ok(), "48 megapixels");
+    for (w, h) in [(30_000, 30_000), (u32::MAX, u32::MAX)] {
+        assert_eq!(draw(&Fake, FileKind::Heic, heic(w, h).into(), 0, 100).map(|_| ()), Err(Why::TooLarge));
+    }
+    assert!(draw(&Fake, FileKind::Heic, b"ispe".to_vec().into(), 0, 100).is_ok(), "the system says what it makes of it");
+}
+
 fn wait(p: &mut Previews) {
     let until = Instant::now() + Duration::from_secs(5);
     while !p.take() && Instant::now() < until {
