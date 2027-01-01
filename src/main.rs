@@ -123,13 +123,18 @@ pub fn spec() -> AppSpec<App> {
 /// system's appearance: what tests drive headlessly. Quitting (⌘Q, the Dock, logging out) and
 /// closing the window both request consent before the final quit hook runs.
 pub fn rune_app() -> rune::App<App> {
-    rune_app_for(Default::default(), Default::default())
+    rune_app_with(Default::default(), Default::default(), false)
 }
 
-/// [`rune_app`] for this Mac's text size and appearance (what `main` runs): the smallest
-/// window and the traffic lights' place follow the size, the window's own chrome the
-/// appearance. Both are applied again by the handlers when they are changed in Settings.
+/// [`rune_app`] for this Mac's text size and appearance.
 pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance) -> rune::App<App> {
+    rune_app_with(size, appearance, false)
+}
+
+/// [`rune_app`] for this Mac's text size, appearance and privacy mode (what `main` runs): the
+/// smallest window and the traffic lights' place follow the size, the window's own chrome the
+/// appearance, and the View menu item starts in the right state.
+pub fn rune_app_with(size: ui::theme::TextSize, appearance: ui::theme::Appearance, hide_amounts: bool) -> rune::App<App> {
     let spec = AppSpec { min_size: Some(size.min_window(shell::MIN_WINDOW_SIZE)), ..spec() };
     let app = rune::App::new(spec)
         .chrome(shell::chrome(size))
@@ -150,7 +155,7 @@ pub fn rune_app_for(size: ui::theme::TextSize, appearance: ui::theme::Appearance
             s.placement = Some(placement);
             false
         });
-    menu::items().into_iter().fold(app, rune::App::menu_item)
+    menu::items_for(hide_amounts).into_iter().fold(app, rune::App::menu_item)
 }
 
 /// The real app's log: the file in the system's place for logs, with this session's first
@@ -203,7 +208,7 @@ fn main() {
     // The view as it was left: window, screen, sidebar, the open book, projection settings,
     // and this Mac's appearance and text size.
     let mut view = view_prefs::ViewPrefs::load();
-    let mut app = rune_app_for(view.text_size(), view.appearance());
+    let mut app = rune_app_with(view.text_size(), view.appearance(), view.hide_amounts());
     // Migrate the old money.json and select the first book before the event loop.
     // For an encrypted book, the store thread checks the Keychain at startup.
     let root = store::data_dir();
@@ -264,9 +269,11 @@ fn main() {
     if let Some(placement) = view.window.and_then(|w| w.placement()) {
         app = app.window_placement(placement);
     }
+    let menu_handle = app.handle();
     app = app.init(move || {
         let mut a = App::start_with(startup, root, books::trash::Trash::System, model::Date::today(), (keys, vault));
         a.log = log;
+        a.menu_handle = Some(menu_handle);
         view.apply(&mut a);
         a.remember_view = true;
         // The two ways out to the network, and only the real app has them.

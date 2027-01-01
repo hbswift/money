@@ -74,7 +74,7 @@ pub fn max_rows_for(layout: crate::ui::Layout) -> usize {
 }
 
 impl State {
-    pub(super) fn clear_hover(&mut self) {
+    pub(crate) fn clear_hover(&mut self) {
         self.hover = None;
         self.hover_on_canvas = false;
     }

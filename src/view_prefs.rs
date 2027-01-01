@@ -56,6 +56,9 @@ pub struct ViewPrefs {
     pub appearance: Option<String>,
     /// How large everything is drawn (`TextSize::id`); absent: the default size.
     pub text_size: Option<String>,
+    /// Privacy mode: whether financial figures are hidden across windows and launches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hide_amounts: Option<bool>,
     /// The books whose Projections show today's money (B5).
     pub todays_money: Vec<String>,
     /// Books saved at the last quit without a backup of the version they replaced: said once
@@ -219,6 +222,7 @@ impl ViewPrefs {
             touch_id_asked_plain: app.books.touch_id_asked_plain.clone(),
             appearance: Some(app.appearance.id().to_owned()),
             text_size: Some(app.text_size.id().to_owned()),
+            hide_amounts: Some(app.hide_amounts),
             installing: app.updates.installing.clone(),
             ..ViewPrefs::default()
         };
@@ -248,6 +252,11 @@ impl ViewPrefs {
         self.text_size.as_deref().and_then(crate::ui::theme::TextSize::from_id).unwrap_or_default()
     }
 
+    /// Whether financial figures were hidden when the app last ran.
+    pub fn hide_amounts(&self) -> bool {
+        self.hide_amounts.unwrap_or(false)
+    }
+
     pub fn apply(&self, app: &mut App) {
         app.set_lock_after(self.lock_after());
         app.books.pending_readable = self.pending_readable.clone();
@@ -255,6 +264,7 @@ impl ViewPrefs {
         app.books.touch_id_asked_plain = self.touch_id_asked_plain.clone();
         app.appearance = self.appearance();
         app.text_size = self.text_size();
+        app.hide_amounts = self.hide_amounts();
         app.updates.installing = self.installing.clone();
         // The note shows only over the book it's about (renamed since? then it was seen).
         if app.books.note.is_none() {

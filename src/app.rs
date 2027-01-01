@@ -117,6 +117,8 @@ pub struct App {
     pub update_source: Option<std::sync::Arc<dyn crate::updates::Source>>,
 
     pub(crate) store: Option<Store>,
+    /// Live handle to update the native menu bar (e.g. Hide Amounts / Show Amounts).
+    pub(crate) menu_handle: Option<rune::AppHandle<App>>,
     waker: Option<rune::Waker>,
     dirty: bool,
     /// Incremented on every document mutation or book open so views can tell when `data` changed.
@@ -172,6 +174,7 @@ impl App {
             updates: Default::default(),
             update_source: None,
             store,
+            menu_handle: None,
             waker: None,
             dirty: false,
             data_revision: 0,

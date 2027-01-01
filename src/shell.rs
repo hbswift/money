@@ -211,7 +211,7 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
     };
     let room = available - start + theme::PAGE_PAD;
     let title_space = (available - 260.0) / 2.0 - start - 12.0;
-    let narrow = room < 805.0 || title_space < 184.0;
+    let narrow = room < if s.hide_amounts { 890.0 } else { 805.0 } || title_space < 184.0;
     let centered = !narrow && !bar.scope.is_empty();
     // A partial subtitle beside a shortened screen name is hard to read.
     // Keep the title and leave the description on hover when it won't fit.
@@ -243,13 +243,16 @@ fn toolbar(s: &App, k: &Kit, layer: &mut Vec<El>, mut bar: TopBar, layout: Layou
             t = t.center(row().items_center().gap(12.0).children(bar.scope));
         }
     }
+    let privacy_btn = crate::ui::privacy::toolbar_toggle(k, s.hide_amounts, |s: &mut App, tx: &mut Tx| s.toggle_hide_amounts(tx));
+    let mut trailing = vec![privacy_btn];
     if !bar.actions.is_empty() {
         if room < 520.0 || (room < 700.0 && bar.actions.len() > 2) {
             below.extend(bar.actions);
         } else {
-            t = t.trailing(row().items_center().gap(8.0).mr(margin + theme::PAGE_PAD - 12.0).children(bar.actions));
+            trailing.extend(bar.actions);
         }
     }
+    t = t.trailing(row().items_center().gap(8.0).mr(margin + theme::PAGE_PAD - 12.0).children(trailing));
     let below = (!below.is_empty()).then(|| row().key("scope-row").w_full().gap(8.0).items_center()
         .flex_wrap().px(theme::PAGE_PAD).pb(crate::ui::VIEW_ROW_BOTTOM).children(below));
     let rows: Vec<El> = fixed.into_iter().chain(below).collect();
@@ -283,10 +286,13 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         let room = cx.window_size().1 - if s.notice.is_some() { 120.0 } else { 0.0 };
         let opening = matches!(s.books.busy, Some(crate::books::Busy::Opening(_) | crate::books::Busy::Trashing(_)));
         let body = if opening || s.folder_read_only() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
-        let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base).children(notice_strip(s, &k, layout.content_max()).map(|n| n.pt(48.0))).child(body.grow(1.0).min_h(0.0));
+        let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base)
+            .children(notice_strip(s, &k, layout.content_max()).map(|n| n.pt(48.0)))
+            .children(s.hide_amounts.then(|| crate::ui::privacy::banner(&k, layout.content_max()).pt(if s.notice.is_some() { 0.0 } else { 48.0 })))
+            .child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
         crate::updates::dialogs::dialog(s, &k, &mut layer, cx.window_size().1);
-        return rune_kit::root(body, layer);
+        return rune_kit::root(body, layer).on_key_preview(crate::menu::on_privacy_shortcut);
     }
     // A locked book shows its lock screen whatever screen was asked for.
     let Screen { bar, body } = match (&s.books.locked, &s.books.newer) {
@@ -340,6 +346,9 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let compact_shell = crate::ui::page_width(cx.window_size().0, sidebar_w) < 682.0;
     main = main.children(csv_done(s, &k, strips));
     main = main.children(crate::updates::dialogs::strip(s, &k, strips).map(|e| e.key("main-updates")));
+    if s.hide_amounts {
+        main = main.child(crate::ui::privacy::banner(&k, strips).key("main-privacy"));
+    }
     main = main.children(scope_row);
     main = main.children(crate::cashflow::due::notice_strip(s, &k, compact_shell, strips));
     main = main.child(col().key("main-body").w_full().grow(1.0).min_h(0.0).child(body));
@@ -363,6 +372,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     });
     let body = el().w_full().h_full().children(toggle).child(split);
     rune_kit::root(if s.changing_book() && !s.is_locked() { body.inert() } else { body }, layer)
+        .on_key_preview(crate::menu::on_privacy_shortcut)
 }
 
 /// Window-wide keys (`AppSpec::on_key`): the menu commands' shortcuts (`crate::menu`: ⌘1–⌘7

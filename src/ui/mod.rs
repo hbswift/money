@@ -47,6 +47,7 @@ pub mod month_bars;
 mod page;
 mod password;
 pub mod plot;
+pub mod privacy;
 mod stat;
 pub mod theme;
 mod toolbar;

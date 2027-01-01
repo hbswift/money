@@ -43,6 +43,9 @@ const GO_TO: &str = "go-to";
 /// Check for Updates…, which works with no book and over an open form: it changes neither.
 const CHECK_UPDATES: &str = "check-updates";
 
+/// Hide Amounts / Show Amounts (⇧⌘H): works over any screen, dialog or focused field.
+pub const TOGGLE_HIDE_AMOUNTS: &str = "toggle-hide-amounts";
+
 /// A command without a shortcut.
 pub const NO_KEY: char = '\0';
 
@@ -74,6 +77,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("go-pay", "Pay", Some("View"), '6', |s, _| go(s, Route::Pay)),
     cmd("go-retirement", "Retirement", Some("View"), '7', |s, _| go(s, Route::Retirement)),
     cmd(GO_TO, "Go To…", Some("View"), 'k', |s, _| s.open_go_to()),
+    Command { shift: true, ..cmd(TOGGLE_HIDE_AMOUNTS, "Hide Amounts", Some("View"), 'h', |s, tx| s.toggle_hide_amounts(tx)) },
     Command { ctrl: true, ..cmd("toggle-sidebar", "Toggle Sidebar", Some("View"), 's', |s, _| s.sidebar.toggle()) },
 ];
 
@@ -140,7 +144,11 @@ pub fn run(s: &mut App, command: &Command, tx: &mut Tx) {
 }
 
 fn run_if_ready(s: &mut App, command: &Command, tx: &mut Tx) {
-    if s.goto.open && command.id == GO_TO {
+    if command.id == TOGGLE_HIDE_AMOUNTS {
+        if !s.exit.pending() && !s.cover_book() {
+            (command.run)(s, tx);
+        }
+    } else if s.goto.open && command.id == GO_TO {
         s.goto.open = false;
     } else if command.id == CHECK_UPDATES {
         if !s.exit.pending() && !s.cover_book() && s.updates.dialog.is_none() {
@@ -151,6 +159,18 @@ fn run_if_ready(s: &mut App, command: &Command, tx: &mut Tx) {
         (command.run)(s, tx);
         s.land_switch(tx);
     }
+}
+
+/// Top-down preview handler for `⇧⌘H` so toggling privacy mode works even when a modal
+/// dialog or text input holds keyboard focus.
+pub fn on_privacy_shortcut(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(cmd) = COMMANDS.iter().find(|c| c.id == TOGGLE_HIDE_AMOUNTS && c.matches(ev)) else {
+        return false;
+    };
+    if !tx.key_repeat() {
+        run_if_ready(s, cmd, tx);
+    }
+    true
 }
 
 fn go(s: &mut App, route: Route) {
@@ -234,11 +254,12 @@ fn about(s: &mut App, _: &mut Tx) {
     }
 }
 
-/// The native menu items: About, then [`COMMANDS`].
-pub fn items() -> Vec<MenuItem<App>> {
+/// The native menu items: About, then [`COMMANDS`], with Hide/Show Amounts matching `hidden`.
+pub fn items_for(hidden: bool) -> Vec<MenuItem<App>> {
     let mut items = vec![MenuItem::about("About Money", about).id("about")];
     for c in COMMANDS {
-        let mut item = MenuItem::with_action(c.title, move |s, tx| run(s, c, tx)).id(c.id);
+        let title = if c.id == TOGGLE_HIDE_AMOUNTS && hidden { "Show Amounts" } else { c.title };
+        let mut item = MenuItem::with_action(title, move |s, tx| run(s, c, tx)).id(c.id);
         if let Some(menu) = c.menu {
             item = item.menu(menu);
         }
@@ -250,6 +271,11 @@ pub fn items() -> Vec<MenuItem<App>> {
         items.push(item);
     }
     items
+}
+
+/// The native menu items with privacy mode off (default).
+pub fn items() -> Vec<MenuItem<App>> {
+    items_for(false)
 }
 
 #[cfg(test)]

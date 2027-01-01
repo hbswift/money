@@ -3,6 +3,8 @@
 //! `App::hide_amounts` is a display preference kept with this Mac's view choices
 //! (`view_prefs`), outside every book. Saved records, passwords and calculations are untouched.
 
+use rune::Tx;
+
 use crate::app::App;
 use crate::model::MoneyFmt;
 
@@ -23,5 +25,43 @@ impl App {
     /// `AmountDraft::validate`) and non-display code (CSV files, price lookups).
     pub fn currency_symbol(&self) -> &str {
         self.data.symbol()
+    }
+
+    /// Turns privacy mode on or off immediately, clearing chart caches and open hover
+    /// details when turning on, updating the View menu title, and persisting the choice.
+    pub fn set_hide_amounts(&mut self, hide: bool, tx: &mut Tx) {
+        if self.hide_amounts == hide {
+            return;
+        }
+        self.hide_amounts = hide;
+        if hide {
+            crate::ui::plot::clear_cache();
+            self.clear_privacy_hovers();
+        }
+        if let Some(handle) = &self.menu_handle {
+            let _ = handle.set_menu(crate::menu::items_for(self.hide_amounts));
+        }
+        self.remember_view_now();
+        self.land_switch(tx);
+    }
+
+    /// Toggles privacy mode (toolbar button, dialog reveal button, and View › Hide/Show Amounts).
+    pub fn toggle_hide_amounts(&mut self, tx: &mut Tx) {
+        self.set_hide_amounts(!self.hide_amounts, tx);
+    }
+
+    /// Drops transient hover readouts so turning privacy mode on leaves no open hover detail
+    /// behind from an earlier frame.
+    fn clear_privacy_hovers(&mut self) {
+        self.overview.hover = None;
+        self.networth.hover = None;
+        self.networth.change_hover = None;
+        self.expenses.hover = None;
+        self.expenses.flow.clear_hover();
+        self.expenses.trends.hover = None;
+        self.projections.hover = None;
+        self.projections.invest.hover = None;
+        self.retirement.hover = None;
+        self.gallery.hover = None;
     }
 }
