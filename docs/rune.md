@@ -75,8 +75,8 @@ Rules from Rune that apply to this app:
 - **`AppSpec::scenes` wants a `&'static` slice**: `main.rs` builds a `Vec` and leaks it once.
 - **Headless runs skip `App::on_ready`**, and `rune::is_headless()` answers before `run`: that's
   how `main` avoids reading the real data file in `--snap`/`--tree`.
-- **`std::env::set_var` is `unsafe` in edition 2024** and the crate denies unsafe (one module
-  excepted: `books/touch_id.rs`): functions that read the environment take a lookup closure
+- **`std::env::set_var` is `unsafe` in edition 2024** and the crate denies unsafe (two modules
+  excepted: `books/touch_id.rs` and `receipts/heic.rs`): functions that read the environment take a lookup closure
   (`store::data_dir_with`, `log::dir_with`, `app::scene_text_size`) so tests can inject values.
 - **`--theme light|dark`** is Rune's flag for the system appearance in headless runs;
   `Env::new(dark, scale)` in tests.
@@ -378,3 +378,19 @@ Met while building books and the Open Book screens:
   in headless runs and on other platforms. `menu.rs` keeps both paths on one table.
 - **Window size in a view:** `cx.window_size()`; `ui::section_body_width` turns it into the
   width a section's body gets (for "this table will scroll sideways" decisions).
+
+Met building receipts (January 2027):
+
+- **Decoding without a cache:** `rune::raster_rgba_contain(bytes, w, h, limits)` is synchronous,
+  bounded, turns photos upright and never upscales; `Pixels::from_rgba` shows what it gives.
+  `ImageCache` isn't needed, nor its persistent store. `rune::probe_raster` reads a size from the
+  header alone. `rune::PdfPreview` is the Mac's only and answers `Unsupported` elsewhere.
+- **HEIC** in Rune needs libheif, which a Mac doesn't have; stills are ImageIO in `receipts/heic.rs`.
+- **Drops on a dialog, and a paste no field takes, go to the modal's own panel**, not to the centring
+  layer `Dialog::build` pushes. That layer's one child is the panel: `bill_form::dialog` puts
+  `on_drop_files` and `on_paste_content` on it.
+- **A text field hears only text unless it has `on_input_paste`**, which then gets files and pictures
+  too. A spreadsheet cell arrives as text and a picture, so text wins in a field.
+- `rt.drop_files(paths, at)`, `rt.paste_content(content)` and `rt.resolve_file_dialog_files(..)`
+  drive these in tests.
+- **Virtual rows can be one section of a scrolling page** among others; several lists can share it.

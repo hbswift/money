@@ -1,8 +1,8 @@
 # Money
 
 A personal-finance desktop app for one person on their Mac: net worth, bills, income, and
-projections. Each set of finances is a **book**: one file, kept completely apart from the
-others. Built with [Rune](https://github.com/anomalyco/rune), a native GPU-rendered Rust UI
+projections. Each set of finances is a **book**: one file, and a folder for its receipts once it
+has any, kept completely apart from the others. Built with [Rune](https://github.com/anomalyco/rune), a native GPU-rendered Rust UI
 framework, pinned to `dev` revision `1e8b886a0770`. Nothing else depends on this repo.
 
 **This file is short on purpose.** Codex and Antigravity cut instruction files off at 32 KB and
@@ -14,7 +14,7 @@ not here.
 | Changing | Read first |
 | --- | --- |
 | What a screen does | its page in `docs/spec/`: [net worth](docs/spec/net-worth.md), [expenses and CSV](docs/spec/expenses.md), [cash flow](docs/spec/cash-flow.md), [projections](docs/spec/projections.md), [pay](docs/spec/pay.md), [retirement](docs/spec/retirement.md), [overview](docs/spec/overview.md), [books, passwords and backups](docs/spec/books.md), [settings](docs/spec/settings.md), [updates](docs/spec/updates.md) |
-| Behaviour that looks odd or wrong | search `docs/choices/` for it: it may have been chosen. Start with [behaviour](docs/choices/behaviour.md); the others are [item 14](docs/choices/item-14.md), [grouping and switching](docs/choices/grouping-and-switching.md), [audit fixes](docs/choices/audit-fixes.md), [view row](docs/choices/view-row.md), [income schedules](docs/choices/income-schedules.md), [Cash flow's Calendar](docs/choices/cash-flow-calendar.md), [Net worth's Overview](docs/choices/net-worth-overview.md), [large windows](docs/choices/large-windows.md), [privacy mode](docs/choices/privacy-mode.md), [split purchases](docs/choices/split-purchases.md). Limits left on purpose are in [known limits](docs/choices/known-limits.md) |
+| Behaviour that looks odd or wrong | search `docs/choices/` for it: it may have been chosen. Start with [behaviour](docs/choices/behaviour.md); the others are [item 14](docs/choices/item-14.md), [grouping and switching](docs/choices/grouping-and-switching.md), [audit fixes](docs/choices/audit-fixes.md), [view row](docs/choices/view-row.md), [income schedules](docs/choices/income-schedules.md), [Cash flow's Calendar](docs/choices/cash-flow-calendar.md), [Net worth's Overview](docs/choices/net-worth-overview.md), [large windows](docs/choices/large-windows.md), [privacy mode](docs/choices/privacy-mode.md), [split purchases](docs/choices/split-purchases.md), [receipts](docs/choices/receipts.md). Limits left on purpose are in [known limits](docs/choices/known-limits.md) |
 | Anything the owner decided | [decisions](docs/decisions.md) |
 | Saved data, books, backups, the log, tax tables | [data](docs/data.md), and [encryption](src/books/ENCRYPTION.md) |
 | Any UI | [shared widgets](docs/ui.md) and [Rune's pitfalls](docs/rune.md) |
@@ -37,11 +37,13 @@ One crate, split by feature. [Architecture](docs/architecture.md) has every modu
 - `src/{overview,networth,expenses,cashflow,projections,pay,retirement,settings}/`: the screens.
   They format and lay out; the arithmetic is in `model/`.
 - `src/books/`, `src/backups/`, `src/store*.rs`: files, on the store's one background thread.
+- `src/receipts/`: receipts on bills: previews, the viewer, exporting. Their files are in `books/`.
 - `src/prices/` and `src/updates/`: **the only network code**. Prices runs only from the Refresh
   prices button; updates once per launch, then only when asked.
 - `src/app.rs`, `shell.rs`, `menu.rs`, `main.rs`: hold it together. Shared, so keep changes small.
 
-`unsafe` is denied everywhere except the macOS half of `src/books/touch_id.rs`.
+`unsafe` is denied everywhere except two macOS-only places: the macOS half of
+`src/books/touch_id.rs`, and `src/receipts/heic.rs`.
 
 ## Commands
 
@@ -177,6 +179,10 @@ How the code implements these is in [data](docs/data.md).
 - **One file per book**, `<data folder>/Books/<Name>.json`; the folder is the list (no index).
   Nothing ever replaces a file that holds another book. A deleted book's file is *moved* to the
   Trash, never deleted.
+- **One folder per book for its receipts**, `Books/<Name> Receipts/`, only once it has one. A file
+  there is written once, before the book that lists it is saved, and removed only after the book
+  that doesn't is. A missing one never stops anything, and its entry is never dropped. In a book
+  with a password no receipt is ever written readable but by Save a copy and Export receipts.
 
 ## Testing
 

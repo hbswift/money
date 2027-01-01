@@ -115,7 +115,8 @@ purpose):
   chip is saved as it stands, never as its best match. A tag too long is refused under the
   field, on Tab as on saving. The list shows only while the field has the focus; the
   chips' "x" buttons are skipped by Tab. Backspace removes the last tag. Tab from
-  empty Tags reaches Note, then the buttons with Keyboard navigation enabled. In the bill list a
+  empty Tags reaches Note, then Attach file, any receipts and the buttons with Keyboard
+  navigation enabled. In the bill list a
   chip gives way to its neighbours down to a readable width and what doesn't fit the column
   is cut at its edge; in a narrow window the Tags column gives way so Amount stays in view. Under a tag filter the screen's figures are
   computed from `Data::tagged(&filter)` (the bills the filter lets through), so "since
