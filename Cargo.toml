@@ -33,13 +33,17 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 # Tests sign releases with a key of their own and check them with the app's code.
 rune-update = { git = "https://github.com/anomalyco/rune", rev = "1e8b886a0770d29dbcf9d014a9925afad739d33f", default-features = false, features = ["manifest-sign"] }
 
-# macOS only: the Trash through NSFileManager (safe calls) and Touch ID
-# through LAContext (`src/books/touch_id.rs`, the crate's one module with `unsafe`).
+# macOS only: the Trash through NSFileManager (safe calls), Touch ID through LAContext
+# (`src/books/touch_id.rs`) and HEIC photos through ImageIO (`src/receipts/heic.rs`): the
+# crate's two modules with `unsafe`.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
 objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "block2", "LAContext"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage"] }
+objc2-image-io = { version = "0.3.2", default-features = false, features = ["std", "CGImageDestination", "CGImageSource", "objc2-core-graphics"] }
 
 # Performance numbers, as Rune takes them: release codegen without incremental, which can move
 # timings. `cargo test --profile perf -- --ignored perf_` (see src/perf_tests.rs).
