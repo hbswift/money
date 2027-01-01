@@ -104,6 +104,7 @@ fn an_exported_copy_and_an_imported_book_carry_the_receipts() {
         for (root, name) in [(&other.0, "Copy"), (&other.0, "Copy 2")] {
             let preview = folder::inspect_with(root, &dest, password).unwrap();
             assert_eq!((preview.summary.receipts, preview.receipts_found), (4, 3));
+            assert_eq!(preview.receipt_words().as_deref(), Some("4 receipts, 3 of them found"));
             let (made, path, d, lock, _) = folder::import_with(root, "Copy", &dest, password).unwrap();
             assert_eq!(made, name);
             let dir = receipts::dir_of(&path);
@@ -170,7 +171,8 @@ fn the_extra_folder_gets_each_receipt_once_and_waits_while_it_is_away() {
     b.ask(Job::RetryFolder);
     let there = extra.join("Home/Receipts");
     assert_eq!(receipts::stored_in(&there).len(), 4);
-    let first = std::fs::metadata(there.join(&receipts::stored_in(&there)[0])).unwrap().modified().unwrap();
+    let made = |name: &String| std::fs::metadata(there.join(name)).unwrap().modified().unwrap();
+    let first: Vec<_> = receipts::stored_in(&there).into_iter().map(|n| (made(&n), n)).collect();
     // Away: nothing waits for it, and the save goes through.
     std::fs::rename(&extra, out.0.join("unplugged")).unwrap();
     b.attach(b.bills[3], 5);
@@ -181,7 +183,7 @@ fn the_extra_folder_gets_each_receipt_once_and_waits_while_it_is_away() {
     b.ask(Job::RetryFolder);
     b.ask(Job::RetryFolder);
     assert_eq!(receipts::stored_in(&there).len(), 5, "and the removed one is still there");
-    assert_eq!(std::fs::metadata(there.join(&receipts::stored_in(&there)[0])).unwrap().modified().unwrap() >= first, true);
+    assert!(first.iter().all(|(at, name)| made(name) == *at), "none was written twice");
     let c = Catalog::load(b.root(), chrono::NaiveDate::from_ymd_opt(2027, 1, 4).unwrap()).unwrap();
     assert!(c.extra.unwrap().pending.is_empty());
     // A book renamed since still restores from the copies there, on another Mac.
