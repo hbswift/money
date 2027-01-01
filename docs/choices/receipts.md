@@ -98,7 +98,9 @@ for a book with a password is ever a readable receipt**: in the history, the ext
 exported copy the file goes as its **twin**, encrypted under the same random digits with a key made
 from the checksum the book keeps of it. Whoever can open a book that lists the file can open its
 twin, and restoring and importing look for it under either name. (The first version held it
-readable, and then either a readable file was left or a backup lost it.)
+readable, and then either a readable file was left or a backup lost it.) One thing is older than the
+password and keeps its form: a readable backup that was kept, and its receipts, still waiting for an
+extra folder that is away. They go as they are, as that backup does.
 
 ## Backups
 
@@ -169,7 +171,7 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
   kept for about the last 48, the open file alone at full size. All of it goes with the book's other
   state when it locks, closes or is switched, and an answer that arrives later is dropped.
 - **Limits**: 120 million pixels in, 3,000 pixels a side out. A HEIC file's size is read from its
-  header (`ispe`) before ImageIO is asked for anything.
+  `ispe` boxes before ImageIO is asked for anything.
 - PDF pages are `rune::PdfPreview` (CoreGraphics). HEIC stills are ImageIO, in `receipts/heic.rs`:
   the crate's second module with `unsafe`. Neither exists on Linux, so both sit behind
   `receipts::draw::System`, which tests and scenes replace.
