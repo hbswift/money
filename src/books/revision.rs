@@ -68,10 +68,10 @@ fn exchange(a: &Path, b: &Path) -> io::Result<()> {
 }
 
 /// Only an unchanged book can be replaced. Never fall back to a clobbering rename on
-/// file systems without atomic exchange. The backup receives the exact checked bytes.
+/// file systems without atomic exchange. `stage` is given the exact checked bytes, old and new.
 pub fn replace(
     path: &Path, previous: &Revision, data: &Data, lock: Option<&Lock>,
-    stage: impl FnOnce(&[u8]) -> io::Result<Option<Pending>>,
+    stage: impl FnOnce(&[u8], &[u8]) -> io::Result<Option<Pending>>,
 ) -> io::Result<(Revision, Keep)> {
     let old = previous.check(path)?;
     let bytes = write::file_bytes(data, lock)?;
@@ -81,7 +81,7 @@ pub fn replace(
     let displaced = tmp.with_extension("exchange");
     let result = (|| {
         let next = verify(&tmp, data, lock, &bytes)?;
-        let pending = stage(&old)?;
+        let pending = stage(&old, &bytes)?;
         next.check(&tmp)?;
         previous.check(path)?;
         renameat_with(CWD, &tmp, CWD, &displaced, RenameFlags::NOREPLACE)?;
@@ -107,6 +107,11 @@ fn publish(path: &Path, previous: &Revision, displaced: &Path, next: Revision, p
             return Err(error);
         }
         return Err(left(error));
+    }
+    // Tests stand in for a disk that refuses everything from here on with a file of this name.
+    #[cfg(test)]
+    if path.with_file_name(".stuck-exchange").exists() {
+        return Err(left(io::Error::other("the disk stopped answering.")));
     }
     // A writer may have arrived after the last comparison. Check both names
     // before recording history and again before unlinking the previous book.
@@ -178,7 +183,7 @@ mod tests {
                 let outside = write::file_bytes(&Data::new_file(), lock).unwrap();
                 let local = write::file_bytes(&Data::new_file(), Some(&new)).unwrap();
                 let staged = books.join(".Home.json.1-1.exchange");
-                let pending = history::stage(&dir.0, "Home", &original, &Default::default(), &Data::new_file(), None, now).unwrap();
+                let pending = history::stage(&dir.0, "Home", &original, None, &Data::new_file(), None, now).unwrap();
                 assert!(pending.is_some());
                 fs::write(&staged, &local).unwrap();
                 let next = verify(&staged, &Data::new_file(), Some(&new), &local).unwrap();

@@ -38,31 +38,49 @@ safe as the book is.
 2. **Removing.** The book is saved without the entry, **then** the file leaves the folder. The
    store compares what the book on disk listed before a save with what it lists after, so every way
    a bill can go is covered by one rule.
-3. A crash between the two steps leaves a file no book lists. That is harmless: it is counted in
-   the log, without its name, and left alone.
+3. A crash between the two steps leaves a file no book lists. In a book without a password that is
+   harmless: it is counted in the log, without its name, and left alone. In a book with one it
+   must not stay readable: setting the password takes it along (below), and so does the next look
+   at the folder.
+
+**Not knowing what a book lists never counts as "nothing".** What the book on disk lists is taken
+from the bytes being replaced, or from opening it, and is forgotten when another file is opened in
+its place. Without it nothing is removed from a folder and nothing in the history is marked.
 
 ## Setting and removing a password
 
 Every file is written again in its new form under a new name; the book is saved with the new
 names and keys in one exchange; then the old files go. **Before the first new file is written** their
-names, chosen first, are in a note in the folder, `.changing.json`, with which way the change goes. (Written
-after them, as the first version did, a crash while a password was being removed left readable
-copies nobody knew of.) Before the exchange it is written again with exactly what replaces what.
+names, chosen first, are in a note in the folder, `.changing.json`. (Written after them, as the
+first version did, a crash while a password was being removed left readable copies nobody knew of.)
+Just before the exchange it is written again with exactly what replaces what, and **the SHA-256 of
+the book's file before and after**.
 
 | Crash | What is there | At the next start |
 | --- | --- | --- |
 | before the note | the old book and every old file | nothing to do |
-| while the new files are written, or before the exchange | the same, some new files, and the note | the book is still in its old form: the **new** files go |
-| after the exchange | the new book and every new file, and the old files | the book is in its new form: the **old** files go |
+| while the new files are written | the same, some new files, and the note, which names no new book | no book ever listed them: the **new** files go |
+| before the exchange | the old book, every old and new file, and the note | the book's file is the one from before: the **new** files go |
+| after the exchange | the new book and every new file, and the old files | the book's file is the new one: the **old** files go |
+| after the exchange, and the book was saved again (the old files couldn't be removed at first) | the same, with a book file the note doesn't know | a readable book says what it lists. One with a password says so once it is opened: until then nothing goes |
+| any, and another file is put in the book's place | a book file the note doesn't know | the same |
 
-Whether the exchange happened is read from the book's file (encrypted or not), which needs no
-password, so readable leftovers go at the next start even while the book is locked. Old files that
-can't be removed are said at once and tried again at the next start.
+Which book is on disk is told from its file's SHA-256, which needs no password, so readable
+leftovers go at the next start even while the book is locked. (Whether it is encrypted, which the
+first version went by, doesn't tell when a readable file is encrypted in a book that has a password
+already: the book is encrypted before and after, and the wrong files went.) The same rule decides
+after a save that failed, since the exchange can have happened all the same. Old files that
+can't be removed are said at once and tried again at every save, when the book opens and at the next start.
 
+- A **readable file no bill lists** (Money stopped between writing it and saving the book) goes
+  with the old ones when a password is set, and when one turns up later in a book with a password.
+  The history takes it first, like any removed file, where there is one.
 - A file that is **missing** keeps its entry as it was. If it comes back in a book with a password
   it is readable, so Money encrypts it then, in the same way, by itself.
 - A file that is there and **can't be read** stops the change, with nothing changed: Money can't
   promise a protected book with a readable file in its folder.
+- Encrypting a file that came back writes only the readable files again, and asks afterwards about
+  readable ones in the history, as setting a password does.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
 - Changing a password rewrites no file.
@@ -71,15 +89,22 @@ can't be removed are said at once and tried again at the next start.
 
 - **The history on this Mac** keeps files once, in `Backups/<Book>/Receipts/`, as hard links where
   the volume allows and copies where not. They go in when a backup that lists them is kept. A
-  file's name there gains `.removed-<when>` once the book no longer lists it.
+  file's name there gains `.removed-<when>` once the book no longer lists it, and loses it if the
+  book lists the file again (an older book file put back by hand).
 - **How long.** A removed file goes when no kept backup was made at or before its removal. That
   needs only the backups' dates, so it works for encrypted ones Money can't read. It can keep a file a
   little longer than a backup listing it, never shorter. If the clock was set back, the newest
-  backup's time is used as the removal's.
-- **A removed file leaves the book's folder only once the history holds it** (or there is no
-  backup at all). When that fails it stays where it is, unlisted.
-- A problem keeping receipts is logged and never fails a save.
-- **A deleted book**: every file in its folder is held first, then frozen with its backups for 60
+  backup's time is used as the removal's. While any backup's folder can't be read, nothing goes.
+- **A removed file leaves the book's folder only once the history holds it**, the same file byte for
+  byte: where the history has another under that name (one of the two is damaged) it goes beside it
+  as `… 2`. When that fails it stays where it is, unlisted. Two cases need nothing held: there is no
+  backup at all, or the file was written in this session and no backup was kept since. Every other
+  file is held, whether or not a backup is known to have missed it, because what was known can be
+  lost: the file was away that day, the catalog was rebuilt, Money was started again.
+- A problem keeping receipts never fails a save: what the history couldn't take is tried again with
+  every backup, and before the file leaves the book's folder.
+- **A deleted book**: every file in its folder is held first (one that can't be is said in the log,
+  and is in the Trash with the book), then frozen with its backups for 60
   days and removed with them.
 - **The extra folder** gets each file once, in `<Book>/Receipts/`, through the same waiting list as
   copies. What is already there is recorded per chosen folder. A file there whose bytes are wrong is
@@ -90,6 +115,7 @@ can't be removed are said at once and tried again at the next start.
 
 - **Rename** leaves a note (`Books/.renaming.json`) while the two names change, so a crash between
   them is finished at the next start. If the folder can't be renamed the file's name goes back.
+  Files still being attached as a book is renamed go to its new folder; a deleted book takes none.
 - **Delete** moves the folder to the Trash first, then the file. If the folder can't go, nothing
   has changed; if the file then can't, the folder is put back.
 - **Import and Restore** look for each file beside the source, in the history or extra folder it

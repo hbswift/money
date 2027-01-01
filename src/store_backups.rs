@@ -10,7 +10,8 @@ use super::{Job, Reply, Worker};
 use crate::backups::history::{self, Keep};
 use crate::backups::{extra, readable};
 use crate::books::crypt::Lock;
-use crate::books::folder;
+use crate::books::folder::{self, Access};
+use crate::books::receipt_change::Change;
 use crate::model::Data;
 
 impl Worker {
@@ -159,13 +160,13 @@ impl Worker {
 
     /// Replaces the book at `target` with `data` (under `lock`), keeping the file it replaces
     /// in the history first when this is the day's first change. `always`: a change of
-    /// password, kept even if the contents are the same. True when a copy was kept.
-    pub(super) fn replace_book(&mut self, target: &Path, data: &Data, lock: Option<&Lock>, always: bool) -> std::io::Result<bool> {
+    /// password, kept even if the contents are the same. `change`: its receipts written again,
+    /// noted just before the exchange. True when a copy was kept.
+    pub(super) fn replace_book(&mut self, target: &Path, data: &Data, lock: Option<&Lock>, always: bool, change: Option<&Change>) -> std::io::Result<bool> {
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let now = self.local_now();
-        let files = self.files_listed(target);
         let Some(previous) = self.revisions.get(target) else {
-            if always {
+            if always || change.is_some() {
                 return Err(std::io::Error::other(crate::books::revision::CONFLICT));
             }
             // A first save without an existing file can only create, never replace.
@@ -173,15 +174,27 @@ impl Worker {
             let next = crate::books::write::create_checked(target, &bytes, |tmp| crate::books::revision::verify(tmp, data, lock, &bytes))
                 .map_err(std::io::Error::other)?;
             self.revisions.insert(target.to_owned(), next);
-            self.files_saved(target, data);
+            self.files_saved(target, None, data);
             return Ok(false);
         };
-        let (next, kept) = crate::books::revision::replace(target, previous, data, lock, |old| {
-            history::stage(&self.root, &name, old, &files, data, (!always).then_some(lock), now)
+        let mut files = self.files.listed.get(target).cloned();
+        let key = self.keys.get(target);
+        let (next, kept) = crate::books::revision::replace(target, previous, data, lock, |old, new| {
+            // From the very bytes being replaced, the first time.
+            if files.is_none() {
+                files = folder::parse_with(old, key.as_ref().map_or(Access::None, Access::Key)).ok().map(|(d, _)| d.stored_files());
+            }
+            let pending = history::stage(&self.root, &name, old, files.as_ref(), data, (!always).then_some(lock), now)?;
+            change.map_or(Ok(()), |c| c.note(old, new))?;
+            Ok(pending)
         })?;
         self.revisions.insert(target.to_owned(), next);
-        self.files_saved(target, data);
-        Ok(matches!(kept, Keep::Copy(_)))
+        let kept = matches!(kept, Keep::Copy(_));
+        if kept {
+            self.files.fresh.retain(|f| files.as_ref().is_some_and(|l| !l.contains(f)));
+        }
+        self.files_saved(target, files, data);
+        Ok(kept)
     }
 
     /// At quit, a save that failed only because no backup could be kept: the book is written
@@ -193,9 +206,10 @@ impl Worker {
             return Err(e);
         }
         let Some(previous) = self.revisions.get(target) else { return Err(e) };
-        let (next, _) = crate::books::revision::replace(target, previous, data, self.keys.get(target).as_ref(), |_| Ok(None))?;
+        let (next, _) = crate::books::revision::replace(target, previous, data, self.keys.get(target).as_ref(), |_, _| Ok(None))?;
         self.revisions.insert(target.to_owned(), next);
-        self.files_saved(target, data);
+        let files = self.files.listed.get(target).cloned();
+        self.files_saved(target, files, data);
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.log().line("save", format!("saved \u{201c}{name}\u{201d} at quit without a backup of the version it replaced ({e})"));
         self.lock().unkept.push(name);

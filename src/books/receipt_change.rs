@@ -5,15 +5,17 @@
 //! 1. [`prepare`] chooses the new files' names and writes a note of them in the folder, then
 //!    the files, beside the old ones. The note is first: while a password is being removed the
 //!    new files are readable, and a crash must not leave one that nobody knows of.
-//! 2. [`Change::note`]: the note again, with exactly what was written and what it replaces.
+//! 2. [`Change::note`]: the note again, with exactly what replaces what, and which book file
+//!    (by its SHA-256) is replaced by which.
 //! 3. The store saves the book with [`Change::refiled`] in one exchange.
-//! 4. [`finish`]: the files the book no longer lists go, then the note.
+//! 4. [`settle`]: the files the book no longer lists go, then the note.
 //!
-//! [`finish`] runs again at every start while a note is there. It looks at what the book's
-//! file is now, encrypted or not, to know whether step 3 happened, so it needs no password.
+//! [`settle`] runs again at every start, as the book opens and after each save while a note is
+//! there. Which of the two book files is on disk says whether step 3 happened, without a
+//! password; so does what the book lists, when that is known. When neither tells, nothing goes.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
@@ -21,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::receipts::{self, Lost};
 use super::{crypt, folder, write};
 use crate::model::Data;
-use crate::model::attachments::{Attachment, Refiled, is_stored_name};
+use crate::model::attachments::{Attachment, Refiled, is_readable_name, is_stored_name};
 
 /// The note's file in the receipts folder.
 const NOTE: &str = ".changing.json";
@@ -29,10 +31,31 @@ const NOTE: &str = ".changing.json";
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Note {
-    /// The book is to be encrypted (else: readable).
-    sealed: bool,
+    /// The SHA-256 of the book's file before the exchange, and after it. Without the second
+    /// the exchange was never reached.
+    before: String,
+    after: Option<String>,
+    /// What only the first lists, and what only the second does.
     old: Vec<String>,
     new: Vec<String>,
+    /// What neither lists, and goes with the old ones: left by an earlier change, or readable
+    /// with no bill to its name.
+    neither: Vec<String>,
+}
+
+impl Note {
+    fn of(dir: &Path) -> Option<Note> {
+        serde_json::from_slice(&std::fs::read(dir.join(NOTE)).ok()?).ok()
+    }
+
+    fn write(&self, dir: &Path) -> std::io::Result<()> {
+        write::export_bytes(&dir.join(NOTE), &serde_json::to_vec(self).map_err(std::io::Error::other)?)
+    }
+}
+
+/// The SHA-256 of the book's file at `path`, if it can be read.
+fn digest(path: &Path) -> Option<String> {
+    std::fs::read(path).ok().map(|b| receipts::checksum(&b))
 }
 
 /// What a change of form needs of the book.
@@ -41,50 +64,68 @@ pub struct Change {
     pub refiled: Vec<Refiled>,
     /// The entries left as they were because their files weren't there.
     pub missing: usize,
+    path: PathBuf,
     note: Note,
 }
 
 impl Change {
-    pub fn is_empty(&self) -> bool {
-        self.refiled.is_empty()
-    }
-
-    /// Step 2. An entry whose file was missing or didn't decrypt stays, so its file must not be
-    /// on the list of old ones. With nothing to replace the note goes.
-    pub fn note(&self, dir: &Path) -> std::io::Result<()> {
-        if self.is_empty() {
+    /// Step 2, with the book's bytes as they are and as they will be.
+    pub fn note(&self, before: &[u8], after: &[u8]) -> std::io::Result<()> {
+        let dir = receipts::dir_of(&self.path);
+        let n = &self.note;
+        if n.old.is_empty() && n.new.is_empty() && n.neither.is_empty() {
             std::fs::remove_file(dir.join(NOTE)).ok();
             return Ok(());
         }
-        self.write(dir)
+        Note { before: receipts::checksum(before), after: Some(receipts::checksum(after)), old: n.old.clone(), new: n.new.clone(), neither: n.neither.clone() }.write(&dir)
     }
 
-    fn write(&self, dir: &Path) -> std::io::Result<()> {
-        let bytes = serde_json::to_vec(&self.note).map_err(std::io::Error::other)?;
-        write::export_bytes(&dir.join(NOTE), &bytes)
-    }
-
-    /// The book wasn't saved: the new files go, and the note.
-    pub fn undo(&self, dir: &Path) {
-        receipts::remove(dir, &self.note.new);
-        std::fs::remove_file(dir.join(NOTE)).ok();
+    /// The save failed. If the book is still the one from before, the new files go. If it
+    /// isn't (the exchange can have happened all the same) the note stays for [`settle`].
+    pub fn undo(&self) {
+        let dir = receipts::dir_of(&self.path);
+        if !receipts::real_dir(&dir) || digest(&self.path).as_ref() != Some(&self.note.before) {
+            return;
+        }
+        receipts::remove(&dir, &self.note.new);
+        let new: Vec<String> = self.note.new.iter().filter(|n| std::fs::symlink_metadata(dir.join(n)).is_ok()).cloned().collect();
+        if new.is_empty() {
+            std::fs::remove_file(dir.join(NOTE)).ok();
+        } else {
+            // (Should the note not take it, the one there says the same of them.)
+            Note { before: self.note.before.clone(), new, ..Note::default() }.write(&dir).ok();
+        }
     }
 }
 
-/// Step 1: writes `data`'s files in `dir` again, encrypted (`sealed`) or readable. On an error
-/// what was written goes, and the words say why.
-pub fn prepare(dir: &Path, data: &Data, sealed: bool) -> Result<Change, String> {
+/// Step 1: writes `data`'s files in the folder of the book at `path` again, encrypted
+/// (`sealed`) or readable. `listed`: what the book on disk lists. `fresh`: files written for a
+/// bill the book may not list yet. On an error what was written goes, and the words say why.
+pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>, fresh: &BTreeSet<String>) -> Result<Change, String> {
+    let dir = receipts::dir_of(path);
     // Removing a password touches only what is encrypted; setting one gives every file a new
-    // key (one left from before is in readable backups of the book).
-    let files: Vec<(&Attachment, String)> = data.attachments().filter_map(|(_, a)| Some((a, a.stored_name()?))).filter(|(a, _)| sealed || a.key.is_some()).collect();
-    if files.is_empty() || !receipts::real_dir(dir) {
-        return Ok(Change { missing: files.len(), ..Change::default() });
+    // key (one left from before is in readable backups of the book). A book that has one
+    // already needs only its readable files written again.
+    let already = sealed && folder::is_encrypted(path);
+    let rewrite = |a: &Attachment| if sealed { !already || a.key.is_none() } else { a.key.is_some() };
+    let files: Vec<(&Attachment, String)> = data.attachments().filter_map(|(_, a)| Some((a, a.stored_name()?))).filter(|(a, _)| rewrite(a)).collect();
+    if !receipts::real_dir(&dir) {
+        return Ok(Change { missing: files.len(), path: path.to_owned(), ..Change::default() });
     }
+    let so = if sealed { "so it can\u{2019}t be protected" } else { "so it would stay encrypted" };
+    let unread = || format!("Money couldn\u{2019}t read one of the book\u{2019}s receipts, {so}. Check the receipts folder\u{2019}s permissions");
     let unwritten = |e: &dyn std::fmt::Display| format!("Money couldn\u{2019}t write the book\u{2019}s receipts again ({e})");
+    // What an earlier change couldn't take away is carried over, and a book with a password
+    // leaves no readable file behind, listed or not.
+    let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();
+    let earlier: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither].concat().into_iter().collect()).unwrap_or_default();
+    let ours = data.stored_files();
+    let neither: Vec<String> = there.into_iter().filter(|n| earlier.contains(n) || sealed && is_readable_name(n)).filter(|n| !listed.contains(n) && !ours.contains(n) && !fresh.contains(n)).collect();
     let digits = files.iter().map(|_| crypt::file_digits()).collect::<Result<Vec<String>, String>>().map_err(|e| unwritten(&e))?;
     let planned = files.iter().zip(&digits).map(|((a, _), d)| receipts::name_for(d, a.kind, sealed)).collect();
-    let mut change = Change { note: Note { sealed, old: Vec::new(), new: planned }, ..Change::default() };
-    change.write(dir).map_err(|e| unwritten(&e))?;
+    let before = digest(path).ok_or_else(|| unwritten(&"its file can\u{2019}t be read"))?;
+    let mut change = Change { path: path.to_owned(), note: Note { before, after: None, old: Vec::new(), new: planned, neither }, ..Change::default() };
+    change.note.write(&dir).map_err(|e| unwritten(&e))?;
     let mut written = Vec::new();
     for ((a, name), digits) in files.into_iter().zip(digits) {
         let bytes = match receipts::raw(&dir.join(&name)) {
@@ -94,9 +135,8 @@ pub fn prepare(dir: &Path, data: &Data, sealed: bool) -> Result<Change, String> 
                 continue;
             }
             Err(_) => {
-                change.undo(dir);
-                let so = if sealed { "so it can\u{2019}t be protected" } else { "so it would stay encrypted" };
-                return Err(format!("Money couldn\u{2019}t read one of the book\u{2019}s receipts, {so}. Check the receipts folder\u{2019}s permissions"));
+                change.undo();
+                return Err(unread());
             }
         };
         // A damaged readable file is carried over as it is: it must not stay readable, and it
@@ -108,14 +148,14 @@ pub fn prepare(dir: &Path, data: &Data, sealed: bool) -> Result<Change, String> 
             },
             None => bytes,
         };
-        match receipts::store_as(dir, digits, &plain, a.kind, sealed) {
+        match receipts::store_as(&dir, digits, &plain, a.kind, sealed) {
             Ok(s) => {
                 change.refiled.push(Refiled { id: a.id, file: s.file, key: s.key });
                 change.note.old.push(name);
                 written.push(s.name);
             }
             Err(e) => {
-                change.undo(dir);
+                change.undo();
                 return Err(unwritten(&e));
             }
         }
@@ -124,27 +164,36 @@ pub fn prepare(dir: &Path, data: &Data, sealed: bool) -> Result<Change, String> 
     Ok(change)
 }
 
-/// Step 4, and every start: with the note of the book at `path`, the files it no longer lists
-/// leave the folder (the history keeps what its copies need first). How many are still there,
-/// and whether they are readable.
-pub fn finish(root: &Path, path: &Path, now: NaiveDateTime) -> usize {
+/// Step 4: with the note of the book at `path`, the files it doesn't list leave the folder
+/// (the history keeps what its copies need first). `listed`: what the book on disk lists,
+/// when that is known. `fresh`: as for [`release`](crate::backups::receipts::release). How
+/// many are still there.
+pub fn settle(root: &Path, path: &Path, listed: Option<&BTreeSet<String>>, fresh: &BTreeSet<String>, now: NaiveDateTime) -> usize {
     let dir = receipts::dir_of(path);
-    let note_at = dir.join(NOTE);
-    let Ok(bytes) = std::fs::read(&note_at) else { return 0 };
-    let Ok(note) = serde_json::from_slice::<Note>(&bytes) else { return 0 };
     // Without the book's file there is no telling which files it needs.
     if !receipts::real_dir(&dir) || !path.is_file() {
         return 0;
     }
-    let ours = |names: &[String]| -> BTreeSet<String> { names.iter().filter(|n| is_stored_name(n)).cloned().collect() };
-    let left = if folder::is_encrypted(path) == note.sealed {
-        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        crate::backups::receipts::release(root, &name, &ours(&note.old), &dir, now).left
+    let Some(Note { before, after, old, new, neither }) = Note::of(&dir) else { return 0 };
+    let now_is = digest(path);
+    let as_before = after.is_none() || now_is.as_ref() == Some(&before);
+    let mut fresh = fresh.clone();
+    let go = if as_before || listed.is_some_and(|l| old.iter().any(|n| l.contains(n))) {
+        new.clone()
+    } else if listed.is_some() || now_is == after {
+        [old, neither].concat()
     } else {
-        receipts::remove(&dir, &ours(&note.new))
+        return 0;
     };
+    if as_before {
+        // No book file ever listed these, so no copy does.
+        fresh.extend(new);
+    }
+    let go: BTreeSet<String> = go.into_iter().filter(|n| is_stored_name(n) && listed.is_none_or(|l| !l.contains(n))).collect();
+    let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let left = crate::backups::receipts::release(root, &name, &go, &dir, now, &fresh).left;
     if left == 0 {
-        std::fs::remove_file(&note_at).ok();
+        std::fs::remove_file(dir.join(NOTE)).ok();
         // The folder is empty once the book's last file has gone.
         std::fs::remove_dir(&dir).ok();
     }
@@ -156,6 +205,10 @@ pub fn recover(root: &Path, now: NaiveDateTime) {
     receipts::finish_rename(root);
     for (book, dir) in receipts::folders(root) {
         receipts::sweep_temps(&dir);
-        finish(root, &folder::book_path(root, &book), now);
+        let path = folder::book_path(root, &book);
+        if Note::of(&dir).is_some() {
+            let listed = folder::read_with(&path, folder::Access::None).ok().map(|(d, _)| d.stored_files());
+            settle(root, &path, listed.as_ref(), &BTreeSet::new(), now);
+        }
     }
 }

@@ -16,7 +16,10 @@ impl Worker {
         let folder = receipts::real_dir(&dir) && path.is_file();
         let mut went = None;
         if folder {
-            crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
+            let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
+            if unheld > 0 {
+                self.log().line("receipts", format!("{unheld} receipt(s) of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups; they are in the Trash"));
+            }
             went = Some(self.trash.put(&dir, self.vault.log()).map_err(|e| format!("its receipts couldn't be moved: {e}"))?);
         }
         self.trash.put(path, self.vault.log()).map_err(|e| {
@@ -107,6 +110,7 @@ impl Worker {
                 let mut security = None;
                 let made = folder::create_with(&root, &name, &data, lock.as_ref()).map(|(path, revision)| {
                     self.revisions.insert(path.clone(), revision);
+                    self.files.listed.insert(path.clone(), data.stored_files());
                     self.revive(&path);
                     security = self.keep(&path, lock);
                 });
@@ -134,6 +138,7 @@ impl Worker {
                 let result = folder::import_with(&root, &name, &source, password.as_ref().map(Secret::as_str))
                     .map(|(name, path, data, lock, revision)| {
                         self.revisions.insert(path.clone(), revision);
+                        self.files.listed.insert(path.clone(), data.stored_files());
                         self.revive(&path);
                         security = self.keep(&path, lock);
                         made = name;
@@ -161,8 +166,8 @@ impl Worker {
                         if let Some(revision) = self.revisions.remove(&old) {
                             self.revisions.insert(new.clone(), revision);
                         }
-                        if let Some(files) = self.listed.remove(&old) {
-                            self.listed.insert(new.clone(), files);
+                        if let Some(files) = self.files.listed.remove(&old) {
+                            self.files.listed.insert(new.clone(), files);
                         }
                         self.keys.rename(&old, &new);
                         self.moved.insert(old, new);
@@ -190,7 +195,7 @@ impl Worker {
                     }
                     self.keys.trashed(&path);
                     self.revisions.remove(&path);
-                    self.listed.remove(&path);
+                    self.files.listed.remove(&path);
                     self.gone.push(path);
                     // Its copies on this Mac stay, as they are, for 60 days.
                     self.history_deleted(&name);

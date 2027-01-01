@@ -67,9 +67,6 @@ pub fn remove(root: &Path, name: &str, today: NaiveDate) -> io::Result<(Left, Le
 pub mod for_tests {
     use super::*;
 
-    /// A book that lists no receipts.
-    pub static NONE: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-
     pub fn readable(root: &Path, name: &str, today: NaiveDate) -> io::Result<Vec<PathBuf>> {
         files(root, name, today).map(|(copies, _)| copies)
     }

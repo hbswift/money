@@ -122,7 +122,7 @@ pub struct Refile {
     pub changes: Vec<Refiled>,
     /// Receipts whose files weren't there, so they are as they were.
     pub missing: usize,
-    /// Old files still in the folder (tried again at the next start).
+    /// Old files still in the folder (tried again at every save and the next start).
     pub left: usize,
 }
 
@@ -200,7 +200,7 @@ pub enum Reply {
     /// Files chosen for a bill, read and looked at (`crate::receipts`).
     FilesRead { request: u64, files: Vec<PickedFile> },
     /// Files written for a bill, in the order asked; or why not, and then none of them was.
-    ReceiptsAdded { request: u64, result: Result<Vec<Stored>, String> },
+    ReceiptsAdded { book: String, request: u64, result: Result<Vec<Stored>, String> },
     /// Which of the book's receipts can't be shown, by stored name, and why. `readable`: some
     /// that can are readable, in a book with a password.
     ReceiptsLooked { book: String, lost: HashMap<String, Lost>, readable: bool },

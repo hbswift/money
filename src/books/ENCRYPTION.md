@@ -136,11 +136,12 @@ their dates on disk, never their names, types or bills.
 
 Setting a password writes an encrypted copy of every file under a new name, saves the book with
 the new names and keys in one exchange, and then removes the readable ones; removing it is the
-reverse. A note of both lists is in the folder meanwhile, so the next start finishes what a crash
-cut short, without the password. The steps and each crash point are in
+reverse. A note of both lists, and of the SHA-256 of the book's file before and after, is in the
+folder meanwhile, so the next start finishes what a crash cut short, without the password. (A file
+it doesn't recognise in the book's place waits until the book is opened.) The steps and each crash point are in
 [receipts](../../docs/choices/receipts.md). Readable receipts kept with earlier backups are
 counted in "Remove readable backups?" and go with them. A readable receipt that comes back to a
-protected book (its folder was away when the password was set) is encrypted when Money sees it.
+protected book (its folder was away when the password was set) is encrypted when Money sees it, and one no bill lists is taken out of the folder.
 An imported book's files are decrypted in memory and encrypted again under new keys.
 
 Previews are drawn in memory and never cached on disk. They go, with the bytes they came from,
