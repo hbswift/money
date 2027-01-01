@@ -101,6 +101,28 @@ fn all_years_reaches_a_bill_added_outside_it() {
 }
 
 #[test]
+fn a_tag_with_no_bill_in_the_period_is_kept_while_looking_through_all_years() {
+    let (_dir, mut rt, _) = example("rv-other-years");
+    rt.update(|s, tx| {
+        s.expenses.tags.tags = vec!["HSA".into()];
+        s.choose_spending_period(Choice::Year(2025), tx);
+    });
+    frames(&mut rt, 30);
+    assert!(says(&rt, "Nothing tagged"));
+    rt.click("expenses/tags-empty-years");
+    frames(&mut rt, 30);
+    assert_eq!((rt.state.receipt_list().bills(), rt.state.unlanded), (4, 0));
+    assert!(rt.state.expenses.tags.is_active() && rt.state.expenses.lower == crate::expenses::Lower::Receipts);
+    // A tag no bill has anywhere offers nothing that wouldn't help.
+    rt.update(|s, tx| {
+        s.expenses.tags.tags = vec!["nothing".into()];
+        s.choose_spending_period(Choice::Year(2026), tx);
+    });
+    frames(&mut rt, 30);
+    assert!(says(&rt, "Nothing tagged") && !says(&rt, "Show all years"));
+}
+
+#[test]
 fn a_receipt_is_attached_from_the_tab_and_saved_at_once() {
     let (dir, mut rt, bills) = example("rv-attach");
     attach(&mut rt, &dir, &format!("expenses/receipts/attach-{}", bills[3]), &["c.pdf", "notes.txt"]);

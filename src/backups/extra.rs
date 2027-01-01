@@ -259,6 +259,8 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
     let dest = extra.path.clone();
     if !gone.is_empty() {
         extra.pending.retain(|r| !gone.contains(r));
+        // A receipt that never got there goes with the next copy that lists it.
+        extra.receipts.retain(|n| !gone.iter().filter_map(|g| receipts::parts(g)).any(|(_, name)| name == n));
         c.save(root)?;
     }
     Ok((!items.is_empty()).then_some(Ask::Copy { dest, items, now, era }))

@@ -66,11 +66,20 @@ pub fn taken(name: &str) -> String {
 
 /// The stored files in `dir`, by name.
 pub fn stored_in(dir: &Path) -> Vec<String> {
+    stored(dir).unwrap_or_default()
+}
+
+/// [`stored_in`], for what has to know that it has seen every one.
+pub fn stored(dir: &Path) -> io::Result<Vec<String>> {
     if !real_dir(dir) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let entries = std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
-    entries.filter(|e| e.file_type().is_ok_and(|t| t.is_file())).filter_map(|e| e.file_name().into_string().ok()).filter(|n| is_stored_name(n)).collect()
+    let mut names = Vec::new();
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        names.extend(e.file_name().into_string().ok().filter(|n| is_stored_name(n) && e.file_type().is_ok_and(|t| t.is_file())));
+    }
+    Ok(names)
 }
 
 /// SHA-256 in hex, as the book keeps it.
@@ -209,9 +218,9 @@ pub fn remove<'a>(dir: &Path, names: impl IntoIterator<Item = &'a String>) -> us
 pub struct Found(HashMap<String, Vec<PathBuf>>);
 
 /// The stored name a file in one of Money's folders holds: as it is, kept in a history after
-/// its removal (`….removed-<when>`), or numbered in an extra folder (`… 2`).
-fn holds(file: &str) -> Option<&str> {
-    let end = file.find(".removed-").or_else(|| file.find(' ')).unwrap_or(file.len());
+/// its removal (`….removed-<when>`), or numbered beside another (`… 2`), or both.
+pub fn holds(file: &str) -> Option<&str> {
+    let end = [file.find(".removed-"), file.find(' ')].into_iter().flatten().min().unwrap_or(file.len());
     is_stored_name(&file[..end]).then_some(&file[..end])
 }
 
@@ -323,7 +332,10 @@ pub fn rename_with(root: &Path, from: &str, to: &str, rename: impl FnOnce() -> R
     let done = rename().and_then(|()| {
         follow(&old, &new).inspect_err(|_| back())
     });
-    std::fs::remove_file(&note).ok();
+    // A book that couldn't be put back either still has its folder to follow it.
+    if done.is_ok() || folder::book_path(root, from).exists() {
+        std::fs::remove_file(&note).ok();
+    }
     done
 }
 
@@ -359,14 +371,15 @@ pub fn finish_rename(root: &Path) {
     std::fs::remove_file(&note).ok();
 }
 
-/// At start: temp files a crash left in the receipts folders (never a stored file).
+/// At start: temp files a crash left in the receipts folders (never a stored file): of a
+/// receipt, or of the note of a password change.
 pub fn sweep_temps(dir: &Path) -> usize {
     if !real_dir(dir) {
         return 0;
     }
     let entries = std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
     // `.<stored name>.<process>-<n>.tmp` (`write::write_tmp`).
-    let ours = |n: &str| n.ends_with(".tmp") && n.strip_prefix('.').and_then(|n| Some(&n[..n.match_indices('.').nth(1)?.0])).is_some_and(is_stored_name);
+    let ours = |n: &str| n.ends_with(".tmp") && n.strip_prefix('.').and_then(|n| Some(&n[..n.match_indices('.').nth(1)?.0])).is_some_and(is_stored_name) || write::is_temp_name(n);
     entries
         .filter(|e| e.file_name().to_str().is_some_and(ours))
         .filter(|e| std::fs::remove_file(e.path()).is_ok())

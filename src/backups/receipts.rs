@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
 
-use super::history::{self, Catalog, Entry, STAMP, backups_dir, copies_in};
+use super::history::{self, Catalog, STAMP, backups_dir, copy_entries};
 use crate::books::{receipts, write};
 use crate::model::attachments::{is_readable_name, is_stored_name};
 
@@ -32,7 +32,11 @@ pub fn is_copy(source: &Path) -> bool {
 /// A file in the history.
 #[derive(Debug)]
 pub struct Held {
+    /// The stored file's name.
     pub name: String,
+    /// Its own name here, without when it was removed: another file under the same name (one
+    /// of them is damaged) is `… 2`.
+    here: String,
     pub path: PathBuf,
     pub removed: Option<NaiveDateTime>,
 }
@@ -47,16 +51,30 @@ pub fn held(book: &Path) -> Vec<Held> {
     entries
         .filter_map(|e| {
             let file = e.file_name().into_string().ok()?;
-            let (name, removed) = match file.split_once(REMOVED) {
-                Some((name, when)) => (name, Some(NaiveDateTime::parse_from_str(when, STAMP).ok()?)),
+            let (here, removed) = match file.split_once(REMOVED) {
+                Some((here, when)) => (here, Some(NaiveDateTime::parse_from_str(when, STAMP).ok()?)),
                 None => (file.as_str(), None),
             };
-            is_stored_name(name).then(|| Held { name: name.to_owned(), path: e.path(), removed })
+            Some(Held { name: receipts::holds(here)?.to_owned(), here: here.to_owned(), path: e.path(), removed })
         })
         .collect()
 }
 
-/// Puts the book's file `name` in the history folder `book`.
+/// When the newest copy in the history folder `book` was made, and the oldest. An error when
+/// that can't be told: a history Money can't read isn't an empty one.
+fn span(book: &Path) -> io::Result<Option<(NaiveDateTime, NaiveDateTime)>> {
+    let at = copy_entries(book)?.map(|c| c.map(|(at, _)| at)).collect::<io::Result<BTreeSet<_>>>()?;
+    Ok(at.last().copied().zip(at.first().copied()))
+}
+
+/// Whether two files are one (a hard link), or hold the same bytes.
+fn same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let (Ok(x), Ok(y)) = (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) else { return false };
+    (x.dev(), x.ino()) == (y.dev(), y.ino()) || x.len() == y.len() && matches!((receipts::raw(a), receipts::raw(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Puts the book's file `name` in the history folder `book`, beside any file there already.
 fn put(live: &Path, name: &str, book: &Path) -> io::Result<()> {
     let (from, dir) = (live.join(name), book.join(DIR));
     if !receipts::real_dir(live) || !std::fs::symlink_metadata(&from)?.is_file() {
@@ -66,7 +84,9 @@ fn put(live: &Path, name: &str, book: &Path) -> io::Result<()> {
     if !receipts::real_dir(&dir) {
         return Err(io::Error::other("the history's receipts folder isn't a folder"));
     }
-    let to = dir.join(name);
+    let here: BTreeSet<String> = held(book).into_iter().map(|h| h.here).collect();
+    let free = (1..10).map(|n| if n == 1 { name.to_owned() } else { format!("{name} {n}") }).find(|n| !here.contains(n));
+    let to = dir.join(free.ok_or_else(|| io::Error::other("no free name"))?);
     #[cfg(test)]
     let linked = if dir.join(".no-links").exists() { Err(io::ErrorKind::Unsupported.into()) } else { std::fs::hard_link(&from, &to) };
     #[cfg(not(test))]
@@ -75,36 +95,47 @@ fn put(live: &Path, name: &str, book: &Path) -> io::Result<()> {
         let bytes = receipts::raw(&from).map_err(|_| io::Error::other("the receipt couldn't be read"))?;
         write::create_external_checked(&to, &bytes, |tmp| if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the receipt didn't read back the same")) }).map_err(io::Error::other)?;
     }
+    // Before the book's own file goes, this one survives a power cut.
+    write::sync_dir(&dir);
+    write::sync_dir(book);
     Ok(())
 }
 
 /// Marks a held file as no longer the book's: when it was removed, or the newest copy's time
-/// if the clock is behind that copy (which may list it).
-fn mark(h: &Held, newest: Option<NaiveDateTime>, now: NaiveDateTime) -> bool {
+/// if the clock is behind that copy (which may list it). One that can't be marked is kept,
+/// and marked as the next copy is.
+fn mark(h: &Held, newest: Option<NaiveDateTime>, now: NaiveDateTime) {
     let when = newest.map_or(now, |n| n.max(now));
-    std::fs::rename(&h.path, h.path.with_file_name(format!("{}{REMOVED}{}", h.name, when.format(STAMP)))).is_ok()
+    write::move_no_clobber(&h.path, &h.path.with_file_name(format!("{}{REMOVED}{}", h.here, when.format(STAMP)))).ok();
 }
 
 /// As a copy of the book is kept that lists `files`: each goes into the history folder `book`
-/// once, and waits for the extra folder. One that can't be held is remembered in `entry`, so
-/// that removing it from the bill later leaves it in the book's folder; one that isn't there is
-/// missing from the copy too. Nothing here stops a save.
-pub fn hold(live: &Path, files: &BTreeSet<String>, book: &Path, entry: &mut Entry, now: NaiveDateTime) {
+/// once, and waits for the extra folder. One that isn't there, or can't be held, is left to
+/// [`release`]. `None`: Money doesn't know what the copy lists, so everything in the book's
+/// folder is held and nothing is marked. Nothing here stops a save.
+pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, now: NaiveDateTime) {
     let here = held(book);
-    let newest = copies_in(book).last().map(|(at, _)| *at);
-    // Left unmarked by a crash between a save and what follows it.
-    for h in here.iter().filter(|h| h.removed.is_none() && !files.contains(&h.name)) {
-        mark(h, newest, now);
-    }
-    for name in files.iter().filter(|n| !here.iter().any(|h| h.name == **n)) {
-        let failed = put(live, name, book).is_err_and(|e| e.kind() != io::ErrorKind::NotFound);
-        entry.unheld.retain(|u| u != name);
-        if failed {
-            entry.unheld.push(name.clone());
+    let all;
+    let files = match files {
+        Some(files) => {
+            // Left unmarked by a crash between a save and what follows it.
+            if let Ok(copies) = span(book) {
+                here.iter().filter(|h| h.removed.is_none() && !files.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
+            }
+            files
         }
-    }
-    if receipts::real_dir(&book.join(DIR)) {
-        write::sync_dir(&book.join(DIR));
+        None => {
+            all = receipts::stored_in(live).into_iter().collect();
+            &all
+        }
+    };
+    for name in files {
+        let of_it = || here.iter().filter(|h| h.name == *name);
+        // Listed again (an older book put back by hand): no longer due to go.
+        let back = of_it().filter(|h| h.removed.is_some()).filter(|h| write::move_no_clobber(&h.path, &h.path.with_file_name(&h.here)).is_ok()).count();
+        if back == 0 && !of_it().any(|h| h.removed.is_none()) {
+            put(live, name, book).ok();
+        }
     }
 }
 
@@ -116,59 +147,63 @@ pub struct Released {
     pub left: usize,
 }
 
-/// The book `name` was saved without `gone`: what its copies need is marked as removed in the
-/// history, and then the files leave the book's folder `live`.
-pub fn release(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, now: NaiveDateTime) -> Released {
-    let mut keep = 0;
-    let mut go: Vec<&String> = gone.iter().collect();
-    match Catalog::load(root, now.date()) {
-        Ok(mut c) => {
-            if let Some(at) = c.books.iter().position(|b| b.is(name)) {
-                let book = backups_dir(root).join(&c.books[at].folder);
-                let newest = copies_in(&book).last().map(|(t, _)| *t);
-                // A copy lists these and the history hasn't got them: they stay unless it can now.
-                let stuck: Vec<String> = c.books[at].unheld.iter().filter(|u| gone.contains(*u) && newest.is_some()).filter(|u| put(live, u, &book).is_err()).cloned().collect();
-                go.retain(|n| !stuck.contains(n));
-                keep = stuck.len();
-                // One that can't be marked is kept, and marked when the next copy is.
-                held(&book).iter().filter(|h| h.removed.is_none() && gone.contains(&h.name)).for_each(|h| {
-                    mark(h, newest, now);
-                });
-                let before = c.books[at].unheld.len();
-                c.books[at].unheld.retain(|u| !gone.contains(u) || stuck.contains(u));
-                if before != c.books[at].unheld.len() {
-                    c.save(root).ok();
-                }
-                prune(&book);
+/// The book `name` was saved without `gone`: what its copies may need is in the history and
+/// marked as removed, and then the files leave the book's folder `live`. `fresh`: files
+/// written since the newest copy, which no copy can list. Any other may be listed by one.
+pub fn release(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, now: NaiveDateTime, fresh: &BTreeSet<String>) -> Released {
+    if gone.is_empty() {
+        return Released::default();
+    }
+    // Not knowing what the history needs, nothing goes.
+    let stay = keep_for_copies(root, name, gone, live, now, fresh).unwrap_or_else(|_| gone.clone());
+    let there = |n: &&String| std::fs::symlink_metadata(live.join(n)).is_ok();
+    let go: Vec<&String> = gone.difference(&stay).filter(there).collect();
+    let left = receipts::remove(live, go.iter().copied());
+    Released { removed: go.len() - left, left: left + stay.iter().filter(there).count() }
+}
+
+/// Makes sure the history has what its copies may need of `gone`: which of them it hasn't got
+/// and can't take now.
+fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, now: NaiveDateTime, fresh: &BTreeSet<String>) -> io::Result<BTreeSet<String>> {
+    let c = Catalog::known(root, name, now.date())?;
+    let Some(entry) = c.live(name) else { return Ok(BTreeSet::new()) };
+    let book = backups_dir(root).join(&entry.folder);
+    let copies = span(&book)?;
+    let mut stuck = BTreeSet::new();
+    if copies.is_some() {
+        let here = held(&book);
+        for file in gone.difference(fresh) {
+            let from = live.join(file);
+            if here.iter().any(|h| h.name == *file && same_file(&from, &h.path)) {
+                continue;
+            }
+            if put(live, file, &book).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+                stuck.insert(file.clone());
             }
         }
-        // Not knowing what the history needs, nothing goes.
-        Err(_) => {
-            keep = go.len();
-            go.clear();
-        }
     }
-    let left = receipts::remove(live, go.iter().copied());
-    Released { removed: go.len() - left, left: keep + left }
+    held(&book).iter().filter(|h| h.removed.is_none() && gone.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
+    prune(&book);
+    Ok(stuck)
 }
 
 /// Before the book `name` goes to the Trash: everything in its folder is held, since a book
-/// that is locked can't say which files its copies list.
-pub fn hold_all(root: &Path, name: &str, live: &Path, now: NaiveDateTime) {
-    let files: BTreeSet<String> = receipts::stored_in(live).into_iter().collect();
-    if files.is_empty() {
-        return;
-    }
-    let Ok(mut c) = Catalog::load(root, now.date()) else { return };
-    let Some(entry) = c.books.iter_mut().find(|b| b.is(name)) else { return };
-    let book = backups_dir(root).join(&entry.folder);
-    if copies_in(&book).is_empty() {
-        return;
-    }
-    let here: BTreeSet<String> = held(&book).into_iter().map(|h| h.name).collect();
-    for name in files.difference(&here) {
-        put(live, name, &book).ok();
-    }
+/// that is locked can't say which files its copies list. How many couldn't be (they are in the
+/// Trash with the book all the same).
+pub fn hold_all(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> usize {
+    let files = receipts::stored_in(live);
+    let held_back = || -> io::Result<usize> {
+        let c = Catalog::known(root, name, now.date())?;
+        let Some(entry) = c.live(name) else { return Ok(0) };
+        let book = backups_dir(root).join(&entry.folder);
+        if span(&book)?.is_none() {
+            return Ok(0);
+        }
+        let here = held(&book);
+        let new = files.iter().filter(|n| !here.iter().any(|h| h.name == **n && same_file(&live.join(n), &h.path)));
+        Ok(new.filter(|n| put(live, n, &book).is_err()).count())
+    };
+    if files.is_empty() { 0 } else { held_back().unwrap_or(files.len()) }
 }
 
 /// Removes what no copy left in the history folder `book` can need: a file removed before the
@@ -178,17 +213,20 @@ pub fn prune(book: &Path) {
     if files.is_empty() {
         return;
     }
-    let oldest = copies_in(book).first().map(|(at, _)| *at);
+    let Ok(copies) = span(book) else { return };
     for h in files {
-        if h.removed.is_some_and(|t| oldest.is_none_or(|at| at > t)) {
+        if h.removed.is_some_and(|t| copies.is_none_or(|(_, oldest)| oldest > t)) {
             std::fs::remove_file(&h.path).ok();
         }
     }
     std::fs::remove_dir(book.join(DIR)).ok();
 }
 
-/// Removes every receipt in the history folder `book` (its copies have gone).
+/// Removes every receipt in the history folder `book`, once its copies have gone.
 pub fn clear(book: &Path) {
+    if !matches!(span(book), Ok(None)) {
+        return;
+    }
     for h in held(book) {
         std::fs::remove_file(&h.path).ok();
     }

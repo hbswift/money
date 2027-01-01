@@ -34,7 +34,8 @@ it is named** (the bill list's column, the Tags dialog, the toolbar filter when 
 chosen). The toolbar's Tags menu ticks one or more to filter everything on the screen, as the
 year and the utilities switch do (any of them by default, or all of them); one chosen tag
 shows its total across all years in place of the monthly average. Tags are tidied in the
-Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
+Tags dialog: rename, merge by renaming onto another, delete (the bills stay). When Spending's period has no
+bill with the tags chosen and another year has, **Show all years** keeps them and shows those.
 
 **Receipts.** A bill can have files: PDF, PNG, JPEG and HEIC, told by their content, at most 25 MB
 each, kept exactly as they were added. In the bill form's Receipts section: **Attach file** (several at once),

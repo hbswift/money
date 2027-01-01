@@ -13,6 +13,7 @@ use rune_kit::{Button, ButtonVariant, Dialog, Kit, Menu, MenuItem};
 
 use crate::app::App;
 use crate::model::book::plural;
+use crate::model::periods::Choice;
 use crate::model::tags::{MAX_TAG_LEN, TagInfo, tag_key};
 use crate::ui::{ConfirmDialog, EmptyState, FormDialog, LabeledInput, TextDraft, buttons, icons, theme};
 
@@ -125,7 +126,8 @@ fn items(s: &App, mut m: Menu, w: &crate::model::spending::Window) -> Menu {
 }
 
 /// In place of the charts when no bill in the year passes the tag filter: the filter is named,
-/// the all-years figure says whether the tag has bills at all, and there are two ways out.
+/// the all-years figure says whether the tag has bills at all, and there are two ways out:
+/// all years with the tag kept, where it has any, and every bill.
 pub fn nothing_tagged(s: &App, k: &Kit, w: &crate::model::spending::Window) -> El {
     let within = w.in_words();
     let ui = &s.expenses;
@@ -141,8 +143,12 @@ pub fn nothing_tagged(s: &App, k: &Kit, w: &crate::model::spending::Window) -> E
     }
     // Clearing a filter changes nothing in the book.
     let _looking = crate::ui::edits::looking();
-    EmptyState::new(format!("Nothing tagged {within}"), message)
-        .icon(&icons::EXPENSES)
+    let mut empty = EmptyState::new(format!("Nothing tagged {within}"), message).icon(&icons::EXPENSES);
+    let years = s.data.all_years(s.today);
+    if ui.view == super::View::Spending && !s.data.matching_bill_indices(years, ui.scope, None, "", |b| ui.tags.matches(b)).is_empty() {
+        empty = empty.before_action("expenses/tags-empty-years", "Show all years", move |s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::All(years), tx));
+    }
+    empty
         .action("expenses/tags-empty-clear", "Show all bills", crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_tag_filter()))
         .build(k)
         .key("expenses/tags-empty")

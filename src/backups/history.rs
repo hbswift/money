@@ -100,14 +100,11 @@ pub struct Entry {
     pub icon: BookIcon,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deleted: Option<Date>,
-    /// Receipts a copy lists that couldn't be put in its history yet (`receipts::hold`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unheld: Vec<String>,
 }
 
 impl Entry {
     fn new(folder: String, name: &str) -> Entry {
-        Entry { folder, name: name.to_owned(), color: BookColor::default(), icon: BookIcon::default(), deleted: None, unheld: Vec::new() }
+        Entry { folder, name: name.to_owned(), color: BookColor::default(), icon: BookIcon::default(), deleted: None }
     }
 
     /// Whether it is the live book called `name`.
@@ -399,9 +396,7 @@ fn expire(root: &Path, c: &mut Catalog, today: NaiveDate) -> bool {
             for (_, file) in copies_in(&dir).into_iter().filter(|(at, _)| at.date() <= d.naive()) {
                 remove_copy(&file);
             }
-            if copies_in(&dir).is_empty() {
-                receipts::clear(&dir);
-            }
+            receipts::clear(&dir);
             std::fs::remove_dir(&dir).ok();
             // Kept in the catalog while anything is left in its folder (or a link stands in
             // its place, never followed): tried again next time.
@@ -441,13 +436,13 @@ pub fn keep(root: &Path, name: &str, path: &Path, data: &Data, lock: Option<&Loc
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Keep::Nothing),
         Err(e) => return Err(e),
     };
-    commit(stage(root, name, &old, &Default::default(), data, Some(lock), now)?, || Ok(()))
+    commit(stage(root, name, &old, None, data, Some(lock), now)?, || Ok(()))
 }
 
 /// The exact bytes compared with the open book, without a second lookup by name.
 /// A change of password (compare = None) counts even if the contents didn't change.
-/// `files`: the receipts the old bytes list, which a copy of them needs.
-pub fn stage(root: &Path, name: &str, old: &[u8], files: &BTreeSet<String>, data: &Data, compare: Option<Option<&Lock>>, now: NaiveDateTime) -> io::Result<Option<Pending>> {
+/// `files`: the receipts the old bytes list, which a copy of them needs (`None`: not known).
+pub fn stage(root: &Path, name: &str, old: &[u8], files: Option<&BTreeSet<String>>, data: &Data, compare: Option<Option<&Lock>>, now: NaiveDateTime) -> io::Result<Option<Pending>> {
     let failed = |e: std::io::Error| std::io::Error::other(KeepFailed(name.to_owned(), e.kind()));
     let today = now.date();
     // Ordinary saves can keep a copy by name during a catalog outage. Never
@@ -498,10 +493,10 @@ pub fn stage(root: &Path, name: &str, old: &[u8], files: &BTreeSet<String>, data
         staged: None, catalog: None,
     };
     let folder = entry.folder.clone();
-    receipts::hold(&crate::books::receipts::dir(root, name), files, &dir, entry, now);
+    receipts::hold(&crate::books::receipts::dir(root, name), files, &dir, now);
     if let Some(extra) = &mut c.extra {
         // A copy's receipts go before it, so a copy there always has them.
-        for h in receipts::held(&dir).into_iter().filter(|h| files.contains(&h.name) && !extra.receipts.contains(&h.name)).collect::<Vec<_>>() {
+        for h in receipts::held(&dir).into_iter().filter(|h| h.removed.is_none() && files.is_none_or(|f| f.contains(&h.name)) && !extra.receipts.contains(&h.name)).collect::<Vec<_>>() {
             extra.pending.push(receipts::waiting(&folder, &h.name));
             extra.receipts.push(h.name);
         }
@@ -695,7 +690,7 @@ pub fn deleted(root: &Path, name: &str, today: NaiveDate) -> std::io::Result<()>
 }
 
 #[cfg(test)]
-use super::readable::for_tests::{NONE, readable, remove_readable};
+use super::readable::for_tests::{readable, remove_readable};
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;

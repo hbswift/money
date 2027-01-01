@@ -170,12 +170,15 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   `Attachment::stored_name` makes a path from it, and only for a name of that shape. A file is written,
   synced and read back before the book that lists it is saved. After every save the store
   compares what the book listed before with what it lists now (`Worker::files_saved`) and takes the
-  difference out of the folder, once the history holds what its copies need. An unlisted file
-  is left alone and counted in the log. The history keeps files once in `Backups/<Book>/Receipts/`,
-  hard-linked where it can be, marked `.removed-<when>` once no longer listed, and
-  removed when no copy made by then is left. `Backups/catalog.json` remembers files it couldn't
-  hold (`unheld`) and which ones the extra folder has (`extra.receipts`). Startup finishes a rename
-  (`Books/.renaming.json`) or a password change (`.changing.json` in the folder) a crash cut short.
+  difference out of the folder, once the history holds what its copies may need: every file but one
+  written since the newest copy (`Worker::files`). Not knowing what a book lists, or which copies
+  there are, removes and marks nothing. An unlisted file is left alone and counted in the log; a
+  readable one in a book with a password goes as a removed one does. The history keeps files once in `Backups/<Book>/Receipts/`,
+  hard-linked where it can be, marked `.removed-<when>` once no longer listed (and unmarked if listed again), and
+  removed when no copy made by then is left. `Backups/catalog.json` remembers which ones the extra
+  folder has (`extra.receipts`). Startup finishes a rename
+  (`Books/.renaming.json`) or a password change (`.changing.json` in the folder, which names both book files by SHA-256) a crash
+  cut short; an undecided one waits until the book is opened (`receipt_change::settle`).
 - **Migration** (`books::migrate`, run in `main` before the event loop): `money.json` from before
   books is parsed (unparseable: the corrupt-file rule, no book made); its exact bytes are
   written as a new `Books/Home.json` (`Home 2.json`… if Home exists with other contents; reused

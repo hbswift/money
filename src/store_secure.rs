@@ -45,7 +45,7 @@ impl Worker {
         if self.locked_out(target) {
             return Err(std::io::Error::other("the book is locked"));
         }
-        self.replace_book(target, data, self.keys.get(target).as_ref(), false)
+        self.replace_book(target, data, self.keys.get(target).as_ref(), false, None)
     }
 
     /// The envelope of the encrypted book at `path`, if it is one and whole.
@@ -136,6 +136,7 @@ impl Worker {
                     self.keys.unseal(&path);
                 }
                 self.keys.set_open(Some(&path));
+                self.files_opened(&path, &data);
                 changed = recalled || !matches!(how, How::Held);
                 replies.push(Reply::Opened { name: name.clone(), result: Ok(*data) });
                 replies.push(self.secured(&name, security));
@@ -204,7 +205,7 @@ impl Worker {
         // The receipts are written again in the same form, unless only the password changes:
         // their keys are inside the book.
         let refile = if old.is_some() && lock.is_some() {
-            let kept = self.replace_book(&path, data, lock.as_ref(), true).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
+            let kept = self.replace_book(&path, data, lock.as_ref(), true, None).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
             if kept {
                 self.after_keep();
             }

@@ -2,9 +2,9 @@
 //! taking away those it no longer does, and the jobs about them. Part of `store.rs`'s worker.
 //! A receipt's name, its bytes and its key are never logged.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::{Exported, Job, Picked, PickedFile, ReceiptSource, Refile, Reply, Worker};
@@ -19,51 +19,75 @@ fn name_of(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// What the store knows of the books' receipts.
+#[derive(Default)]
+pub(super) struct Known {
+    /// The files each book's file lists, as last read or written here.
+    pub(super) listed: HashMap<PathBuf, BTreeSet<String>>,
+    /// The files written in this session that no backup can list yet.
+    pub(super) fresh: BTreeSet<String>,
+}
+
 impl Worker {
-    /// The receipts the book's file at `target` lists: as this session last wrote it, or read
-    /// from it now.
-    pub(super) fn files_listed(&mut self, target: &Path) -> BTreeSet<String> {
-        if let Some(files) = self.listed.get(target) {
-            return files.clone();
-        }
-        let files = folder::read_keyed(target, &self.keys).map(|d| d.stored_files()).unwrap_or_default();
-        self.listed.insert(target.to_owned(), files.clone());
-        files
+    /// The receipts the book's file at `target` lists: as this session last read or wrote it,
+    /// or read from it now. `None` when that can't be told, which is never "none".
+    pub(super) fn files_listed(&self, target: &Path) -> Option<BTreeSet<String>> {
+        self.files.listed.get(target).cloned().or_else(|| folder::read_keyed(target, &self.keys).ok().map(|d| d.stored_files()))
     }
 
-    /// The book at `target` has just been saved as `data`: the files it listed before and
-    /// doesn't now leave its folder.
-    pub(super) fn files_saved(&mut self, target: &Path, data: &Data) {
+    /// The book at `target` was read as `data`: what it lists now is what counts, and a change
+    /// of password cut short is settled.
+    pub(super) fn files_opened(&mut self, target: &Path, data: &Data) {
+        let listed = data.stored_files();
+        if self.owns_folder {
+            receipt_change::settle(&self.root, target, Some(&listed), &self.files.fresh, self.local_now());
+        }
+        self.files.listed.insert(target.to_owned(), listed);
+    }
+
+    /// The book at `target` has just been saved as `data`: the files it listed `before` and
+    /// doesn't now leave its folder, and so does what an earlier change of password left.
+    pub(super) fn files_saved(&mut self, target: &Path, before: Option<BTreeSet<String>>, data: &Data) {
         let now = data.stored_files();
-        let before = self.listed.insert(target.to_owned(), now.clone()).unwrap_or_default();
-        let gone: BTreeSet<String> = before.difference(&now).cloned().collect();
+        let gone: BTreeSet<String> = before.unwrap_or_default().difference(&now).cloned().collect();
+        let (dir, at) = (receipts::dir_of(target), self.local_now());
+        receipt_change::settle(&self.root, target, Some(&now), &self.files.fresh, at);
+        self.files.listed.insert(target.to_owned(), now);
         if gone.is_empty() {
             return;
         }
-        let done = crate::backups::receipts::release(&self.root, &name_of(target), &gone, &receipts::dir_of(target), self.local_now());
+        let done = crate::backups::receipts::release(&self.root, &name_of(target), &gone, &dir, at, &self.files.fresh);
         let left = if done.left > 0 { format!("; {} couldn\u{2019}t be removed yet", done.left) } else { String::new() };
         self.log().line("receipts", format!("{} file(s) no longer on a bill left the folder{left}", done.removed));
     }
 
     /// Saves the book at `path` under `lock`, its receipts written again to match: readable
-    /// without one, encrypted with one. On an error nothing has changed.
+    /// without one, encrypted with one. `always`: even when none has to be.
     pub(super) fn save_in_form(&mut self, path: &Path, data: &Data, lock: Option<&Lock>, always: bool) -> Result<Refile, String> {
-        let dir = receipts::dir_of(path);
-        let change = receipt_change::prepare(&dir, data, lock.is_some())?;
+        let unwritten = |e: &io::Error| format!("Money couldn't rewrite the book's file ({e})");
+        // What is known of the book is of the file opened here, so it has to be that file still.
+        let as_it_is = self.revisions.get(path).ok_or_else(|| io::Error::other(crate::books::revision::CONFLICT)).and_then(|r| r.check(path)).map_err(|e| unwritten(&e))?;
+        let listed = self.files_listed(path).ok_or("Money couldn\u{2019}t read which receipts the book lists")?;
+        receipt_change::settle(&self.root, path, Some(&listed), &self.files.fresh, self.local_now());
+        let change = receipt_change::prepare(path, data, lock.is_some(), &listed, &self.files.fresh)?;
         let mut data = data.clone();
         data.refile(&change.refiled);
-        let saved = change.note(&dir).and_then(|()| self.replace_book(path, &data, lock, always));
-        let kept = match saved {
-            Ok(kept) => kept,
-            Err(e) => {
-                change.undo(&dir);
-                return Err(format!("Money couldn't rewrite the book's file ({e})"));
+        if always || !change.refiled.is_empty() {
+            match self.replace_book(path, &data, lock, always, Some(&change)) {
+                Ok(true) => self.after_keep(),
+                Ok(false) => {}
+                Err(e) => {
+                    change.undo();
+                    return Err(unwritten(&e));
+                }
             }
-        };
-        if kept {
-            self.after_keep();
+        } else {
+            // Only readable files no bill lists: nothing in the book changes for them, so the
+            // book as it is counts as the new one.
+            change.note(&[], &as_it_is).map_err(|e| format!("Money couldn\u{2019}t look after the book\u{2019}s receipts ({e})"))?;
         }
-        let left = receipt_change::finish(&self.root, path, self.local_now());
+        let now = self.files_listed(path);
+        let left = receipt_change::settle(&self.root, path, now.as_ref(), &self.files.fresh, self.local_now());
         Ok(Refile { changes: change.refiled, missing: change.missing, left })
     }
 
@@ -76,8 +100,13 @@ impl Worker {
         Ok(self.keys.get(path).is_some())
     }
 
+    /// The file of the book called `book` when this was asked, wherever it is now.
+    fn book_now(&self, book: &str) -> Option<PathBuf> {
+        self.target(&folder::book_path(&self.root, book))
+    }
+
     fn add_receipts(&mut self, book: &str, files: &[(Arc<[u8]>, FileKind)]) -> Result<Vec<receipts::Stored>, String> {
-        let path = folder::book_path(&self.root, book);
+        let path = self.book_now(book).ok_or("The book was moved to the Trash.")?;
         let sealed = self.sealed(&path)?;
         let dir = receipts::dir_of(&path);
         let mut done: Vec<receipts::Stored> = Vec::new();
@@ -94,6 +123,7 @@ impl Worker {
                 }
             }
         }
+        self.files.fresh.extend(done.iter().map(|s| s.name.clone()));
         Ok(done)
     }
 
@@ -104,23 +134,28 @@ impl Worker {
                 let files = paths.iter().map(|p| PickedFile { name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), result: pick(p) }).collect();
                 vec![Reply::FilesRead { request, files }]
             }
-            Job::AddReceipts { book, request, files } => vec![Reply::ReceiptsAdded { request, result: self.add_receipts(&book, &files) }],
+            Job::AddReceipts { book, request, files } => {
+                let result = self.add_receipts(&book, &files);
+                vec![Reply::ReceiptsAdded { book, request, result }]
+            }
             Job::DropReceipts { book, files } => {
-                let path = folder::book_path(&self.root, &book);
-                let listed = self.files_listed(&path);
-                receipts::remove(&receipts::dir_of(&path), files.iter().filter(|f| !listed.contains(*f)));
+                // Only files written in this session, and only when the book is known not to list them.
+                if let Some((path, listed)) = self.book_now(&book).and_then(|p| Some((self.files_listed(&p)?, p))).map(|(l, p)| (p, l)) {
+                    receipts::remove(&receipts::dir_of(&path), files.iter().filter(|f| self.files.fresh.contains(*f) && !listed.contains(*f)));
+                }
                 Vec::new()
             }
             Job::LookReceipts { book, files } => {
-                let path = folder::book_path(&self.root, &book);
+                let path = self.book_now(&book).unwrap_or_else(|| folder::book_path(&self.root, &book));
                 let dir = receipts::dir_of(&path);
-                let lost = files.iter().filter_map(|(name, size)| Some((name.clone(), receipts::look_at(&dir.join(name), *size).err()?))).collect::<std::collections::HashMap<String, Lost>>();
+                let lost = files.iter().filter_map(|(name, size)| Some((name.clone(), receipts::look_at(&dir.join(name), *size).err()?))).collect::<HashMap<String, Lost>>();
                 let listed: BTreeSet<&String> = files.iter().map(|(n, _)| n).collect();
-                let unlisted = receipts::stored_in(&dir).iter().filter(|n| !listed.contains(n)).count();
-                if unlisted > 0 {
-                    self.log().line("receipts", format!("{unlisted} file(s) in the receipts folder of \u{201c}{book}\u{201d} are on no bill; left alone"));
+                let unlisted: Vec<String> = receipts::stored_in(&dir).into_iter().filter(|n| !listed.contains(n)).collect();
+                if !unlisted.is_empty() {
+                    self.log().line("receipts", format!("{} file(s) in the receipts folder of \u{201c}{book}\u{201d} are on no bill", unlisted.len()));
                 }
-                let readable = self.keys.get(&path).is_some() && self.owns_folder && files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing));
+                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.fresh.contains(n));
+                let readable = self.keys.get(&path).is_some() && self.owns_folder && in_the_open;
                 vec![Reply::ReceiptsLooked { book, lost, readable }]
             }
             Job::ReadReceipt { book, file } => {
@@ -146,7 +181,10 @@ impl Worker {
                     Some(lock) => self.save_in_form(&path, &data, Some(&lock), false),
                     None => Err("The book is locked".into()),
                 };
-                vec![Reply::ReceiptsProtected { name, result }]
+                // The history may have taken one while it was readable: asked as after setting
+                // a password.
+                let ask = result.is_ok().then(|| self.readable_left(name.clone()));
+                [Reply::ReceiptsProtected { name, result }].into_iter().chain(ask).collect()
             }
             Job::ExportReceipts { book, dest, rows, list, code } => {
                 let result = if folder::in_books(&self.root, &dest.join("x")) || folder::in_history(&self.root, &dest.join("x")) {

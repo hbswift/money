@@ -34,7 +34,8 @@ impl App {
             return;
         }
         let files: Vec<(String, u64)> = self.data.attachments().filter_map(|(_, a)| Some((a.stored_name()?, a.stored_size()))).collect();
-        if !files.is_empty() {
+        // (In a book with a password a readable file counts even when no bill lists it.)
+        if !files.is_empty() || self.security().is_some() {
             self.receipt_store(Job::LookReceipts { book: self.book_name().to_owned(), files });
         }
     }
@@ -240,7 +241,7 @@ impl App {
         }
     }
 
-    fn receipts_added(&mut self, request: u64, result: Result<Vec<crate::books::receipts::Stored>, String>) {
+    fn receipts_added(&mut self, book: String, request: u64, result: Result<Vec<crate::books::receipts::Stored>, String>) {
         if let Some(a) = self.receipts.adding.take_if(|a| a.request == request) {
             return self.receipts_attached(a, result);
         }
@@ -254,8 +255,8 @@ impl App {
                 }
                 Err(why) => self.form_files_failed(why),
             },
-            // The form has gone: nothing lists what was written.
-            None => self.drop_receipts(result.into_iter().flatten().map(|s| s.name).collect()),
+            // The form has gone, or the book has: nothing lists what was written.
+            None => self.drop_receipts_of(book, result.into_iter().flatten().map(|s| s.name).collect()),
         }
     }
 
@@ -276,8 +277,12 @@ impl App {
 
     /// The form was closed without saving: what a failed Save had written goes.
     pub fn drop_receipts(&mut self, files: Vec<String>) {
+        self.drop_receipts_of(self.book_name().to_owned(), files);
+    }
+
+    fn drop_receipts_of(&mut self, book: String, files: Vec<String>) {
         if !files.is_empty() {
-            self.receipt_store(Job::DropReceipts { book: self.book_name().to_owned(), files });
+            self.receipt_store(Job::DropReceipts { book, files });
         }
     }
 
@@ -304,20 +309,23 @@ impl App {
         self.data_revision += 1;
         let files = |n: usize| crate::model::book::plural(n, "receipt");
         let said = match (encrypted, r.missing, r.left) {
-            (true, _, left) if left > 0 => Some(format!("{} can still be read without the password: Money couldn\u{2019}t remove the old files from the receipts folder. It will try again the next time it opens.", files(left))),
+            (true, _, left) if left > 0 => Some(format!("{} can still be read without the password: Money couldn\u{2019}t remove the old files from the receipts folder. It will try again as you save and the next time the book opens.", files(left))),
             (true, missing, _) if missing > 0 => Some(format!("{} couldn\u{2019}t be found, so they aren\u{2019}t encrypted yet. Money encrypts them if their files come back.", files(missing))),
             _ => None,
         };
         if let Some(said) = said {
             self.notice = Some(said);
         }
-        self.look_for_receipts();
+        // (Nothing on a bill changed: there is nothing new to see, and no reason to try again.)
+        if !r.changes.is_empty() || r.missing > 0 {
+            self.look_for_receipts();
+        }
     }
 
     pub fn receipt_reply(&mut self, reply: Reply) {
         match reply {
             Reply::FilesRead { request, files } => self.files_read(request, files),
-            Reply::ReceiptsAdded { request, result } => self.receipts_added(request, result),
+            Reply::ReceiptsAdded { book, request, result } => self.receipts_added(book, request, result),
             Reply::ReceiptsLooked { book, lost, readable } if self.book.as_ref() == Some(&book) && self.books.locked.is_none() => self.receipts_looked(lost, readable),
             Reply::ReceiptRead { file, result } => {
                 let was = self.receipts.lost.get(&file).copied();

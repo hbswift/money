@@ -15,7 +15,7 @@
 //!   the meantime, the save follows it to its new name; if it went to the Trash, the save is
 //!   refused (and reported) rather than bringing the file back.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -163,7 +163,7 @@ impl Store {
         let thread = std::thread::Builder::new()
             .name("money-store".into())
             .spawn(move || {
-                Worker { revisions, owns_folder, root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new(), listed: HashMap::new() }
+                Worker { revisions, owns_folder, root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new(), files: Default::default() }
                     .run(&rx, debounce, max_delay)
             })
             .ok();
@@ -375,8 +375,8 @@ struct Worker {
     reads: std::cell::Cell<u64>,
     /// What the folder thread last found about folders once chosen (unknown: there).
     there: HashMap<PathBuf, bool>,
-    /// The receipts each book's file lists, once this session has read or written it.
-    listed: HashMap<PathBuf, BTreeSet<String>>,
+    /// What is known of the books' receipts.
+    files: receipts::Known,
 }
 
 /// Whether a save has just recovered: the failing state changed, and to "no error".

@@ -1,7 +1,6 @@
 //! Receipts through a book's whole life, with the real store over a temp folder: kept,
 //! protected, backed up, restored, and never lost or left readable.
 
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -222,7 +221,7 @@ fn a_refused_write_leaves_nothing_behind_and_says_why() {
     std::fs::write(b.live().join(".room"), "1").unwrap();
     let add = || b.ask(Job::AddReceipts { book: "Home".into(), request: 7, files: vec![(pdf(8), FileKind::Pdf), (pdf(9), FileKind::Pdf)] });
     match &add()[0] {
-        Reply::ReceiptsAdded { request: 7, result: Err(why) } => assert!(why.contains("enough space"), "{why}"),
+        Reply::ReceiptsAdded { request: 7, result: Err(why), .. } => assert!(why.contains("enough space"), "{why}"),
         r => panic!("{r:?}"),
     }
     assert_eq!(receipts::stored_in(&b.live()).len(), 4, "the one that fitted went too");
@@ -365,49 +364,6 @@ fn a_password_that_cant_be_set_changes_nothing_whatever_step_fails() {
     }
 }
 
-/// Stops a password change after `steps` of its steps, as a crash would, and starts again.
-fn crash(b: &mut Bench, sealing: bool, steps: usize) -> Data {
-    let (path, dir, now) = (book_path(b.root(), "Home"), b.live(), crate::model::demo::today().naive().and_hms_opt(9, 0, 0).unwrap());
-    let current = folder::read_keyed(&path, &b.store.as_ref().unwrap().timers).unwrap();
-    b.store = None;
-    let change = receipt_change::prepare(&dir, &current, sealing).unwrap();
-    if steps > 0 {
-        change.note(&dir).unwrap();
-    }
-    if steps > 1 {
-        let mut next = current;
-        next.refile(&change.refiled);
-        let lock = sealing.then(|| Lock::with_cost("one", crate::books::crypt::Cost::TEST).unwrap());
-        folder::write_with(&path, &next, lock.as_ref()).unwrap();
-    }
-    receipt_change::recover(b.root(), now);
-    let access = if sealing == (steps > 1) { folder::Access::Password("one") } else { folder::Access::None };
-    folder::read_with(&path, access).unwrap().0
-}
-
-#[test]
-fn a_crash_at_any_step_leaves_a_book_whose_files_are_all_there_and_none_readable_that_shouldnt_be() {
-    for sealing in [true, false] {
-        for steps in 0..3 {
-            let mut b = Bench::new(&format!("rc-crash-{sealing}-{steps}"));
-            if !sealing {
-                b.password(None, Some("one")).unwrap();
-            }
-            let d = crash(&mut b, sealing, steps);
-            let found = d.attachments().filter(|(_, a)| receipts::read(&b.live(), a).is_ok()).count();
-            assert_eq!(found, 4, "sealing {sealing}, {steps} steps: every listed file is there");
-            let encrypted = d.attachments().all(|(_, a)| a.key.is_some());
-            assert_eq!(encrypted, sealing == (steps > 1));
-            let readable = receipts::stored_in(&b.live()).iter().filter(|n| is_readable_name(n)).count();
-            if encrypted {
-                assert_eq!(readable, 0, "sealing {sealing}, {steps} steps: the start took the readable ones away, still locked");
-            }
-            assert!(!b.live().join(".changing.json").exists());
-            assert_eq!(receipts::stored_in(&b.live()).len(), 4, "sealing {sealing}, {steps} steps: nothing is left over");
-        }
-    }
-}
-
 #[test]
 fn files_that_are_gone_damaged_or_closed_to_money_when_a_password_is_set() {
     let mut b = Bench::new("rc-odd-password");
@@ -463,3 +419,5 @@ fn one_encrypted_file_cant_stand_in_for_another() {
 mod history_tests;
 #[path = "store_receipts_trips_tests.rs"]
 mod trips;
+#[path = "store_receipts_safety_tests.rs"]
+mod safety;
