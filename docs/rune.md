@@ -35,12 +35,15 @@ Rules from Rune that apply to this app:
 - **Duplicate sibling keys** are renamed silently in the app but panic in our tests (strict keys).
   A widget that keys its own root breaks when used twice in a row (`DeltaBadge` did); shared
   widgets leave their root unkeyed and callers key them.
-- **Conditional children ahead of unkeyed siblings** reassign every later unkeyed sibling's
-  identity: the old sibling morphs to the inserted child's geometry while its descendants exit
-  there, and a new copy fades in where it belongs (a non-interactive visual subtree like a
-  chart's bars does not trigger Rune's debug "unkeyed sibling shift" warning). Give dynamic
-  siblings and their peers explicit `.key(..)`s, or keep a hover/selection tint always mounted
-  with a zero-alpha fill.
+- **Conditional children ahead of unkeyed siblings** shift later unkeyed identities: an
+  absolutely positioned sibling snaps to the inserted child's place, an in-flow one springs
+  there, its descendants exit, and a new copy fades in (non-interactive subtrees emit no
+  "unkeyed sibling shift" warning). Key dynamic siblings and peers, or keep a hover/selection
+  tint mounted at zero alpha.
+- **Keeping a live text row still on hover/focus:** keys alone still let text fade and spring
+  as its width or children change. Put `.instant_changes()` on the row container (leaving
+  colour springs outside it untouched), key its changing branches, and add
+  `.text_color_motion(Anim::INSTANT)` on any text whose ink changes between states.
 - **`Dialog` bodies are flush** to the panel's edges unless `.body_padded(true)`; `FormDialog` sets
   it (and `body_scrollable`). Use `FormDialog` rather than a bare `Dialog`.
 - **Return goes to the window's `default_button()`** unless the focused field has `on_submit`.

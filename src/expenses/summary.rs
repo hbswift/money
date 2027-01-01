@@ -256,34 +256,34 @@ fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, larges
     let whole = m.from.day() == 1 && m.to == m.to.last_of_month();
     let name = if whole { format!("{} {}", m.from.month_long(), m.from.year()) } else { crate::model::periods::range_words(span) };
     let largest = largest_id.and_then(|id| d.bill(id));
-    let mut head = row().w_full().gap(8.0).items_center()
-        .child(text(name).font(k.ty.ui_medium).color(k.c.text_base).single_line())
-        .child(rune::el().grow(1.0));
+    let mut head = row().key("head").w_full().gap(8.0).items_center()
+        .child(text(name).key("month").font(k.ty.ui_medium).color(k.c.text_base).single_line())
+        .child(rune::el().key("spacer").grow(1.0));
     if let Some(b) = largest {
         let payee = if b.payee.is_empty() { category_label(d, b.category) } else { b.payee.clone() };
         let label = if !sym.is_hidden() && b.amount.is_negative() { "Refund" } else { "Largest bill" };
         head = head
-            .child(text(label).font(k.ty.small).color(k.c.text_muted))
-            .child(text(payee.clone()).font(k.ty.small_medium).color(k.c.text_base).shrink().min_w(0.0).truncate().single_line().help_when_truncated(payee))
-            .child(MoneyText::new(b.amount, sym).style(k.ty.small_medium).column(k, 86.0));
+            .child(text(label).key("largest-label").font(k.ty.small).color(k.c.text_muted))
+            .child(text(payee.clone()).key("largest-payee").font(k.ty.small_medium).color(k.c.text_base).shrink().min_w(0.0).truncate().single_line().help_when_truncated(payee))
+            .child(MoneyText::new(b.amount, sym).style(k.ty.small_medium).column(k, 86.0).key("largest-amount").text_color_motion(rune::Anim::INSTANT));
     } else {
-        head = head.child(text("No bills logged").font(k.ty.small).color(k.c.text_muted));
+        head = head.child(text("No bills logged").key("no-bills").font(k.ty.small).color(k.c.text_muted));
     }
     let all = s.expenses.scope == Scope::All;
     let count = if all { 4.0 } else { 3.0 };
     let width = ((room - 24.0 - (count - 1.0) * 8.0) / count).floor();
-    let cell = |title: &str, amount: Option<Money>| {
+    let cell = |key: &str, title: &str, amount: Option<Money>| {
         let value = match amount {
-            Some(m) => MoneyText::new(m, sym).style(k.ty.ui_medium).column(k, width),
-            None => text("—").font(k.ty.ui).color(k.c.text_muted).label("No prior record"),
+            Some(m) => MoneyText::new(m, sym).style(k.ty.ui_medium).column(k, width).key("value").text_color_motion(rune::Anim::INSTANT),
+            None => text("—").key("none").font(k.ty.ui).color(k.c.text_muted).label("No prior record"),
         };
-        col().grow(1.0).w(0.0).items_end()
+        col().key(key.to_owned()).grow(1.0).w(0.0).items_end()
             .child(text(title.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
             .child(value)
     };
-    let mut values = row().w_full().gap(8.0).child(cell("Utilities", Some(m.utilities)));
-    if all { values = values.child(cell("Other spending", Some(m.total - m.utilities))); }
-    values = values.child(cell("Total", Some(m.total))).child(cell("Last year", m.prior));
-    col().key("expenses/monthly/readout").w_full().gap(4.0).px(12.0).py(8.0)
+    let mut values = row().key("values").w_full().gap(8.0).child(cell("utilities", "Utilities", Some(m.utilities)));
+    if all { values = values.child(cell("other", "Other spending", Some(m.total - m.utilities))); }
+    values = values.child(cell("total", "Total", Some(m.total))).child(cell("prior", "Last year", m.prior));
+    col().key("expenses/monthly/readout").instant_changes().w_full().gap(4.0).px(12.0).py(8.0)
         .radius(8.0).fill(theme::tint(k)).child(head).child(values)
 }

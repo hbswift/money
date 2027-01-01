@@ -277,6 +277,7 @@ pub(super) fn monthly_section(
 fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
     let strip = row()
         .key("expenses/trends/readout")
+        .instant_changes()
         .w_full()
         .h(20.0)
         .gap(8.0)
@@ -284,6 +285,7 @@ fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
     let Some(m) = hovered else {
         return strip.child(
             text("Select a month to inspect its bills")
+                .key("hint")
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .single_line()
@@ -324,11 +326,13 @@ fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
     };
     let details = parts.join("  \u{b7}  ");
     strip
-        .child(text(title).font(k.ty.small_medium).color(k.c.text_base).single_line())
+        .child(text(title).key("title").font(k.ty.small_medium).color(k.c.text_base).single_line())
         .child(
             text(details)
+                .key("details")
                 .font(theme::tabular(k.ty.small))
                 .color(detail_ink)
+                .text_color_motion(rune::Anim::INSTANT)
                 .single_line()
                 .truncate()
                 .min_w(0.0)
