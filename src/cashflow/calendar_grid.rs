@@ -173,8 +173,9 @@ fn day_cell(
         } else {
             (max_pills - 1, day_entries.len() - (max_pills - 1))
         };
+        let pill_h = if cell_h < 76.0 { 18.0 } else { 20.0 };
         for entry in day_entries.iter().take(shown_n) {
-            content = content.child(entry_pill(k, entry, sym, pill_max_w, d));
+            content = content.child(entry_pill(k, entry, sym, pill_max_w, pill_h, d));
         }
         if overflow > 0 {
             content = content.child(
@@ -273,7 +274,7 @@ fn handle_day_key(
     true
 }
 
-fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, day: Date) -> El {
+fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, pill_h: f32, day: Date) -> El {
     let recorded = entry.status.is_recorded();
     let base_style = theme::tabular(TextStyle { size: 11.0, line_height: 14.0, ..k.ty.small_medium });
     let extra_w = if recorded { 12.0 } else { 0.0 };
@@ -324,7 +325,7 @@ fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, day: Date) 
 
     let mut pill = row()
         .key(format!("cashflow/calendar/pill-{}-{}", day.iso(), entry.id.key_suffix()))
-        .h(20.0)
+        .h(pill_h)
         .px(4.0)
         .max_w(max_w)
         .radius(k.radius.sm)
