@@ -192,7 +192,11 @@ impl App {
             Reply::CsvFilesRead { request_id, epoch, results } => {
                 self.csv_files_read(request_id, epoch, results)
             }
-            Reply::Exported { dest, result } => {
+            Reply::Exported { dest, result, readable } => {
+                if readable > 0 {
+                    let folder = crate::books::receipts::dir_of(&dest);
+                    self.notice = Some(format!("The copy is encrypted, but {} from an earlier copy can still be read in \u{201c}{}\u{201d}. Remove them there if they shouldn\u{2019}t be.", crate::model::book::plural(readable, "receipt"), folder.file_name().unwrap_or_default().to_string_lossy()));
+                }
                 // Only its own: an export finishing mustn't end the wait for another job.
                 if self.books.busy == Some(Busy::Exporting) {
                     self.books.busy = None;

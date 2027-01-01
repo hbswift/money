@@ -174,8 +174,9 @@ pub enum Reply {
     Inspected { source: PathBuf, result: Result<Preview, ReadError> },
     Renamed { from: String, to: String, result: Result<(), String> },
     Trashed { name: String, result: Result<PathBuf, String> },
-    /// `Ok`: how many of the book's receipts weren't found to go with it.
-    Exported { dest: PathBuf, result: Result<usize, String> },
+    /// `Ok`: how many of the book's receipts weren't found to go with it. `readable`: receipts of
+    /// an earlier copy, still beside one that is encrypted now.
+    Exported { dest: PathBuf, result: Result<usize, String>, readable: usize },
     /// A CSV written (or why not), with the rows it holds.
     CsvWritten { dest: PathBuf, rows: usize, result: Result<(), crate::csv::WriteError> },
     /// Bank CSV files read off the UI thread (`crate::import`).

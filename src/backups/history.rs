@@ -496,10 +496,9 @@ pub fn stage(root: &Path, name: &str, old: &[u8], files: Option<&BTreeSet<String
     let new = receipts::hold(&crate::books::receipts::dir(root, name), files, &dir, folder::is_encrypted_bytes(old), now);
     if let Some(extra) = &mut c.extra {
         // A copy's receipts go before it, so a copy there always has them.
-        let needed = files.map(receipts::with_twins);
-        for h in receipts::held(&dir).into_iter().filter(|h| h.removed.is_none() && needed.as_ref().is_none_or(|f| f.contains(&h.name)) && (new.contains(&h.name) || !extra.receipts.contains(&h.name))).map(|h| h.name).collect::<BTreeSet<_>>() {
-            extra.pending.push(receipts::waiting(&its_folder, &h));
-            extra.receipts.push(h);
+        for name in receipts::to_send(&dir, files, folder::is_encrypted_bytes(old), &new, &extra.receipts) {
+            extra.pending.push(receipts::waiting(&its_folder, &name));
+            extra.receipts.push(name);
         }
         extra.pending.push(rel);
     }

@@ -103,6 +103,8 @@ pub struct Item {
     pub rel: String,
     pub book: String,
     pub bytes: Vec<u8>,
+    /// For a copy: the receipts it lists, each as it waits for the folder and its size.
+    pub needs: Vec<(String, u64)>,
 }
 
 /// The most handed to the folder thread at once (but for one larger file): a book's first
@@ -133,8 +135,9 @@ pub enum Ask {
 #[derive(Debug, PartialEq)]
 pub enum Answer {
     /// `tried`: what was asked; `done`: what was copied; `failure`: how it stopped
-    /// (`unavailable` or `failed`), if it did.
-    Copied { dest: PathBuf, tried: Vec<String>, done: Vec<String>, failure: Option<String>, now: NaiveDateTime, era: u64 },
+    /// (`unavailable` or `failed`), if it did; `lacking`: receipts the copies need that aren't
+    /// there, though they may have been (another disk of the same name, a folder tidied).
+    Copied { dest: PathBuf, tried: Vec<String>, done: Vec<String>, lacking: Vec<String>, failure: Option<String>, now: NaiveDateTime, era: u64 },
     Probed { there: Vec<(PathBuf, bool)>, era: u64 },
     Checked { path: PathBuf, result: Result<(), Problem>, choose: bool, era: u64 },
     Settled,
@@ -190,19 +193,20 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
             }
             let tried: Vec<String> = items.iter().map(|i| i.rel.clone()).collect();
             if current.now() != era {
-                return Answer::Copied { dest, tried, done: Vec::new(), failure: None, now, era };
+                return Answer::Copied { dest, tried, done: Vec::new(), lacking: Vec::new(), failure: None, now, era };
             }
             if !dest.is_dir() {
-                return Answer::Copied { dest, tried, done: Vec::new(), failure: Some("unavailable".into()), now, era };
+                return Answer::Copied { dest, tried, done: Vec::new(), lacking: Vec::new(), failure: Some("unavailable".into()), now, era };
             }
             let mut done = Vec::new();
             let mut failure = None;
-            for Item { rel, book, bytes } in items {
+            let needs: Vec<(String, u64)> = items.iter().flat_map(|i| i.needs.iter().cloned()).collect();
+            for Item { rel, book, bytes, .. } in items {
                 // The folder was stopped (or another chosen) meanwhile: nothing more goes there.
                 if current.now() != era {
                     break;
                 }
-                let receipt = receipts::parts(&rel).map(|(_, name)| receipts::place(&dest.join(&book).join(receipts::DIR), name, &bytes));
+                let receipt = receipts::parts(&rel).map(|(_, name)| receipts::place(&dest.join(&book).join(receipts::DIR), name, &bytes, |_| false).map(|_| ()));
                 let written = receipt.unwrap_or_else(|| target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| {
                     write::create_external_checked(&to, &bytes, |copy| {
                         if std::fs::read(copy)? != bytes {
@@ -223,9 +227,20 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
                     Err(_) => failure = Some("failed".to_owned()),
                 }
             }
-            Answer::Copied { dest, tried, done, failure, now, era }
+            let there = if needs.is_empty() || failure.is_some() { Default::default() } else { receipts::all_there(&dest) };
+            let is_there = |rel: &str, size: u64| receipts::parts(rel).is_some_and(|(_, name)| there.contains(&(name.to_owned(), size)));
+            let lacking = needs.into_iter().filter(|(rel, size)| failure.is_none() && !is_there(rel, *size)).map(|(rel, _)| rel).collect();
+            Answer::Copied { dest, tried, done, lacking, failure, now, era }
         }
     }
+}
+
+/// The receipts the copy at `rel` needs in the extra folder with it (none for a receipt).
+fn copy_needs(root: &Path, rel: &str, bytes: &[u8]) -> Vec<(String, u64)> {
+    let mut parts = rel.split('/');
+    let (Some(book), Some(at)) = (parts.next(), parts.next().and_then(|s| NaiveDateTime::parse_from_str(s, super::history::STAMP).ok())) else { return Vec::new() };
+    let needed = receipts::needed_there(&backups_dir(root).join(book), at, folder::is_encrypted_bytes(bytes));
+    needed.into_iter().map(|(name, size)| (receipts::waiting(book, &name), size)).collect()
 }
 
 /// On the store's thread: what waits for the extra folder and isn't already being copied
@@ -252,7 +267,10 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
         };
         let book = receipt.and_then(|r| folders.iter().find(|(f, _)| f == r)).map(|(_, name)| name.clone()).unwrap_or_default();
         match std::fs::read(path) {
-            Ok(bytes) => items.push(Item { rel: rel.clone(), book, bytes }),
+            Ok(bytes) => {
+                let needs = copy_needs(root, rel, &bytes);
+                items.push(Item { rel: rel.clone(), book, bytes, needs });
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone.push(rel.clone()),
             Err(_) => {}
         }
@@ -279,8 +297,10 @@ pub fn record(root: &Path, answer: &Answer, today: chrono::NaiveDate, current: u
     let Some(extra) = &mut c.extra else { return Ok(false) };
     let before = extra.clone();
     match answer {
-        Answer::Copied { dest, done, failure, now, .. } if *dest == extra.path => {
+        Answer::Copied { dest, done, lacking, failure, now, .. } if *dest == extra.path => {
             extra.pending.retain(|p| !done.contains(p));
+            let waiting: Vec<String> = lacking.iter().filter(|l| !extra.pending.contains(l)).cloned().collect();
+            extra.pending.extend(waiting);
             if !done.is_empty() {
                 extra.last_ok = Some(super::history::stamp_of(*now));
             }

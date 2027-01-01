@@ -202,7 +202,7 @@ fn a_receipt_cut_short_in_the_extra_folder_isnt_replaced_and_the_right_one_is_fo
     let name = format!("{}.pdf", "a".repeat(32));
     std::fs::write(out.0.join(&name), b"%PD").unwrap();
     for _ in 0..2 {
-        crate::backups::receipts::place(&out.0, &name, &pdf(1)).unwrap();
+        crate::backups::receipts::place(&out.0, &name, &pdf(1), |_| false).unwrap();
     }
     assert_eq!(out.files(), [name.clone(), format!("{name} 2")]);
     assert_eq!(std::fs::read(out.0.join(&name)).unwrap(), b"%PD");

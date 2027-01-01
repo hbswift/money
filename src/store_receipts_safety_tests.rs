@@ -422,6 +422,32 @@ fn a_repaired_receipt_goes_beside_the_damaged_one_as_the_next_backup_is_made() {
 }
 
 #[test]
+fn a_repaired_receipt_of_the_same_size_is_told_from_the_damaged_one_however_it_was_put_there() {
+    for how in ["renamed over", "by way of the trash", "the same again"] {
+        let mut b = Bench::new(&format!("rs-same-size-{}", how.len()));
+        let (path, tmp, trash) = (b.live().join(stored(&nth(&b, 2))), b.root().join("good"), b.root().join("old"));
+        let good = std::fs::read(&path).unwrap();
+        let mut bad = good.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        if how != "the same again" {
+            std::fs::write(&path, &bad).unwrap();
+        }
+        b.edit_on(2);
+        std::fs::write(&tmp, &good).unwrap();
+        if how == "by way of the trash" {
+            std::fs::rename(&path, &trash).unwrap();
+        }
+        std::fs::rename(&tmp, &path).unwrap();
+        std::fs::remove_file(&trash).ok();
+        b.edit_on(3);
+        b.edit_on(4);
+        assert_eq!(files_in(&b.kept()), if how == "the same again" { 4 } else { 5 }, "{how}");
+        std::fs::remove_dir_all(b.live()).unwrap();
+        assert_eq!(restored(&b)[0], (4, 4), "{how}");
+    }
+}
+
+#[test]
 fn a_second_change_that_fails_doesnt_forget_what_the_first_left() {
     let mut b = Bench::new("rs-undone");
     b.edit_on(2);

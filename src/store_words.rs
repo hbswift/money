@@ -137,7 +137,7 @@ impl Reply {
                 let failed = results.len() - ok;
                 format!("read {} CSV file(s) for import: {ok} ok, {failed} failed", results.len())
             }
-            Reply::Exported { dest, result } => format!("exporting to {}: {}", dest.display(), outcome(result)),
+            Reply::Exported { dest, result, .. } => format!("exporting to {}: {}", dest.display(), outcome(result)),
             Reply::Newer { name, .. } => format!("\u{201c}{name}\u{201d} was saved by a newer Money and can't be read here; left as it is"),
             Reply::Backups(state) => {
                 let copies: usize = state.books.iter().map(|b| b.copies.len()).sum();

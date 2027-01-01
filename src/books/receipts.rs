@@ -313,7 +313,7 @@ pub fn copy_in(dir: &Path, found: &Found, data: &mut Data, sealed: bool) -> io::
 /// which of `names` are there afterwards. `sealed`: the book has a password, so a readable
 /// one that came back to it goes as its twin.
 pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a String>, sealed: bool) -> io::Result<BTreeSet<String>> {
-    let mut made: Vec<String> = Vec::new();
+    let mut made: Vec<PathBuf> = Vec::new();
     let mut there = BTreeSet::new();
     if !real_dir(to) && std::fs::symlink_metadata(to).is_ok() {
         return Err(io::Error::other(format!("{} isn\u{2019}t a folder", to.display())));
@@ -322,20 +322,16 @@ pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a 
         let Ok(plain) = raw(&from.join(name)) else { continue };
         let twin = if sealed { twin_name(name) } else { None };
         let bytes = if twin.is_some() { seal_twin(name, &plain)? } else { plain.clone() };
-        let dest = to.join(twin.as_ref().unwrap_or(name));
-        let written = match std::fs::create_dir_all(to) {
-            Ok(()) => write::create_external_checked(&dest, &bytes, |tmp| {
-                if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the copy didn't read back the same")) }
-            }),
-            Err(e) => Err(write::PlaceError::Io(e)),
-        };
+        // (One from an earlier export is there already; another file under the name stays.)
+        let written = std::fs::create_dir_all(to).and_then(|()| {
+            crate::backups::receipts::place(to, twin.as_ref().unwrap_or(name), &bytes, |b| twin.is_some() && is_twin(b, name, &plain))
+        });
         match written {
-            Ok(()) => made.push(twin.unwrap_or_else(|| name.clone())),
-            // Left by an earlier export.
-            Err(write::PlaceError::Exists) if std::fs::read(&dest).is_ok_and(|b| b == bytes || twin.is_some() && is_twin(&b, name, &plain)) => {}
+            Ok(new) => made.extend(new),
             Err(e) => {
-                remove(to, &made);
-                return Err(io::Error::other(e));
+                made.iter().for_each(|p| { std::fs::remove_file(p).ok(); });
+                std::fs::remove_dir(to).ok();
+                return Err(e);
             }
         }
         there.insert(name.clone());
