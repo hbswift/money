@@ -286,13 +286,13 @@ impl MonthBars {
             if trend_mode && total != 0.0 && (end - zero).abs() < 2.0 {
                 end = if total > 0.0 { (zero - 2.0).max(0.0) } else { (zero + 2.0).min(h) };
             }
-            let mut bar = col().w_frac(0.56).h_full();
+            let mut bar = col().key("bar").w_frac(0.56).h_full();
             let outer = if total < 0.0 { [0.0, 0.0, 4.5, 4.5] } else { [4.5, 4.5, 0.0, 0.0] };
             match m.kind {
                 BarKind::RecordGap => {
                     let mark_y = (zero - 4.0).clamp(0.0, (h - 8.0).max(0.0));
                     bar = bar.child(
-                        el().absolute(0.0, mark_y).w_full().h(6.0).radius(3.0)
+                        el().key("gap").absolute(0.0, mark_y).w_full().h(6.0).radius(3.0)
                             .fill(theme::amber(k).alpha(if k.dark { 0.22 } else { 0.16 }))
                             .border(1.5, theme::amber(k)),
                     );
@@ -300,20 +300,20 @@ impl MonthBars {
                 BarKind::BeforeRecords => {
                     let dot_y = (zero - 2.0).clamp(0.0, (h - 4.0).max(0.0));
                     bar = bar.child(
-                        row().absolute(0.0, dot_y).w_full().h(4.0).justify_center()
+                        row().key("before").absolute(0.0, dot_y).w_full().h(4.0).justify_center()
                             .child(el().size(4.0, 4.0).radius(2.0).fill(c.border_strong)),
                     );
                 }
                 BarKind::Normal | BarKind::Incomplete => {
                     if utilities != 0.0 {
-                        bar = bar.child(el().absolute(0.0, zero.min(split)).w_full().h((zero - split).abs())
+                        bar = bar.child(el().key("low").absolute(0.0, zero.min(split)).w_full().h((zero - split).abs())
                             .corners(if split == end { outer } else { [0.0; 4] }).fill(fade(self.colors.0)));
                     }
                     if split != end {
                         let gap = if utilities != 0.0 { 1.0_f32.min((end - split).abs() / 2.0) } else { 0.0 };
                         let top = if total < 0.0 { split + gap } else { end };
                         let seg_h = if trend_mode { ((end - split).abs() - gap).max(2.0) } else { (end - split).abs() - gap };
-                        let seg = el().absolute(0.0, top).w_full().h(seg_h).corners(outer);
+                        let seg = el().key("high").absolute(0.0, top).w_full().h(seg_h).corners(outer);
                         let seg = if m.kind == BarKind::Incomplete {
                             seg.fill(high_ink.alpha(if k.dark { 0.34 } else { 0.28 })).border(1.5, high_ink)
                         } else {
@@ -323,21 +323,19 @@ impl MonthBars {
                     } else if m.kind == BarKind::Incomplete {
                         // Incomplete month with $0 logged so far: subtle outlined baseline cap.
                         let cap_y = (zero - 4.0).clamp(0.0, (h - 4.0).max(0.0));
-                        bar = bar.child(el().absolute(0.0, cap_y).w_full().h(4.0).corners([3.0, 3.0, 0.0, 0.0])
+                        bar = bar.child(el().key("cap").absolute(0.0, cap_y).w_full().h(4.0).corners([3.0, 3.0, 0.0, 0.0])
                             .fill(high_ink.alpha(0.18)).border(1.0, high_ink));
                     }
                 }
             }
             if let Some(last) = m.last_year.filter(|l| !l.is_zero()) {
                 let at = y(last.to_units_f64() as f32);
-                bar = bar.child(el().absolute(0.0, at - 0.85).w_full().h(1.7).radius(1.0).fill(theme::secondary(k)));
+                bar = bar.child(el().key("last").absolute(0.0, at - 0.85).w_full().h(1.7).radius(1.0).fill(theme::secondary(k)));
             }
-            let mut slot = row().w_frac(1.0 / n as f32).h_full().justify_center();
-            if is_hovered || is_selected {
-                let alpha = if self.selected.is_none() { 0.09 } else if is_selected { 0.11 } else { 0.07 };
-                slot = slot.child(el().absolute(2.0, -8.0).w_frac(0.9).h(h + 8.0).radius(7.0).fill(theme::blue(k).alpha(alpha)));
-            }
-            slot = slot.child(bar);
+            let alpha = if !is_hovered && !is_selected { 0.0 } else if self.selected.is_none() { 0.09 } else if is_selected { 0.11 } else { 0.07 };
+            let mut slot = row().key(format!("slot-{i}")).w_frac(1.0 / n as f32).h_full().justify_center()
+                .child(el().key("tint").absolute(2.0, -8.0).w_frac(0.9).h(h + 8.0).radius(7.0).fill(theme::blue(k).alpha(alpha)))
+                .child(bar);
             if is_selected
                 && let Some(lbl) = &self.selected_label
             {
@@ -365,7 +363,7 @@ impl MonthBars {
                     above(end, false)
                 };
                 slot = slot.child(
-                    row().absolute(0.0, lbl_y).w_full().justify_center()
+                    row().key("label").absolute(0.0, lbl_y).w_full().justify_center()
                         .child(text(lbl.clone()).font(theme::tabular(k.ty.small_medium)).color(theme::blue(k)).single_line().mx(-16.0)),
                 );
             }
