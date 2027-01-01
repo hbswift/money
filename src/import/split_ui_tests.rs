@@ -10,7 +10,7 @@ use crate::model::csv_import::{
 };
 use crate::model::splits::SplitLine;
 use crate::model::{CategoryId, Data, Date, Money};
-use crate::testutil::{frames, press, runtime, shows_text, type_text};
+use crate::testutil::{boxed_runtime_at, frames, press, runtime, shows_text, type_text};
 
 fn d(y: i32, m: u32, day: u32) -> Date {
     Date::new(y, m, day).unwrap()
@@ -152,4 +152,74 @@ fn csv_review_unfinished_split_persists_then_posts_and_reimports_nothing_new() {
         RowState::Skipped(SkipReason::AlreadyImported { .. })
     ));
     assert!(shows_text(&rt2.accessibility_json(), "Nothing new in these files"));
+}
+
+#[test]
+fn csv_split_dialog_six_lines_at_min_size_scrolls_error_into_view_and_focuses_line() {
+    let mut data = Data::new_file();
+    let household = data.add_category("Household", false);
+    let groceries = cat(&data, "Groceries");
+    let water = cat(&data, "Water");
+    let elec = cat(&data, "Electricity");
+    let health = cat(&data, "Health");
+    let other = cat(&data, "Other");
+    let acct = data.add_source_account(
+        "Chase card",
+        SourceKind::CreditCard,
+        Some("4821".into()),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
+    );
+    data.start_or_add_import_draft(
+        vec![FileInput {
+            name: "chase.csv".into(),
+            source_account: acct,
+            rows: vec![ParsedRow {
+                line: 2,
+                date: d(2026, 11, 16),
+                original_description: "DEPT STORE #12".into(),
+                payee: "Department Store".into(),
+                amount: Money::from_units(320),
+                bank_category: None,
+                statement_kind: StatementKind::Purchase,
+            }],
+            errors: Vec::new(),
+        }],
+        d(2026, 11, 20),
+    );
+    let row_id = data.import.draft.as_ref().unwrap().rows[0].id;
+    let mut app = App::scene(data, Route::Expenses);
+    app.import.open = true;
+    app.sync_import_selection();
+    app.import.split_dialog = Some(crate::import::ImportSplitDialog {
+        row: row_id,
+        draft: crate::expenses::split_editor::SplitDraft::from_splits(&[
+            SplitLine { category: groceries, amount: Money::from_units(80) },
+            SplitLine { category: household, amount: Money::from_units(65) },
+            SplitLine { category: health, amount: Money::from_units(55) },
+            SplitLine { category: water, amount: Money::from_units(45) },
+            SplitLine { category: elec, amount: Money::from_units(40) },
+            SplitLine { category: other, amount: Money::from_units(20) },
+        ]),
+    });
+    let mut rt = boxed_runtime_at(app, (860.0, 560.0));
+    rt.frame(0.0);
+    frames(&mut rt, 10);
+
+    rt.click("import/split/submit");
+    frames(&mut rt, 15);
+    assert!(rt.state.import.split_dialog.is_some());
+    assert!(
+        rt.state.import.split_dialog.as_ref().unwrap().draft.lines[5].amount.edit.focused,
+        "expected last split line amount focused"
+    );
+
+    let els = rt.elements();
+    let dlg = els.iter().find(|e| e.key.as_deref() == Some("import/split-dialog")).expect("dialog");
+    let err = els.iter().find(|e| e.key.as_deref() == Some("import/split/error")).expect("error");
+    let status = els.iter().find(|e| e.key.as_deref() == Some("import/split/controls")).expect("controls");
+    let submit = els.iter().find(|e| e.key.as_deref() == Some("import/split/submit")).expect("submit");
+    assert!(
+        status.rect[1] >= dlg.rect[1] && err.rect[1] + err.rect[3] <= submit.rect[1],
+        "expected status {status:?} and error {err:?} visible inside dialog {dlg:?} above footer {submit:?}"
+    );
 }

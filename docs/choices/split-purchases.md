@@ -36,8 +36,10 @@ category total, budget, chart, export, and CSV import stays reconciled to the ce
   splits stay in `To review` (`Finish split`), explain plainly what is left to assign or fix,
   survive Save draft and reopen (plain and encrypted), and block posting until balanced or
   removed. Splits are single-row only (never offered in bulk, bulk category edits skip split
-  rows), and never create or update a merchant rule. Duplicate detection and re-import handled
-  fingerprints use the statement row's whole amount (one statement row, one bill).
+  rows), never create or update a merchant rule, and past split bills are left out of past-payee
+  category suggestions (ordinary bills decide, and a payee with only split bills gets no
+  past-payee suggestion). Duplicate detection and re-import handled fingerprints use the
+  statement row's whole amount (one statement row, one bill).
 - **Combining multiple utility parts in What changed? and Flow.** Under `Scope::All`, utilities
   group together. If a single bill is split across two utility categories (e.g. Water and
   Electricity), `spending_change::push_bill` combines those utility parts into one `ChangeBill`
@@ -49,11 +51,9 @@ category total, budget, chart, export, and CSV import stays reconciled to the ce
   and overall total both agree. When any exported bill is split, the Export CSV dialog reports
   both bill and row counts (`1 bill (2 rows)`) and states that split bills export as one row per
   category. Unsplit bills export unchanged.
-- **Category delete and merge.** `Data::category_bill_count` counts bills where `has_category(id)`
+- **Category delete.** `Data::category_bill_count` counts bills where `has_category(id)`
   is true, so `category_in_use` and `delete_category` refuse deleting a category referenced on any
-  split line. `Data::merge_category(from, into)` updates bills, split lines (combining duplicate
-  lines and un-splitting if only one line remains), reminders, budgets, merchant rules, and any
-  open CSV import draft.
-- **Privacy-safe validation alerts.** `SplitFormError` stores structured amounts (`bill_amount`,
-  `remaining`) rather than pre-formatted strings and formats at render time via `s.money_fmt()`,
-  so toggling **Hide amounts** while an error alert is visible never leaks currency figures.
+  split line.
+- **Privacy-safe validation alerts.** `SplitFormError` stores `bill_amount` rather than
+  pre-formatted strings and formats at render time via `s.money_fmt()`, so toggling **Hide
+  amounts** while an error alert is visible never leaks currency figures.

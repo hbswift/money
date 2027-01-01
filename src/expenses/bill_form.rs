@@ -101,7 +101,15 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let a = &f.amount;
     let help = f.hint.as_deref().unwrap_or("A refund is a negative amount.");
     let input = AmountField::new(a, s.money_fmt()).centered().help(help)
-        .key("expenses/bill/amount").build(k, |s: &mut App| &mut form(s).amount);
+        .key("expenses/bill/amount").build_with_change(
+            k,
+            |s: &mut App| &mut form(s).amount,
+            |s: &mut App| {
+                if let Some(sp) = form(s).splits.as_mut() {
+                    sp.error = None;
+                }
+            },
+        );
     let mut line = col().w_full().items_center().py(4.0).gap(4.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(input);
@@ -233,6 +241,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             s,
             k,
             layer,
+            "expenses/bill",
             "expenses/bill/split",
             sp,
             parsed_total,

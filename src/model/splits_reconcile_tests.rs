@@ -1,4 +1,4 @@
-use crate::model::csv::{bills, bills_filtered, bills_preview_summary};
+use crate::model::csv::{bills, bills_preview_summary};
 use crate::model::expenses::{BillInput, Period, Scope};
 use crate::model::periods::Choice;
 use crate::model::spending::BillSelection;
@@ -42,13 +42,13 @@ fn csv_export_writes_one_row_per_split_part_and_filters_accurately() {
     });
     let list = vec![data.bill(b_split).unwrap(), data.bill(b_plain).unwrap()];
 
-    let full = bills(&data, &list, true, true);
+    let full = bills(&data, &list, Scope::All, None, true, true);
     assert_eq!(full.rows, 3);
     assert!(full.text.contains("2026-11-16,Costco,Groceries,85.00,home,Bulk run\r\n"));
     assert!(full.text.contains("2026-11-16,Costco,Water,35.00,home,Bulk run\r\n"));
     assert!(full.text.contains("2026-11-15,Hardware,Household,20.00,,\r\n"));
 
-    let util_only = bills_filtered(&data, &list, Scope::Utilities, None, false, false);
+    let util_only = bills(&data, &list, Scope::Utilities, None, false, false);
     assert_eq!(util_only.rows, 1);
     assert!(util_only.text.contains("2026-11-16,Costco,Water,35.00\r\n"));
 

@@ -11,9 +11,8 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::review::ImportReview;
-use super::state::{InvalidationReason, UserOutcome};
-use crate::model::splits::{SplitLine, validate_splits};
+use super::state::InvalidationReason;
+use crate::model::splits::{SplitError, SplitLine, check_splits};
 use crate::model::{CategoryId, MAX_CENTS, Money};
 
 /// One line of a split stored in a CSV import draft (may be unfinished until the user completes it).
@@ -61,11 +60,30 @@ pub(crate) fn evaluate_draft_split(
     if lines.len() < 2 {
         return Err((SplitIssue::NeedMoreLines, None));
     }
+    if let Some(resolved) = lines
+        .iter()
+        .map(|l| Some(SplitLine { category: l.category?, amount: l.amount? }))
+        .collect::<Option<Vec<SplitLine>>>()
+    {
+        return match check_splits(row_amount, &resolved) {
+            Ok(()) => Ok(resolved),
+            Err(SplitError::TooFewLines) => Err((SplitIssue::NeedMoreLines, None)),
+            Err(SplitError::DuplicateCategory(_)) => Err((SplitIssue::DuplicateCategory, None)),
+            Err(SplitError::ZeroBill | SplitError::ZeroLine | SplitError::Overflow) => {
+                Err((SplitIssue::InvalidAmount, None))
+            }
+            Err(SplitError::WrongSign) => Err((SplitIssue::WrongSign, None)),
+            Err(SplitError::Mismatch { remaining }) => Err((SplitIssue::Mismatch { remaining }, None)),
+        };
+    }
+
+    if row_amount.is_zero() {
+        return Err((SplitIssue::InvalidAmount, None));
+    }
     let want_neg = row_amount.is_negative();
     let mut seen_cats = HashSet::with_capacity(lines.len());
     let mut missing_cat = false;
     let mut dup_cat = false;
-    let mut missing_or_zero_amt = false;
     let mut sum: i128 = 0;
 
     for line in lines {
@@ -77,17 +95,16 @@ pub(crate) fn evaluate_draft_split(
             }
             None => missing_cat = true,
         }
-        match line.amount {
-            Some(a) if !a.is_zero() => {
-                if a.is_negative() != want_neg {
-                    return Err((SplitIssue::WrongSign, None));
-                }
-                if a.cents().abs() > MAX_CENTS {
-                    return Err((SplitIssue::InvalidAmount, None));
-                }
-                sum += i128::from(a.cents());
+        if let Some(a) = line.amount
+            && !a.is_zero()
+        {
+            if a.is_negative() != want_neg {
+                return Err((SplitIssue::WrongSign, None));
             }
-            _ => missing_or_zero_amt = true,
+            if a.cents().abs() > MAX_CENTS {
+                return Err((SplitIssue::InvalidAmount, None));
+            }
+            sum += i128::from(a.cents());
         }
     }
 
@@ -102,77 +119,5 @@ pub(crate) fn evaluate_draft_split(
     if missing_cat {
         return Err((SplitIssue::MissingCategory, None));
     }
-    if missing_or_zero_amt {
-        return Err((SplitIssue::InvalidAmount, None));
-    }
-
-    let resolved: Vec<SplitLine> = lines
-        .iter()
-        .filter_map(|l| Some(SplitLine { category: l.category?, amount: l.amount? }))
-        .collect();
-    validate_splits(row_amount, &resolved).map_err(|_| (SplitIssue::InvalidAmount, None))
-}
-
-impl ImportReview {
-    /// Remaps category `from` to `into` across draft decisions (including split lines) and
-    /// pending rules when `from` is merged into `into`.
-    pub(crate) fn replace_category(&mut self, from: CategoryId, into: CategoryId) {
-        if from == into {
-            return;
-        }
-        for rule in &mut self.pending_rules {
-            if rule.category == from {
-                rule.category = into;
-            }
-        }
-        for row in &mut self.rows {
-            let parsed_amt = self.files.get(row.file_idx).and_then(|f| f.rows.get(row.row_index)).map(|p| p.amount);
-            remap_outcome(&mut row.decision.action, from, into, parsed_amt);
-            remap_outcome(&mut row.decision.before_skip, from, into, parsed_amt);
-        }
-    }
-}
-
-fn remap_outcome(
-    slot: &mut Option<UserOutcome>,
-    from: CategoryId,
-    into: CategoryId,
-    row_amount: Option<Money>,
-) {
-    match slot {
-        Some(UserOutcome::Bill { category }) if *category == from => {
-            *category = into;
-        }
-        Some(UserOutcome::Split { lines }) => {
-            if !lines.iter().any(|l| l.category == Some(from)) {
-                return;
-            }
-            let mut combined: Vec<DraftSplitLine> = Vec::with_capacity(lines.len());
-            for mut line in lines.drain(..) {
-                if line.category == Some(from) {
-                    line.category = Some(into);
-                }
-                if let Some(cat) = line.category
-                    && let Some(prev) = combined.iter_mut().find(|p| p.category == Some(cat))
-                {
-                    prev.amount = match (prev.amount, line.amount) {
-                        (Some(a), Some(b)) => Some(a + b),
-                        (Some(a), None) | (None, Some(a)) => Some(a),
-                        (None, None) => None,
-                    };
-                } else {
-                    combined.push(line);
-                }
-            }
-            if combined.len() == 1
-                && let Some(cat) = combined[0].category
-                && row_amount.is_some_and(|amt| combined[0].amount == Some(amt))
-            {
-                *slot = Some(UserOutcome::Bill { category: cat });
-            } else {
-                *lines = combined;
-            }
-        }
-        _ => {}
-    }
+    Err((SplitIssue::InvalidAmount, None))
 }

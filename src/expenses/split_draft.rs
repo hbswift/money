@@ -31,7 +31,7 @@ pub struct SplitScratch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitFormError {
     TooFewLines,
-    Mismatch { bill_amount: Money, remaining: Money },
+    Mismatch { bill_amount: Money },
     CheckLines,
 }
 
@@ -39,21 +39,11 @@ impl SplitFormError {
     pub fn format(self, sym: MoneyFmt<'_>) -> String {
         match self {
             SplitFormError::TooFewLines => "Add at least two categories to split this bill.".to_owned(),
-            SplitFormError::Mismatch { bill_amount, remaining } => {
+            SplitFormError::Mismatch { bill_amount } => {
                 if sym.is_hidden() {
                     "Split lines must add up to the bill amount.".to_owned()
-                } else if remaining.is_negative() == bill_amount.is_negative() {
-                    format!(
-                        "Split lines must add up to {} ({} left to split).",
-                        bill_amount.format(sym),
-                        remaining.format(sym)
-                    )
                 } else {
-                    format!(
-                        "Split lines are {} over {}.",
-                        remaining.abs().format(sym),
-                        bill_amount.format(sym)
-                    )
+                    format!("Split lines must add up to {}.", bill_amount.format(sym))
                 }
             }
             SplitFormError::CheckLines => "Check each category and amount.".to_owned(),
@@ -274,8 +264,8 @@ impl SplitDraft {
         }
         match validate_splits(bill_amount, &out) {
             Ok(valid) => Some(valid),
-            Err(SplitError::Mismatch { remaining }) => {
-                self.error = Some(SplitFormError::Mismatch { bill_amount, remaining });
+            Err(SplitError::Mismatch { .. }) => {
+                self.error = Some(SplitFormError::Mismatch { bill_amount });
                 None
             }
             Err(_) => {
@@ -283,6 +273,39 @@ impl SplitDraft {
                 None
             }
         }
+    }
+
+    /// Returns `(focus_key, primary_reveal_key, extra_reveal_key)` for the first invalid split
+    /// field or form-level split error, so a scrolling dialog can bring the message into view and
+    /// put focus somewhere useful.
+    pub fn first_invalid_reveal(&self, prefix: &str) -> Option<(String, String, Option<String>)> {
+        for line in &self.lines {
+            if line.category_error.is_some() {
+                return Some((
+                    format!("{prefix}/cat-{}-trigger", line.id),
+                    format!("{prefix}/line-{}", line.id),
+                    None,
+                ));
+            }
+            if line.amount.error.is_some() {
+                return Some((
+                    format!("{prefix}/amt-{}", line.id),
+                    format!("{prefix}/line-{}", line.id),
+                    None,
+                ));
+            }
+        }
+        self.error.map(|err| {
+            let focus = match err {
+                SplitFormError::TooFewLines => format!("{prefix}/add"),
+                SplitFormError::Mismatch { .. } | SplitFormError::CheckLines => self
+                    .lines
+                    .last()
+                    .map(|l| format!("{prefix}/amt-{}", l.id))
+                    .unwrap_or_else(|| format!("{prefix}/add")),
+            };
+            (focus, format!("{prefix}/controls"), Some(format!("{prefix}/error")))
+        })
     }
 
     pub fn line_mut(&mut self, id: u64) -> Option<&mut SplitLineDraft> {
@@ -298,7 +321,6 @@ impl SplitDraft {
     }
 
     pub(crate) fn line_amount_mut(&mut self, id: u64) -> &mut AmountDraft {
-        self.error = None;
         if let Some(i) = self.lines.iter().position(|l| l.id == id) {
             &mut self.lines[i].amount
         } else {

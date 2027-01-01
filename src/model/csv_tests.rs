@@ -27,7 +27,7 @@ fn the_households_2026_bills_export_newest_first() {
     let d = household();
     let year = Period { from: crate::model::Date::new(2026, 1, 1).unwrap_or_else(|| panic!("date")), to: crate::model::demo::today() };
     let selected = d.matching_bill_rows(year, Scope::All, None, "", |_| true);
-    let csv = bills(&d, &selected, false, false);
+    let csv = bills(&d, &selected, Scope::All, None, false, false);
     assert_eq!(csv.rows, 232);
     let lines: Vec<&str> = csv.text.split("\r\n").collect();
     assert_eq!(lines[0], "Date,Payee,Category,Amount (USD)");
@@ -36,7 +36,7 @@ fn the_households_2026_bills_export_newest_first() {
     assert_eq!(lines[3], "2026-11-16,Costco,Groceries,141.77");
     assert!(csv.text.ends_with("\r\n") && !csv.text.starts_with('\u{feff}'));
     let all = d.matching_bill_rows(Period { from: crate::model::Date::new(1, 1, 1).unwrap_or_else(|| panic!("date")), to: crate::model::Date::new(9999, 12, 31).unwrap_or_else(|| panic!("date")) }, Scope::All, None, "", |_| true);
-    assert_eq!(bills(&d, &all, true, true).rows, 505);
+    assert_eq!(bills(&d, &all, Scope::All, None, true, true).rows, 505);
 }
 
 #[test]

@@ -114,16 +114,11 @@ impl Payees {
 }
 
 /// Groups `bills` (the selection, already filtered) by payee, high to low spending (ties by
-/// label, then key). `matched` is the selection's comparison: the current matched window and
-/// the prior bills over the prior window (`None`: nothing to compare).
-#[cfg(test)]
-pub fn rank<'a>(bills: impl IntoIterator<Item = &'a Bill>, matched: Option<(Period, &[&'a Bill])>) -> Payees {
-    rank_with(bills, matched, |b| b.amount)
-}
-
-/// Like [`rank`], using `amount_of(b)` for each bill (the full bill amount under All spending,
+/// label, then key), using `amount_of(b)` for each bill (the full bill amount under All spending,
 /// or only the matching category/utility part when filtered to a category or Utilities only).
-pub fn rank_with<'a>(
+/// `matched` is the selection's comparison: the current matched window and the prior bills over
+/// the prior window (`None`: nothing to compare).
+pub fn rank<'a>(
     bills: impl IntoIterator<Item = &'a Bill>,
     matched: Option<(Period, &[&'a Bill])>,
     amount_of: impl Fn(&Bill) -> Money,

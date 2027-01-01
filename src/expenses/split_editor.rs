@@ -14,6 +14,21 @@ use crate::app::App;
 use crate::model::{CategoryId, Money, MoneyFmt};
 use crate::ui::{AmountField, buttons, icons, theme};
 
+/// Scrolls the first invalid split line or form-level split error into view inside `dialog`
+/// and puts keyboard focus on a useful control.
+pub fn reveal_invalid(draft: &SplitDraft, dialog: &str, prefix: &str, tx: &mut Tx) -> bool {
+    let Some((focus, primary, extra)) = draft.first_invalid_reveal(prefix) else {
+        return false;
+    };
+    let scope = format!("{dialog}-dialog");
+    tx.focus(focus, true);
+    tx.scroll_center_in_instant(scope.clone(), primary);
+    if let Some(target) = extra {
+        tx.scroll_into_view_in(scope, target);
+    }
+    true
+}
+
 /// Renders the shared split-lines editor block (column headers, rows, Add category, live
 /// remaining indicator, inline alert, and explanation sentence).
 #[allow(clippy::too_many_arguments)]
@@ -21,6 +36,7 @@ pub fn editor(
     s: &App,
     k: &Kit,
     layer: &mut Vec<El>,
+    dialog_key: &'static str,
     key_prefix: &'static str,
     draft: &SplitDraft,
     bill_amount: Option<Money>,
@@ -106,7 +122,11 @@ pub fn editor(
             .select_all_on_focus()
             .placeholder("0.00")
             .key(amt_key)
-            .build(k, move |s: &mut App| lens(s).line_amount_mut(lid))
+            .build_with_change(
+                k,
+                move |s: &mut App| lens(s).line_amount_mut(lid),
+                move |s: &mut App| lens(s).error = None,
+            )
             .w(140.0);
 
         let remove = IconButton::new(&icons::CLOSE_SMALL)
@@ -139,6 +159,7 @@ pub fn editor(
         .key(format!("{key_prefix}/status"));
 
     let controls = row()
+        .key(format!("{key_prefix}/controls"))
         .w_full()
         .gap(8.0)
         .items_center()
@@ -162,13 +183,20 @@ pub fn editor(
         .child(rows)
         .child(controls);
     if let Some(err) = draft.error {
+        let scope = format!("{dialog_key}-dialog");
+        let controls_key = format!("{key_prefix}/controls");
+        let err_key = format!("{key_prefix}/error");
         root = root.child(
             text(err.format(sym))
-                .key(format!("{key_prefix}/error"))
+                .key(err_key.clone())
                 .font(k.ty.small)
                 .color(k.c.danger.fg)
                 .wrap()
-                .role("alert"),
+                .role("alert")
+                .on_mount(move |_: &mut App, tx: &mut Tx| {
+                    tx.scroll_center_in_instant(scope.clone(), controls_key.clone());
+                    tx.scroll_into_view_in(scope.clone(), err_key.clone());
+                }),
         );
     }
     root.child(text(note_words).font(k.ty.small).color(k.c.text_muted).wrap())

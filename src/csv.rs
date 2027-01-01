@@ -280,7 +280,7 @@ impl App {
         let file = if d.snapshots {
             crate::model::csv::balances(&self.data, &self.csv_balances(), d.snap_notes)
         } else {
-            crate::model::csv::bills_filtered(&self.data, &bills_list, d.filters.scope, d.filters.category, d.tags, d.notes)
+            crate::model::csv::bills(&self.data, &bills_list, d.filters.scope, d.filters.category, d.tags, d.notes)
         };
         let split_rows = !d.snapshots && file.rows != bills_list.len();
         let book = self.book_name().to_owned();

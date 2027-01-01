@@ -50,7 +50,7 @@ enum DebtHistory {
 }
 
 struct PayeeEntry {
-    category: PayeeHistory,
+    category: Option<PayeeHistory>,
     debt: DebtHistory,
 }
 
@@ -88,24 +88,23 @@ impl<'a> CategoryIndex<'a> {
             if k.is_empty() {
                 continue;
             }
-            let mut parts = bill.parts().map(|(c, _)| c);
-            let Some(first_cat) = parts.next() else { continue };
+            // Split bills don't say which single category a payee usually has, so they are left
+            // out of past-payee category suggestions while still participating in Pays-debt history.
+            let single_cat = (!bill.is_split()).then_some(bill.category);
             match history.get_mut(&k) {
                 None => {
                     let debt = match bill.debt {
                         Some(aid) => DebtHistory::Consistent(aid),
                         None => DebtHistory::MixedOrNone,
                     };
-                    let mut cat_hist = PayeeHistory::Single(first_cat);
-                    for c in parts {
-                        record_payee_cat(&mut cat_hist, c);
-                    }
-                    history.insert(k, PayeeEntry { category: cat_hist, debt });
+                    history.insert(k, PayeeEntry { category: single_cat.map(PayeeHistory::Single), debt });
                 }
                 Some(entry) => {
-                    record_payee_cat(&mut entry.category, first_cat);
-                    for c in parts {
-                        record_payee_cat(&mut entry.category, c);
+                    if let Some(cat) = single_cat {
+                        match &mut entry.category {
+                            None => entry.category = Some(PayeeHistory::Single(cat)),
+                            Some(hist) => record_payee_cat(hist, cat),
+                        }
                     }
                     match (&entry.debt, bill.debt) {
                         (DebtHistory::Consistent(existing), Some(aid)) if *existing == aid => {}
@@ -160,8 +159,9 @@ impl<'a> CategoryIndex<'a> {
 
         if !merchant_key.is_empty()
             && let Some(entry) = self.history.get(merchant_key)
+            && let Some(cat_hist) = &entry.category
         {
-            match &entry.category {
+            match cat_hist {
                 PayeeHistory::Single(cat_id) => {
                     if self.active_categories.contains(cat_id) {
                         return CategorySuggestion::Suggested {
