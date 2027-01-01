@@ -5,8 +5,9 @@
 //! that goes fades out (0.24 s), what moves springs to its new place and colours ease (a
 //! segmented control's thumb slides). A switch of screen, of a page inside one or of a view
 //! is applied instead as `Tx::instant()` applies a change: everything lands in the next
-//! frame. Rune has no switch that turns that motion off for a part of the window only
-//! (`El::time_scale` would speed up hover and a period's change too), so every switch lands
+//! frame. Rune has no switch that turns only switches' motion off for a part of the window
+//! (`El::time_scale` speeds up everything under it, and `El::instant_changes` lands the
+//! container's own layout, sidebar motion and period changes too), so every switch lands
 //! its own commit:
 //!
 //! - [`Shown`] is what a switch changes: the screen, the book, the page inside a screen, its
