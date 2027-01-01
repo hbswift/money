@@ -170,7 +170,7 @@ fn overview_links_clear_hidden_filters_and_reveal_bills_or_the_summary() {
         assert_eq!(rt.state.route, Route::Expenses);
         assert_eq!(ui.scope, scope);
         assert_eq!(ui.choice(rt.state.today), Choice::Year(2026));
-        assert!(!ui.payees_tab && !ui.grid_tab && ui.payee.is_none() && ui.payee_search.text.is_empty());
+        assert!(ui.lower != super::Lower::Payees && ui.lower != super::Lower::Grid && ui.payee.is_none() && ui.payee_search.text.is_empty());
         assert!(ui.drill.is_none() && !ui.linked_only && ui.category.is_none() && !ui.tags.is_active() && ui.search.text.is_empty());
         assert_eq!(rt.state.unlanded, 0);
         if key == "overview/all-bills" {

@@ -87,14 +87,14 @@ fn only_the_filters_the_tab_shows_are_undone() {
     app.set_lower_tab(2);
     let mut rt = start(app);
     undoes(&mut rt, &[Step::PayeeSearch, Step::Category, Step::Tags]);
-    assert!(rt.state.expenses.payees_tab, "still on Payees");
+    assert!(rt.state.expenses.lower == crate::expenses::Lower::Payees, "still on Payees");
     assert!(!rt.state.expenses.search.text.is_empty() && rt.state.expenses.payee.is_some());
     // Month by category has the tags alone.
     let mut app = narrowed();
     app.set_lower_tab(1);
     let mut rt = start(app);
     undoes(&mut rt, &[Step::Tags]);
-    assert!(rt.state.expenses.grid_tab);
+    assert!(rt.state.expenses.lower == crate::expenses::Lower::Grid);
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn utilities_only_and_the_tab_are_left_alone() {
     let mut rt = start(app);
     undoes(&mut rt, &[]);
     assert_eq!(rt.state.expenses.scope, Scope::Utilities);
-    assert!(rt.state.expenses.grid_tab);
+    assert!(rt.state.expenses.lower == crate::expenses::Lower::Grid);
 }
 
 #[test]

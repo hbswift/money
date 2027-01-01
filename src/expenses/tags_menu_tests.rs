@@ -33,7 +33,7 @@ fn click(rt: &mut Runtime<App>, key: &'static str) {
 fn lower_tab(rt: &mut Runtime<App>, tab: usize) {
     click(rt, ["expenses/lower-tabs/segment0", "expenses/lower-tabs/segment1", "expenses/lower-tabs/segment2"][tab]);
     let ui = &rt.state.expenses;
-    assert_eq!((ui.grid_tab, ui.payees_tab), (tab == 1, tab == 2), "tab {tab} was clicked");
+    assert_eq!((ui.lower == super::Lower::Grid, ui.lower == super::Lower::Payees), (tab == 1, tab == 2), "tab {tab} was clicked");
 }
 
 fn menu_open(rt: &Runtime<App>) -> bool {
@@ -128,7 +128,7 @@ fn a_shortcut_that_puts_payees_back_shuts_the_menu() {
     rt.key(KeyEvent { key: Key::Command('3'), mods: Mods::CMD });
     frames(&mut rt, 3);
     let ui = &rt.state.expenses;
-    assert!(ui.drill.is_none() && ui.payees_tab && ui.view == View::Spending);
+    assert!(ui.drill.is_none() && ui.lower == super::Lower::Payees && ui.view == View::Spending);
     bills_has_no_menu(&mut rt);
 }
 
@@ -154,6 +154,6 @@ fn logging_the_first_bill_of_the_dates_shown_shuts_the_menu() {
         assert!(s.submit_bill_form().is_some());
     });
     frames(&mut rt, 3);
-    assert!(rt.state.expenses.payees_tab && rt.find("expenses/lower-tabs").is_some());
+    assert!(rt.state.expenses.lower == super::Lower::Payees && rt.find("expenses/lower-tabs").is_some());
     bills_has_no_menu(&mut rt);
 }

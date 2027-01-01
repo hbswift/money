@@ -373,8 +373,8 @@ impl App {
     /// a Cash flow month opened are a subset of the bill list only: leaving the list ends it
     /// (the month's dates stay), so a ranking and the bills behind it always agree.
     pub fn set_lower_tab(&mut self, i: usize) {
-        self.expenses.grid_tab = i == 1;
-        self.expenses.payees_tab = i == 2;
+        self.expenses.lower = super::Lower::ALL.get(i).copied().unwrap_or_default();
+        self.receipts_tab_shown();
         if i != 0 {
             self.expenses.linked_only = false;
         }
@@ -383,8 +383,7 @@ impl App {
     /// A payee's bills: the Bills tab with that payee's exact key as a chip.
     pub fn show_payee(&mut self, key: String, tx: &mut Tx) {
         self.expenses.payee = Some(key);
-        self.expenses.payees_tab = false;
-        self.expenses.grid_tab = false;
+        self.expenses.lower = super::Lower::Bills;
         self.expenses.search = rune::TextEdit::default();
         self.expenses.bills.clear_selection();
         self.land_switch(tx);

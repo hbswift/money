@@ -75,6 +75,9 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .checked(choice == Choice::Year(year))
                 .on_select_tx(move |s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Year(year), tx)));
         }
+        let all = s.data.all_years(s.today);
+        m = m.item(MenuItem::new("All years").key("expenses/period-all").checked(matches!(choice, Choice::All(_)))
+            .on_select_tx(move |s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::All(all), tx)));
         m = m.separator().group_label("Through today")
             .item(MenuItem::new("Last 12 months").key("expenses/period-last-12").checked(choice == Choice::Last12)
                 .on_select_tx(|s: &mut App, tx: &mut Tx| s.choose_spending_period(Choice::Last12, tx)))
@@ -291,6 +294,13 @@ impl App {
         self.prune_trends_state();
     }
 
+    /// All years goes on reaching from the first bill to the last as bills change.
+    pub fn keep_all_years(&mut self) {
+        if matches!(self.expenses.period, Some(Choice::All(_))) {
+            self.expenses.period = Some(Choice::All(self.data.all_years(self.today)));
+        }
+    }
+
     /// A period chosen from the menu: [`App::set_spending_period`], whose ending a drill may
     /// put back the lower tab or the payee shown, so its commit is landed when it does
     /// (`crate::instant`; a plain change of period keeps its motion).
@@ -320,6 +330,16 @@ impl App {
         self.expenses.last_dates = Some(p);
         self.choose_spending_period(Choice::Dates(p), tx);
     }
+}
+
+/// "Bill added outside this period." with Show bill: above the page's figures, so it is there
+/// with no bill in the period and on every tab (B10).
+pub fn outside_line(s: &App, k: &Kit) -> Option<El> {
+    s.outside_bill()?;
+    Some(row().key("expenses/outside").w_full().gap(8.0).items_center().role("status")
+        .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
+        .child(crate::ui::buttons::section_action("Show bill").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx))).build(k).key("expenses/outside/show"))
+        .child(crate::ui::buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.expenses.outside = None).build(k).key("expenses/outside/dismiss")))
 }
 
 /// A period with no bills at all (66): what it covers, and two ways on.

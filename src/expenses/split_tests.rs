@@ -472,7 +472,7 @@ fn choose_dates_utilities_preview_category_toggle_archived_slot_and_privacy_sign
         for c in &mut s.data.categories { c.archived = false; }
         s.set_expense_scope(Scope::Utilities);
         s.expenses.category = Some(water);
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
         s.show_budget_bills(water, crate::model::expenses::Period::year(2026));
         s.open_edit_category(water);
         s.expenses.category_form.utility = false;

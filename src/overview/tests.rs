@@ -361,13 +361,13 @@ fn dashboard_links_follow_the_scope_of_the_figure() {
         s.expenses.category = s.data.categories.first().map(|c| c.id);
         s.expenses.tags.toggle("travel");
         s.expenses.search = rune::TextEdit::new("bus");
-        s.expenses.grid_tab = true;
+        s.expenses.lower = crate::expenses::Lower::Grid;
     });
     rt.click("overview/utilities");
     frames(&mut rt, 2);
     let ui = &rt.state.expenses;
     assert_eq!((ui.scope, ui.choice(demo::today())), (Scope::Utilities, crate::model::periods::Choice::Year(demo::today().year())));
-    assert!(ui.search.text.is_empty() && !ui.tags.is_active() && ui.category.is_none() && !ui.grid_tab);
+    assert!(ui.search.text.is_empty() && !ui.tags.is_active() && ui.category.is_none() && ui.lower != crate::expenses::Lower::Grid);
     back_to_overview(&mut rt);
     rt.click("overview/all-bills");
     frames(&mut rt, 2);

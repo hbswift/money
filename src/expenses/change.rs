@@ -76,7 +76,7 @@ pub fn view(
     if let Some(st) = s.expenses.status.as_ref().filter(|st| !st.skipped) {
         sections.push(super::recurring::status_line(k, st));
     }
-    sections.extend(super::bills::outside_line(s, k));
+    sections.extend(super::period::outside_line(s, k));
 
     if !w.choice.is_calendar() && (report.full_count > 0 || report.has_prior) {
         sections.push(super::period::date_line(s, k, layer, w, compact));

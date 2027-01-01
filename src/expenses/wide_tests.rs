@@ -120,7 +120,7 @@ fn export_csv_is_never_left_alone_on_a_second_line() {
                     let list = rect(&rt, "expenses/lower");
                     let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
                     let head = |rt: &Runtime<App>| {
-                        let search = if rt.state.expenses.payees_tab { "expenses/payees/search" } else { "expenses/bills/search" };
+                        let search = if rt.state.expenses.lower == super::Lower::Payees { "expenses/payees/search" } else { "expenses/bills/search" };
                         ["expenses/lower-tabs", "expenses/export-csv", "expenses/bills/filter-trigger", search].map(|key| rect(rt, key))
                     };
                     let [tabs, export, filter, search] = head(&rt);
@@ -135,7 +135,7 @@ fn export_csv_is_never_left_alone_on_a_second_line() {
                         s.expenses.payee_search = rune::TextEdit::new("zz");
                     });
                     frames(&mut rt, 20);
-                    let none = if rt.state.expenses.payees_tab { "expenses/payees/none" } else { "expenses/bills/none" };
+                    let none = if rt.state.expenses.lower == super::Lower::Payees { "expenses/payees/none" } else { "expenses/bills/none" };
                     assert!(rt.find(none).is_some(), "{what}: the search finds nothing");
                     assert_eq!(before, head(&rt), "{what}: a search");
                 }

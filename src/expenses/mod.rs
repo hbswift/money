@@ -32,6 +32,8 @@ pub mod recurring;
 mod reminder_form;
 mod payees;
 pub mod period;
+pub mod receipts_tab;
+pub use receipts_tab::Lower;
 pub mod scenes;
 pub mod scenes_change;
 pub mod scenes_flow;
@@ -131,8 +133,7 @@ pub struct Before {
     pub search: String,
     pub payee: Option<String>,
     pub payee_search: String,
-    pub grid_tab: bool,
-    pub payees_tab: bool,
+    pub lower: Lower,
 }
 
 /// Expenses' transient view state.
@@ -222,10 +223,8 @@ pub struct Ui {
     pub what_changed: change::State,
     /// Trends view state.
     pub trends: trends::State,
-    /// Under the charts: the bill list, or the month-by-category grid.
-    pub grid_tab: bool,
-    /// Under the charts: the payee ranking (takes the place of both).
-    pub payees_tab: bool,
+    /// What is under the charts.
+    pub lower: Lower,
     /// The bill list narrowed to one payee's exact key (the drill from Payees).
     pub payee: Option<String>,
     /// "Find a payee".
@@ -291,8 +290,7 @@ impl Default for Ui {
             flow: flow::State::default(),
             what_changed: change::State::default(),
             trends: trends::State::default(),
-            grid_tab: false,
-            payees_tab: false,
+            lower: Lower::default(),
             payee: None,
             payee_search: Default::default(),
             payees,
@@ -399,16 +397,20 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         sections.push(recurring::status_line(k, st));
     }
     sections.extend(crate::import::post_banner(s, k));
-    sections.extend(bills::outside_line(s, k));
+    sections.extend(period::outside_line(s, k));
     let has = bundle.has_bills;
     if !has {
         sections.extend(crate::import::draft_strip(s, k));
     }
-    if (ui.tags.is_active() || !has)
+    if (ui.tags.is_active() && ui.lower != Lower::Receipts || !has)
         && let Some(menu) = tags::menu(s, k, layer, w)
     {
         sections.push(row().w_full().gap(8.0).items_center().child(menu)
             .child(rune::text(subtitle.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().wrap()));
+    }
+    if ui.lower == Lower::Receipts && has {
+        sections.push(bills::lower(s, d, k, layer, &bundle, page_w, layout));
+        return header.over(layout.page(k, "expenses", layout.gap(), sections));
     }
     if ui.flow.on {
         if has {

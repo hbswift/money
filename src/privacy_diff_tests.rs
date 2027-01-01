@@ -196,9 +196,9 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
             .filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("expenses/flow/cat-")))
             .map(|e| (e.key.unwrap(), e.rect[1].round() as i32)).collect();
         flow_ys.sort_by(|a, b| a.0.cmp(&b.0));
-        rt.update(|s, tx| { s.set_expenses_flow(false); s.expenses.comparison = crate::expenses::Column::Percent; s.expenses.grid_tab = true; s.land_switch(tx); });
+        rt.update(|s, tx| { s.set_expenses_flow(false); s.expenses.comparison = crate::expenses::Column::Percent; s.expenses.lower = crate::expenses::Lower::Grid; s.land_switch(tx); });
         capture(&mut rt, "expenses-grid-and-yoy-pct");
-        rt.update(|s, tx| { s.expenses.grid_tab = false; s.set_expenses_view(crate::expenses::View::Budgets); s.land_switch(tx); });
+        rt.update(|s, tx| { s.expenses.lower = crate::expenses::Lower::Bills; s.set_expenses_view(crate::expenses::View::Budgets); s.land_switch(tx); });
         capture(&mut rt, "expenses-budgets");
         rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::WhatChanged); s.land_switch(tx); });
         capture(&mut rt, "expenses-what-changed");

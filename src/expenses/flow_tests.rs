@@ -74,7 +74,7 @@ fn clicking_category_filters_bills_and_escape_clears_it() {
     rt.click(&key);
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.category, Some(groceries));
-    assert!(!rt.state.expenses.grid_tab && !rt.state.expenses.payees_tab);
+    assert!(rt.state.expenses.lower != super::Lower::Grid && rt.state.expenses.lower != super::Lower::Payees);
 
     press(&mut rt, Key::Escape);
     frames(&mut rt, 2);

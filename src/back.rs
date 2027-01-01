@@ -179,13 +179,13 @@ impl App {
             let d = tagged.as_ref().unwrap_or(&self.data);
             d.has_bills(d.window(ui.choice(self.today), self.today).full, ui.scope)
         };
-        let bills = !ui.grid_tab && !ui.payees_tab;
+        let bills = ui.lower == crate::expenses::Lower::Bills;
         let drilled = ui.drill.as_ref().and_then(|d| d.category);
         let steps = [
             (Step::BillSearch, listed && bills && !ui.search.text.is_empty()),
-            (Step::PayeeSearch, listed && ui.payees_tab && !ui.payee_search.text.is_empty()),
+            (Step::PayeeSearch, listed && ui.lower == crate::expenses::Lower::Payees && !ui.payee_search.text.is_empty()),
             (Step::Payee, listed && bills && ui.payee.is_some()),
-            (Step::Category, listed && !ui.grid_tab && ui.category.is_some() && ui.category != drilled),
+            (Step::Category, listed && ui.lower != crate::expenses::Lower::Grid && ui.category.is_some() && ui.category != drilled),
             (Step::FlowOverflow, listed && self.flow_overflow_shown()),
             (Step::FlowUtilities, ui.flow.on && ui.flow.utilities_drill.is_some() && ui.scope == crate::model::expenses::Scope::Utilities),
             (Step::Tags, ui.tags.is_active() && !self.data.bills.is_empty()),

@@ -8,6 +8,7 @@ use rune::{Align, El, Tx, col, el, icon, row, text};
 use rune_kit::{Cell, Kit, Select, SelectOption, SortDir, Table, TableColumn, TableStyle, TextInput};
 
 use super::summary::{bill_category_summary, bill_split_tooltip, category_label};
+use super::Lower;
 use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::expenses::Scope;
@@ -64,9 +65,9 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
     let ui = &s.expenses;
     let compact = width < 682.0;
     let grid_label = if ui.scope == Scope::Utilities { "Utilities by month" } else { "Month by category" };
-    let tab = if ui.payees_tab { 2 } else { usize::from(ui.grid_tab) };
-    let labels = ["Bills", grid_label, "Payees"];
-    let tabs = rune_kit::SegmentedControl::new(&labels, Some(tab))
+    let labels = ["Bills", grid_label, "Payees", "Receipts"];
+    let tabs = rune_kit::SegmentedControl::new(&labels, Lower::ALL.iter().position(|t| *t == ui.lower))
+        .width(Some(theme::segments_width(k, &labels)))
         .label("Show").as_tabs().scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_lower_tab(i))
         .build(&theme::segments(k)).key("expenses/lower-tabs");
@@ -84,43 +85,60 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
         .disabled(s.read_only());
     let export = if s.read_only() { export.help(crate::csv::NEWER) } else { export };
     let export = export.on_press(|s: &mut App, _: &mut Tx| {
-            let from = if s.expenses.payees_tab { crate::csv::Origin::Payees } else if s.expenses.grid_tab { crate::csv::Origin::Grid } else { crate::csv::Origin::Bills };
+            let from = match s.expenses.lower {
+                Lower::Payees => crate::csv::Origin::Payees,
+                Lower::Grid => crate::csv::Origin::Grid,
+                Lower::Bills | Lower::Receipts => crate::csv::Origin::Bills,
+            };
             s.open_csv_export(Some(from));
         })
         .build(k).key("expenses/export-csv");
     let csv_btns = row().key("expenses/csv-buttons").gap(8.0).items_center().child(import_btn).child(export);
     // Payees has no Tags control, so it takes no room there.
-    let tags = (!ui.tags.is_active() && !ui.payees_tab).then(|| super::tags::menu(s, k, layer, w)).flatten();
+    let tags = (!ui.tags.is_active() && ui.lower != Lower::Payees).then(|| super::tags::menu(s, k, layer, w)).flatten();
     // Wide: one row (tabs, count, spacer, filters, Import CSV + Export CSV). Compact: tabs and
     // CSV buttons on the first line, the count and filters on the second (77), as they are beside
     // the charts when one line can't hold them.
     let beside = layout.wide() && !ui.flow.on;
-    let two_lines = compact || (beside && !ui.grid_tab && one_line_width(d, k, b.count, ui, &labels, tags.is_some()) > width);
-    let lay = |count: Option<El>, actions: Option<El>, controls: Vec<El>| -> El {
+    let two_lines = compact || (ui.lower != Lower::Grid && one_line_width(d, k, b.count, ui, &labels, tags.is_some()) > width);
+    let lay = |count: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
             col().key("expenses/lower/head").w_full().gap(8.0)
                 .child(row().w_full().gap(12.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(csv_btns.clone()))
-                .child(row().w_full().gap(12.0).items_center().flex_wrap().children(count).children(actions).child(el().grow(1.0)).children(controls))
+                .child(row().w_full().gap(12.0).items_center().flex_wrap().children(count).child(el().grow(1.0)).children(controls))
         } else {
-            row().key("expenses/lower/head").w_full().gap(12.0).items_center().flex_wrap().child(tabs.clone()).children(count).children(actions)
+            row().key("expenses/lower/head").w_full().gap(12.0).items_center().flex_wrap().child(tabs.clone()).children(count)
                 .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(csv_btns.clone())
         }
     };
+    if ui.lower == Lower::Receipts {
+        let list = s.receipt_list();
+        let mut controls = vec![filter(s, d, k, layer, &b.used_categories)];
+        controls.extend(super::tags::menu(s, k, layer, w));
+        controls.push(super::receipts_tab::export_button(k, &list));
+        let controls = row().gap(12.0).items_center().children(controls);
+        let head = if compact {
+            col().key("expenses/lower/head").w_full().gap(8.0).child(tabs).child(row().w_full().child(el().grow(1.0)).child(controls))
+        } else {
+            row().key("expenses/lower/head").w_full().gap(12.0).items_center().child(tabs).child(el().grow(1.0)).child(controls)
+        };
+        return col().key("expenses/lower").w_full().gap(24.0).child(head).child(super::receipts_tab::body(s, d, k, w, &list, layout));
+    }
     let strip = crate::import::draft_strip(s, k);
     let lower = |head: El, body: El| {
         let list = col().w_full().gap(8.0).child(head).child(body);
         let wrap = col().key("expenses/lower").w_full().gap(ui::SECTION_PAD).children(strip).child(list);
         if beside { wrap } else { wrap.pt(ui::SECTION_PAD).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak) }
     };
-    if ui.payees_tab {
+    if ui.lower == Lower::Payees {
         let ranking = super::payees::ranking(s, d, w);
         let count = text(super::payees::count_words(&ranking)).font(k.ty.small).color(k.c.text_muted).single_line();
-        let head = lay(Some(count), None, vec![filter(s, d, k, layer, &b.used_categories), super::payees::search(s, k)]);
+        let head = lay(Some(count), vec![filter(s, d, k, layer, &b.used_categories), super::payees::search(s, k)]);
         let body = super::payees::list(s, d, k, w, ranking, width, layout);
         return lower(head, body);
     }
-    let (head, body) = if ui.grid_tab {
-        (lay(None, None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width, layout))
+    let (head, body) = if ui.lower == Lower::Grid {
+        (lay(None, tags.into_iter().collect()), super::tables::grid(s, d, k, w, width, layout))
     } else {
         let rows = ui.caches.bill_rows.get_or_compute(
             (s.data_revision, w.full, ui.scope, ui.tags.clone(), ui.category, ui.search.text.clone(), ui.payee.clone(), ui.linked_only),
@@ -140,14 +158,10 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
         let order = if ui.bills.sort() == Some(("date", SortDir::Ascending)) { "oldest first" } else { "newest first" };
         let count_el = (ui.payee.is_none()).then(|| text(count.clone()).font(k.ty.small).color(k.c.text_muted)
             .label(format!("{count} {within} \u{b7} {order}")).single_line());
-        // Beside the charts Edit and Delete stay under the list, off until a bill is chosen: in
-        // the header they would wrap it, moving the rows from under a double-click.
-        let under = layout.wide();
-        let actions_el = (current.is_some() && !under).then(|| actions(k, current));
         let mut controls = vec![filter(s, d, k, layer, &b.used_categories)];
         controls.extend(tags);
         controls.push(search(s, k));
-        let mut head = lay(count_el, actions_el, controls);
+        let mut head = lay(count_el, controls);
         if let Some(key) = &ui.payee {
             let ids: Vec<BillId> = rows.iter().map(|(id, _)| *id).collect();
             head = col().w_full().gap(12.0).child(head).child(super::payees::drill_line(s, d, k, key, &ids));
@@ -197,7 +211,9 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
                     .key("expenses/bills/category-trend"),
             );
         }
-        if current.is_none() || under { hint = hint.child(actions(k, current)); }
+        // Edit and Delete are always under the list, off until a bill is chosen: in the header
+        // they would wrap it, moving the rows from under a double-click.
+        hint = hint.child(actions(k, current));
         (head, list.child(hint))
     };
     lower(head, body)
@@ -211,8 +227,8 @@ fn one_line_width(d: &Data, k: &Kit, bill_count: usize, ui: &super::Ui, tabs: &[
     use crate::ui::layout::text_width;
     let bills = bill_count.to_string().len();
     let count = match ui.payee {
-        Some(_) if !ui.payees_tab => 0.0,
-        _ => text_width(&format!("{} {}", "0".repeat(bills), if ui.payees_tab { "payees" } else { "bills" }), k.ty.small) + 12.0,
+        Some(_) if ui.lower != Lower::Payees => 0.0,
+        _ => text_width(&format!("{} {}", "0".repeat(bills), if ui.lower == Lower::Payees { "payees" } else { "bills" }), k.ty.small) + 12.0,
     };
     let category = ui.category.map_or_else(|| "All categories".to_owned(), |c| category_label(d, c));
     let filter = (text_width(&category, k.ty.ui) + 32.0).min(FILTER_MAX_W);
@@ -227,16 +243,6 @@ const EXPORT_W: f32 = 104.0;
 
 /// A drill's line: a budget's (the category chip, removable; the dates; the way back to
 /// Budgets) or a Cash flow month's (its dates as a chip whose removal puts Spending back).
-/// "Bill added outside this period." with Show bill: above the page's figures, so it is there
-/// with no bill in the period and on every tab (B10).
-pub fn outside_line(s: &App, k: &Kit) -> Option<El> {
-    s.outside_bill()?;
-    Some(row().key("expenses/outside").w_full().gap(8.0).items_center().role("status")
-        .child(text("Bill added outside this period.").font(k.ty.ui).color(k.c.text_muted))
-        .child(ui::buttons::section_action("Show bill").on_press(crate::instant::switching(|s: &mut App, tx: &mut Tx| s.show_outside_bill(tx))).build(k).key("expenses/outside/show"))
-        .child(ui::buttons::section_action("Dismiss").on_press(|s: &mut App, _: &mut Tx| s.expenses.outside = None).build(k).key("expenses/outside/dismiss")))
-}
-
 pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[BillId]) -> El {
     let utilities = d.utility_id_set();
     let sum: crate::model::Money = ids
@@ -363,6 +369,10 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
     let table = if tagged {
         table.column(TableColumn::new("tags", "Tags").width((width * 0.19).clamp(80.0, 165.0)).min(66.0))
     } else { table };
+    // Only once the book has a receipt, and then on every row, so nothing moves between bills.
+    let table = if s.data.bills.iter().any(|b| !b.files.is_empty()) {
+        table.column(TableColumn::new("files", "").label("Receipts").width(28.0).min(28.0).resizable(false))
+    } else { table };
     let amount_w = if width >= 740.0 { 125.0 } else { 93.0 };
     let amount_min = 84.0;
     let cell_w = s.expenses.bills.column_width("amount").unwrap_or(amount_w).max(amount_min) - 2.0 * style.cell_pad;
@@ -410,6 +420,12 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
                     lead = lead.child(text(second.clone()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().help_when_truncated(second));
                 }
                 Cell::el(row().w_full().gap(8.0).items_center().child(badges::bill(&kit, &badge_name, payee).disc(24.0)).child(lead))
+            }
+            "files" if b.files.is_empty() => Cell::text(""),
+            "files" => {
+                let k = if picked == Some(b.id) { &chosen } else { &kit };
+                let words = crate::model::book::plural(b.files.len(), "receipt");
+                Cell::el(icon(&icons::PAPERCLIP, 16.0).color(k.c.icon_muted).label(words.clone()).help(words))
             }
             "open" => {
                 let id = b.id;
