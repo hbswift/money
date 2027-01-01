@@ -73,7 +73,7 @@ fn shares(k: &Kit, sym: crate::model::MoneyFmt<'_>, b: &Breakdown, layout: crate
         if amount.is_positive() {
             bar = bar.child(el().grow((ratio * 100.0) as f32).w(0.0).h_full().fill(ink));
         }
-        let share = if b.gross.is_positive() { format!("{title} · {}", percent(ratio, sym)) } else { title.to_owned() };
+        let share = if sym.is_hidden() || b.gross.is_positive() { format!("{title} · {}", percent(ratio, sym)) } else { title.to_owned() };
         let label = if i == 0 { "Take-home a year" } else { title };
         let amount_line = MoneyText::new(amount, sym).whole().compact_if_huge().align_start()
             .style(theme::display(layout.size(16.0, 24.0))).build(k).help(amount.format(sym));

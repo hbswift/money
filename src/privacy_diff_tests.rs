@@ -12,8 +12,10 @@ use crate::model::expenses::BillInput;
 use crate::model::goals::GoalInput;
 use crate::model::holdings::{HoldingInput, Quantity};
 use crate::model::income::ReceiptInput;
+use crate::model::pay::{Frequency, LineKind, PayLine, Value as PayValue};
 use crate::model::retire::{Income as RetireIncome, Retiree};
-use crate::model::schedules::{Cadence, ScheduleInput};
+use crate::model::schedules::{Cadence, PayLink, ScheduleInput};
+use crate::model::tiers::{AssetClass, Breakdown, ClassSplit, Tier};
 use crate::model::{AccountCategory as C, Assumption, Balance, Data, Date, MASK, Money, demo};
 use crate::testutil::{DT, boxed_runtime, frames, press, type_text};
 
@@ -30,6 +32,17 @@ fn differential_pair() -> (Data, Data) {
         let inv = data.add_account("Brokerage", C::Investment);
         let mort = data.add_account("Mortgage", C::Mortgage);
         let card = data.add_account("Visa", C::CreditCard);
+        // Customized debt tier (Visa moved to Investable) to exercise tier footnotes & Choices.
+        if let Some(a) = data.accounts.iter_mut().find(|a| a.id == card) {
+            a.breakdown = Some(Breakdown { starts_at: Some(Tier::Investable), asset_class: None, split: None });
+        }
+        if let Some(a) = data.accounts.iter_mut().find(|a| a.id == inv) {
+            a.breakdown = Some(Breakdown {
+                starts_at: None,
+                asset_class: Some(AssetClass::Taxable),
+                split: Some(ClassSplit { second_class: AssetClass::Cash, share_bps: 3000 }),
+            });
+        }
 
         let bal = |account, cents| Balance { account, amount: Money::from_cents(cents), by: Default::default() };
         if !adverse {
@@ -64,22 +77,27 @@ fn differential_pair() -> (Data, Data) {
 
         let cats: Vec<_> = data.categories.iter().filter(|c| !c.utility).take(4).map(|c| c.id).collect();
         let (groceries, dining, housing, fourth) = (cats[0], cats[1], cats[2], cats[3]);
-        // Same category order, but near-equal vs heavily skewed!
-        let [g_amt, d_amt, h_amt, t_amt] = if !adverse {
-            [50_400, 50_300, 50_200, 50_100]
-        } else {
-            [900_000, 20_000, 10_000, 5_000]
-        };
+        // Same category order, near-equal positive in A vs skewed + net-refund + zero-net in B.
+        let [g_amt, d_amt, h_amt] = if !adverse { [70_400, 50_300, 50_200] } else { [900_000, 20_000, 10_000] };
         data.add_bill(BillInput { date: d(2026, 11, 5), category: groceries, amount: Money::from_cents(g_amt), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None });
         data.add_bill(BillInput { date: d(2026, 11, 6), category: dining, amount: Money::from_cents(d_amt), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None });
         data.add_bill(BillInput { date: d(2026, 11, 7), category: housing, amount: Money::from_cents(h_amt), payee: "Lender".into(), note: String::new(), tags: Vec::new(), debt: Some(mort) });
-        data.add_bill(BillInput { date: d(2026, 11, 8), category: fourth, amount: Money::from_cents(t_amt), payee: "Rail".into(), note: String::new(), tags: Vec::new(), debt: None });
+        data.add_bill(BillInput { date: d(2026, 11, 8), category: fourth, amount: Money::from_cents(if adverse { -15_000 } else { 50_100 }), payee: "Rail".into(), note: String::new(), tags: Vec::new(), debt: None });
+        // Equal purchase + refund netting to $0 in B vs positive in A (for Month by category grid).
+        data.add_bill(BillInput { date: d(2026, 10, 10), category: dining, amount: Money::from_cents(10_000), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None });
+        data.add_bill(BillInput { date: d(2026, 10, 11), category: dining, amount: Money::from_cents(if adverse { -10_000 } else { 5_000 }), payee: "Cafe".into(), note: String::new(), tags: Vec::new(), debt: None });
         // Prior-year bill for What changed? comparison (opposite-sign #1 change: down in A, up in B).
         data.add_bill(BillInput { date: d(2025, 11, 5), category: groceries, amount: Money::from_cents(if adverse { 60_000 } else { 400_000 }), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None });
         // Budget: under limit in A, over limit in B.
         data.budgets.push(BudgetTarget { category: groceries, year: 2026, amount: Some(Money::from_cents(100_000)), cadence: BudgetCadence::Monthly });
 
-        // Income & schedule: surplus (0 months short) vs deficit (12 months short).
+        // Pay person: positive take-home in A vs deductions exceeding salary (non-positive) in B.
+        let pid = data.add_person("Alex", Frequency::Monthly, Money::from_cents(if adverse { 120_000 } else { 12_000_000 }), d(2026, 1, 1));
+        if adverse && let Some(p) = data.person_mut(pid) {
+            p.lines.push(PayLine { id: crate::model::PayLineId(1), name: "Health".into(), kind: LineKind::BeforeTax, value: PayValue::Amount(Money::from_cents(200_000)) });
+        }
+
+        // Income & Pay-linked schedule (changed amount in both, positive vs non-positive in Pay).
         data.add_receipt(ReceiptInput { date: d(2026, 11, 1), amount: Money::from_cents(if adverse { 50_000 } else { 1_000_000 }), source: "Job".into(), note: String::new() });
         data.create_income_schedule(
             ScheduleInput {
@@ -88,7 +106,7 @@ fn differential_pair() -> (Data, Data) {
                 cadence: Cadence::Monthly { last_day: false },
                 first_date: d(2026, 12, 1),
                 end_date: None,
-                pay_link: None,
+                pay_link: Some(PayLink { person: pid, amount: Money::from_cents(500_000), frequency: Frequency::Monthly }),
             },
             demo::today(),
             false,
@@ -107,7 +125,7 @@ fn differential_pair() -> (Data, Data) {
     (build(false), build(true))
 }
 
-fn drawn_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> {
+fn frame_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> {
     let mut out: Vec<_> = rt
         .elements()
         .into_iter()
@@ -126,6 +144,11 @@ fn drawn_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> 
             Some((e.key.unwrap_or(e.path), t, color))
         })
         .collect();
+    for (src, t) in collect_frame_strings(rt) {
+        if src.starts_with("a11y:") {
+            out.push((src, t, None));
+        }
+    }
     out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
     out
 }
@@ -143,21 +166,37 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
         let mut snapshots: Vec<(&'static str, Vec<(String, String, Option<[u8; 4]>)>)> = Vec::new();
         let mut capture = |rt: &mut Runtime<App>, label: &'static str| {
             frames(rt, 2);
-            snapshots.push((label, drawn_signature(rt)));
+            snapshots.push((label, frame_signature(rt)));
         };
 
         capture(&mut rt, "overview");
 
+        let inv_id = rt.state.data.accounts.iter().find(|a| a.name == "Brokerage").unwrap().id;
+        let card_id = rt.state.data.accounts.iter().find(|a| a.name == "Visa").unwrap().id;
+
         rt.update(|s, tx| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Overview; s.land_switch(tx); });
         capture(&mut rt, "networth-overview");
 
-        rt.update(|s, tx| { s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(crate::model::tiers::Tier::Liquid)); s.land_switch(tx); });
-        capture(&mut rt, "networth-tier-liquid");
+        rt.update(|s, tx| { s.networth.overview_page = Some(crate::networth::OverviewPage::Tier(Tier::Investable)); s.land_switch(tx); });
+        capture(&mut rt, "networth-tier-investable");
+
+        rt.update(move |s, _| {
+            s.open_choices_direct(card_id, None);
+            if let Some(c) = &mut s.networth.choices { c.starts_at = Tier::Liquid; }
+        });
+        capture(&mut rt, "networth-choices-debt");
+        rt.update(|s, _| s.networth.choices = None);
 
         rt.update(|s, tx| { s.networth.overview_page = None; s.networth.tab = crate::networth::Tab::Accounts; s.land_switch(tx); });
         capture(&mut rt, "networth-accounts");
 
-        rt.update(|s, tx| { s.networth.tab = crate::networth::Tab::Saved; s.networth.change_open.extend(crate::model::saved_change::ChangePartKind::ALL); s.land_switch(tx); });
+        rt.update(move |s, tx| { s.open_account(inv_id); s.networth.cost_view = false; s.land_switch(tx); });
+        capture(&mut rt, "networth-account-holdings");
+
+        rt.update(|s, tx| { s.networth.cost_view = true; s.land_switch(tx); });
+        capture(&mut rt, "networth-account-cost");
+
+        rt.update(|s, tx| { s.networth.account = None; s.networth.tab = crate::networth::Tab::Saved; s.networth.change_open.extend(crate::model::saved_change::ChangePartKind::ALL); s.land_switch(tx); });
         capture(&mut rt, "networth-saved-open");
 
         rt.update(|s, tx| { s.networth.change_open.clear(); s.networth.tab = crate::networth::Tab::Holdings; s.land_switch(tx); });
@@ -173,7 +212,10 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
             .collect();
         flow_ys.sort_by(|a, b| a.0.cmp(&b.0));
 
-        rt.update(|s, tx| { s.set_expenses_flow(false); s.set_expenses_view(crate::expenses::View::Budgets); s.land_switch(tx); });
+        rt.update(|s, tx| { s.set_expenses_flow(false); s.expenses.grid_tab = true; s.land_switch(tx); });
+        capture(&mut rt, "expenses-grid");
+
+        rt.update(|s, tx| { s.expenses.grid_tab = false; s.set_expenses_view(crate::expenses::View::Budgets); s.land_switch(tx); });
         capture(&mut rt, "expenses-budgets");
 
         rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::WhatChanged); s.land_switch(tx); });
@@ -181,6 +223,14 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
 
         rt.update(|s, tx| { s.navigate(Route::CashFlow); s.set_cashflow_view(crate::cashflow::View::Months); s.land_switch(tx); });
         capture(&mut rt, "cashflow-months");
+
+        rt.update(|s, tx| { s.set_cashflow_view(crate::cashflow::View::Schedules); s.land_switch(tx); });
+        capture(&mut rt, "cashflow-schedules");
+
+        let sc_id = rt.state.data.income_schedules[0].id;
+        rt.update(move |s, tx| s.open_edit_schedule(sc_id, tx));
+        capture(&mut rt, "cashflow-schedule-edit");
+        rt.update(|s, _| s.cashflow.schedule_form = None);
 
         rt.update(|s, tx| { s.set_cashflow_view(crate::cashflow::View::Next12Months); s.land_switch(tx); });
         capture(&mut rt, "cashflow-ahead");
@@ -197,6 +247,10 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
 
         rt.update(|s, tx| { s.projections.goals.open = None; s.navigate(Route::Retirement); s.land_switch(tx); });
         capture(&mut rt, "retirement");
+
+        rt.update(|s, _| { s.open_csv_export(None); if let Some(d) = &mut s.csv.dialog { d.snapshots = true; } });
+        capture(&mut rt, "csv-snapshots");
+        rt.update(|s, _| s.csv.dialog = None);
 
         (snapshots, flow_ys)
     };
@@ -349,7 +403,9 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     let mut app = App::scene(demo::data(), Route::Expenses);
     app.hide_amounts = true;
     app.open_csv_import(false);
-    let csv = b"Date,Merchant,Amount\n2026-11-01,Fresh Market,4387.21\n";
+    // 4-column CSV with Balance so assigning Balance to Payee produces a VALID mapping that
+    // renders preview_box in addition to the sample column.
+    let csv = b"Date,Merchant,Amount,Balance\n2026-11-01,Fresh Market,-4387.21,18429.75\n";
     let fid = {
         let p = app.import.picker.as_mut().unwrap();
         let table = crate::model::csv_import::read_csv(csv).unwrap();
@@ -365,22 +421,25 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         id
     };
     app.open_column_mapping(fid, false);
-    // Deliberately point Payee, Date, and Category at the Amount column (index 2).
     if let Some(m) = &mut app.import.mapping {
-        m.description = Some(2);
-        m.date = Some(2);
-        m.category = Some(2);
+        m.date = Some(0);
+        m.amount_col = Some(2);
+        m.description = Some(3); // Balance assigned to Payee: valid mapping -> reaches preview_box!
+        m.category = None;
     }
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 3);
 
     let strings = collect_frame_strings(&rt);
-    assert!(
-        strings.iter().all(|(_, t)| !t.contains("4387.21")),
-        "CSV Match columns must mask amount sample even when mapped to Payee/Date/Category"
-    );
-    assert!(strings.iter().any(|(_, t)| t == MASK), "expected masked sample cell ({MASK})");
+    assert!(strings.iter().any(|(_, t)| t.contains("Preview in ")), "expected valid mapping preview box");
+    for bad in ["4387.21", "18429.75", "18,429"] {
+        assert!(
+            strings.iter().all(|(_, t)| !t.contains(bad)),
+            "CSV Match columns leaked {bad:?} in sample or preview"
+        );
+    }
+    assert!(strings.iter().any(|(_, t)| t == MASK), "expected masked sample/preview cell ({MASK})");
 }
 
 #[test]

@@ -39,6 +39,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             let amt = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
             let label = match amt {
                 Some(m) => format!("{} \u{b7} {}", p.name, m.format(sym)),
+                None if sym.is_hidden() => format!("{} \u{b7} {}", p.name, crate::model::MASK),
                 None => p.name.clone(),
             };
             let mut b = Button::new(label)
@@ -48,7 +49,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                 .on_press(move |s: &mut App, tx: &mut Tx| s.fill_schedule_from_pay(pid, tx))
                 .build(k)
                 .key(format!("cashflow/schedule/pay-{pid}"));
-            if amt.is_none() {
+            if amt.is_none() && !sym.is_hidden() {
                 b = b.append_control_description("No positive take-home amount is available. Enter an amount yourself.");
             }
             btns = btns.child(b);
@@ -85,6 +86,11 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                             "{person_name}\u{2019}s pay frequency is now {} (was {}).",
                             current_frequency.label(),
                             copied_frequency.label(),
+                        ),
+                        None if sym.is_hidden() => format!(
+                            "{person_name}\u{2019}s pay is now {} (was {}).",
+                            crate::model::MASK,
+                            copied_amount.format(sym),
                         ),
                         None => format!(
                             "{person_name} has no positive take-home in Pay right now (was {}).",

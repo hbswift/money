@@ -298,16 +298,20 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
                 let name = if total_row { "Total".to_owned() } else { n.get(i).cloned().unwrap_or_default() };
                 return Cell::el(text(name).font(font).color(k.c.text_base).single_line().truncate().w_full());
             }
-            let amount = match (col, g.rows.get(i)) {
-                ("total", Some(r)) => r.total,
-                ("total", None) => g.total,
+            let (amount, has_bills) = match (col, g.rows.get(i)) {
+                ("total", Some(r)) => (r.total, r.has_bills.iter().any(|&h| h)),
+                ("total", None) => (g.total, g.months_has_bills.iter().any(|&h| h)),
                 (m, r) => {
                     let idx = m.trim_start_matches('m').parse::<usize>().unwrap_or(0).min(n_months.saturating_sub(1));
-                    r.map_or_else(|| g.months.get(idx).copied().unwrap_or_default(), |r| r.months.get(idx).copied().unwrap_or_default())
+                    match r {
+                        Some(r) => (r.months.get(idx).copied().unwrap_or_default(), r.has_bills.get(idx).copied().unwrap_or(false)),
+                        None => (g.months.get(idx).copied().unwrap_or_default(), g.months_has_bills.get(idx).copied().unwrap_or(false)),
+                    }
                 }
             };
             let font = if col == "total" { k.ty.text_small_medium } else { font };
-            let value = if amount.is_zero() {
+            let dash = if s.hide_amounts { !has_bills } else { amount.is_zero() };
+            let value = if dash {
                 text("–").font(font).color(k.c.text_faint).align(Align::End)
             } else {
                 let figure = MoneyText::new(amount, s.money_fmt().without_symbol()).compact_if_huge().style(font);
@@ -334,14 +338,16 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
     // The kit table has one Tab stop and an arrow-key row cursor. Give the selected
     // row's exact figures in reading order without adding a Tab stop for every cell.
     let detail = selected.map(|i| {
-        let (name, amounts, total) = match grid.rows.get(i) {
-            Some(r) => (names.get(i).map_or("", String::as_str), &r.months, r.total),
-            None => ("Total", &grid.months, grid.total),
+        let (name, amounts, has, total) = match grid.rows.get(i) {
+            Some(r) => (names.get(i).map_or("", String::as_str), &r.months, &r.has_bills, r.total),
+            None => ("Total", &grid.months, &grid.months_has_bills, grid.total),
         };
         let mut values = vec![format!("{name} {}", total.format(s.money_fmt()))];
-        for (bucket, m) in grid.buckets.iter().zip(amounts).filter(|(_, m)| !m.is_zero()) {
-            let when = if calendar { bucket.from.month_short().to_owned() } else { bucket.from.month_year() };
-            values.push(format!("{when} {}", m.format(s.money_fmt())));
+        for ((bucket, m), &has_b) in grid.buckets.iter().zip(amounts).zip(has) {
+            if if s.hide_amounts { has_b } else { !m.is_zero() } {
+                let when = if calendar { bucket.from.month_short().to_owned() } else { bucket.from.month_year() };
+                values.push(format!("{when} {}", m.format(s.money_fmt())));
+            }
         }
         text(values.join(" · ")).font(k.ty.small).color(k.c.text_base).wrap().w_full()
             .key("expenses/grid/detail").role("status")

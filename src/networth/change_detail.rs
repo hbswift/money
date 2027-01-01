@@ -35,7 +35,7 @@ fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor
         ChangePartKind::Deposits => {
             if c.recorded_zero {
                 format!("Recorded as {}", Money::ZERO.format(sym))
-            } else if c.amount.is_zero() {
+            } else if !sym.is_hidden() && c.amount.is_zero() {
                 match (c.earlier, c.later) {
                     (Some(e), Some(l)) => {
                         format!("Net {} \u{b7} {} \u{2192} {}", Money::ZERO.format(sym), e.format(sym), l.format(sym))
@@ -63,7 +63,7 @@ fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor
                 parts.join(" + ")
             } else if c.recorded_zero {
                 format!("Recorded as {}", Money::ZERO.format(sym))
-            } else if c.amount.is_zero() {
+            } else if !sym.is_hidden() && c.amount.is_zero() {
                 format!("Net {} entered in Money in and out", Money::ZERO.format(sym))
             } else {
                 "Entered in Money in and out".to_owned()
@@ -143,7 +143,7 @@ pub(super) fn contributor_block(
             .compact_if_huge()
             .style(k.ty.ui)
             .column(k, amt_w)
-            .color(if c.amount.is_zero() { k.c.text_muted } else { k.c.text_base })
+            .color(if sym.is_hidden() || c.amount.is_zero() { k.c.text_muted } else { k.c.text_base })
             .help(c.amount.format_signed(sym))
     } else {
         MoneyText::new(c.amount, sym)

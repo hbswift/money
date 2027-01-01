@@ -213,6 +213,10 @@ pub(super) fn debt_impact(ed: &ChoicesEditor, sym: crate::model::MoneyFmt<'_>) -
         (Tier::Investable, Tier::Total) => (false, "investable net worth"),
         _ => return None,
     };
+    if sym.is_hidden() {
+        let adverb = if added { "also" } else { "no longer" };
+        return Some(format!("This {kind_noun} will {adverb} reduce {figs}."));
+    }
     let bal = ed.preview_balance.filter(|m| !m.is_zero());
     let sentence = match (bal, added) {
         (Some(m), true) if m.is_negative() => format!("This {kind_noun} will also add {} to {figs}.", m.abs().format(sym)),

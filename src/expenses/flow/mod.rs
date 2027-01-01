@@ -145,13 +145,14 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let roomy = layout.roomy();
     let max_rows = max_rows_for(layout);
     s.expenses.flow.max_rows.set(max_rows);
-    let flow = d.spending_flow(w.full, s.expenses.scope, max_rows);
+    let mut flow = d.spending_flow(w.full, s.expenses.scope, max_rows);
+    let sym = s.money_fmt();
+    if sym.is_hidden() { detail::fold_refunds_for_privacy(&mut flow); }
 
     if s.expenses.flow.overflow && !flow.overflow.is_empty() {
         return overflow_view(s, k, &flow, tiny, roomy);
     }
 
-    let sym = s.money_fmt();
     let caption = period_caption(d, w, s.expenses.scope, s.today);
     let has_refunds = !flow.refunds.is_empty();
     let region_label = region_summary(s, &flow, &caption, sym);

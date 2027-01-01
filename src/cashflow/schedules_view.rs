@@ -173,6 +173,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
             let amt = s.data.payday_take_home(p, s.today).filter(|m| m.is_positive());
             let label = match amt {
                 Some(m) => format!("{} \u{b7} {}", p.name, m.format(sym)),
+                None if sym.is_hidden() => format!("{} \u{b7} {}", p.name, crate::model::MASK),
                 None => p.name.clone(),
             };
             let mut b = Button::new(label)
@@ -182,7 +183,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
                 .on_press(move |s: &mut App, tx: &mut Tx| s.open_new_schedule_from_pay(pid, tx))
                 .build(k)
                 .key(format!("cashflow/schedules/from-pay-{pid}"));
-            if amt.is_none() {
+            if amt.is_none() && !sym.is_hidden() {
                 b = b.append_control_description("No positive take-home amount is available. Enter an amount yourself.");
             }
             btns = btns.child(b);
@@ -380,6 +381,7 @@ fn pay_change_words(status: &PayLinkStatus, sym: crate::model::MoneyFmt<'_>) -> 
         }
         Some(cur) if cur != copied_amount => format!("Pay is now {}", cur.format(sym)),
         Some(_) => format!("Pay is now {}", current_frequency.label()),
+        None if sym.is_hidden() => format!("Pay is now {}", crate::model::MASK),
         None => "Pay has no take-home now".to_owned(),
     })
 }
@@ -476,7 +478,7 @@ fn schedule_row(
     // so there are no nested interactive buttons and read-only mode still renders the notice.
     if let Some(status) = pay_change {
         let pid = status.person();
-        let has_amount = !matches!(status, PayLinkStatus::Changed { current_amount: None, .. });
+        let has_amount = !sym.is_hidden() && !matches!(status, PayLinkStatus::Changed { current_amount: None, .. });
         let btn_text = if has_amount { "Update" } else { "Review" };
         let btn_a11y = if has_amount {
             format!("Update {} from Pay", sc.source)

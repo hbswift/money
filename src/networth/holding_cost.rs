@@ -83,7 +83,7 @@ pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: im
             .child(cell(3, gain_el, true));
         t = t.child(k.focus_ring(crate::ui::describe_row(cost), 2.0, 1.0));
     }
-    if al.unallocated.is_positive() {
+    if !sym.is_hidden() && al.unallocated.is_positive() {
         t = t.child(row().key("networth/holdings/cost-unallocated").w_full().h(56.0).gap(12.0).items_center()
             .child(cell(0, lead(k, unallocated, "Unallocated", "Remaining balance"), false))
             .child(cell(1, text(al.unallocated.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))

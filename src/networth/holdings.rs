@@ -221,7 +221,7 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     };
     let explanation = if cost {
         "Gain is current value less the cost you entered for what you still own. A dash means no cost was entered."
-    } else if al.is_over() {
+    } else if !sym.is_hidden() && al.is_over() {
         "Weights show each holding’s share of the total value of the holdings."
     } else {
         "Unallocated is the difference between the recorded balance and the value of your holdings."

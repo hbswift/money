@@ -260,7 +260,7 @@ fn snapshots_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code:
     let count = format!("{}  \u{b7}  {}", plural(crate::model::csv::snapshot_count(&rows), "snapshot"), plural(rows.len(), "balance"));
     let table = preview_table(k, format!("CSV preview, {count}"), &cols, sample);
     let mut lines = vec!["One row per recorded balance, including archived accounts. Debt amounts show what was owed.".to_owned()];
-    if rows.iter().any(|r| r.debt && r.amount.is_negative()) { lines.push("A negative debt balance is a credit.".into()); }
+    if !s.hide_amounts && rows.iter().any(|r| r.debt && r.amount.is_negative()) { lines.push("A negative debt balance is a credit.".into()); }
     if guarded { lines.push("Money added a leading apostrophe to text that a spreadsheet could treat as a formula.".into()); }
     (form.field(privacy_note(s, k)).field(preview(k, count, table, lines)), rows.len())
 }
