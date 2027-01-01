@@ -165,7 +165,7 @@ fn pays_debt_suggested_from_consistent_history_and_can_be_cleared() {
             payee: "Cedar Mortgage".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: Some(mortgage),
+            debt: Some(mortgage), splits: Vec::new()
         });
     }
     data.add_bill(BillInput {
@@ -175,7 +175,7 @@ fn pays_debt_suggested_from_consistent_history_and_can_be_cleared() {
         payee: "Mixed Lender".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: Some(auto_loan),
+        debt: Some(auto_loan), splits: Vec::new()
     });
     data.add_bill(BillInput {
         date: d(2026, 10, 10),
@@ -184,7 +184,7 @@ fn pays_debt_suggested_from_consistent_history_and_can_be_cleared() {
         payee: "Mixed Lender".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let chk = SourceAccountId(1);
@@ -318,7 +318,7 @@ fn payment_services_never_take_category_from_history_unless_rule_exists() {
             payee: name.into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     let chk = SourceAccountId(1);
@@ -475,7 +475,7 @@ fn payment_services_with_punctuation_never_inherit_history() {
     let groceries = cat_id(&data, "Groceries");
     let payees = ["VENMO*PINE", "PAYPAL*LANTERN", "CASH APP*CEDAR", "ZELLE*HARBOR", "ZELLER BAKERY"];
     for payee in payees {
-        data.add_bill(BillInput { date: d(2026, 10, 1), category: groceries, amount: cents(4510), payee: payee.into(), note: String::new(), tags: vec![], debt: None });
+        data.add_bill(BillInput { date: d(2026, 10, 1), category: groceries, amount: cents(4510), payee: payee.into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     let card = SourceAccountId(1);
     let accounts = vec![SourceAccount { id: card, name: "Card".into(), kind: SourceKind::CreditCard, last_four: None, layouts: Vec::new() }];

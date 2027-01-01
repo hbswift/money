@@ -249,7 +249,7 @@ fn disclosure_rows(
     let sym = s.money_fmt();
     let list = rows.iter().filter_map(|r| {
         let p = draft.parsed(r)?;
-        let cat = r.state.category().map(|c| category_name(&s.data, c)).unwrap_or_default();
+        let cat = super::copy::row_category_text(s, r);
         Some(
             row()
                 .w_full()

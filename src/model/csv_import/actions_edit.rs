@@ -11,6 +11,7 @@ use super::actions::validate_active_category;
 use super::preview::ReviewFilter;
 use super::preview::is_category_review;
 use super::review::ImportReview;
+use super::split::DraftSplitLine;
 use super::state::DebtDecision;
 use super::state::ReadyKind;
 use super::state::ReviewContext;
@@ -66,6 +67,62 @@ impl ImportReview {
         Ok(StepOutcome { affected, skipped: 0 })
     }
 
+    /// Sets or updates a split on a single purchase or refund row (unfinished splits are kept
+    /// in the draft as `ToReview`; never saves a merchant rule).
+    pub(crate) fn step_set_split(
+        &mut self,
+        row: ImportRowId,
+        lines: Vec<DraftSplitLine>,
+        ctx: &ReviewContext<'_>,
+    ) -> Result<StepOutcome, ReviewError> {
+        let idx = self.find_row(row)?;
+        let parsed = self.parsed(&self.rows[idx]).ok_or(ReviewError::RowNotFound(row))?;
+        if parsed.amount.is_zero() {
+            return Err(ReviewError::ZeroAmountRow);
+        }
+        let amt = parsed.amount;
+        let r = &mut self.rows[idx];
+        dismiss_current_candidates(r);
+        match &r.state {
+            RowState::Skipped(SkipReason::AlreadyImported { .. }) => {
+                r.decision.allow_already_imported = true;
+            }
+            RowState::Skipped(SkipReason::Transfer { .. }) => {
+                r.decision.allow_transfer_override = true;
+            }
+            _ => {}
+        }
+        r.decision.before_skip = None;
+        r.decision.action = if lines.is_empty() {
+            None
+        } else if lines.len() == 1
+            && let Some(cat) = lines[0].category
+            && lines[0].amount == Some(amt)
+            && ctx.data.category(cat).is_some_and(|c| !c.archived)
+        {
+            Some(UserOutcome::Bill { category: cat })
+        } else {
+            Some(UserOutcome::Split { lines })
+        };
+        self.recompute(ctx);
+        Ok(StepOutcome { affected: 1, skipped: 0 })
+    }
+
+    /// Removes a split on a single row so it returns to ordinary single-category review.
+    pub(crate) fn step_clear_split(
+        &mut self,
+        row: ImportRowId,
+        ctx: &ReviewContext<'_>,
+    ) -> Result<StepOutcome, ReviewError> {
+        let idx = self.find_row(row)?;
+        if matches!(self.rows[idx].decision.action, Some(UserOutcome::Split { .. })) {
+            self.rows[idx].decision.action = None;
+            self.recompute(ctx);
+            return Ok(StepOutcome { affected: 1, skipped: 0 });
+        }
+        Ok(StepOutcome::default())
+    }
+
     /// Bulk category assignment over selected rows: only rows waiting for a category or already
     /// Ready as a bill/refund are changed; Compare, Income?, and skipped rows are left alone.
     pub(crate) fn step_set_category_rows(
@@ -82,6 +139,7 @@ impl ImportReview {
             let zero = self.parsed(&self.rows[idx]).is_none_or(|p| p.amount.is_zero());
             let r = &mut self.rows[idx];
             let eligible = !zero
+                && !matches!(r.decision.action, Some(UserOutcome::Split { .. }))
                 && (is_category_review(&r.state)
                     || matches!(r.state, RowState::Ready(ReadyKind::Bill { .. })));
             if eligible {

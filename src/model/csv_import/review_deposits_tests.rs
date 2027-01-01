@@ -393,7 +393,7 @@ fn handles_5000_rows_against_20000_bills_merchant_groups_and_bulk_skip() {
             payee: format!("Merchant {}", i % 200),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     for i in 0..500i64 {
@@ -404,7 +404,7 @@ fn handles_5000_rows_against_20000_bills_merchant_groups_and_bulk_skip() {
             payee: format!("Equal Shop {}", i % 50),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
 

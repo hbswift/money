@@ -141,7 +141,7 @@ fn repeated_small_charges_do_not_false_duplicate_and_bank_changed_row_does_match
         payee: "Elm St Parking".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let handled = vec![HandledRow::new(
         RowIdentity {
@@ -216,7 +216,7 @@ fn deleted_and_edited_bills_stay_remembered_and_can_be_added_back() {
         payee: "Corner Shop".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let b2 = data.add_bill(BillInput {
         date: d(2026, 11, 6),
@@ -225,7 +225,7 @@ fn deleted_and_edited_bills_stay_remembered_and_can_be_added_back() {
         payee: "Market".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let handled = vec![
         HandledRow::new(
@@ -259,7 +259,7 @@ fn deleted_and_edited_bills_stay_remembered_and_can_be_added_back() {
             payee: "Renamed Shop".into(),
             note: "edited".into(),
             tags: vec!["tag".into()],
-            debt: None,
+            debt: None, splits: Vec::new()
         },
     );
     data.delete_bill(b2);
@@ -305,7 +305,7 @@ fn two_rows_and_one_bill_both_flag_and_other_clears_when_claimed() {
         payee: "Cedar Fiber".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     // Manual bill $20 typed before a $4 tip ($24 on statement) must never match.
     data.add_bill(BillInput {
@@ -315,7 +315,7 @@ fn two_rows_and_one_bill_both_flag_and_other_clears_when_claimed() {
         payee: "Bistro".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let ctx = ReviewContext { data: &data, source_accounts: &accounts, rules: &[], handled: &[], today };
 
@@ -354,6 +354,7 @@ fn two_rows_and_one_bill_both_flag_and_other_clears_when_claimed() {
         rev.row(r_tip).unwrap().state,
         RowState::Ready(ReadyKind::Bill {
             category: internet,
+            splits: Vec::new(),
             suggestion: Some(SuggestionSource::PastPayee),
             is_refund: false,
         })
@@ -383,7 +384,7 @@ fn two_rows_and_one_bill_both_flag_and_other_clears_when_claimed() {
         payee: "Unknown Place".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let close = data2.add_bill(BillInput {
         date: d(2026, 11, 15),
@@ -392,7 +393,7 @@ fn two_rows_and_one_bill_both_flag_and_other_clears_when_claimed() {
         payee: "Harbor Cafe".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let ctx2 = ReviewContext { data: &data2, source_accounts: &accounts, rules: &[], handled: &[], today };
     let mut multi = ImportReview::new(

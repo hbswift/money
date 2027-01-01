@@ -251,7 +251,7 @@ pub const SCENES: &[Scene] = &[
             payee: "East Pier Pharmacy".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
         let mut app = App::scene(data, Route::Expenses);
         app.import.last_post = Some(PostOutcome {

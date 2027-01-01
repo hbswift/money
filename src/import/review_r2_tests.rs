@@ -238,7 +238,7 @@ fn add_separately_on_compare_row_refreshes_category_control() {
         payee: "Cedar Fiber".into(),
         note: String::new(),
         tags: vec![],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let mut rt = app_with(data, &dir);
     let csv = "Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n\

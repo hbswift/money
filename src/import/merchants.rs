@@ -281,6 +281,7 @@ fn group_header(
             RowState::ToReview { reason: ReviewReason::Deposit { matches }, .. } => {
                 if matches.is_empty() { "Income?" } else { "Compare" }
             }
+            RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. } => "Finish split",
             _ => "Choose category",
         };
         (&icons::ALERT_CIRCLE, k.c.warning.fg, label.to_owned())

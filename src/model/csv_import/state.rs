@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use super::layout::SourceKind;
 use super::parse::ParsedRow;
+use super::split::{DraftSplitLine, SplitIssue};
 use super::types::HandledOutcome;
 use super::types::HandledRow;
 use super::types::ImportFileId;
@@ -20,6 +21,7 @@ use crate::model::Date;
 use crate::model::IncomeScheduleId;
 use crate::model::Money;
 use crate::model::ReceiptId;
+use crate::model::SplitLine;
 use crate::model::payees;
 
 /// Stable identifier of an existing receipt or scheduled income slot.
@@ -94,6 +96,7 @@ impl RowDecision {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UserOutcome {
     Bill { category: CategoryId },
+    Split { lines: Vec<DraftSplitLine> },
     AddSeparatelyAsBill,
     Income,
     UseExistingBill(BillId),
@@ -130,6 +133,7 @@ pub enum SuggestionSource {
 pub enum ReadyKind {
     Bill {
         category: CategoryId,
+        splits: Vec<SplitLine>,
         suggestion: Option<SuggestionSource>,
         is_refund: bool,
     },
@@ -239,6 +243,9 @@ pub enum ReviewReason {
     ConflictingHistory {
         categories: Vec<CategoryId>,
     },
+    IncompleteSplit {
+        issue: SplitIssue,
+    },
     UnclearTransfer,
     PossibleDuplicate {
         candidates: Vec<BillCandidate>,
@@ -306,17 +313,24 @@ impl RowState {
     /// Duplicate, Transfer, In book, Skipped.
     pub fn label(&self) -> &'static str {
         match self {
-            RowState::Ready(ReadyKind::Bill { suggestion, is_refund, .. }) => match suggestion {
-                Some(_) if *is_refund => "Refund",
-                Some(SuggestionSource::MerchantRule) => "Rule",
-                Some(SuggestionSource::PastPayee | SuggestionSource::BankCategory) => "Mapped",
-                None => "Ready",
-            },
+            RowState::Ready(ReadyKind::Bill { splits, suggestion, is_refund, .. }) => {
+                if !splits.is_empty() {
+                    "Split"
+                } else {
+                    match suggestion {
+                        Some(_) if *is_refund => "Refund",
+                        Some(SuggestionSource::MerchantRule) => "Rule",
+                        Some(SuggestionSource::PastPayee | SuggestionSource::BankCategory) => "Mapped",
+                        None => "Ready",
+                    }
+                }
+            }
             RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. }) => "Ready",
             RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. } => "Compare",
             RowState::ToReview { reason: ReviewReason::Deposit { matches }, .. } => {
                 if matches.is_empty() { "Income?" } else { "Compare" }
             }
+            RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. } => "Finish split",
             RowState::ToReview {
                 reason:
                     ReviewReason::NeedsCategory { .. }
@@ -340,6 +354,13 @@ impl RowState {
         match self {
             RowState::Ready(ReadyKind::Bill { category, .. }) => Some(*category),
             _ => None,
+        }
+    }
+
+    pub fn splits(&self) -> &[SplitLine] {
+        match self {
+            RowState::Ready(ReadyKind::Bill { splits, .. }) => splits,
+            _ => &[],
         }
     }
 }
@@ -425,7 +446,7 @@ impl ReviewRow {
             && parsed.amount.is_negative()
             && !matches!(
                 self.decision.action,
-                Some(UserOutcome::Bill { .. } | UserOutcome::AddSeparatelyAsBill)
+                Some(UserOutcome::Bill { .. } | UserOutcome::Split { .. } | UserOutcome::AddSeparatelyAsBill)
             ))
     }
 
@@ -442,7 +463,7 @@ impl ReviewRow {
             && parsed.amount.is_negative()
             && matches!(
                 self.decision.action,
-                Some(UserOutcome::Bill { .. } | UserOutcome::AddSeparatelyAsBill)
+                Some(UserOutcome::Bill { .. } | UserOutcome::Split { .. } | UserOutcome::AddSeparatelyAsBill)
             );
         refund_on_deposit
             || matches!(self.decision.action, Some(UserOutcome::AddSeparatelyAsBill))

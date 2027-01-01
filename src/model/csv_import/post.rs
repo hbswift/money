@@ -352,10 +352,16 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
         let identity = RowIdentity::from_parsed(row.source_account, parsed);
         let occ = row.occurrence;
         match &row.state {
-            RowState::Ready(ReadyKind::Bill { category, .. }) => {
+            RowState::Ready(ReadyKind::Bill { category, splits, .. }) => {
                 if !data.category(*category).is_some_and(|c| !c.archived)
                     || parsed.amount.is_zero()
                     || parsed.amount.cents().abs() > MAX_CENTS
+                {
+                    return Err(PostError::InvalidRow);
+                }
+                if !splits.is_empty()
+                    && (crate::model::splits::validate_splits(parsed.amount, splits).is_err()
+                        || splits.iter().any(|l| !data.category(l.category).is_some_and(|c| !c.archived)))
                 {
                     return Err(PostError::InvalidRow);
                 }
@@ -384,6 +390,7 @@ fn prepare_post(data: &Data, draft: &ImportReview, today: Date) -> Result<Prepar
                         note: String::new(),
                         tags: clean_tags,
                         debt,
+                        splits: splits.clone(),
                     },
                 ));
             }
