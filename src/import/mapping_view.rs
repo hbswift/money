@@ -19,31 +19,40 @@ const MAP_LABEL_W: f32 = 168.0;
 const MAP_SAMPLE_W: f32 = 118.0;
 
 /// Returns true if `raw` looks like a numeric/currency amount (including international formats
-/// like `18.429,75`, `18429.7500`, `USD 18429.75`, `18429.75 CR`, `C$18429.75`, `18429.75-`),
-/// excluding calendar dates like `2026-11-01` or `11/01/2026`.
+/// like `18.429,75`, `18 429,75`, `18'429.75`, `18429.7500`, `USD 18429.75`, `Usd 18429.75`,
+/// `18429.75 cr`, `C$18429.75`, `R$ 1.234,56`, `kr 18429`, `18429.75-`), excluding calendar
+/// dates like `2026-11-01`, `11/01/2026`, or `01.11.2026`.
 pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.contains('/') {
         return false;
     }
-    // Exclude ISO calendar dates (`YYYY-MM-DD`).
     let b = trimmed.as_bytes();
-    if b.len() == 10 && b[4] == b'-' && b[7] == b'-' && b[0..4].iter().all(u8::is_ascii_digit) {
+    // Exclude calendar dates (`YYYY-MM-DD`, `DD.MM.YYYY`).
+    if b.len() == 10
+        && ((b[4] == b'-' && b[7] == b'-' && b[0..4].iter().all(u8::is_ascii_digit))
+            || (b[2] == b'.' && b[5] == b'.' && b[6..10].iter().all(u8::is_ascii_digit)))
+    {
         return false;
     }
     let inner = trimmed.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(trimmed).trim();
     if crate::model::Money::parse(inner, sym_str).is_ok() {
         return true;
     }
-    // Strip common leading/trailing currency codes, symbols, debit/credit tags, and signs.
-    let mut s = inner;
+    // Case-insensitively strip leading/trailing currency codes, symbols, CR/DR tags, and signs.
+    let upper = inner.to_ascii_uppercase();
+    let mut s = upper.as_str();
     for _ in 0..3 {
         let next = s.trim();
-        let next = ["US$", "C$", "A$", "NZ$", "HK$", "S$", "USD", "EUR", "GBP", "CAD", "AUD", "CHF", "JPY", "INR", "CR", "DR"]
-            .into_iter()
-            .find_map(|tok| next.strip_prefix(tok).or_else(|| next.strip_suffix(tok)))
-            .unwrap_or(next)
-            .trim_matches(|c: char| matches!(c, '$' | '€' | '£' | '¥' | '₹' | '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
+        let next = [
+            "US$", "C$", "A$", "NZ$", "HK$", "S$", "R$", "KR",
+            "USD", "EUR", "GBP", "CAD", "AUD", "CHF", "JPY", "INR", "BRL", "SEK", "NOK", "DKK",
+            "CR", "DR",
+        ]
+        .into_iter()
+        .find_map(|tok| next.strip_prefix(tok).or_else(|| next.strip_suffix(tok)))
+        .unwrap_or(next)
+        .trim_matches(|c: char| matches!(c, '$' | '€' | '£' | '¥' | '₹' | '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
         if next == s {
             break;
         }
@@ -51,7 +60,7 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
     }
     !s.is_empty()
         && s.bytes().any(|c| c.is_ascii_digit())
-        && s.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b','))
+        && s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '\'' | ' ' | '\u{a0}'))
 }
 
 /// Masks `raw` to `MASK` when privacy mode is on and `raw` looks like a numeric/currency amount.

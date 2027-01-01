@@ -96,6 +96,12 @@ impl App {
         self.projections.invest.hover = None;
         self.retirement.hover = None;
         self.gallery.hover = None;
+        if self.expenses.status.as_ref().is_some_and(|st| st.words.contains("Refund")) {
+            self.expenses.status = None;
+        }
+        if self.cashflow.calendar.status.as_ref().is_some_and(|st| st.contains("Refund")) {
+            self.cashflow.calendar.status = None;
+        }
     }
 }
 

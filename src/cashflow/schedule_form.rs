@@ -202,7 +202,7 @@ impl App {
     /// Opens Edit schedule from a row's Pay-changed notice, focusing that person's Fill from Pay
     /// button when a positive take-home is available so one press fills the draft.
     pub fn open_edit_schedule_from_pay(&mut self, id: IncomeScheduleId, person: PersonId, tx: &mut Tx) {
-        let key = if self.data.pay_link_for(person, self.today).is_some() {
+        let key = if self.hide_amounts || self.data.pay_link_for(person, self.today).is_some() {
             format!("cashflow/schedule/pay-{person}")
         } else {
             SOURCE_KEY.to_owned()

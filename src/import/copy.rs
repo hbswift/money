@@ -95,7 +95,7 @@ pub fn row_badge(s: &App, k: &Kit, draft: &ImportReview, r: &ReviewRow) -> badge
 
 /// Status icon + prototype label (`Rule`, `Mapped`, `Refund`, `Ready`, `Confirm`, `Compare`,
 /// `Income?`, `Duplicate`, `Transfer`, `In book`, `Skipped`).
-pub fn status_pill(k: &Kit, state: &RowState) -> El {
+pub fn status_pill(k: &Kit, state: &RowState, hidden: bool) -> El {
     let (glyph, color) = match state {
         RowState::Ready(_) => (&icons::OK_CIRCLE, theme::gain(k)),
         RowState::ToReview { .. } => (&icons::ALERT_CIRCLE, k.c.warning.fg),
@@ -107,11 +107,16 @@ pub fn status_pill(k: &Kit, state: &RowState) -> El {
     } else {
         k.c.text_muted
     };
+    let label = if hidden && matches!(state, RowState::Ready(ReadyKind::Bill { is_refund: true, .. })) {
+        "Ready"
+    } else {
+        state.label()
+    };
     row()
         .gap(4.0)
         .items_center()
         .child(icon(glyph, 16.0).color(color).a11y_hidden())
-        .child(text(state.label()).font(k.ty.small_medium).color(text_color).single_line())
+        .child(text(label).font(k.ty.small_medium).color(text_color).single_line())
 }
 
 /// Default category preselected in the detail dropdown for a row (`None` when there is no
@@ -130,7 +135,7 @@ pub fn default_category_for_row(_s: &App, r: &ReviewRow) -> Option<CategoryId> {
 pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow) -> String {
     let book = s.book_name();
     let sym = s.money_fmt();
-    let payee = draft.display_payee(r);
+    let payee = super::mapping_view::mask_if_amount(draft.display_payee(r), sym);
     let prefix = match &r.state {
         RowState::ToReview { changed: Some(why), .. } => format!("{} ", invalidation_words(*why)),
         _ => String::new(),
@@ -138,17 +143,17 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
     let main = match &r.state {
         RowState::Ready(ReadyKind::Bill { category, suggestion, is_refund }) => {
             let cat = category_name(&s.data, *category);
-            if *is_refund {
+            if !sym.is_hidden() && *is_refund {
                 format!("This refund reduces spending in {cat}.")
             } else {
                 match suggestion {
                     Some(SuggestionSource::MerchantRule) => format!("You saved a rule for {payee}."),
                     Some(SuggestionSource::PastPayee) => format!("Matched from past {payee} bills in {book}."),
                     Some(SuggestionSource::BankCategory) => match &parsed.bank_category {
-                        Some(bc) => format!("{bc} maps to {cat} in {book}."),
+                        Some(bc) => format!("{} maps to {cat} in {book}.", super::mapping_view::mask_if_amount(bc, sym)),
                         None => format!("Mapped to {cat} in {book}."),
                     },
-                    None => format!("You chose {cat} for this purchase."),
+                    None => format!("Mapped to {cat} in {book}."),
                 }
             }
         }
@@ -158,7 +163,7 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
         }
         RowState::ToReview { reason: ReviewReason::NeedsCategory { hint }, .. } => {
             if let Some(bc) = &parsed.bank_category {
-                format!("The bank lists this as {bc}.")
+                format!("The bank lists this as {}.", super::mapping_view::mask_if_amount(bc, sym))
             } else if let Some(c) = hint {
                 format!("Suggested {}. Confirm or choose another category.", category_name(&s.data, *c))
             } else {

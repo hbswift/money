@@ -255,9 +255,10 @@ fn group_header(
     let is_income = rows.iter().all(|r| r.is_income_row());
     let is_transfer = matches!(first.state, RowState::Skipped(SkipReason::Transfer { .. }));
 
-    let subtext = if g.refunds > 0 && g.refunds < g.rows.len() {
+    let sym = s.money_fmt();
+    let subtext = if !sym.is_hidden() && g.refunds > 0 && g.refunds < g.rows.len() {
         "Purchase and refund".to_owned()
-    } else if g.refunds > 0 {
+    } else if !sym.is_hidden() && g.refunds > 0 {
         if g.refunds == 1 { "Refund".to_owned() } else { plural(g.refunds, "refund") }
     } else if is_transfer {
         "Between accounts".to_owned()
@@ -265,6 +266,8 @@ fn group_header(
         "Already imported".to_owned()
     } else if g.is_other_activity {
         account_label(s, first.source_account)
+    } else if sym.is_hidden() {
+        plural(g.rows.len(), "transaction")
     } else {
         plural(g.rows.len(), "purchase")
     };
@@ -293,7 +296,6 @@ fn group_header(
         (&icons::OK_CIRCLE, theme::gain(k), cat_label)
     };
 
-    let sym = s.money_fmt();
     let display_total = g.total;
     let total_el = if is_income {
         let ink = if sym.is_hidden() { k.c.text_base } else { theme::gain(k) };
@@ -312,6 +314,7 @@ fn group_header(
     let chev = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
     let status_w = if width < 620.0 { 148.0 } else { 170.0 };
 
+    let payee_shown = super::mapping_view::mask_if_amount(&g.payee, sym);
     let btn = row()
         .key(format!("import/mgroup-head-{}", first_id.0))
         .w_full()
@@ -326,7 +329,7 @@ fn group_header(
         .hover_fill(k.c.hover).press_fill(k.c.pressed)
         .role("button")
         .expanded(open)
-        .label(format!("{}, {subtext}, {status_text}", g.payee))
+        .label(format!("{payee_shown}, {subtext}, {status_text}"))
         .on_press(move |s: &mut App, _: &mut Tx| {
             let currently_open = s.import.detail_open
                 && s.import.selected.is_some_and(|id| group_ids.contains(&id));
@@ -343,7 +346,7 @@ fn group_header(
                 .grow(1.0)
                 .w(0.0)
                 .min_w(0.0)
-                .child(text(g.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
+                .child(text(payee_shown).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(subtext).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
         )
         .child(
@@ -406,7 +409,7 @@ fn expanded_body(
         } else {
             MoneyText::new(p.amount, sym).style(k.ty.small_medium).column(k, 88.0)
         };
-        let orig = p.display_description();
+        let orig = super::mapping_view::mask_if_amount(&p.display_description(), sym);
         let mut line = row()
             .key(format!("import/mgroup-row-{}", rid.0))
             .w_full()
