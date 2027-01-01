@@ -66,6 +66,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(expenses::scenes_trends::SCENES);
     all.extend_from_slice(expenses::scenes_flow::SCENES);
     all.extend_from_slice(expenses::scenes_more::SCENES);
+    all.extend_from_slice(expenses::scenes_split::SCENES);
     all.extend_from_slice(cashflow::SCENES);
     all.extend_from_slice(cashflow::scenes_schedules::SCENES);
     all.extend_from_slice(cashflow::scenes_calendar::SCENES);
