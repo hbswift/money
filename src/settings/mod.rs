@@ -190,11 +190,15 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
         .on_choose(|s: &mut App, code: &str, _: &mut Tx| s.set_currency(code))
         .build(k, layer)
         .key("settings/currency-pick-trigger");
-    let example = format!(
-        "Amounts look like {} and {}.",
-        Money::from_cents(123_456).format(s.money_fmt()),
-        Money::from_cents(-123_456).format(s.money_fmt())
-    );
+    let example = if s.hide_amounts {
+        "Amounts are hidden while privacy mode is on.".to_owned()
+    } else {
+        format!(
+            "Amounts look like {} and {}.",
+            Money::from_cents(123_456).format(s.money_fmt()),
+            Money::from_cents(-123_456).format(s.money_fmt())
+        )
+    };
     let currency = row().gap(12.0).items_center().flex_wrap().child(pick).child(text(example).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
     let file = match (s.book_path().or_else(|| s.books.folder().map(|f| f.join(file_name(&name)))), s.saves()) {
         (Some(path), saves) => {
@@ -238,6 +242,9 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
                 .build(k)
                 .key("settings/export-csv");
             c = c.child(row().w_full().flex_wrap().gap(8.0).child(reveal).child(export).child(csv));
+            if s.hide_amounts {
+                c = c.child(text("Exported copies and CSV files contain the full figures.").font(k.ty.small).color(k.c.text_muted).wrap());
+            }
             match &s.books.exported {
                 Some(Ok(dest)) => c = c.child(text(format!("Exported a copy to {}.", shorten_home(dest))).font(k.ty.small).color(k.c.text_muted).wrap().role("status")),
                 Some(Err(e)) => c = c.child(text(e.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert")),

@@ -56,13 +56,16 @@ fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>
     let mut head = row().w_full().gap(8.0).items_center()
         .child(text(label).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
         .child(figure.build(k).shrink().truncate().min_w(0.0));
-    if let Some(c) = change.filter(|c| !total.is_zero() || !c.is_zero()) {
+    if let Some(c) = change.filter(|c| !sym.is_hidden() && (!total.is_zero() || !c.is_zero())) {
         let delta = MoneyText::new(c, sym).whole().change().compact_if_huge().style(k.ty.small_medium);
         let delta = if liability { delta.good_when_down() } else { delta };
         head = head.child(delta.build(k).min_w(68.0));
     }
     let parts = s.data.composition(kind);
     let c = col().w_full().gap(8.0).child(head);
+    if sym.is_hidden() {
+        return c;
+    }
     if parts.is_empty() {
         // Nothing to draw a bar of. With a total all the same (an overdrawn account as the
         // only asset), "nothing recorded" would be untrue: say nothing.

@@ -36,7 +36,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
     let left = col().w(left_w).min_w(0.0).gap(4.0)
         .child(text(title.clone()).font(theme::CARD_LABEL).color(k.c.text_muted).role("heading")
             .single_line().truncate().help_when_truncated(title))
-        .child(if pay.is_negative() { amount.color(theme::loss(k)) } else { amount })
+        .child(if !sym.is_hidden() && pay.is_negative() { amount.color(theme::loss(k)) } else { amount })
         .child(text(format!("{} · {n} paydays", p.frequency.label())).font(k.ty.ui).color(k.c.text_muted)
             .label(format!("{} paid {}, {n} paydays a year", p.name, p.frequency.words())))
         .child(row().pt(4.0).child(schedule_btn));
@@ -86,7 +86,9 @@ fn shares(k: &Kit, sym: crate::model::MoneyFmt<'_>, b: &Breakdown, layout: crate
         labels = labels.child(leg);
     }
     // A part-to-whole bar would be misleading for negative net pay.
-    if b.take_home.is_negative() {
+    if sym.is_hidden() {
+        body = body.child(crate::ui::privacy::neutral_bar(k, layout.size(12.0, 24.0)));
+    } else if b.take_home.is_negative() {
         body = body.child(text("Taxes and deductions exceed gross pay.").font(k.ty.small_medium).color(k.c.warning.fg).wrap());
     } else if b.gross.is_positive() {
         body = body.child(bar);
@@ -112,7 +114,7 @@ pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
     let value = headline(k, total, sym, width - 2.0 * theme::INSET_PAD, 28.0)
         .key("pay/household-take-home").label(format!("Household take-home: {}", total.format(sym)));
     let top = col().w_full().gap(4.0).child(k.focus_ring(head, 2.0, 2.0))
-        .child(if total.is_negative_whole() { value.color(theme::loss(k)) } else { value })
+        .child(if !sym.is_hidden() && total.is_negative_whole() { value.color(theme::loss(k)) } else { value })
         .child(text(format!("{} a month on average", month.format_whole(sym))).font(k.ty.ui).color(k.c.text_muted)
             .key("pay/household-month").label(format!("A month: {}", month.format(sym))).wrap());
     let mut list = col().w_full().pt(12.0).gap(4.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak);

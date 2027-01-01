@@ -240,7 +240,7 @@ fn disclosure_rows(
     draft: &ImportReview,
     loss_ink: bool,
 ) -> El {
-    let ink = if loss_ink { HeadInk::Loss } else { HeadInk::Base };
+    let ink = if !s.hide_amounts && loss_ink { HeadInk::Loss } else { HeadInk::Base };
     let head = disclosure_head(k, key, label, total_el, open, !rows.is_empty(), ink, toggle);
     if !open || rows.is_empty() {
         return head;
@@ -285,10 +285,10 @@ fn disclosure_income(
     let gain = !rows.is_empty();
     let total_el = text(total.format(sym))
         .font(theme::tabular(k.ty.ui_medium))
-        .color(if gain { theme::gain(k) } else { k.c.text_base })
+        .color(if !sym.is_hidden() && gain { theme::gain(k) } else { k.c.text_base })
         .align(Align::End)
         .single_line();
-    let ink = if gain { HeadInk::Gain } else { HeadInk::Base };
+    let ink = if !sym.is_hidden() && gain { HeadInk::Gain } else { HeadInk::Base };
     let head = disclosure_head(k, "import/post/income", label, total_el, open, gain, ink, |s| {
         if let Some(d) = &mut s.import.post_dialog {
             d.show_income = !d.show_income;
@@ -317,9 +317,9 @@ fn disclosure_income(
                         .w(0.0),
                 )
                 .child(
-                    text(format!("+{}", (-p.amount).format(sym)))
+                    text(sym.format_prefixed("+", -p.amount))
                         .font(theme::tabular(k.ty.small_medium))
-                        .color(theme::gain(k))
+                        .color(if sym.is_hidden() { k.c.text_base } else { theme::gain(k) })
                         .single_line(),
                 ),
         )

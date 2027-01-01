@@ -56,16 +56,26 @@ fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
         Signal::Budget { category, spent, limit } => {
             let name = crate::expenses::category_name(d, category);
             let over = spent - limit;
-            let said = format!("{name} budget, {} over", over.format(sym));
+            let (end_val, ink, under, said) = if sym.is_hidden() {
+                (crate::model::MASK.to_owned(), k.c.text_base, format!("{} of {}", crate::model::MASK, crate::model::MASK), format!("{name} budget, {}", crate::model::MASK))
+            } else {
+                (format!("{} over", over.format(sym)), crate::ui::loss(k), format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), format!("{name} budget, {} over", over.format(sym)))
+            };
             let open: Action = Box::new(move |s, tx| open_budget(s, category, tx));
-            Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(super::MARK), title: format!("{name} budget"), under: format!("{} spent of {}", spent.format(sym), crate::model::budgets::limit_words(limit, sym)), end: End::Value(format!("{} over", over.format(sym)), crate::ui::loss(k)), said, open: None, then: Some(open) }
+            Line { key: "overview/month/budget".into(), mark: crate::ui::badges::bill(k, &name, "").disc(super::MARK), title: format!("{name} budget"), under, end: End::Value(end_val, ink), said, open: None, then: Some(open) }
         }
         Signal::Cash { flow, logged_only } => {
             let kept = flow.kept()?;
-            let rate = crate::model::income::rate_words(flow.rate_tenths()?);
-            let (value, ink, word) = if kept.is_negative() { (format!("{} short", kept.abs().format(sym)), crate::ui::loss(k), "short") } else { (format!("{} kept", kept.format(sym)), k.c.text_base, "kept") };
+            let rate = sym.mask_text(crate::model::income::rate_words(flow.rate_tenths()?));
+            let (value, ink, said) = if sym.is_hidden() {
+                (crate::model::MASK.to_owned(), k.c.text_base, format!("Cash flow, {}", crate::model::MASK))
+            } else if kept.is_negative() {
+                (format!("{} short", kept.abs().format(sym)), crate::ui::loss(k), format!("Cash flow, {rate} savings rate, {} short", kept.abs().format(sym)))
+            } else {
+                (format!("{} kept", kept.format(sym)), k.c.text_base, format!("Cash flow, {rate} savings rate, {} kept", kept.format(sym)))
+            };
             let under = if logged_only { format!("{rate} \u{b7} Logged bills only") } else { format!("{rate} savings rate so far") };
-            Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under, end: End::Value(value, ink), said: format!("Cash flow, {rate} savings rate, {} {word}", kept.abs().format(sym)), open: Some(open_cash), then: None }
+            Line { key: "overview/month/cash".into(), mark: cash_mark(k), title: "Cash flow".into(), under, end: End::Value(value, ink), said, open: Some(open_cash), then: None }
         }
         Signal::Gap { debt, month } => {
             let name = d.debt_label(debt);
@@ -130,7 +140,7 @@ fn build_line(s: &App, k: &Kit, l: Line, rule: bool) -> El {
         End::Value(v, ink) => text(v).font(theme::tabular(k.ty.ui_medium)).color(ink).single_line(),
         End::Meter(t) => row().gap(8.0).items_center()
             .child(crate::projections::goals::meter(s, k, t, Some(60.0), 6.0))
-            .child(text(crate::projections::goals::percent_words(t)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)),
+            .child(text(crate::projections::goals::percent_words(t, s.money_fmt())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)),
     };
     let mut r = row().key(l.key).w_full().min_h(48.0).gap(super::MARK_GAP).items_center()
         .child(l.mark)

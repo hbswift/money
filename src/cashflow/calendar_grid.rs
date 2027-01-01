@@ -348,6 +348,16 @@ fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: crate::model::MoneyFmt<'_>, m
 /// Formats a whole-unit pill amount, switching to compact form and scaling down slightly if
 /// needed so long currencies and large figures never wrap, clip, or overflow a cell.
 fn fit_pill_amount(m: Money, sym: crate::model::MoneyFmt<'_>, plus: bool, base: TextStyle, room: f32) -> (String, TextStyle) {
+    if sym.is_hidden() {
+        let masked = crate::model::MASK.to_owned();
+        let mut style = base;
+        for _ in 0..3 {
+            let w = rune::text::measure(&masked, &[], style, None).0;
+            if w <= room || style.size <= 9.0 { break; }
+            style.size = (style.size * (room / w)).max(9.0);
+        }
+        return (masked, style);
+    }
     let prefix = if plus { "+" } else { "" };
     let whole = format!("{prefix}{}", m.format_whole(sym));
     if rune::text::measure(&whole, &[], base, None).0 <= room {
@@ -378,7 +388,7 @@ fn day_a11y_label(d: Date, in_month: bool, is_today: bool, entries: &[&CalendarE
         .iter()
         .map(|e| {
             let amt = match (e.kind, e.amount) {
-                (EntryKind::Income, Some(m)) => format!("+{}", m.format(sym)),
+                (EntryKind::Income, Some(m)) => sym.format_prefixed("+", m),
                 (EntryKind::Bill, Some(m)) => m.format(sym),
                 (_, None) => "amount unknown".to_owned(),
             };

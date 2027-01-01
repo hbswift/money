@@ -147,12 +147,21 @@ fn preview_table(k: &Kit, label: String, cols: &[(String, f32, bool)], rows: Vec
 }
 
 fn privacy_note(s: &App, k: &Kit) -> El {
+    let full_figures = if s.hide_amounts {
+        " The exported CSV will contain the full figures, even while privacy mode is on."
+    } else {
+        ""
+    };
     if s.books.security.is_some() {
         crate::ui::Banner::Warning.row(k, true).key("csv/warning").items_start()
             .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
             .child(col().grow(1.0).w(0.0)
                 .child(text("Anyone with the CSV can read it.").font(k.ty.ui_medium).color(k.c.text_base))
-                .child(text(format!("{} stays encrypted. Its password won\u{2019}t protect the CSV.", s.book_name())).font(k.ty.ui).color(k.c.text_base).wrap()))
+                .child(text(format!("{} stays encrypted. Its password won\u{2019}t protect the CSV.{full_figures}", s.book_name())).font(k.ty.ui).color(k.c.text_base).wrap()))
+    } else if s.hide_amounts {
+        crate::ui::Banner::Warning.row(k, true).key("csv/warning").items_start()
+            .child(rune::icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
+            .child(text("Anyone with the CSV can read it. The exported CSV will contain the full figures, even while privacy mode is on.").font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
     } else {
         crate::ui::Banner::Info.row(k, true).key("csv/warning").items_start()
             .child(rune::icon(&icons::INFO, 16.0).color(k.c.icon_muted))
@@ -207,7 +216,8 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
         // Each cell as the file holds it (its apostrophe, if guarded), without the quoting.
         let g = crate::model::csv::guarded;
         let category = d_category(s, b.category);
-        let mut vals = vec![b.date.iso(), g(&b.payee), g(&category), crate::model::csv::amount(b.amount)];
+        let amt = if s.hide_amounts { crate::model::MASK.to_owned() } else { crate::model::csv::amount(b.amount) };
+        let mut vals = vec![b.date.iso(), g(&b.payee), g(&category), amt];
         if d.tags { vals.push(g(&b.tags.join(", "))); }
         if d.notes { vals.push(g(&b.note)); }
         vals
@@ -242,7 +252,8 @@ fn snapshots_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code:
     if d.snap_notes { cols.push(("Snapshot note".into(), 1.0, false)); }
     let sample = crate::model::csv::balance_sample(&rows).into_iter().filter_map(|i| rows.get(i)).map(|r| {
         let g = crate::model::csv::guarded;
-        let mut vals = vec![r.date.iso(), g(&r.account), r.kind().to_owned(), crate::model::csv::amount(r.amount)];
+        let amt = if s.hide_amounts { crate::model::MASK.to_owned() } else { crate::model::csv::amount(r.amount) };
+        let mut vals = vec![r.date.iso(), g(&r.account), r.kind().to_owned(), amt];
         if d.snap_notes { vals.push(g(&r.note)); }
         vals
     }).collect();

@@ -188,7 +188,7 @@ pub(super) fn refund_section(
 /// Flow view when there are bills in the period, yet no category has spending left after refunds.
 pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str, region_label: &str, page_w: f32, tiny: bool) -> El {
     let sym = s.money_fmt();
-    let total_color = if flow.net_total.is_negative() { loss(k) } else { k.c.text_base };
+    let total_color = if sym.is_hidden() || !flow.net_total.is_negative() { k.c.text_base } else { loss(k) };
     let note = if flow.refunds.is_empty() {
         format!("Bills and refunds balance to {}, so no category has spending left after refunds.", Money::ZERO.format(sym))
     } else {
@@ -256,7 +256,7 @@ pub(super) fn overflow_view(s: &App, k: &Kit, flow: &FlowData, tiny: bool, roomy
         r = r
             .child(text(item.label.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(item.label.clone()).grow(1.0).w(0.0).min_w(0.0))
             .child(MoneyText::new(item.amount, sym).compact_if_huge().style(amount_font).column(k, amount_w))
-            .child(text(item.share_words()).font(share_font).color(k.c.text_muted).align(Align::End).w(share_w).single_line())
+            .child(text(sym.mask_text(item.share_words())).font(share_font).color(k.c.text_muted).align(Align::End).w(share_w).single_line())
             .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden())
             .on_press(move |s: &mut App, tx: &mut Tx| s.activate_flow_item(kind, RowSource::Overflow, tx))
             .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| row_key_nav(s, ev, tx, kind, RowSource::Overflow, i, &keys));

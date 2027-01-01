@@ -72,6 +72,9 @@ pub fn ink(k: &Kit, tone: Tone) -> rune::Color {
 /// A goal row's assessment under one scenario: `$2,668 short in Mar`, `Ahead of Dec 2027`.
 pub fn assessment(s: &App, g: &Goal, st: &Status, scenario: usize) -> (String, Tone) {
     let sym = s.money_fmt();
+    if sym.is_hidden() {
+        return (crate::model::MASK.to_owned(), Tone::Plain);
+    }
     let start = st.as_of.first_of_month();
     let Some(track) = st.tracks.get(scenario) else { return (String::new(), Tone::Plain) };
     if st.reached(g.target) {
@@ -116,16 +119,20 @@ pub fn account_names(s: &App, g: &Goal) -> String {
 
 /// B1's meter: a 6 pt track in the book's ink, clamped to 0–100%.
 pub fn meter(s: &App, k: &Kit, tenths: i64, width: Option<f32>, height: f32) -> El {
-    let share = (tenths as f32 / 1000.0).clamp(0.0, 1.0);
-    let ink = theme::book_ink(k, s.book_color());
-    let track = el().h(height).radius(height / 2.0).fill(k.c.border_weak).clip_rounded(height / 2.0)
-        .child(el().h(height).radius(height / 2.0).fill(ink).w_frac(share));
+    let track = el().h(height).radius(height / 2.0).fill(k.c.border_weak).clip_rounded(height / 2.0);
+    let track = if s.hide_amounts {
+        track.a11y_hidden()
+    } else {
+        let share = (tenths as f32 / 1000.0).clamp(0.0, 1.0);
+        let ink = theme::book_ink(k, s.book_color());
+        track.child(el().h(height).radius(height / 2.0).fill(ink).w_frac(share))
+    };
     match width { Some(w) => track.w(w), None => track.w_full() }
 }
 
-/// `87.6%`.
-pub fn percent_words(tenths: i64) -> String {
-    crate::model::income::rate_words(tenths)
+/// `87.6%`, or `••••••` while privacy mode is on.
+pub fn percent_words(tenths: i64, sym: crate::model::MoneyFmt<'_>) -> String {
+    sym.mask_text(crate::model::income::rate_words(tenths))
 }
 
 /// The net-worth question: amount, one row per scenario, and the Today's money switch.
@@ -161,7 +168,7 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
             Some(t) => {
                 let first = match p.points.iter().position(|x| x.net_worth >= t) { Some(0) => First::Now, Some(m) => First::At(m as u32), None => First::Never(years * 12) };
                 let gap = last - t;
-                let (w, tone) = if gap.is_zero() { ("At target".to_owned(), Tone::Good) } else if gap.is_positive() { (format!("{} over", gap_amount(gap, sym)), Tone::Good) } else { (format!("{} short", gap_amount(gap, sym)), Tone::Bad) };
+                let (w, tone) = if sym.is_hidden() { (crate::model::MASK.to_owned(), Tone::Plain) } else if gap.is_zero() { ("At target".to_owned(), Tone::Good) } else if gap.is_positive() { (format!("{} over", gap_amount(gap, sym)), Tone::Good) } else { (format!("{} short", gap_amount(gap, sym)), Tone::Bad) };
                 (Some(first), Some((w, tone, gap)))
             }
             None => (None, None),
@@ -220,9 +227,10 @@ fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, co
     let line = match st {
         Some(st) => {
             let tenths = st.percent_tenths(g.target);
-            let pct = text(percent_words(tenths)).font(theme::tabular(k.ty.small)).color(if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_muted }).w(55.0).align(Align::End);
+            let pct_ink = if sym.is_hidden() { k.c.text_muted } else if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_muted };
+            let pct = text(percent_words(tenths, sym)).font(theme::tabular(k.ty.small)).color(pct_ink).w(55.0).align(Align::End);
             let progress = row().gap(8.0).items_center()
-                .role("progressbar").label(format!("Progress toward {}", g.name)).a11y_value(format!("{} of {}, {}", st.balance.format(sym), g.target.format_whole(sym), percent_words(tenths)))
+                .role("progressbar").label(format!("Progress toward {}", g.name)).a11y_value(format!("{} of {}, {}", st.balance.format(sym), g.target.format_whole(sym), percent_words(tenths, sym)))
                 .child(meter(s, k, tenths, None, 6.0).grow(1.0).w(0.0)).child(pct);
             let (words, tone) = assessment(s, g, st, scenario);
             let first = st.tracks.get(scenario).map_or(String::new(), |t| first_words(st.as_of.first_of_month(), t.first));

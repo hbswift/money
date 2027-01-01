@@ -198,11 +198,7 @@ fn breakdown_note(report: &OverviewReport, sym: crate::model::MoneyFmt<'_>, comp
             }
         }
     }
-    if compact {
-        parts.join(" \u{b7} ")
-    } else {
-        parts.join(" ")
-    }
+    parts.join(if compact { " \u{b7} " } else { " " })
 }
 
 fn ring_slices(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> (Vec<(f64, Color)>, Vec<String>, Option<&'static str>) {
@@ -227,9 +223,10 @@ fn ring_slices(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> (Vec<
 
 fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, size: f32) -> El {
     let sym = s.money_fmt();
+    let title = if liquid { "Liquid assets" } else { "All assets" };
+    if sym.is_hidden() { return crate::ui::privacy::chart_hidden_sized(k, if liquid { "networth/overview/ring-liquid" } else { "networth/overview/ring-all" }, title, size, size); }
     let total = if liquid { report.tier(Tier::Liquid).positive_assets } else { report.tier(Tier::Total).positive_assets };
     let (parts, desc, single_only) = ring_slices(s, k, report, liquid);
-    let title = if liquid { "Liquid assets" } else { "All assets" };
     let a11y_title = match single_only {
         Some(only) => format!("{title} \u{b7} {only} only, {}", total.format(sym)),
         None => format!("{title}, {}", total.format(sym)),
@@ -257,6 +254,7 @@ fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, size: f32)
 
 fn compact_ring_card(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, card_w: f32) -> El {
     let sym = s.money_fmt();
+    if sym.is_hidden() { return crate::ui::privacy::chart_hidden(k, if liquid { "networth/overview/ring-liquid" } else { "networth/overview/ring-all" }, if liquid { "Liquid assets" } else { "All assets" }, 60.0); }
     let total = if liquid { report.tier(Tier::Liquid).positive_assets } else { report.tier(Tier::Total).positive_assets };
     if liquid && !total.is_positive() {
         return col()
@@ -346,18 +344,19 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
                 Some(m) => MoneyText::new(m, sym).compact_if_huge().style(k.ty.ui).column(k, amt_w).help(m.format(sym)),
                 None => text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w(amt_w),
             };
-            let liq_sh = text(r.liquid_share.as_deref().unwrap_or("\u{2014}").to_owned())
+            let all_sh = sym.mask_text(&r.all_share);
+            let liq_sh_str = r.liquid_share.as_deref().map_or_else(|| "\u{2014}".to_owned(), |sh| sym.mask_text(sh));
+            let liq_sh = text(liq_sh_str.clone())
                 .font(tabular(k.ty.small))
                 .color(if r.liquid.is_some() { k.c.text_muted } else { k.c.text_faint })
                 .align(Align::End)
                 .w(50.0)
                 .single_line();
             let row_label = format!(
-                "{}, All assets {} ({}), Liquid assets {}",
+                "{}, All assets {} ({all_sh}), Liquid assets {}",
                 class.label(),
                 r.all.format(sym),
-                r.all_share,
-                r.liquid.map_or_else(|| "none".to_owned(), |m| format!("{} ({})", m.format(sym), r.liquid_share.as_deref().unwrap_or("")))
+                r.liquid.map_or_else(|| "none".to_owned(), |m| format!("{} ({liq_sh_str})", m.format(sym)))
             );
             let btn = row()
                 .key(format!("networth/overview/class-{}", class.id()))
@@ -379,7 +378,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
                 }))
                 .child(row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_center().child(dot).child(text(class.label()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate()))
                 .child(MoneyText::new(r.all, sym).compact_if_huge().style(k.ty.ui).column(k, amt_w).help(r.all.format(sym)))
-                .child(text(r.all_share.clone()).font(tabular(k.ty.small)).color(k.c.text_muted).align(Align::End).w(50.0).single_line())
+                .child(text(all_sh).font(tabular(k.ty.small)).color(k.c.text_muted).align(Align::End).w(50.0).single_line())
                 .child(liq_amt)
                 .child(liq_sh)
                 .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted).a11y_hidden());
@@ -414,7 +413,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
                 .w(amt_w)
                 .items_end()
                 .child(MoneyText::new(amt, sym).compact_if_huge().style(k.ty.ui).column(k, amt_w).help(amt.format(sym)))
-                .child(text(share.to_owned()).font(tabular(k.ty.small)).color(k.c.text_muted).single_line())
+                .child(text(sym.mask_text(share)).font(tabular(k.ty.small)).color(k.c.text_muted).single_line())
         };
         let liq_cell = match (r.liquid, r.liquid_share.as_deref()) {
             (Some(m), Some(sh)) => pair(m, sh),
@@ -424,8 +423,8 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
             "{}, All assets {} ({}), Liquid assets {}",
             class.label(),
             r.all.format(sym),
-            r.all_share,
-            r.liquid.map_or_else(|| "none".to_owned(), |m| format!("{} ({})", m.format(sym), r.liquid_share.as_deref().unwrap_or("")))
+            sym.mask_text(&r.all_share),
+            r.liquid.map_or_else(|| "none".to_owned(), |m| format!("{} ({})", m.format(sym), sym.mask_text(r.liquid_share.as_deref().unwrap_or(""))))
         );
         let btn = row()
             .key(format!("networth/overview/class-{}", class.id()))

@@ -253,7 +253,7 @@ fn entry_row(
     };
 
     let amount_spoken = match (entry.kind, entry.amount) {
-        (EntryKind::Income, Some(m)) => format!("+{}", m.format(sym)),
+        (EntryKind::Income, Some(m)) => sym.format_prefixed("+", m),
         (EntryKind::Bill, Some(m)) => m.format(sym),
         (_, None) => "Amount unknown".to_owned(),
     };

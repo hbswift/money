@@ -27,11 +27,17 @@ pub struct State {
     pub choose_menu: SelectState,
 }
 
-fn weight_words(p: &Portfolio, v: Money) -> String {
+fn weight_words(p: &Portfolio, v: Money, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     p.weight_tenths(v).map_or_else(|| "\u{2014}".to_owned(), |t| format!("{}.{}%", t / 10, (t % 10).abs()))
 }
 
-fn quantity_words(q: f64) -> String {
+fn quantity_words(q: f64, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     let s = format!("{q:.8}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     s.to_owned()
@@ -97,18 +103,23 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool, layout: crate:
     let body = if compact {
         table
     } else {
-        let parts: Vec<(f64, rune::Color)> = p.groups.iter().enumerate().filter(|(_, g)| g.value.is_positive())
-            .map(|(i, g)| (g.value.to_units_f64() / p.total.to_units_f64(), if p.groups.len() == 1 { theme::book_ink(k, s.book_color()) } else { crate::ui::series_color(k, i) })).collect();
         let size = 208.0;
-        // One decimal at K scale on this large ring ($116.5K); compact otherwise.
-        let centre = if !p.total.is_positive() { "\u{2014}".into() } else { crate::model::portfolio::ring_centre(p.total, sym) };
-        let words: Vec<String> = p.groups.iter().map(|g| format!("{}, {}, {}", g.label, g.value.format(sym), weight_words(&p, g.value))).collect();
-        let chart = col().w(RING_W).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
-            .help(words.join("; "))
-            .child(col().size(size, size).center()
-                .children((!parts.is_empty()).then(|| ring(&parts, size, size * 0.114).absolute(0.0, 0.0)))
-                .child(text(centre).font(theme::FIGURE).color(k.c.text_base).single_line())
-                .child(text(format!("in {}", crate::model::book::plural(p.accounts, "account"))).font(k.ty.small).color(k.c.text_muted).mt(4.0)));
+        let chart = if sym.is_hidden() {
+            col().w(RING_W).center()
+                .child(crate::ui::privacy::chart_hidden_sized(k, "networth/portfolio/ring", "Current holdings", size, size))
+        } else {
+            let parts: Vec<(f64, rune::Color)> = p.groups.iter().enumerate().filter(|(_, g)| g.value.is_positive())
+                .map(|(i, g)| (g.value.to_units_f64() / p.total.to_units_f64(), if p.groups.len() == 1 { theme::book_ink(k, s.book_color()) } else { crate::ui::series_color(k, i) })).collect();
+            // One decimal at K scale on this large ring ($116.5K); compact otherwise.
+            let centre = if !p.total.is_positive() { "\u{2014}".into() } else { crate::model::portfolio::ring_centre(p.total, sym) };
+            let words: Vec<String> = p.groups.iter().map(|g| format!("{}, {}, {}", g.label, g.value.format(sym), weight_words(&p, g.value, sym))).collect();
+            col().w(RING_W).center().role("img").label(format!("Current holdings, {} in {}", p.total.format(sym), crate::model::book::plural(p.accounts, "account")))
+                .help(words.join("; "))
+                .child(col().size(size, size).center()
+                    .children((!parts.is_empty()).then(|| ring(&parts, size, size * 0.114).absolute(0.0, 0.0)))
+                    .child(text(centre).font(theme::FIGURE).color(k.c.text_base).single_line())
+                    .child(text(format!("in {}", crate::model::book::plural(p.accounts, "account"))).font(k.ty.small).color(k.c.text_muted).mt(4.0)))
+        };
         // Beside a short table the ring is centred (as drawn); beside a long one it stays at its top.
         let r = row().w_full().gap(RING_GAP);
         let r = if p.groups.len() > 6 { r.items_start() } else { r.items_center() };
@@ -136,7 +147,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
     let mut heads = vec![if by == By::Kind { "Kind" } else { "Holding" }, "Accounts"];
     if shares { heads.push(label_q); }
     heads.extend(["Weight", "Value"]);
-    let quantity = |g: &Group| g.quantity.map_or_else(|| "\u{2014}".to_owned(), quantity_words);
+    let quantity = |g: &Group| g.quantity.map_or_else(|| "\u{2014}".to_owned(), |q| quantity_words(q, sym));
     // A long quantity or amount takes what it needs from the name's column, in the header and
     // every row alike.
     let widths = layout.roomy().then(|| {
@@ -145,7 +156,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         let figures = k.ty.ui;
         let mut needs = vec![NAME_MIN_W, widest(figures, &|g| g.accounts.to_string())];
         if shares { needs.push(widest(figures, &quantity)); }
-        needs.push(widest(figures, &|g| weight_words(p, g.value)));
+        needs.push(widest(figures, &|g| weight_words(p, g.value, sym)));
         needs.push(widest(k.ty.ui_medium, &|g| g.value.format(sym)));
         for (need, head) in needs.iter_mut().zip(&heads) { *need = need.max(text_width(head, head_font)); }
         let beside = if layout.wide() { super::summary::column(layout) + layout.gap() } else { 0.0 };
@@ -194,7 +205,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
             r = r.child(cell(n, text(quantity(g)).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true));
             n += 1;
         }
-        r = r.child(cell(n, text(weight_words(p, g.value)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted), true))
+        r = r.child(cell(n, text(weight_words(p, g.value, sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_muted), true))
             .child(cell(n + 1, text(g.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(12.0).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
         t = t.child(theme::row_rule(k, k.focus_ring(crate::ui::describe_row(r), 2.0, 1.0), !compact && i + 1 == p.groups.len()));
@@ -203,7 +214,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
         t = t.child(line(row_h).fill(theme::group(k)).radius(8.0)
             .child(cell(0, text("In holdings").font(k.ty.ui_medium).color(k.c.text_base), false))
             .child(cell(1, text(p.accounts.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
-            .child(cell(2, text(if p.total.is_positive() { "100%" } else { "\u{2014}" }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
+            .child(cell(2, text(if p.total.is_positive() { sym.mask_text("100%") } else { "\u{2014}".to_owned() }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(cell(3, text(p.total.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(el().w(12.0)));
     }
@@ -375,14 +386,14 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
     let prices: Vec<Prices> = rows.iter().map(|(id, ..)| prices_of(members.iter().copied().filter(|h| h.account == *id), &code)).collect();
     let all = prices_of(members.iter().copied(), &code);
     let per = if ticker { "Value per share" } else if metal { "Value per troy ounce" } else { "Value per unit" };
-    let amount_words = |q: f64| if metal { format!("{} oz t", quantity_words(q)) } else { quantity_words(q) };
+    let amount_words = |q: f64| if sym.is_hidden() { crate::model::MASK.to_owned() } else if metal { format!("{} oz t", quantity_words(q, sym)) } else { quantity_words(q, sym) };
     let figure = |label: &str, value: String, under: String| col().grow(1.0).w(0.0).gap(4.0)
         .child(text(label.to_owned()).font(theme::CARD_LABEL).color(k.c.text_muted))
         .child(text(value).font(theme::TILE_FIGURE).color(k.c.text_base).single_line())
         .child(text(under).font(k.ty.small).color(k.c.text_muted));
     let rule = || el().w(1.0).h(72.0).mx(24.0).fill(k.c.border_weak);
     let mut strip = row().w_full().items_start()
-        .child(figure("Current value", g.value.format(sym), format!("{} of entered holdings", weight_words(p, g.value))));
+        .child(figure("Current value", g.value.format(sym), format!("{} of entered holdings", weight_words(p, g.value, sym))));
     if let Some(q) = g.quantity {
         strip = strip.child(rule()).child(figure(if ticker { "Shares" } else { "Quantity" }, amount_words(q), format!("In {}", crate::model::book::plural(g.accounts, "account"))))
             .child(rule()).child(match all {
@@ -417,8 +428,8 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
                 Prices::Unknown => "\u{2014}".into(),
             }).font(theme::tabular(k.ty.ui)).color(k.c.text_base), true))
             .child(cell(3, row().w_full().gap(8.0).items_center()
-                .child(row().grow(1.0).w(0.0).pl(8.0).children(share.map(|f| el().w_frac(f).h(8.0).radius(4.0).fill(theme::book_ink(k, s.book_color())))))
-                .child(text(share.map_or_else(|| "\u{2014}".to_owned(), |f| format!("{:.1}%", f * 100.0))).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
+                .child(row().grow(1.0).w(0.0).pl(8.0).children(share.map(|f| if sym.is_hidden() { crate::ui::privacy::neutral_bar(k, 8.0) } else { el().w_frac(f).h(8.0).radius(4.0).fill(theme::book_ink(k, s.book_color())) })))
+                .child(text(share.map_or_else(|| "\u{2014}".to_owned(), |f| sym.mask_text(format!("{:.1}%", f * 100.0)))).font(theme::tabular(k.ty.ui)).color(k.c.text_muted)), false))
             .child(cell(4, text(value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
             .child(row().w(12.0).child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
         t = t.child(k.focus_ring(crate::ui::describe_row(position), 2.0, 1.0));
@@ -427,7 +438,7 @@ pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui:
         .child(cell(0, text("Total").font(k.ty.ui_medium).color(k.c.text_base), false))
         .child(cell(1, text(g.quantity.map_or_else(String::new, amount_words)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(2, el(), true))
-        .child(cell(3, text(if g.value.is_positive() { "100%" } else { "\u{2014}" }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
+        .child(cell(3, text(if g.value.is_positive() { sym.mask_text("100%") } else { "\u{2014}".to_owned() }).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(cell(4, text(g.value.format(sym)).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base), true))
         .child(el().w(12.0)));
     let body = col().w_full().gap(24.0)

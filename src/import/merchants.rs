@@ -295,9 +295,10 @@ fn group_header(
     let sym = s.money_fmt();
     let display_total = g.total;
     let total_el = if is_income {
-        text(format!("+{}", display_total.format(sym)))
+        let ink = if sym.is_hidden() { k.c.text_base } else { theme::gain(k) };
+        text(sym.format_prefixed("+", display_total))
             .font(theme::tabular(k.ty.ui_medium))
-            .color(theme::gain(k))
+            .color(ink)
             .w(96.0)
             .align(Align::End)
             .single_line()
@@ -392,9 +393,10 @@ fn expanded_body(
         let rid: ImportRowId = r.id;
         let is_active = multi && r.id == active.id;
         let display_amt = if r.is_income_row() {
-            text(format!("+{}", (-p.amount).format(sym)))
+            let ink = if sym.is_hidden() { k.c.text_base } else { theme::gain(k) };
+            text(sym.format_prefixed("+", -p.amount))
                 .font(theme::tabular(k.ty.small_medium))
-                .color(theme::gain(k))
+                .color(ink)
                 .w(88.0)
                 .align(Align::End)
                 .single_line()

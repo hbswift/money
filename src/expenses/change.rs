@@ -222,7 +222,10 @@ fn period_titles(s: &App, report: &SpendingChanges) -> (String, String, String, 
     }
 }
 
-fn change_caption(report: &SpendingChanges, than_prior: &str, in_prior: &str) -> String {
+fn change_caption(report: &SpendingChanges, than_prior: &str, in_prior: &str, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     match report.percent {
         PercentChange::Finite(_) if report.diff.is_zero() => format!("No change from {than_prior}"),
         PercentChange::Unchanged => format!("No change from {than_prior}"),
@@ -263,7 +266,9 @@ fn headline_strip(s: &App, k: &Kit, report: &SpendingChanges, layout: crate::ui:
     let (cur_title, pri_title, than_prior, in_prior) = period_titles(s, report);
     let change_title = if s.expenses.scope == Scope::Utilities { "Utilities change" } else { "Spending change" };
 
-    let change_ink = if report.diff.is_positive() {
+    let change_ink = if sym.is_hidden() {
+        k.c.text_base
+    } else if report.diff.is_positive() {
         crate::ui::loss(k)
     } else if report.diff.is_negative() {
         crate::ui::gain(k)
@@ -277,7 +282,7 @@ fn headline_strip(s: &App, k: &Kit, report: &SpendingChanges, layout: crate::ui:
 
     let plain_fig = |m: Money, w: f32| {
         let el = headline_label(k, Some(m), &m.format(sym), &m.format_compact(sym), w, fig_size);
-        if m.is_negative() { el.color(crate::ui::loss(k)) } else { el }
+        if !sym.is_hidden() && m.is_negative() { el.color(crate::ui::loss(k)) } else { el }
     };
 
     let stat = |key: &str, title: String, fig: El, caption: String, exact: String, weight: f32| {
@@ -305,7 +310,7 @@ fn headline_strip(s: &App, k: &Kit, report: &SpendingChanges, layout: crate::ui:
             "expenses/change/total",
             change_title.into(),
             change_fig,
-            change_caption(report, &than_prior, &in_prior),
+            change_caption(report, &than_prior, &in_prior, sym),
             change_full,
             weights[0],
         ))
@@ -339,7 +344,7 @@ fn no_prior_strip(s: &App, k: &Kit, report: &SpendingChanges, layout: crate::ui:
     let fig_h = if compact { 36.0 } else { layout.size(48.0, 64.0) };
     let (cur_title, pri_title, _, _) = period_titles(s, report);
     let cur_fig = headline_label(k, Some(report.current), &report.current.format(sym), &report.current.format_compact(sym), col_w, fig_size);
-    let cur_fig = if report.current.is_negative() { cur_fig.color(crate::ui::loss(k)) } else { cur_fig };
+    let cur_fig = if !sym.is_hidden() && report.current.is_negative() { cur_fig.color(crate::ui::loss(k)) } else { cur_fig };
     let cur_dates = range_words(report.window.this);
     let pri_dates = report.window.last.map_or_else(
         || {

@@ -49,15 +49,17 @@ fn comparison(s: &App, k: &Kit, p: &Person, now: &Breakdown, b: &Breakdown, widt
     let net = p.per_period(b.take_home);
     let delta = net - p.per_period(now.take_home);
     let more = b.take_home - now.take_home;
-    let words = if more.is_zero() {
+    let words = if sym.is_hidden() {
+        crate::model::MASK.to_owned()
+    } else if more.is_zero() {
         "the same as now".to_owned()
     } else if more.is_positive() {
         format!("{} more than now", more.format_whole(sym))
     } else {
         format!("{} less than now", more.abs().format_whole(sym))
     };
-    let ink = if delta.is_positive() { theme::gain(k) } else if delta.is_negative() { theme::loss(k) } else { k.c.text_base };
-    let compact = format!("{}{}", if delta.is_positive() { "+" } else { "" }, delta.format_compact(sym));
+    let ink = if sym.is_hidden() { k.c.text_base } else if delta.is_positive() { theme::gain(k) } else if delta.is_negative() { theme::loss(k) } else { k.c.text_base };
+    let compact = if sym.is_hidden() { crate::model::MASK.to_owned() } else { format!("{}{}", if delta.is_positive() { "+" } else { "" }, delta.format_compact(sym)) };
     let change = headline_label(k, Some(delta), &delta.format_signed(sym), &compact, width - 90.0, 24.0)
         .key("pay/what-if-delta").color(ink);
     let lead = row().w_full().gap(8.0).items_center().flex_wrap()
@@ -67,7 +69,7 @@ fn comparison(s: &App, k: &Kit, p: &Person, now: &Breakdown, b: &Breakdown, widt
             .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_base).shrink().min_w(0.0).wrap())
             .children(disclosure.map(|open| icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 12.0).color(k.c.icon_muted))))
         .child(amount.compact_if_huge().style(k.ty.ui_medium).build(k).help(actual.format(sym)));
-    let name = if more.is_negative() { "Annual decrease" } else if more.is_positive() { "Annual increase" } else { "Annual change" };
+    let name = if sym.is_hidden() { "Annual change" } else if more.is_negative() { "Annual decrease" } else if more.is_positive() { "Annual increase" } else { "Annual change" };
     let mut details = col().w_full().gap(4.0)
         .child(line("New take-home pay", MoneyText::new(net, sym), net, None));
     let mut annual = line("Annual take-home", MoneyText::new(b.take_home, sym).whole(), b.take_home,

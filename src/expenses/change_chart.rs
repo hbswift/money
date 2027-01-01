@@ -22,6 +22,9 @@ pub(super) fn group_key(group: ChangeGroup) -> String {
 /// Formats a category or payee value string for the active unit (used for width measurement
 /// and Percent mode display).
 pub(super) fn value_words(diff: crate::model::Money, pct: crate::model::spending_change::PercentChange, unit: ChangeUnit, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     match unit {
         ChangeUnit::Amount => MoneyText::new(diff, sym).change().good_when_down().compact_if_huge().shown(),
         ChangeUnit::Percent => pct.short_label(diff),
@@ -47,6 +50,17 @@ pub(super) fn value_el(
             }
         }
         ChangeUnit::Percent => {
+            if sym.is_hidden() {
+                let el = text(crate::model::MASK)
+                    .font(theme::tabular(style))
+                    .color(k.c.text_muted)
+                    .align(Align::End)
+                    .single_line();
+                return match width {
+                    Some(w) => el.w(w),
+                    None => el,
+                };
+            }
             let label = pct.short_label(diff);
             let ink = if diff.is_zero() {
                 k.c.text_muted
@@ -246,29 +260,43 @@ fn category_row(
     let key = group_key(group);
 
     let bar_h = 8.0;
-    let left_bar = (cat.diff.is_negative())
-        .then_some(bar_frac)
-        .flatten()
-        .map(|f| el().w_frac(f).min_w(3.0).h(bar_h).radius(4.0).fill(crate::ui::gain(row_k)));
-    let right_bar = (cat.diff.is_positive())
-        .then_some(bar_frac)
-        .flatten()
-        .map(|f| el().w_frac(f).min_w(3.0).h(bar_h).radius(4.0).fill(crate::ui::loss(row_k)));
+    let bars = if sym.is_hidden() {
+        row()
+            .grow(1.0)
+            .w(0.0)
+            .h_full()
+            .min_w(0.0)
+            .items_center()
+            .a11y_hidden()
+            .child(crate::ui::privacy::neutral_bar(base_k, bar_h))
+    } else {
+        let left_bar = (cat.diff.is_negative())
+            .then_some(bar_frac)
+            .flatten()
+            .map(|f| el().w_frac(f).min_w(3.0).h(bar_h).radius(4.0).fill(crate::ui::gain(row_k)));
+        let right_bar = (cat.diff.is_positive())
+            .then_some(bar_frac)
+            .flatten()
+            .map(|f| el().w_frac(f).min_w(3.0).h(bar_h).radius(4.0).fill(crate::ui::loss(row_k)));
+        row()
+            .grow(1.0)
+            .w(0.0)
+            .h_full()
+            .min_w(0.0)
+            .items_center()
+            .a11y_hidden()
+            .child(row().grow(1.0).w(0.0).h_full().items_center().justify_end().children(left_bar))
+            .child(el().w(1.0).h_full().fill(base_k.c.border_weak))
+            .child(row().grow(1.0).w(0.0).h_full().items_center().justify_start().children(right_bar))
+    };
 
-    let bars = row()
-        .grow(1.0)
-        .w(0.0)
-        .h_full()
-        .min_w(0.0)
-        .items_center()
-        .a11y_hidden()
-        .child(row().grow(1.0).w(0.0).h_full().items_center().justify_end().children(left_bar))
-        .child(el().w(1.0).h_full().fill(base_k.c.border_weak))
-        .child(row().grow(1.0).w(0.0).h_full().items_center().justify_start().children(right_bar));
-
-    let pct_spoken = match cat.percent.plain_reason() {
-        Some(reason) => reason.to_owned(),
-        None => cat.percent.short_label(cat.diff),
+    let pct_spoken = if sym.is_hidden() {
+        crate::model::MASK.to_owned()
+    } else {
+        match cat.percent.plain_reason() {
+            Some(reason) => reason.to_owned(),
+            None => cat.percent.short_label(cat.diff),
+        }
     };
     let spoken = format!(
         "{}, {}, {}, {} to {}",

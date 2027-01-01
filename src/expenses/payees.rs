@@ -206,11 +206,15 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
                     Cell::el(text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w_full())
                 }
                 "bar" => {
-                    let ratio = if max.is_positive() && p.spent.is_positive() { (p.spent.to_units_f64() / max.to_units_f64()) as f32 } else { 0.0 };
-                    Cell::el(row().w_full().items_center().pl(12.0).a11y_hidden().child(rune::el().w_frac(ratio).h(6.0).radius(3.0).fill(ink)))
+                    if sym.is_hidden() {
+                        Cell::el(row().w_full().items_center().pl(12.0).a11y_hidden().child(crate::ui::privacy::neutral_bar(k, 6.0)))
+                    } else {
+                        let ratio = if max.is_positive() && p.spent.is_positive() { (p.spent.to_units_f64() / max.to_units_f64()) as f32 } else { 0.0 };
+                        Cell::el(row().w_full().items_center().pl(12.0).a11y_hidden().child(rune::el().w_frac(ratio).h(6.0).radius(3.0).fill(ink)))
+                    }
                 }
                 "share" => {
-                    Cell::el(text(share_words(&cells, p.spent)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full())
+                    Cell::el(text(sym.as_fmt().mask_text(share_words(&cells, p.spent))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full())
                 }
                 "spent" => Cell::el(MoneyText::new(p.spent, sym.as_fmt()).compact_if_huge().style(k.ty.ui_medium).build(k).w_full()),
                 "change" => match p.change {
@@ -246,7 +250,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
         .child(sized(0, if compact { 1.63 } else { 1.92 }).min_w(0.0).pl(8.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
         .child(cell(1, if compact { 0.38 } else { 0.46 }, strong(rows.bills.to_string())));
     if !compact {
-        let share = if rows.total.is_positive() { "100%".to_owned() } else { String::new() };
+        let share = if rows.total.is_positive() { s.money_fmt().mask_text("100%") } else { String::new() };
         total = total.child(match columns {
             Some(c) => rune::el().w(c[2] + c[3]),
             None => rune::el().grow(0.83 + 1.55).w(0.0),

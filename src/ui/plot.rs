@@ -242,6 +242,9 @@ impl Plot {
     }
 
     pub fn build(self, k: &Kit) -> El {
+        if self.fmt.is_hidden() {
+            return super::privacy::chart_hidden(k, self.key, self.label.unwrap_or_default(), self.height + 32.0);
+        }
         let n = self.points().max(1);
         let all = self.lines.iter().flat_map(|l| l.values.iter().copied());
         let (lo, hi, step) = if self.phases.is_some() {

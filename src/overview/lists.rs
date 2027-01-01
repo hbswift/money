@@ -58,10 +58,13 @@ fn movement(k: &Kit, sym: crate::model::MoneyFmt<'_>, to: Money, change: Money, 
     // This column is the effect on net worth. The underlying balance
     // (including any credit) stays available under the pointer.
     let effect = if debt { -change } else { change };
+    let text = MoneyText::new(effect, sym).change().compact_if_huge().style(theme::CARD_LABEL).build(k);
+    if sym.is_hidden() {
+        return text;
+    }
     let balance = if debt { crate::ui::owed_words(to, sym) } else { to.format(sym) };
     let hint = format!("Balance {balance}. Change to net worth {}", effect.format_signed(sym));
-    MoneyText::new(effect, sym).change().compact_if_huge().style(theme::CARD_LABEL)
-        .build(k).help(hint.clone()).description(hint)
+    text.help(hint.clone()).description(hint)
 }
 
 fn changes(s: &App, k: &Kit, count: usize) -> Option<El> {
@@ -94,7 +97,9 @@ fn changes(s: &App, k: &Kit, count: usize) -> Option<El> {
             let to = r.to.unwrap_or_default();
             let amount = movement(k, sym, to, r.change(), r.is_liability());
             let mark = badges::account(k, r.category, &r.name);
-            let kind = if r.is_liability() && to.is_negative() {
+            let kind = if sym.is_hidden() {
+                r.category.label().into()
+            } else if r.is_liability() && to.is_negative() {
                 crate::ui::owed_words(to, sym)
             } else if r.category == AccountCategory::CreditCard && r.change().is_negative() {
                 "Lower card balance".into()

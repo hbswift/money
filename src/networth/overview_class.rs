@@ -62,7 +62,7 @@ pub(super) fn class_page(
                 .gap(12.0)
                 .items_end()
                 .child(MoneyText::new(m, sym).compact_if_huge().align_start().style(if compact { theme::display(20.0) } else { theme::TILE_FIGURE }).build(k).help(m.format(sym)))
-                .children(share.map(|sh| text(sh.to_owned()).font(tabular(k.ty.ui)).color(k.c.text_muted).pb(4.0))),
+                .children(share.map(|sh| text(sym.mask_text(sh)).font(tabular(k.ty.ui)).color(k.c.text_muted).pb(4.0))),
             None => row().child(text("\u{2014}").font(theme::FIGURE).color(k.c.text_faint)),
         };
         let block = col().gap(4.0).child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted)).child(val);

@@ -135,7 +135,7 @@ pub(super) fn item_spoken(item: &FlowItem, sym: crate::model::MoneyFmt<'_>, has_
         FlowKind::Category(_) => "Show bills",
     };
     let of = if has_refunds { "of positive categories" } else { "of spending" };
-    format!("{}, {}, {} {of}, {}, {action}", item.label, item.amount.format(sym), item.share_words(), plural(item.bills, "bill"))
+    format!("{}, {}, {} {of}, {}, {action}", item.label, item.amount.format(sym), sym.mask_text(item.share_words()), plural(item.bills, "bill"))
 }
 
 /// Full-width Flow section for Spending (diagram, refund line, or overflow list).
@@ -204,7 +204,11 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     let nav_keys = Rc::new(nav_keys);
 
     let left = source_column(s, k, &flow, &caption, left_w, chart_h, total_size);
-    let middle = ribbons(k, &flow.items, packed.clone(), ribbon_w, chart_h, s.expenses.flow.hover, active);
+    let middle = if sym.is_hidden() {
+        crate::ui::privacy::chart_hidden_sized(k, "expenses/flow/ribbons", "Spending flow", ribbon_w, chart_h)
+    } else {
+        ribbons(k, &flow.items, packed.clone(), ribbon_w, chart_h, s.expenses.flow.hover, active)
+    };
 
     let row_h = (min_row - 1.0).max(28.0);
     let mut labels = el().key("expenses/flow/rows").w(right_w).h(chart_h);
@@ -275,7 +279,7 @@ fn category_row(
         item.label.clone()
     };
     let amount_el = MoneyText::new(item.amount, sym).compact_if_huge().style(amount_font).column(k, amount_w);
-    let share_el = text(item.share_words()).font(share_font).color(k.c.text_muted).align(Align::End).w(share_w).single_line();
+    let share_el = text(sym.mask_text(item.share_words())).font(share_font).color(k.c.text_muted).align(Align::End).w(share_w).single_line();
 
     content
         .child(text(display_name).font(name_font).color(k.c.text_base).single_line().truncate().help_when_truncated(item.label.clone()).grow(1.0).w(0.0).min_w(0.0))

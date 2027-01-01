@@ -12,6 +12,7 @@ use crate::ui::{Screen, TopBar, icons, page, series_color, theme};
 
 /// `$3,390.15 short`, `$13,825.65 over`, `At target`.
 fn gap_words(gap: Money, sym: crate::model::MoneyFmt<'_>) -> (String, Tone) {
+    if sym.is_hidden() { return (crate::model::MASK.to_owned(), Tone::Plain); }
     if gap.is_zero() { ("At target".into(), Tone::Good) }
     else if gap.is_positive() { (format!("{} short", gap.format(sym)), Tone::Bad) }
     else { (format!("{} over", gap.abs().format(sym)), Tone::Good) }
@@ -85,13 +86,14 @@ pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
     let tenths = st.percent_tenths(g.target);
     let due = g.due().map_or(String::new(), |d| format!(" by {} {}", d.month_long(), d.year()));
     let gap = g.target - st.balance;
-    let to_go = if gap.is_zero() { "At target".to_owned() } else if gap.is_positive() { format!("{} to go", gap.format(sym)) } else { format!("{} above target", gap.abs().format(sym)) };
+    let to_go = if sym.is_hidden() { crate::model::MASK.to_owned() } else if gap.is_zero() { "At target".to_owned() } else if gap.is_positive() { format!("{} to go", gap.format(sym)) } else { format!("{} above target", gap.abs().format(sym)) };
+    let pct_ink = if sym.is_hidden() { k.c.text_base } else if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_base };
     let big = row().w_full().gap(12.0).items_end().flex_wrap()
         .child(text(st.balance.format(sym)).font(theme::HEADLINE).color(k.c.text_base).single_line())
         .child(text(format!("of {}{due}", g.target.format_whole(sym))).font(k.ty.ui).color(k.c.text_muted).pb(4.0).grow(1.0))
-        .child(text(percent_words(tenths)).font(theme::display(20.0)).color(if st.reached(g.target) { crate::ui::gain(k) } else { k.c.text_base }).pb(4.0));
+        .child(text(percent_words(tenths, sym)).font(theme::display(20.0)).color(pct_ink).pb(4.0));
     let bar = col().w_full().gap(12.0).role("progressbar").label(format!("Progress toward {}", g.name))
-        .a11y_value(format!("{} of {}, {}", st.balance.format(sym), g.target.format_whole(sym), percent_words(tenths)))
+        .a11y_value(format!("{} of {}, {}", st.balance.format(sym), g.target.format_whole(sym), percent_words(tenths, sym)))
         .child(meter(s, k, tenths, None, 8.0))
         .child(row().w_full().child(text(format!("{} snapshot", st.as_of.short())).font(k.ty.small).color(k.c.text_muted).grow(1.0))
             .child(text(to_go).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)));

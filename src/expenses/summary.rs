@@ -155,7 +155,7 @@ pub fn strip(s: &App, k: &Kit, b: &SpendingBundle, layout: crate::ui::Layout) ->
             .grow(weight).w(0.0).min_w(0.0).gap(4.0)
             .child(text(title.to_owned()).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate())
             .child(row().w_full().h(if compact { 36.0 } else { layout.size(48.0, 68.0) }).items_center()
-                .child(if value.is_negative() { amount.color(crate::ui::loss(k)) } else { amount }))
+                .child(if !sym.is_hidden() && value.is_negative() { amount.color(crate::ui::loss(k)) } else { amount }))
             .child(under)
     };
     let rule = || rune::el().w(1.0).mx(padding).fill(k.c.border_weak).a11y_hidden();

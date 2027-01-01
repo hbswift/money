@@ -151,7 +151,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
         let detail = month_breakdown(m, sym, s.today);
         let spoken = match (f.spending, m.kept) {
             (Some(sp), Some(kp)) => {
-                let verb = if kp.is_negative() { "short" } else { "kept" };
+                let verb = if sym.is_hidden() { "net" } else if kp.is_negative() { "short" } else { "kept" };
                 format!(
                     "Open {} {}, {} scheduled, {} spending, {} {verb}",
                     m_date.month_long(),
@@ -191,7 +191,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
             .child(cell(2, inc_el, true));
 
         if !compact {
-            line = line.child(cell(3, month_bar(k, book_ink, m.income, f.spending, peak, bar_track_w), false));
+            line = line.child(cell(3, month_bar(k, book_ink, m.income, f.spending, peak, bar_track_w, s.hide_amounts), false));
         }
 
         line = line
@@ -316,7 +316,12 @@ fn month_breakdown(m: &ForecastMonth, sym: crate::model::MoneyFmt<'_>, today: cr
 }
 
 /// Horizontal income fill against a neutral track, with a 2×16pt spending tick mark.
-fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Money>, peak: Money, track_w: f32) -> El {
+fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Money>, peak: Money, track_w: f32, hidden: bool) -> El {
+    if hidden {
+        return row().w_full().justify_center().child(
+            row().w(track_w).h(16.0).items_center().a11y_hidden().child(el().w(track_w).h(8.0).radius(4.0).fill(k.c.border_weak)),
+        );
+    }
     let fill_w = if peak.is_positive() && income.is_positive() {
         ((income.cents() as f64 / peak.cents() as f64) as f32 * track_w).clamp(0.0, track_w)
     } else {
@@ -367,20 +372,24 @@ pub(super) fn projections_line(s: &App, k: &Kit, f: &Forecast) -> El {
         (Some(_), ExpectedComparison::NoExpectedScenario) => ("No Expected scenario in Projections to compare with.".to_owned(), None),
         (Some(_), ExpectedComparison::Overflow) => ("This total is too large to show.".to_owned(), None),
         (Some(_), ExpectedComparison::Ready { scenario, name, monthly }) => {
-            let avg = f.monthly_kept.unwrap_or(Money::ZERO);
-            let left = if avg.is_positive() {
-                format!("You\u{2019}d keep {} a month on average.", avg.format(sym))
-            } else if avg.is_negative() {
-                format!("You\u{2019}d be {} short a month on average.", avg.abs().format(sym))
+            if sym.is_hidden() {
+                (format!("You\u{2019}d average {} a month. {name} assumes {} a month.", crate::model::MASK, crate::model::MASK), Some(*scenario))
             } else {
-                "You\u{2019}d break even over 12 months.".to_owned()
-            };
-            let right = if monthly.is_negative() {
-                format!("{name} assumes {} in monthly withdrawals.", monthly.abs().format(sym))
-            } else {
-                format!("{name} assumes {} in monthly contributions.", monthly.format(sym))
-            };
-            (format!("{left} {right}"), Some(*scenario))
+                let avg = f.monthly_kept.unwrap_or(Money::ZERO);
+                let left = if avg.is_positive() {
+                    format!("You\u{2019}d keep {} a month on average.", avg.format(sym))
+                } else if avg.is_negative() {
+                    format!("You\u{2019}d be {} short a month on average.", avg.abs().format(sym))
+                } else {
+                    "You\u{2019}d break even over 12 months.".to_owned()
+                };
+                let right = if monthly.is_negative() {
+                    format!("{name} assumes {} in monthly withdrawals.", monthly.abs().format(sym))
+                } else {
+                    format!("{name} assumes {} in monthly contributions.", monthly.format(sym))
+                };
+                (format!("{left} {right}"), Some(*scenario))
+            }
         }
     };
     let info_note = "Contributions can include payroll deductions or employer money. This comparison doesn\u{2019}t change Projections.";
