@@ -77,10 +77,28 @@ pub(super) fn status_words(m: &TrendMonth, today: Date) -> Option<String> {
     }
 }
 
-/// Names the prior-year comparison, stating exact dates when clipped to a partial month (e.g., to-date).
-pub(super) fn prior_label(m: &TrendMonth) -> String {
+/// True when an in-progress month (without future bills) is shown against a longer prior-year span
+/// (e.g., Month › November 2026 comparing Nov 1–20 against all of Nov 1–30, 2025).
+pub(super) fn prior_covers_more(m: &TrendMonth, today: Date) -> bool {
+    m.status == MonthStatus::Incomplete(IncompleteKind::InProgress)
+        && !m.has_future_bills
+        && m.prior_span.is_some_and(|p| p.to.day() > today.day())
+}
+
+/// True when showing a signed `(m.total - prior)` delta would be misleading (missing records,
+/// future month, future-dated bills in an in-progress month, or unequal to-date vs. full-month span).
+pub(super) fn suppress_prior_diff(m: &TrendMonth, today: Date) -> bool {
+    matches!(
+        m.status,
+        MonthStatus::BeforeRecords | MonthStatus::RecordGap | MonthStatus::Incomplete(IncompleteKind::Future)
+    ) || m.has_future_bills
+        || prior_covers_more(m, today)
+}
+
+/// Names the prior-year comparison, stating exact dates when clipped or differing from the current span.
+pub(super) fn prior_label(m: &TrendMonth, today: Date) -> String {
     if let Some(p) = m.prior_span
-        && (p.from > p.from.first_of_month() || p.to < p.from.last_of_month())
+        && (p.from > p.from.first_of_month() || p.to < p.from.last_of_month() || prior_covers_more(m, today))
     {
         return format!("prior year ({})", range_words(p));
     }
@@ -114,7 +132,7 @@ fn spoken_month(m: &TrendMonth, today: Date, sym: &str) -> String {
         parts.push(format!("3-month rolling average {}", r.format(sym)));
     }
     if let Some(p) = m.prior {
-        parts.push(format!("{} {}", prior_label(m), p.format(sym)));
+        parts.push(format!("{} {}", prior_label(m, today), p.format(sym)));
     }
     parts.join(", ")
 }
@@ -294,8 +312,8 @@ fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
                 parts.push(format!("3-month avg {}", r.format(sym)));
             }
             if let Some(p) = m.prior {
-                let lbl = prior_label(m);
-                if m.has_future_bills {
+                let lbl = prior_label(m, s.today);
+                if suppress_prior_diff(m, s.today) {
                     parts.push(format!("{lbl} {}", p.format(sym)));
                 } else {
                     parts.push(format!("{lbl} {} ({})", p.format(sym), (m.total - p).format_signed(sym)));
@@ -358,7 +376,7 @@ pub(super) fn chart_caption(trend: &SpendingTrend, today: Date) -> String {
                         format!("{mon} (through {})", day(m.to.min(today)))
                     }
                     MonthStatus::Incomplete(IncompleteKind::PartialRange) => {
-                        format!("{mon} ({})", range_words(Period { from: m.from, to: m.to }))
+                        range_words(Period { from: m.from, to: m.to })
                     }
                     _ => format!("{} {} (future)", m.from.month_short(), m.year),
                 }

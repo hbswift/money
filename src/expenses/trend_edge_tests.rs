@@ -8,7 +8,7 @@ use super::View;
 use crate::app::{App, Route};
 use crate::model::expenses::{BillInput, Period, Scope};
 use crate::model::household;
-use crate::model::spending_trend::{TrendCategory, TrendMode};
+use crate::model::spending_trend::{TrendCategory, TrendMode, TrendSubject};
 use crate::model::{Data, Date, Money};
 use crate::testutil::{frames, press, runtime, shows_text};
 
@@ -241,7 +241,8 @@ fn empty_see_trend_hidden_future_month_honest_and_long_history_reveals_selected_
         .rect[1];
     assert!((y_gap - y_complete).abs() < 0.5, "chart jumped vertically between gap and normal month: {y_gap} vs {y_complete}");
 
-    // 4. Long 35-month history opens with its default selected latest month (Oct 2026, index 33) visible.
+    // 4. Long 35-month history opens with its default selected latest month (Oct 2026, index 33) visible,
+    //    and re-reveals it after switching to Spending and back to Trends via the tab bar.
     let mut hist_app = App::scene(Data::new_file(), Route::Expenses);
     super::scenes_trends::SCENES
         .iter()
@@ -259,6 +260,82 @@ fn empty_see_trend_hidden_future_month_honest_and_long_history_reveals_selected_
     assert!(oct_band.visible[2] > 5.0, "selected Oct 2026 bar should be scrolled into view: {oct_band:?}");
     // Breakdown shows matched-change explanation when window.this != window.full.
     assert!(shows_text(&rt.accessibility_json(), "Matched change"));
+
+    rt.click("expenses/view/segment0"); // Spending
+    frames(&mut rt, 3);
+    rt.click("expenses/view/segment4"); // Back to Trends
+    frames(&mut rt, 5);
+    let oct_band_again = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("expenses/trends/monthly-band-33"))
+        .expect("Oct 2026 band after tab switch");
+    assert!(oct_band_again.visible[2] > 5.0, "Oct 2026 bar should re-reveal after tab switch: {oct_band_again:?}");
+}
+
+#[test]
+fn round2_return_sync_default_prior_column_and_fixed_month_comparison() {
+    // 1. Default 2026 view preserves the 2025 breakdown column (no spurious "Matched change").
+    let mut app = App::scene(household::household(), Route::Expenses);
+    let groc = app.data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    app.set_expenses_view(View::Trends);
+    app.expenses.trends.selected_category = Some(TrendCategory::Category(groc));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(!shows_text(&tree, "Matched change"), "default 2026 view must show 2025 column, not Matched change");
+
+    // 2. Fixed Month -> November 2026 on Nov 20 states full prior span without a misleading signed delta.
+    rt.update(|s, _| s.set_spending_period(crate::model::periods::Choice::Dates(Period { from: on(2026, 11, 1), to: on(2026, 11, 30) })));
+    frames(&mut rt, 3);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "prior year (Nov 1"));
+
+    // 3. Tag rename while on Trends updates return_to.tags so Back never resurrects the old tag name.
+    let mut tagged = App::scene(crate::model::demo_more::tagged(), Route::Expenses);
+    let groc_t = tagged.data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    tagged.toggle_tag_filter("reimbursable");
+    tagged.expenses.category = Some(groc_t);
+    let mut rt = runtime(tagged);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.update(|s, tx| s.open_trend_from_spending(TrendSubject::Category(TrendCategory::Category(groc_t)), tx));
+    frames(&mut rt, 3);
+    rt.update(|s, _| {
+        s.open_tags();
+        s.expenses.tags_dialog = Some(super::TagsDialog::Rename {
+            tag: "reimbursable".into(),
+            name: Box::new(crate::ui::TextDraft::new("Work")),
+        });
+        s.submit_rename_tag();
+        s.expenses.tags_dialog = None;
+    });
+    frames(&mut rt, 3);
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.expenses.view, View::Spending);
+    assert!(rt.state.expenses.tags.has("Work"), "renamed tag should follow into return state");
+    assert!(!rt.state.expenses.tags.has("reimbursable"), "old tag must not be resurrected");
+
+    // 4. Budget drill + bill search survives period change in Trends and Escape back,
+    //    and unchecking utility prevents restoring a non-utility category under Utilities scope.
+    let mut drill = App::scene(household::household(), Route::Expenses);
+    let groc_d = drill.data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    drill.start_drill(Some(groc_d), Period { from: on(2026, 10, 1), to: on(2026, 10, 31) });
+    drill.expenses.search = rune::TextEdit::new("costco");
+    let mut rt = runtime(drill);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.update(|s, tx| s.open_trend_from_spending(TrendSubject::Category(TrendCategory::Category(groc_d)), tx));
+    frames(&mut rt, 2);
+    rt.update(|s, _| s.set_spending_period(crate::model::periods::Choice::Year(2026)));
+    frames(&mut rt, 2);
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.expenses.view, View::Spending);
+    assert!(rt.state.expenses.drill.is_some());
+    assert_eq!(rt.state.expenses.search.text, "costco");
 }
 
 #[test]

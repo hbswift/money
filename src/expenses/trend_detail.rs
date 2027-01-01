@@ -9,7 +9,7 @@ use std::rc::Rc;
 use rune::{Cursor, El, Key, KeyEvent, Mods, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::Kit;
 
-use super::trend_chart::{month_heading, prior_label, status_words};
+use super::trend_chart::{month_heading, prior_label, status_words, suppress_prior_diff};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::periods::Choice;
@@ -113,12 +113,12 @@ pub(super) fn month_detail_card(
         meta_parts.push(format!("3-month avg {}", r.format(sym)));
     }
     if let Some(p) = m.prior {
-        let diff = if matches!(m.status, MonthStatus::BeforeRecords | MonthStatus::RecordGap) || m.has_future_bills {
+        let diff = if suppress_prior_diff(m, s.today) {
             String::new()
         } else {
             format!(" ({})", (m.total - p).format_signed(sym))
         };
-        meta_parts.push(format!("{} {}{diff}", prior_label(m), p.format(sym)));
+        meta_parts.push(format!("{} {}{diff}", prior_label(m, s.today), p.format(sym)));
     }
     let meta = text(meta_parts.join("  \u{b7}  "))
         .key("expenses/trends/month-meta")
@@ -134,6 +134,9 @@ pub(super) fn month_detail_card(
             },
             MonthStatus::RecordGap => {
                 format!("No bills were recorded anywhere in {} for {} {}.", s.book_name(), m.from.month_long(), m.year)
+            }
+            MonthStatus::Incomplete(crate::model::spending_trend::IncompleteKind::Future) => {
+                format!("No {} bills in {} {} (future month).", trend.label, m.from.month_long(), m.year)
             }
             MonthStatus::Incomplete(_) => {
                 format!("No {} bills logged so far in this partial month.", trend.label)

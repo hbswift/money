@@ -176,10 +176,10 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
         let mut hint = row().w_full().items_center().gap(8.0)
             .child(text("Double-click a bill or press Return to edit.")
                 .font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0).grow(1.0));
-        if let Some(cat_id) = ui
-            .category
-            .filter(|&id| ui.payee.is_none() && b.categories.iter().any(|r| r.category == id))
-        {
+        if let Some(cat_id) = ui.category.filter(|&id| {
+            ui.payee.is_none()
+                && (b.used_categories.contains(&id) || b.categories.iter().any(|r| r.category == id))
+        }) {
             let name = category_label(d, cat_id);
             let _looking = crate::ui::edits::looking();
             hint = hint.child(
