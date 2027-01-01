@@ -23,8 +23,9 @@ MONEY_TEXT_SIZE=largest scripts/snaps.sh [prefix]       # any scene at another t
 - **The `rune` CLI is built from the pinned revision** and knows that revision's rules, so a bump
   needs it built again (into `./dev`'s cache, outside the repo): `./dev cargo install --locked
   --force --git https://github.com/anomalyco/rune --rev <rev> rune-cli`.
-- The first build in a fresh target directory compiles Rune: about 2 minutes alone, about 6 when
-  four run at once. After that, seconds.
+- The first build in a fresh target directory takes about a minute with [the build
+  cache](#the-build-cache), which supplies Rune, and about two and a half without it. After that,
+  seconds.
 - **You cannot open a window here.** Check your UI by rendering a PNG with `--snap` and looking at
   it with your image-reading tool, by dumping the element tree with `--tree`, and by headless tests
   that drive clicks and keys (see [testing](testing.md)). Do not claim a screen works without
@@ -75,6 +76,14 @@ Every checkout has its own `target/`, so a new worktree used to compile Rune and
 library from scratch. `./dev` now runs the compiler through
 [sccache](https://github.com/mozilla/sccache), which keeps each compiled library and hands it to
 the next checkout that needs the same one. Money's own code is always compiled.
+
+Measured on this host in fresh checkouts (1 January 2027):
+
+| | Without | With |
+| --- | ---: | ---: |
+| First `cargo test --no-run` | 145 s | 67 s |
+| `cargo clippy --all-targets` after it | 71 s | 28 s |
+| First builds of three checkouts at once | 306 s | 100 s |
 
 - **Install it once per machine**, into the folder `./dev` already shares:
   `./dev cargo install --locked --version 0.23.0 --no-default-features sccache`. Without it `./dev`
