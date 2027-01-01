@@ -107,7 +107,8 @@ in the current or prior window) adds a blue back link and lets Escape restore th
 selection, period, scope, tags, and drill. **Pays debt**: a bill (and a
 reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
-the filters exports the list's bills.
+the filters exports the list's bills; while privacy mode is on, its preview is masked and the
+dialog warns that the exported CSV file still contains the full figures.
 
 **CSV import.** User-chosen CSV statements are read locally on the Mac, never from a bank
 connection, and nothing is added to the book until confirmed in **Review and post**. Both

@@ -1,0 +1,76 @@
+# Privacy mode (hide financial figures while sharing the screen)
+
+Issue #40 adds a display-only **privacy mode** so the person can share their screen without
+locking the book or revealing amounts.
+
+## Safe-by-construction formatting (`MoneyFmt`)
+
+Rather than sprinkling `if s.hide_amounts` checks across ~300 call sites, every display
+formatter (`Money::format`, `format_whole`, `format_signed`, `format_compact`, `MoneyText`,
+`ChangeText`, `StatCard`, `ui::owed_words`, charts, and currency-symbol prefixes) takes a
+`model::MoneyFmt<'_>` carrying both the currency symbol and `hidden: bool`.
+
+- Screens obtain it from `App::money_fmt()` (or `App::money_fmt_for(symbol)` for another book in
+  the switcher or an import/restore preview).
+- `model/` stays pure: there is no global or static privacy flag.
+- Non-display callers that intentionally need raw digits (saving files, writing CSV exports,
+  prefilling editable text) use explicit unmasked APIs (`Money::format_plain`,
+  `Money::format_plain_signed`, `model::csv::amount`, or `MoneyFmt::visible`).
+- When hidden, every amount formats as the same six dots (`model::MASK = "••••••"`) with no
+  sign, currency symbol, gain/loss colour, arrow, credit suffix, or variable width.
+
+## What is hidden vs. kept visible
+
+- **Hidden:** every amount, balance, total, change, and delta; derived percentages (shares,
+  savings rate, credit utilization, budget progress, effective tax share, YoY changes); share,
+  coin, and metal quantities (`Quantity::format_masked`); amounts inside sentences, tooltips,
+  menus, notices, and VoiceOver/accessibility labels; and every chart, ring, Sankey flow, bar,
+  sparkline, and progress meter whose geometry encodes an amount (replaced by `ui::privacy::chart_hidden`
+  at the same height/size, or an even neutral bar `ui::privacy::neutral_bar` where a panel does
+  not fit).
+- **Visible:** names, dates, notes, counts, ages, and rates the person typed as settings
+  (growth, inflation, interest, withdrawal tax rates, Pay tax/deduction/bonus/raise rates, and
+  fixed asset-class split percentages).
+
+## Preference, controls, and dialogs
+
+- **Stored on this Mac:** `hide_amounts: Option<bool>` lives in `view_prefs.rs` outside every
+  book (`model::LEVEL` is unchanged). It omits itself when unset, persists immediately on
+  toggle, survives quitting, and is applied before the first frame is drawn.
+- **Controls:** every book screen shows an eye button (`privacy/toggle`) in the toolbar when
+  off; when on, it becomes `"Show amounts"` (same stable key, so keyboard focus stays put and
+  mouse clicks never leave a focus ring) and a blue `"Privacy mode is on"` banner sits directly
+  under the toolbar. `View › Hide Amounts` / `Show Amounts` (`⇧⌘H`) works everywhere, including
+  while a dialog is open. First launch shows a banner with an inline `"Show amounts"` button
+  when privacy mode is on.
+- **Instant:** `hide_amounts` is part of `instant::Shown`. Turning privacy mode on clears the
+  plot cache (`ui::plot::clear_cache`) and transient chart hover state, and lands immediately
+  via `App::land_switch(tx)` with nothing fading out under it.
+- **Amount & quantity inputs:** `AmountField`, `LabeledInput::masked`, and custom numeric inputs
+  (`ui::amount::{masked_edit, sync_secure, apply_numeric_mask}`) switch Rune's `TextEdit` to
+  secure mode while hidden. Typing, pasting, validation, drafts, and saving work unchanged;
+  copying copies nothing; validation errors never repeat typed text; toggling privacy mode off
+  immediately restores visible digits and drawn thousands grouping.
+- **Dialogs & exports:** dialogs that display or edit amounts include an inline `"Amounts are
+  hidden"` / `"Show amounts"` bar (`ui::privacy::dialog_notice` / `FormDialog::privacy`).
+  Export CSV masks its preview and warns that the exported CSV contains full figures; Settings'
+  File section notes the same for exported copies and CSV files.
+- **Caches:** every `virtual_rows_version` hash includes `s.hide_amounts` so virtualized lists
+  refresh immediately on toggle.
+
+## Leak test and documented exceptions
+
+`src/privacy_leak_tests.rs` runs a canary book (with distinctive digit strings across every
+domain) and every registered scene with `hide_amounts = true`, walking every drawn element
+(including exiting elements) and every accessibility node (`name`, `description`, `value`).
+Documented allowlist exceptions are limited to:
+
+1. User-typed setting rates (growth, inflation, interest, tax, withholding, bonus, raise, fixed
+   asset-class splits, Pay 5-year raise cells, Invest rate column headers, `"4% rule"`).
+2. Static validation bounds (`"Enter a share above 0% and below 100%."`, `"Enter a rate between
+   −50% and 50%."`) and statutory tax-table references.
+3. Pay's masked tax-credit sentence (`"deducted, •••••• credit"` — a tax credit amount, not a
+   credit-card balance sign).
+4. Non-financial update download progress (`"42% of 60 MB"`, `"Downloading update (42%)"`).
+5. Widget gallery scenes (`widgets*`), which hold static component examples rather than book
+   data.

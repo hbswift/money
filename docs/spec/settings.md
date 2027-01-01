@@ -2,9 +2,11 @@
 
 **This book** lets the person rename the open book, pick its colour and icon, set a password
 and switch Prices on or off. The currency list shows thirty `CODE symbol` pairs sorted by code.
-Picking one changes the code and symbol together. A book with a password also has Lock now
-and a Touch ID setting. File groups Show in Finder, Export a copy and Export CSV. Backups
-shows the most recent copy and links to View backups.
+Picking one changes the code and symbol together (while privacy mode is on, the formatted
+currency example is replaced by a note that amounts are hidden). A book with a password also
+has Lock now and a Touch ID setting. File groups Show in Finder, Export a copy and Export CSV,
+and notes that exported copies and CSV files contain full figures when privacy mode is on.
+Backups shows the most recent copy and links to View backups.
 
 **All books** marks the current book with a tick and “Open”. Each row lists the book's name,
 file, size and last change. In narrow windows the filename sits under the name and the size
@@ -21,6 +23,9 @@ space. New book sits above the list and the folder below.
 - **Ask for a book's password again** sets how long books with passwords stay unlocked.
 - **Backups** shows the backup locations, when the last copy was made to the extra folder,
   and the link to Manage backups.
+- **Privacy mode** (`View › Hide Amounts` / `Show Amounts`, `⇧⌘H`, or the toolbar button) is
+  kept with these view choices outside every book so it persists across restarts and book
+  switches without changing book files. See [privacy mode](../choices/privacy-mode.md).
 - **Log file** shows the path and Show in Finder. Copy log sends the newest 400 lines to
   the clipboard.
 

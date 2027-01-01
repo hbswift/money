@@ -13,6 +13,8 @@ src/app.rs             App, Route, Scene; edit/poll/flush save plumbing         
 src/shell.rs           window: switcher + nav sidebar, toolbar, notice, route → screen, keys
                        (or the first-launch screen when there's no book)        (shared)
 src/menu.rs            menu bar items + shortcuts from one COMMANDS table       (shared)
+src/privacy.rs         privacy mode: `App::money_fmt()`, `toggle_hide_amounts`, scenes,
+                       tests (`privacy_tests.rs`, `privacy_leak_tests.rs`)
 src/instant.rs         switching is instant: what is shown (`Shown`), `switching` / `App::land_switch`
                        for every handler that may switch, `App::unlanded` (main's poll counts
                        a switch a handler left to it; tests keep it 0), and
@@ -23,7 +25,7 @@ src/back.rs            Escape goes back: the one place that decides what a press
                        own method; called by shell::on_key
 src/goto.rs            Go to (⌘K): the palette, its one table of places (`PLACES`), ranking
 src/view_prefs.rs      window/screen/sidebar/book/projection choices kept between launches, and
-                       this Mac's settings (time-to-lock, appearance, text size)
+                       this Mac's settings (time-to-lock, appearance, text size, hide_amounts)
 src/log.rs             the log file: Log (off / memory / file, written by a thread of its own,
                        capped at 1 MB with one older file), where it goes, what never goes in it
 src/store.rs           data folder; the one background thread: saves + every book job (shared)
@@ -81,6 +83,7 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   ids.rs               AccountId, SnapshotId, CategoryId, BillId, ScenarioId, HoldingId,
                        PersonId, PayLineId, BonusId
   money.rs             Money (i64 cents): parse, format, format_signed/whole/compact/plain
+  money_fmt.rs         MoneyFmt<'_> (currency symbol + privacy-mode flag) and MASK (`••••••`)
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
   accounts.rs          accounts, snapshots, totals                               (net worth)
   accounts_history.rs  snapshot comparison, account status, history              (net worth)
@@ -471,7 +474,8 @@ app.page_switched()        // main's poll: the screen, page or view changed (tha
 - **View choices between launches** (`view_prefs.rs`): window place and size, the screen, the
   sidebar, **the open book**, **the migration note until it's dismissed**, Projections' horizon
   and edited scenario, and **this Mac's settings**: how long books stay unlocked, which books
-  the Touch ID offer has been made for, the appearance and the text size (these four, and
+  the Touch ID offer has been made for, the appearance, the text size and privacy mode
+  (`hide_amounts`) — these five, and
   which books were shown locked, are also written the moment they change, off the UI thread:
   `App::remember_view_now`; such
   writes land in the order they were asked for, the newest winning, and asking for one never
