@@ -63,6 +63,9 @@ pub struct Bill {
     /// Category breakdown when split across two or more categories (`model::splits`). Empty for an ordinary bill.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub splits: Vec<SplitLine>,
+    /// The receipts attached to it (`model::attachments`). Empty for most bills.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<super::Attachment>,
 }
 
 /// What a bill form produces: a bill without its id.
@@ -447,7 +450,7 @@ impl Data {
     pub fn add_bill(&mut self, input: BillInput) -> BillId {
         let id = BillId(self.new_id());
         let tags = self.tag_spellings(input.tags);
-        let mut bill = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits };
+        let mut bill = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits, files: Vec::new() };
         bill.normalize_splits();
         self.bills.push(bill);
         id
@@ -457,7 +460,7 @@ impl Data {
     pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
         let tags = self.tag_spellings(input.tags);
         let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
-        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits };
+        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits, files: std::mem::take(&mut b.files) };
         b.normalize_splits();
         true
     }
@@ -467,11 +470,6 @@ impl Data {
         let before = self.bills.len();
         self.bills.retain(|b| b.id != id);
         self.bills.len() != before
-    }
-
-    /// How many bills use category `id` (including split lines).
-    pub fn category_bill_count(&self, id: CategoryId) -> usize {
-        self.bills.iter().filter(|b| b.has_category(id)).count()
     }
 
     /// Whether another category (archived ones included) already has this name, ignoring case

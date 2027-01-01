@@ -6,6 +6,7 @@
 
 pub mod accounts;
 mod accounts_history;
+pub mod attachments;
 pub mod budgets;
 mod balances;
 pub mod book;
@@ -43,6 +44,7 @@ pub mod prices;
 pub mod projection;
 mod projection_rates;
 pub mod release;
+pub mod receipt_export;
 pub mod reminders;
 pub mod retire;
 pub mod retire_book;
@@ -75,12 +77,13 @@ use serde::{Deserialize, Serialize};
 // The model's API for every screen; some items await the screens that use them.
 #[allow(unused_imports)]
 pub use accounts::{Account, AccountCategory, AccountKind, Balance, Snapshot, Totals};
+pub use attachments::Attachment;
 pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
 pub use splits::SplitLine;
-pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, AttachmentId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands, has_symbol};
 #[allow(unused_imports)]
@@ -97,7 +100,8 @@ pub const VERSION: u32 = 2;
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`);
-/// 3: split purchases (`Bill::splits` and CSV import draft splits).
+/// 3: split purchases (`Bill::splits` and CSV import draft splits) and receipts
+/// (`Bill::files`), which came before any release had it.
 pub const LEVEL: u32 = 3;
 
 /// The whole saved document.
@@ -345,6 +349,7 @@ impl Data {
         for b in &mut self.bills {
             b.normalize_splits();
         }
+        self.normalize_files();
         self.import.normalize();
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }
@@ -362,7 +367,7 @@ impl Data {
             .map(|a| a.id.0)
             .chain(self.snapshots.iter().map(|s| s.id.0))
             .chain(self.categories.iter().map(|c| c.id.0))
-            .chain(self.bills.iter().map(|b| b.id.0))
+            .chain(self.bills.iter().flat_map(|b| std::iter::once(b.id.0).chain(b.files.iter().map(|f| f.id.0))))
             .chain(self.scenarios.iter().map(|s| s.id.0))
             .chain(self.holdings.iter().map(|h| h.id.0))
             .chain(self.retire.incomes.iter().map(|i| i.id))

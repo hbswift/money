@@ -373,6 +373,7 @@ pub(super) fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
 pub fn spent_title(choice: Choice) -> &'static str {
     match choice {
         Choice::Dates(_) => "Spent in this period",
+        Choice::All(_) => "Spent in all years",
         _ => "Spent in 12 months",
     }
 }
@@ -381,6 +382,7 @@ pub fn spent_title(choice: Choice) -> &'static str {
 pub fn in_period(choice: Choice) -> &'static str {
     match choice {
         Choice::Dates(_) => "in this period",
+        Choice::All(_) => "in all years",
         _ => "in 12 months",
     }
 }

@@ -247,6 +247,8 @@ pub struct BookSummary {
     pub accounts: usize,
     pub snapshots: usize,
     pub bills: usize,
+    /// The receipts it lists, whether or not their files are there.
+    pub receipts: usize,
     pub scenarios: usize,
     pub first_snapshot: Option<Date>,
     pub last_snapshot: Option<Date>,
@@ -264,6 +266,7 @@ impl BookSummary {
             accounts: d.accounts.len(),
             snapshots: d.snapshots.len(),
             bills: d.bills.len(),
+            receipts: d.attachments().count(),
             scenarios: d.scenarios.len(),
             first_snapshot: d.snapshots.first().map(|s| s.date),
             last_snapshot: d.snapshots.last().map(|s| s.date),
