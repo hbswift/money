@@ -370,19 +370,16 @@ pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32)
             .corners(corners)
             .fill(fill);
 
+        let tint_fill = if selected { k.c.hover } else { k.c.hover.alpha(0.0) };
         let slot_col = el()
+            .key(format!("slot-{i}"))
             .w_frac(1.0 / n as f32)
             .h_full()
-            .children(selected.then(|| {
-                el().absolute(2.0, 0.0)
-                    .w_frac(0.92)
-                    .h_full()
-                    .radius(k.radius.md)
-                    .fill(k.c.hover)
-            }))
-            .child(row().absolute(0.0, 0.0).w_full().h_full().justify_center().child(el().w_frac(BAR_FRAC).h_full().child(bar_rect)))
+            .child(el().key("tint").absolute(2.0, 0.0).w_frac(0.92).h_full().radius(k.radius.md).fill(tint_fill))
+            .child(row().key("bar").absolute(0.0, 0.0).w_full().h_full().justify_center().child(el().w_frac(BAR_FRAC).h_full().child(bar_rect)))
             .child(
                 text(lbl)
+                    .key("label")
                     .font(lbl_style)
                     .color(bar.label_ink)
                     .single_line()
