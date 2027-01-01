@@ -279,7 +279,8 @@ fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
         .key("expenses/trends/readout")
         .w_full()
         .h(20.0)
-        .items_center();
+        .items_center()
+        .clip_x();
     let Some(m) = hovered else {
         return strip.child(
             text("Select a month to inspect its bills")
