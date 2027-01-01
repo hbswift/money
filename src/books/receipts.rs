@@ -143,9 +143,19 @@ pub struct Stored {
     pub name: String,
 }
 
+/// What a stored file with these random digits is called.
+pub fn name_for(digits: &str, kind: FileKind, sealed: bool) -> String {
+    format!("{digits}.{}", if sealed { "enc" } else { kind.ending() })
+}
+
 /// Stores `plain` in `dir` as a new file, encrypted when `sealed`: synced, read back and
 /// checked before its name appears.
 pub fn store(dir: &Path, plain: &[u8], kind: FileKind, sealed: bool) -> io::Result<Stored> {
+    store_as(dir, crypt::file_digits().map_err(io::Error::other)?, plain, kind, sealed)
+}
+
+/// [`store`] under random digits already chosen.
+pub fn store_as(dir: &Path, digits: String, plain: &[u8], kind: FileKind, sealed: bool) -> io::Result<Stored> {
     if !real_dir(dir) {
         if std::fs::symlink_metadata(dir).is_ok() {
             return Err(io::Error::other(format!("{} isn\u{2019}t a folder", dir.display())));
@@ -155,9 +165,8 @@ pub fn store(dir: &Path, plain: &[u8], kind: FileKind, sealed: bool) -> io::Resu
     }
     #[cfg(test)]
     tests::room(dir)?;
-    let digits = crypt::file_digits().map_err(io::Error::other)?;
     let key = if sealed { Some(crypt::file_key().map_err(io::Error::other)?) } else { None };
-    let name = format!("{digits}.{}", if sealed { "enc" } else { kind.ending() });
+    let name = name_for(&digits, kind, sealed);
     let sealed = key.as_ref().map(|k| crypt::seal_file(plain, k, &digits)).transpose().map_err(io::Error::other)?;
     let bytes = sealed.as_deref().unwrap_or(plain);
     write::create_checked(&dir.join(&name), bytes, |tmp| {

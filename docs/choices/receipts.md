@@ -44,13 +44,15 @@ safe as the book is.
 ## Setting and removing a password
 
 Every file is written again in its new form under a new name; the book is saved with the new
-names and keys in one exchange; then the old files go. Before the exchange a note,
-`.changing.json`, is put in the folder with both lists of names and which way the change goes.
+names and keys in one exchange; then the old files go. **Before the first new file is written** their
+names, chosen first, are in a note in the folder, `.changing.json`, with which way the change goes. (Written
+after them, as the first version did, a crash while a password was being removed left readable
+copies nobody knew of.) Before the exchange it is written again with exactly what replaces what.
 
 | Crash | What is there | At the next start |
 | --- | --- | --- |
-| while the new files are written | the old book and every old file | nothing needs doing: no note, the new files are unlisted |
-| after the note, before the exchange | the same, and the note | the book is still in its old form: the **new** files go |
+| before the note | the old book and every old file | nothing to do |
+| while the new files are written, or before the exchange | the same, some new files, and the note | the book is still in its old form: the **new** files go |
 | after the exchange | the new book and every new file, and the old files | the book is in its new form: the **old** files go |
 
 Whether the exchange happened is read from the book's file (encrypted or not), which needs no

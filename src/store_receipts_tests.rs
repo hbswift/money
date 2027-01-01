@@ -353,6 +353,7 @@ fn a_password_that_cant_be_set_changes_nothing_whatever_step_fails() {
         match step {
             "first" => std::fs::write(b.live().join(".room"), "0").unwrap(),
             "third" => std::fs::write(b.live().join(".room"), "2").unwrap(),
+            // Without a note of them no new file may be written.
             "note" => std::fs::create_dir(b.live().join(".changing.json")).unwrap(),
             _ => std::fs::create_dir(b.root().join("Books/Home.json.tmp")).unwrap(),
         }
@@ -398,12 +399,11 @@ fn a_crash_at_any_step_leaves_a_book_whose_files_are_all_there_and_none_readable
             let encrypted = d.attachments().all(|(_, a)| a.key.is_some());
             assert_eq!(encrypted, sealing == (steps > 1));
             let readable = receipts::stored_in(&b.live()).iter().filter(|n| is_readable_name(n)).count();
-            if encrypted && (steps > 0 || sealing) {
+            if encrypted {
                 assert_eq!(readable, 0, "sealing {sealing}, {steps} steps: the start took the readable ones away, still locked");
             }
             assert!(!b.live().join(".changing.json").exists());
-            // Before the note the new files are on no book's list: harmless, and left.
-            assert_eq!(receipts::stored_in(&b.live()).len(), if steps == 0 { 8 } else { 4 });
+            assert_eq!(receipts::stored_in(&b.live()).len(), 4, "sealing {sealing}, {steps} steps: nothing is left over");
         }
     }
 }
