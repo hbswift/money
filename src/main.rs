@@ -29,6 +29,8 @@ mod robustness_tests;
 mod keyboard_tests;
 #[cfg(test)]
 mod wide_columns_tests;
+#[cfg(test)]
+mod bar_hover_tests;
 mod ui;
 mod view_prefs;
 
