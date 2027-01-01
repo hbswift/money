@@ -105,7 +105,7 @@ fn check_scene((name, setup): &crate::app::Scene) -> (Option<&'static str>, Vec<
     // Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
     const NOT_DIALOGS: &[&str] = &[
         "expenses-period-menu", "expenses-period-month-menu", "expenses-tags-menu", "settings-currency", "books-switcher", "books-switcher-locked",
-        "books-switcher-protected", "books-hidden-sidebar",
+        "books-switcher-protected", "books-hidden-sidebar", "privacy-switcher",
     ];
     let (mut missed, mut found) = (None, Vec::new());
     for dark in [false, true] {
