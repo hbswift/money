@@ -107,6 +107,7 @@ fn virtual_merchants(
         s.import.filter.bucket,
         s.import.selected,
         s.import.detail_open,
+        s.hide_amounts,
         width as i32,
     );
     let list_for_key = list.clone();

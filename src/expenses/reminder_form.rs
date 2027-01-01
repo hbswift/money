@@ -353,6 +353,7 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, short: bool) {
     if !m.choose {
         let month = due.month_long();
         dialog = FormDialog::new("expenses/match", "Use the bill you logged?").in_book(s, k).width(470.0).open(true)
+            .privacy(crate::ui::privacy::dialog_notice(s, k, "expenses/match"))
             .field(text(format!("You already logged a {} bill in {month}. Is this the one you meant?", r.payee)).font(k.ty.ui).color(k.c.text_base).wrap());
         if matches.len() > 1 {
             dialog = dialog.field(text("Choose the bill that belongs to this reminder.").font(k.ty.small).color(k.c.text_muted));
@@ -385,7 +386,7 @@ fn match_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, short: bool) {
         let search = TextInput::new(&m.search).label("Find a payee").placeholder("Find a payee").leading_icon(&crate::ui::icons::SEARCH).width(None)
             .on_edit(|s: &mut App| &mut s.expenses.matching.get_or_insert_with(Matching::default).search)
             .build(k).key("expenses/match/search");
-        dialog = FormDialog::new("expenses/match", "Use an existing bill").in_book(s, k).width(470.0).open(true).field(search);
+        dialog = FormDialog::new("expenses/match", "Use an existing bill").in_book(s, k).width(470.0).open(true).privacy(crate::ui::privacy::dialog_notice(s, k, "expenses/match")).field(search);
         if pool.is_empty() {
             dialog = dialog.field(col().w_full().gap(4.0).items_center().py(16.0)
                 .child(text("No matching bills").font(k.ty.ui_medium).color(k.c.text_base))

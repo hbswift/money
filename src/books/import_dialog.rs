@@ -184,7 +184,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let importing = matches!(s.books.busy, Some(Busy::Creating(_)));
     let reading = s.books.busy == Some(Busy::Inspecting);
     let location = f.source.parent().map(|p| shorten_home(&p.display().to_string())).unwrap_or_default();
-    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(480.0).field(chosen_file(k, f, importing || reading, location));
+    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(480.0)
+        .privacy(matches!(f.preview, Some(Ok(_))).then(|| crate::ui::privacy::dialog_notice(s, k, "books/import")).flatten())
+        .field(chosen_file(k, f, importing || reading, location));
     match &f.preview {
         None => d = d.field(text("Reading the file\u{2026}").font(k.ty.ui).color(k.c.text_muted).role("status")),
         Some(Ok(p)) => {

@@ -212,6 +212,7 @@ fn pair_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let body = col()
         .w_full()
         .gap(12.0)
+        .children(crate::ui::privacy::dialog_notice(s, k, "import/pair"))
         .child(text(super::copy::why_text(s, draft, r, p)).font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(col().w_full().children(side_rows))
         .child(

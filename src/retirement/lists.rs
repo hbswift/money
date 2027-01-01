@@ -294,7 +294,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         })
         .build(k)
         .key("retirement/income-form/taxed");
-    let mut d = FormDialog::new("retirement/income-form", if editing { "Edit income" } else { "Add income in retirement" }).open(true).width(440.0).field(name).field(monthly);
+    let mut d = FormDialog::new("retirement/income-form", if editing { "Edit income" } else { "Add income in retirement" }).open(true).width(440.0).privacy(crate::ui::privacy::dialog_notice(s, k, "retirement/income-form")).field(name).field(monthly);
     if s.retirement_preview().people.len() > 1 {
         let who = SegmentedControl::new(&["Your age", "Your partner's age"], Some(f.person.min(1))).off_when_locked()
             .label("The ages are")

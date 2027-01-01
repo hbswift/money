@@ -121,6 +121,7 @@ pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .in_book(s, k)
         .width(456.0)
         .open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "expenses/dates"))
         .field(fields);
     if let Some(preview) = preview {
         dialog = dialog.field(preview);

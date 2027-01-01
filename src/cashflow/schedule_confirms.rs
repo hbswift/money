@@ -234,18 +234,12 @@ fn today_duplicate_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(dup) = &s.cashflow.schedule_today_dup else { return };
     let sym = s.money_fmt();
     if dup.gone_confirm {
-        ConfirmDialog::new(
-            "cashflow/schedule/today-gone",
-            "The earlier entry is gone. Record this payment?",
-            format!("{} \u{b7} {} \u{b7} {}", dup.input.source, dup.input.first_date.short(), dup.input.amount.format(sym)),
-        )
-        .width(420.0)
-        .open(true)
-        .plain()
-        .cancel_is_default()
-        .confirm("Record payment", |s: &mut App, tx: &mut Tx| s.confirm_today_duplicate(true, tx))
-        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_today_dup = None)
-        .build(k, layer);
+        let mut d = ConfirmDialog::new("cashflow/schedule/today-gone", "The earlier entry is gone. Record this payment?",
+            format!("{} \u{b7} {} \u{b7} {}", dup.input.source, dup.input.first_date.short(), dup.input.amount.format(sym)))
+            .width(420.0).open(true).plain().cancel_is_default();
+        if let Some(b) = crate::ui::privacy::dialog_notice(s, k, "cashflow/schedule/today-gone") { d = d.body(b); }
+        d.confirm("Record payment", |s: &mut App, tx: &mut Tx| s.confirm_today_duplicate(true, tx))
+            .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_today_dup = None).build(k, layer);
         return;
     }
     let date_str = dup.input.first_date.short();
@@ -291,15 +285,11 @@ fn today_duplicate_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         k,
     )
     .key("cashflow/schedule/today-dup/both");
-    Dialog::new("cashflow/schedule/today-dup", "Record a second payment?")
-        .description(words)
-        .open(true)
-        .width(442.0)
-        .fit()
-        .close_button(false)
-        .footer(row().gap(8.0).child(keep).child(both))
-        .on_close(|s: &mut App| s.cashflow.schedule_today_dup = None)
-        .build(k, layer);
+    let mut d = Dialog::new("cashflow/schedule/today-dup", "Record a second payment?")
+        .description(words).open(true).width(442.0).fit().close_button(false)
+        .footer(row().gap(8.0).child(keep).child(both)).on_close(|s: &mut App| s.cashflow.schedule_today_dup = None);
+    if let Some(b) = crate::ui::privacy::dialog_notice(s, k, "cashflow/schedule/today-dup") { d = d.body_padded(true).child(b); }
+    d.build(k, layer);
 }
 
 /// Window 107: Confirm removing orphaned exceptions when changing schedule dates/cadence/end.
@@ -344,13 +334,14 @@ fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 )
             }
         };
-        ConfirmDialog::new("cashflow/schedule/orphans", "Remove this skip?", words)
-            .width(448.0)
-            .open(true)
-            .cancel_is_default()
-            .confirm("Save changes", |s: &mut App, tx: &mut Tx| s.confirm_schedule_orphans(tx))
-            .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_orphans = None)
-            .build(k, layer);
+        let mut d = ConfirmDialog::new("cashflow/schedule/orphans", "Remove this skip?", words).width(448.0).open(true).cancel_is_default();
+        if o.replacement.is_some()
+            && let Some(b) = crate::ui::privacy::dialog_notice(s, k, "cashflow/schedule/orphans")
+        {
+            d = d.body(b);
+        }
+        d.confirm("Save changes", |s: &mut App, tx: &mut Tx| s.confirm_schedule_orphans(tx))
+            .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_orphans = None).build(k, layer);
         return;
     }
     let n = c.orphaned.len();
@@ -407,14 +398,13 @@ fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         desc.push_str(&format!(" {returning} skipped payments will return as regular scheduled payments."));
     }
     desc.push_str(" Recorded income will stay in Income.");
-    ConfirmDialog::new("cashflow/schedule/orphans", title, desc)
-    .width(448.0)
-    .open(true)
-    .cancel_is_default()
-    .body(body)
-    .confirm("Save changes", |s: &mut App, tx: &mut Tx| s.confirm_schedule_orphans(tx))
-    .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_orphans = None)
-    .build(k, layer);
+    let body = match crate::ui::privacy::dialog_notice(s, k, "cashflow/schedule/orphans") {
+        Some(bar) => col().w_full().gap(12.0).child(bar).child(body),
+        None => body,
+    };
+    ConfirmDialog::new("cashflow/schedule/orphans", title, desc).width(448.0).open(true).cancel_is_default().body(body)
+        .confirm("Save changes", |s: &mut App, tx: &mut Tx| s.confirm_schedule_orphans(tx))
+        .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.schedule_orphans = None).build(k, layer);
 }
 
 /// Window 108: Delete {source}’s schedule?
@@ -514,15 +504,13 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             })
             .build(k)
             .key("cashflow/schedule/pending-gone/confirm");
-        Dialog::new("cashflow/schedule/pending-gone", "The earlier entry is gone. Record this payment?")
+        let mut d = Dialog::new("cashflow/schedule/pending-gone", "The earlier entry is gone. Record this payment?")
             .description(format!("{} \u{b7} {} \u{b7} {}", item.source, item.date.short(), item.amount.format(sym)))
-            .open(true)
-            .width(440.0)
-            .fit()
-            .close_button(false)
+            .open(true).width(440.0).fit().close_button(false)
             .footer(row().w_full().gap(8.0).items_center().child(skip).child(rune::el().grow(1.0)).child(cancel).child(record))
-            .on_close(|s: &mut App| s.cashflow.pending_review = None)
-            .build(k, layer);
+            .on_close(|s: &mut App| s.cashflow.pending_review = None);
+        if let Some(b) = crate::ui::privacy::dialog_notice(s, k, "cashflow/schedule/pending-gone") { d = d.body_padded(true).child(b); }
+        d.build(k, layer);
         return;
     }
     let date_str = item.date.short();
@@ -572,13 +560,10 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         k,
     )
     .key("cashflow/schedule/pending/both");
-    Dialog::new("cashflow/schedule/pending", "Record a second payment?")
-        .description(words)
-        .open(true)
-        .width(448.0)
-        .fit()
-        .close_button(false)
+    let mut d = Dialog::new("cashflow/schedule/pending", "Record a second payment?")
+        .description(words).open(true).width(448.0).fit().close_button(false)
         .footer(row().w_full().gap(8.0).items_center().child(skip).child(rune::el().grow(1.0)).child(keep).child(both))
-        .on_close(|s: &mut App| s.cashflow.pending_review = None)
-        .build(k, layer);
+        .on_close(|s: &mut App| s.cashflow.pending_review = None);
+    if let Some(b) = crate::ui::privacy::dialog_notice(s, k, "cashflow/schedule/pending") { d = d.body_padded(true).child(b); }
+    d.build(k, layer);
 }

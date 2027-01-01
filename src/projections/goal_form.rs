@@ -240,6 +240,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
             .child(text(format!("{fixed} Goals can share accounts, so Money never adds their balances together.")).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0));
         let mut d = FormDialog::new("projections/goal", title).in_book(s, k).width(467.0).open(true)
+            .privacy(crate::ui::privacy::dialog_notice(s, k, "projections/goal"))
             .field(name)
             .field(row().w_full().gap(16.0).items_start().child(col().grow(1.0).w(0.0).child(amount)).child(month.grow(1.0).w(0.0)))
             .field(accounts(s, k, f))

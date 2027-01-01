@@ -28,7 +28,8 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
     let mut d = FormDialog::new("cashflow/schedule", if editing { "Edit schedule" } else { "New income schedule" })
         .in_book(s, k)
         .width(486.0)
-        .open(true);
+        .open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "cashflow/schedule"));
 
     // Fill from Pay bar (both Create and Edit, when Pay has people).
     if !s.data.pay.people.is_empty() {

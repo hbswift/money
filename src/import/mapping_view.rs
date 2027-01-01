@@ -228,6 +228,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     FormDialog::new("import/mapping", "Match columns")
         .open(true)
         .width(570.0)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "import/mapping"))
         .field(body)
         .error(m.error.clone())
         .cancel_label("Back")

@@ -298,6 +298,7 @@ pub(super) fn bills_section(
             group,
             &payee.key,
             s.read_only(),
+            s.hide_amounts,
             k.dark,
             amt_w.to_bits(),
         ));

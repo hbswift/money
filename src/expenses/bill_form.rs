@@ -210,6 +210,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut dialog = FormDialog::new("expenses/bill", if editing { "Edit bill" } else { "Add bill" })
         .open(true)
         .in_book(s, k).width(462.0)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "expenses/bill"))
         .field(amount(s, k, f)).field(details)
         .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| {
             s.submit_bill_form_tx(tx);
@@ -299,9 +300,15 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     trial.delete_bill(bill.id);
     let orphaned = s.link_changes_to(&trial);
     let mut d = ConfirmDialog::new("expenses/delete-bill", "Delete this bill?", what).open(true);
-    if !orphaned.is_empty() {
+    let extra = (!orphaned.is_empty()).then(|| {
         let lines = crate::networth::link_question::lines(s, &orphaned, true);
-        d = d.cancel_is_default().body(rune::col().w_full().gap(8.0).children(lines.into_iter().map(|l| rune::text(l).font(k.ty.ui).color(k.c.text_base).wrap().w_full())).key("expenses/delete-bill/adjustments"));
+        rune::col().w_full().gap(8.0).children(lines.into_iter().map(|l| rune::text(l).font(k.ty.ui).color(k.c.text_base).wrap().w_full())).key("expenses/delete-bill/adjustments")
+    });
+    if !orphaned.is_empty() {
+        d = d.cancel_is_default();
+    }
+    if let Some(body) = crate::ui::privacy::confirm_body(s, k, "expenses/delete-bill", extra) {
+        d = d.body(body);
     }
     d.confirm("Delete bill", |s: &mut App, tx: &mut Tx| {
         s.confirm_delete_bill();

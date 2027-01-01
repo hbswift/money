@@ -199,6 +199,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     };
     let mut dialog = FormDialog::new("networth/add", "Add account")
         .open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "networth/add"))
         .field(name)
         .field(category)
         .field(amounts)

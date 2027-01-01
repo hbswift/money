@@ -334,6 +334,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let mut dialog = FormDialog::new("cashflow/month", format!("{} {}", first.month_long(), first.year()))
         .in_book(s, k).width(466.0).open(true).only_looks()
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "cashflow/month"))
         .description(month_words(p, false))
         .field(table);
     if f.receipts == 0 {

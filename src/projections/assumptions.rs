@@ -227,21 +227,24 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
 }
 
 /// The lens from the app to a field's draft, created from the current value on first use.
-fn cell_lens(account: AccountId, field: Field) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
-    move |s: &mut App| &mut s.assumption_cell_mut(account, field).edit
+fn cell_lens(account: AccountId, field: Field, hidden: bool) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
+    move |s: &mut App| crate::ui::sync_secure(&mut s.assumption_cell_mut(account, field).edit, hidden)
 }
 
 fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> El {
     let id = a.id;
+    let hidden = field == Field::Monthly && s.hide_amounts;
     let draft = s.assumption_cell(id, field);
     let shown;
-    let edit = match draft {
+    let raw_edit = match draft {
         Some(d) => &d.edit,
         None => {
             shown = TextEdit::new(field_text(current, field));
             &shown
         }
     };
+    let mut view_edit = None;
+    let edit = crate::ui::masked_edit(raw_edit, hidden, &mut view_edit);
     let (what, width, key) = match (field, a.is_liability()) {
         (Field::Rate, false) => ("yearly growth, percent", RATE_W, "rate"),
         (Field::Rate, true) => ("yearly interest, percent", RATE_W, "rate"),
@@ -253,9 +256,12 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         .label(format!("{} {what}", a.name))
         .width(Some(width)).height(32.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))
-        .invalid(draft.is_some_and(|d| d.error.is_some()))
-        .replace_ranges(if field == Field::Monthly { crate::ui::grouping::commas(&edit.text) } else { Vec::new() })
-        .on_edit(cell_lens(id, field))
+        .invalid(draft.is_some_and(|d| d.error.is_some()));
+    if field == Field::Monthly {
+        input = crate::ui::apply_numeric_mask(input, &raw_edit.text, hidden);
+    }
+    input = input
+        .on_edit(cell_lens(id, field, hidden))
         .on_change(move |s: &mut App, _: &mut Tx| s.assumption_typed(id, field))
         .on_submit(move |s: &mut App, _: &mut Tx| {
             s.commit_assumption(id, field);
@@ -274,11 +280,11 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
     // An oversized amount keeps its editable, horizontally scrolling text.
     // A monthly amount is measured as it is drawn, its commas included.
     let measure = |v: &str| rune::text::measure(v, &[], tabular(k.ty.ui_compact), None).0.ceil();
-    let drawn = if field == Field::Monthly { crate::model::grouping::drawn(&edit.text) } else { edit.text.clone() };
+    let drawn = if field == Field::Monthly { crate::ui::numeric_drawn(&raw_edit.text, hidden) } else { raw_edit.text.clone() };
     let space = width - measure(&drawn) - 25.0;
     input = match field {
         Field::Rate => input.leading(el().w((space - measure("%") - 8.0).max(0.0))).trailing(affix("%")),
-        Field::Monthly => input.leading(crate::ui::symbol_before(k, s.money_fmt(), &edit.text, k.ty.ui_compact).w(space.max(crate::ui::symbol_room(s.money_fmt(), &edit.text, tabular(k.ty.ui_compact))))),
+        Field::Monthly => input.leading(crate::ui::symbol_before(k, s.money_fmt(), &raw_edit.text, k.ty.ui_compact).w(space.max(crate::ui::symbol_room(s.money_fmt(), &raw_edit.text, tabular(k.ty.ui_compact))))),
     };
     // Esc puts the value back. A focused text field takes keys before `on_key` (Rune's key
     // routing skips the bubble walk for it), so this catches Escape on the way down with

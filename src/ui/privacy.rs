@@ -125,3 +125,62 @@ pub fn dialog_bar<S: 'static>(k: &Kit, key_prefix: &str, on_show: impl Fn(&mut S
         )
         .child(show)
 }
+
+/// Returns the in-dialog "Amounts are hidden / Show amounts" bar while privacy mode is on.
+pub fn dialog_notice(s: &crate::app::App, k: &Kit, key_prefix: &str) -> Option<El> {
+    s.hide_amounts.then(|| dialog_bar(k, key_prefix, |s: &mut crate::app::App, tx: &mut Tx| s.set_hide_amounts(false, tx)))
+}
+
+/// Banner with an inline "Show amounts" button for screens without a toolbar (first launch).
+pub fn banner_with_toggle<S: 'static>(k: &Kit, width: f32, on_show: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+    let border = theme::pair(k, "#c7ddf8", "#2d5580");
+    let show = Button::new("Show amounts")
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Small)
+        .help("Show amounts (\u{21e7}\u{2318}H)")
+        .on_press(on_show)
+        .build(k)
+        .key("privacy/toggle");
+    let strip = row()
+        .key("privacy/banner")
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(8.0)
+        .items_center()
+        .radius(k.radius.md)
+        .fill(theme::selected(k))
+        .border(1.0, border)
+        .role("status")
+        .child(icon(&icons::EYE_OFF, 16.0).color(k.c.text_accent).a11y_hidden())
+        .child(
+            row()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .flex_wrap()
+                .gaps(4.0, 8.0)
+                .items_center()
+                .child(text("Privacy mode is on").font(k.ty.ui_medium).color(k.c.text_accent).single_line())
+                .child(
+                    text("Amounts and charts are hidden. Names and dates remain visible.")
+                        .font(k.ty.ui)
+                        .color(k.c.text_base)
+                        .wrap()
+                        .shrink()
+                        .min_w(0.0),
+                ),
+        )
+        .child(show);
+    super::strip(width, [strip])
+}
+
+/// Prepends the compact in-dialog reveal bar to an optional `ConfirmDialog` body while privacy
+/// mode is on.
+pub fn confirm_body(s: &crate::app::App, k: &Kit, key_prefix: &str, body: Option<El>) -> Option<El> {
+    match (dialog_notice(s, k, key_prefix), body) {
+        (Some(bar), Some(inner)) => Some(col().w_full().gap(12.0).child(bar).child(inner)),
+        (Some(bar), None) => Some(bar),
+        (None, inner) => inner,
+    }
+}

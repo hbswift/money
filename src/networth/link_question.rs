@@ -158,7 +158,11 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let (title, confirm) = if replaced { ("Use the linked bills instead?", "Use bills") } else { ("Remove this adjustment?", "Continue") };
     let mut words = lines(s, &q.changes, false);
     let first = words.remove(0);
-    let body = col().w_full().gap(8.0).children(words.into_iter().map(|w| text(w).font(k.ty.ui).color(k.c.text_base).wrap().w_full()));
+    let body = col()
+        .w_full()
+        .gap(8.0)
+        .children(crate::ui::privacy::dialog_notice(s, k, "networth/link-question"))
+        .children(words.into_iter().map(|w| text(w).font(k.ty.ui).color(k.c.text_base).wrap().w_full()));
     ConfirmDialog::new("networth/link-question", title, first)
         .width(440.0).open(true).cancel_is_default()
         .body(body)

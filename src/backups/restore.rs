@@ -137,7 +137,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ImportBook, o: &Origin)
     let reading = s.books.busy == Some(Busy::Inspecting);
     let day = Date::from_naive(o.at.date()).short();
     let when = format!("{day} at {}", time_words(o.at));
-    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(480.0).field(chosen_file(k, f, importing || reading, when));
+    let mut d = FormDialog::new("books/import", "Import a Money file").open(true).width(480.0)
+        .privacy(matches!(f.preview, Some(Ok(_))).then(|| crate::ui::privacy::dialog_notice(s, k, "books/import")).flatten())
+        .field(chosen_file(k, f, importing || reading, when));
     match &f.preview {
         None => d = d.field(text("Reading backup\u{2026}").font(k.ty.ui).color(k.c.text_muted).role("status")),
         Some(Ok(p)) => {

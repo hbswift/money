@@ -288,7 +288,10 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         let body = if opening || s.folder_read_only() { el().w_full().h_full().fill(k.c.bg_base) } else { crate::books::first_launch::view(s, &k, cx.window_size().0, room) };
         let body = col().key("first-launch-window").w_full().h_full().fill(k.c.bg_base)
             .children(notice_strip(s, &k, layout.content_max()).map(|n| n.pt(48.0)))
-            .children(s.hide_amounts.then(|| crate::ui::privacy::banner(&k, layout.content_max()).pt(if s.notice.is_some() { 0.0 } else { 48.0 })))
+            .children(s.hide_amounts.then(|| {
+                crate::ui::privacy::banner_with_toggle(&k, layout.content_max(), |s: &mut App, tx: &mut Tx| s.set_hide_amounts(false, tx))
+                    .pt(if s.notice.is_some() { 0.0 } else { 48.0 })
+            }))
             .child(body.grow(1.0).min_h(0.0));
         crate::books::dialogs(s, &k, &mut layer);
         crate::updates::dialogs::dialog(s, &k, &mut layer, cx.window_size().1);

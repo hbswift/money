@@ -260,6 +260,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let mut d = FormDialog::new("pay/person-form", if editing { "Edit person" } else { "Add person" })
             .open(true)
             .width(460.0)
+            .privacy((!editing).then(|| crate::ui::privacy::dialog_notice(s, k, "pay/person-form")).flatten())
             .field(name)
             .field(Field::new().label("Paid").control(frequency).build(k));
         if editing {
@@ -299,6 +300,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         let existing = f.from.date().and_then(|date| p.salaries.iter().find(|salary| salary.from == date)).copied();
         let mut dialog = FormDialog::new("pay/salary-form", format!("Change {}'s salary", p.name))
             .open(true)
+            .privacy(crate::ui::privacy::dialog_notice(s, k, "pay/salary-form"))
             .field(amount)
             .field(from);
         let action = if let Some(entry) = existing {

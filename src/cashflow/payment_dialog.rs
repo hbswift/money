@@ -305,6 +305,7 @@ fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .in_book(s, k)
         .width(456.0)
         .open(true)
+        .privacy(crate::ui::privacy::dialog_notice(s, k, "cashflow/payment"))
         .field(orig)
         .field(
             row()

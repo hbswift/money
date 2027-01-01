@@ -156,7 +156,7 @@ impl App {
             self.retirement_committed(prior);
         }
         let (symbol, year) = (self.currency_symbol().to_owned(), self.today.year());
-        if input == Input::Spend {
+        if input == Input::Spend && !self.hide_amounts {
             let c = slot(self, input);
             crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
         }
@@ -249,25 +249,31 @@ fn labeled(k: &Kit, name: &str, control: El, error: Option<String>) -> El {
 }
 
 fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
+    let hidden = input == Input::Spend && s.hide_amounts;
     let draft = s.retirement.cells.iter().find(|(x, _)| *x == input).map(|(_, c)| c);
     let fresh;
-    let edit = match draft {
+    let raw_edit = match draft {
         Some(c) => &c.edit,
         None => {
             fresh = TextEdit::new(shown(s.retirement_preview(), input, s.today.year()));
             &fresh
         }
     };
+    let mut view_edit = None;
+    let edit = crate::ui::masked_edit(raw_edit, hidden, &mut view_edit);
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line();
     let style = tabular(theme::CARD_LABEL);
     let mut field = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(label.to_owned()).placeholder(placeholder.to_owned())
         .width(None).height(32.0).caret_color(theme::blue(k))
-        .text_style(style)
-        .replace_ranges(if input == Input::Spend { crate::ui::grouping::commas(&edit.text) } else { Vec::new() })
+        .text_style(style);
+    if input == Input::Spend {
+        field = crate::ui::apply_numeric_mask(field, &raw_edit.text, hidden);
+    }
+    field = field
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
-        .on_edit(move |s: &mut App| &mut slot(s, input).edit)
+        .on_edit(move |s: &mut App| crate::ui::sync_secure(&mut slot(s, input).edit, hidden))
         .on_change(move |s: &mut App, tx: &mut Tx| {
             s.retirement_typed(input);
             // On narrow screens the first answer grows above the field being edited.
@@ -278,7 +284,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     let mut look = k.clone();
     if matches!(input, Input::RetireAge(_)) { look.c.text_base = k.c.text_accent; }
     field = match input {
-        Input::Spend => field.leading(crate::ui::symbol_before(k, s.money_fmt(), &edit.text, style).single_line().pl(4.0)),
+        Input::Spend => field.leading(crate::ui::symbol_before(k, s.money_fmt(), &raw_edit.text, style).single_line().pl(4.0)),
         Input::Growth => field.trailing(affix("% per year").pr(4.0)),
         Input::Age(_) | Input::RetireAge(_) | Input::EndAge => field
             .description("Use the up and down arrows to change the age by one year.")

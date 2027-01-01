@@ -57,6 +57,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut body = col()
         .w_full()
         .gap(4.0)
+        .children(crate::ui::privacy::dialog_notice(s, k, "import/post").map(|b| b.mb(8.0)))
         .child(text(summary).font(k.ty.ui).color(k.c.text_muted).wrap().mb(4.0))
         .child(disclosure_rows(
             s,
