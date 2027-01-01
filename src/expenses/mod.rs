@@ -15,8 +15,11 @@ mod bill_form;
 mod bills;
 pub(crate) use bills::reveal_list;
 mod change;
+mod change_actions;
+mod change_bills;
 mod change_chart;
 mod change_detail;
+#[cfg(test)] mod change_edge_tests;
 mod flow;
 mod budget_editor;
 #[cfg(test)] mod budget_tests;
@@ -330,11 +333,11 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     // it lets through (`Data::tagged`); the period and the scope then apply as always.
     let tagged = ui.tags.is_active().then(|| s.data.tagged(&ui.tags));
     let d = tagged.as_ref().unwrap_or(&s.data);
-    period::dates_dialog(s, d, k, layer);
+    period::dates_dialog(s, k, layer);
     let layout = crate::ui::Layout::new(s, cx);
     let bundle = ui.caches.bundle.get_or_compute(
         (s.data_revision, s.today, choice, ui.scope, ui.tags.clone()),
-        || d.spending_bundle(choice, s.today, ui.scope),
+        || s.data.spending_bundle_for(choice, s.today, &crate::model::spending::BillSelection::new(ui.scope, ui.tags.clone())),
     );
     let w = &bundle.window;
     let manage = buttons::secondary("Categories").icon(&icons::SLIDERS)
@@ -420,7 +423,7 @@ fn spending(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         return header.over(crate::ui::page_gapped(k, layout, "expenses", 16.0, sections));
     }
     if !w.choice.is_calendar() && has {
-        sections.push(period::date_line(s, d, k, layer, w, compact));
+        sections.push(period::date_line(s, k, layer, w, compact));
     }
     sections.push(summary::strip(s, k, &bundle, layout).description(subtitle));
     if has {

@@ -245,6 +245,7 @@ impl App {
                 self.import.reset_review();
                 self.import.last_post = Some(outcome.clone());
                 self.settle_loan_reviews();
+                self.prune_what_changed_state();
                 Ok(PostResult::Posted(outcome))
             }
             Ok(PostResult::NeedsReview(recheck)) => {

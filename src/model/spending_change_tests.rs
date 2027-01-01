@@ -124,6 +124,7 @@ fn matches_spending_bundle_across_periods_scopes_and_tags() {
         TagFilter { tags: vec!["conference".into(), "reimbursable".into()], all: false },
         TagFilter { tags: vec!["conference".into(), "reimbursable".into()], all: true },
     ];
+    // Verify shared BillSelection / window_for / selected_bills / spending_bundle_for match Data::tagged.
     for choice in choices {
         for scope in [Scope::All, Scope::Utilities] {
             for tags in &tag_filters {
@@ -131,8 +132,13 @@ fn matches_spending_bundle_across_periods_scopes_and_tags() {
                 let tagged = tags.is_active().then(|| d.tagged(tags));
                 let ref_d = tagged.as_ref().unwrap_or(&d);
                 let bundle = ref_d.spending_bundle(choice, today, scope);
+                let bundle_for = d.spending_bundle_for(choice, today, &sel);
                 let changes = d.spending_changes(choice, today, &sel);
 
+                assert_eq!(bundle_for, bundle, "spending_bundle_for must match tagged spending_bundle");
+                assert_eq!(d.window_for(choice, today, tags), bundle.window);
+                assert_eq!(d.selected_bills(bundle.window.full, &sel).count(), bundle.count);
+                assert_eq!(d.selected_total(bundle.window.full, &sel), if scope == Scope::Utilities { bundle.figure_util.total } else { bundle.figure_all.total });
                 assert_eq!(changes.window, bundle.window, "{choice:?} {scope:?} {tags:?}");
                 assert_eq!(changes.full_count, bundle.count, "{choice:?} {scope:?} {tags:?}");
                 assert_eq!(changes.has_prior, bundle.categories_has_last, "{choice:?} {scope:?} {tags:?}");
@@ -285,4 +291,74 @@ fn unnamed_and_named_no_payee_stay_distinct_and_reconcile() {
     assert_eq!(cat.payees.len(), 2);
     assert!(cat.payees.iter().any(|p| p.key.is_empty() && p.label == "No payee" && p.diff == Money::from_cents(1_500)));
     assert!(cat.payees.iter().any(|p| p.key == "no payee" && p.label == "No payee (named)" && p.diff == Money::from_cents(3_000)));
+}
+
+#[test]
+fn overlapping_ranges_net_zero_prior_sign_flips_and_archived_unknown_categories() {
+    let mut d = Data::new_file();
+    let health = cat_id(&d, "Health");
+    let subs = cat_id(&d, "Subscriptions");
+    let other = cat_id(&d, "Other");
+    let groceries = cat_id(&d, "Groceries");
+    d.set_category_archived(other, true);
+
+    let mut add = |date: Date, category: CategoryId, cents: i64, payee: &str| {
+        d.add_bill(BillInput { date, category, amount: Money::from_cents(cents), payee: payee.into(), note: String::new(), tags: vec![], debt: None });
+    };
+
+    // Health: prior $100 + -$100 = $0 net (with 2 prior bills), current $120 => PriorZeroNet ("Zero prior"), NOT "New".
+    add(on(2025, 3, 1), health, 10_000, "clinic");
+    add(on(2025, 3, 2), health, -10_000, "  Clinic  ");
+    add(on(2026, 3, 1), health, 12_000, "Clinic");
+
+    // Subscriptions: prior $50 + -$50 = $0 net, current $0 => Unchanged (NOT 0.0%).
+    add(on(2025, 4, 1), subs, 5_000, "Stream");
+    add(on(2025, 4, 2), subs, -5_000, "Stream");
+
+    // Groceries: positive-to-negative sign flip (prior $100 -> current -$50 => diff -$150, -150%).
+    add(on(2025, 5, 1), groceries, 10_000, "Market");
+    add(on(2026, 5, 1), groceries, -5_000, "Market");
+
+    // Archived category & unknown category id.
+    add(on(2025, 6, 1), other, 4_000, "Shop");
+    add(on(2026, 6, 1), other, 6_000, "Shop");
+    add(on(2026, 6, 2), CategoryId(99_999), 2_500, "Ghost");
+
+    let r = d.spending_changes(Choice::Year(2026), on(2026, 11, 20), &BillSelection::default());
+    assert_reconciles(&r);
+
+    let h = r.category(ChangeGroup::Category(health)).unwrap();
+    assert_eq!(h.percent, PercentChange::PriorZeroNet);
+    assert_eq!(h.percent.short_label(h.diff), "Zero prior");
+    // Merged payees ignore case/whitespace and pick the latest bill's spelling ("Clinic").
+    assert_eq!(h.payees.len(), 1);
+    assert_eq!(h.payees[0].label, "Clinic");
+    assert_eq!(h.payees[0].percent, PercentChange::PriorZeroNet);
+
+    let s = r.category(ChangeGroup::Category(subs)).unwrap();
+    assert_eq!(s.diff, Money::ZERO);
+    assert_eq!(s.percent, PercentChange::Unchanged);
+    assert_eq!(s.percent.short_label(s.diff), "Unchanged");
+    assert!(r.bar_fraction(s, ChangeUnit::Percent, r.bar_scale(ChangeUnit::Percent)).is_none());
+
+    let g = r.category(ChangeGroup::Category(groceries)).unwrap();
+    assert_eq!(g.diff, Money::from_cents(-15_000));
+    assert_eq!(g.percent.short_label(g.diff), "\u{2212}150%");
+
+    let o = r.category(ChangeGroup::Category(other)).unwrap();
+    assert_eq!(o.label, "Other (archived)");
+
+    let u = r.category(ChangeGroup::Category(CategoryId(99_999))).unwrap();
+    assert_eq!(u.label, "Unknown category");
+
+    // Overlapping custom range (> 1 year): 2025 bills appear in both windows and reconcile cleanly.
+    let overlap = d.spending_changes(
+        Choice::Dates(Period { from: on(2025, 1, 1), to: on(2026, 11, 20) }),
+        on(2026, 11, 20),
+        &BillSelection::default(),
+    );
+    assert!(overlap.has_prior);
+    assert_reconciles(&overlap);
+    let g_ov = overlap.category(ChangeGroup::Category(groceries)).unwrap();
+    assert!(!g_ov.payees[0].current_bills.is_empty() && !g_ov.payees[0].prior_bills.is_empty());
 }

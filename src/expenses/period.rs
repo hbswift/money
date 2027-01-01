@@ -11,8 +11,8 @@ use rune_kit::{Button, ButtonVariant, Kit, Menu, MenuEntry, MenuItem};
 use crate::app::App;
 use crate::model::expenses::{Period, Scope};
 use crate::model::periods::{Choice, range_no_year, range_words, whole_month};
-use crate::model::spending::Window;
-use crate::model::{Data, Date, Money};
+use crate::model::spending::{BillSelection, Window};
+use crate::model::{Date, Money};
 use crate::ui::{DateDraft, DateInput, FormDialog, icons, theme};
 
 /// The Choose dates dialog's two dates.
@@ -92,7 +92,7 @@ pub fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
 /// The Choose dates dialog (64, 65): From and Through, a preview of what they hold, and Show
 /// spending, off while the dates are incomplete or reversed.
-pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
+pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(form) = &s.expenses.dates else { return };
     // Dates only choose what is shown: usable in a book that can't be changed.
     let _looking = crate::ui::edits::looking();
@@ -106,8 +106,12 @@ pub fn dates_dialog(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>) {
         (Some(a), Some(b)) if b < a => Some(crate::ui::Banner::error_alert(k, &format!("Choose an end date on or after {}.", a.short())).key("expenses/dates/error")),
         (Some(a), Some(b)) => {
             let p = Period { from: a, to: b };
-            let n = d.bills_in(p, s.expenses.scope).count();
-            let sum = d.total(p, s.expenses.scope);
+            let sel = BillSelection::new(s.expenses.scope, s.expenses.tags.clone());
+            let (mut n, mut sum) = (0usize, Money::ZERO);
+            for bill in s.data.selected_bills(p, &sel) {
+                n += 1;
+                sum += bill.amount;
+            }
             Some(preview(k, &crate::model::book::plural(n, "bill"), &sum.format(s.symbol()), &range_words(p)))
         }
         _ => None,
@@ -166,15 +170,16 @@ pub struct Note {
 }
 
 /// The note for a non-calendar window.
-pub fn note(s: &App, d: &Data, w: &Window, scope: Scope) -> Note {
+pub fn note(s: &App, w: &Window, scope: Scope) -> Note {
     let sym = s.symbol();
-    let Some(last) = w.last.filter(|p| d.has_bills(*p, scope)) else {
+    let sel = BillSelection::new(scope, s.expenses.tags.clone());
+    let Some(last) = w.last.filter(|p| s.data.has_selected_bills(*p, &sel)) else {
         return Note { before: vec!["There are no earlier bills for these dates. Money shows the full total without a change.".into()], rows: Vec::new(), after: Vec::new() };
     };
     let mut before = Vec::new();
     let mut after = Vec::new();
-    let (full, this, prior) = (d.total(w.full, scope), d.total(w.this, scope), d.total(last, scope));
-    if let (Some(first), Some(_)) = (d.first_bill_date(), w.since) {
+    let (full, this, prior) = (s.data.selected_total(w.full, &sel), s.data.selected_total(w.this, &sel), s.data.selected_total(last, &sel));
+    if let (Some(first), Some(_)) = (s.data.first_bill_date_for(&sel.tags), w.since) {
         let original = w.full.from.with_year(w.full.from.year() - 1);
         let months = crate::model::periods::buckets(Period { from: original, to: last.from.add_days(-1) }).len();
         if s.expenses.tags.is_active() {
@@ -206,14 +211,15 @@ pub fn note(s: &App, d: &Data, w: &Window, scope: Scope) -> Note {
 
 /// The line over the figures on a non-calendar page (62): the dates and their kind, and what
 /// changes compare with the "i".
-pub fn date_line(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: bool) -> El {
+pub fn date_line(s: &App, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: bool) -> El {
     let scope = s.expenses.scope;
+    let sel = BillSelection::new(scope, s.expenses.tags.clone());
     let mut left = row().gap(8.0).items_center().shrink().min_w(0.0)
         .child(text(range_words(w.full)).font(k.ty.ui_medium).color(k.c.text_base).single_line());
     if !compact {
         left = left.child(text(w.choice.kind_words()).font(k.ty.ui).color(k.c.text_muted).single_line());
     }
-    let has_last = w.last.is_some_and(|p| d.has_bills(p, scope));
+    let has_last = w.last.is_some_and(|p| s.data.has_selected_bills(p, &sel));
     let long = w.this.from.add_months(12) <= w.this.to;
     let words = match (has_last, compact, long) {
         (false, _, _) => "No earlier period to compare".to_owned(),
@@ -221,7 +227,7 @@ pub fn date_line(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, w: &Window, co
         (true, false, true) => "Changes compare the same dates one year earlier.".to_owned(),
         (true, false, false) => format!("Changes compare {} in both years.", range_no_year(w.this)),
     };
-    let note = note(s, d, w, scope);
+    let note = note(s, w, scope);
     let tip = crate::ui::info::info_tip_rows(k, layer, "expenses/compared", "Which dates are compared?", &note.before, &note.rows, &note.after,
         s.expenses.period_info, |s: &mut App, open| s.expenses.period_info = open);
     let right = row().gap(8.0).items_center().shrink().min_w(0.0)
@@ -245,6 +251,7 @@ impl App {
         self.expenses.hover = None;
         self.expenses.flow.close_overflow();
         self.expenses.flow.category_from = None;
+        self.prune_what_changed_state();
     }
 
     /// A period chosen from the menu: [`App::set_spending_period`], whose ending a drill may
