@@ -45,7 +45,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     let of = |page: &str| PLACES.iter().filter(|p| p.page == Some(page)).map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
     assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Budgets", "Recurring bills", "What changed?", "Trends", "Import transactions"]);
-    assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Next 12 months"]);
+    assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Calendar", "Next 12 months"]);
     assert_eq!(of("Projections"), ["Scenarios", "Regular investment", "Goals"]);
     assert_eq!(of("Settings"), ["Backups"]);
     let mut ids: Vec<&str> = PLACES.iter().map(|p| p.id).collect();
@@ -196,6 +196,7 @@ fn showing(s: &App) -> &'static str {
             C::Months => "cashflow-months",
             C::Income => "cashflow-income",
             C::Schedules => "cashflow-schedules",
+            C::Calendar => "cashflow-calendar",
             C::Next12Months => "cashflow-ahead",
         },
         Route::Projections => match s.projections.view {

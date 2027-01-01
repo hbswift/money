@@ -287,6 +287,7 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
             ("CashFlow/ByMonth", Box::new(|s: &mut App| s.navigate(Route::CashFlow)), "cashflow/view"),
             ("CashFlow/Income", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Income; }), "cashflow/view"),
             ("CashFlow/Schedules", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Schedules; }), "cashflow/view"),
+            ("CashFlow/Calendar", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Calendar; }), "cashflow/view"),
             ("CashFlow/Next12Months", Box::new(|s: &mut App| { s.navigate(Route::CashFlow); s.cashflow.view = crate::cashflow::View::Next12Months; }), "cashflow/view"),
             ("NetWorth/Accounts", Box::new(|s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; }), "networth/tabs"),
             ("NetWorth/AccountDetail", Box::new(move |s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Accounts; s.open_account(brok); }), "networth/tabs"),

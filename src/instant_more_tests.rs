@@ -321,3 +321,33 @@ fn expenses_what_changed_and_unit_switches_land_at_once() {
     assert_eq!(rt.state.expenses.view, crate::expenses::View::Spending);
     assert_lands(&mut rt, "Trends back to Spending");
 }
+
+#[test]
+fn cashflow_calendar_switches_land_at_once() {
+    let app = App::scene(crate::model::household::household(), Route::CashFlow);
+    let mut rt = start_with(app);
+
+    click_then_release(&mut rt, "cashflow/view/segment3");
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Calendar);
+    assert_lands(&mut rt, "By month to Calendar");
+
+    click_then_release(&mut rt, "cashflow/calendar/filter/segment1");
+    assert_eq!(rt.state.cashflow.calendar.filter, crate::model::cashflow_calendar::CalendarFilter::Income);
+    assert_lands(&mut rt, "Calendar All to Income");
+
+    click_then_release(&mut rt, "cashflow/calendar/filter/segment2");
+    assert_eq!(rt.state.cashflow.calendar.filter, crate::model::cashflow_calendar::CalendarFilter::Bills);
+    assert_lands(&mut rt, "Calendar Income to Bills");
+
+    click_then_release(&mut rt, "cashflow/calendar/filter/segment0");
+    assert_eq!(rt.state.cashflow.calendar.filter, crate::model::cashflow_calendar::CalendarFilter::All);
+    assert_lands(&mut rt, "Calendar Bills to All");
+
+    click_then_release(&mut rt, "cashflow/view/segment4");
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Next12Months);
+    assert_lands(&mut rt, "Calendar to Next 12 months");
+
+    click_then_release(&mut rt, "cashflow/view/segment0");
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Months);
+    assert_lands(&mut rt, "Next 12 months to By month");
+}
