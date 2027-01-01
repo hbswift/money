@@ -340,14 +340,24 @@ fn round2_return_sync_default_prior_column_and_fixed_month_comparison() {
     assert!(rt.state.expenses.drill.is_some());
     assert_eq!(rt.state.expenses.search.text, "costco");
 
-    // 5. Payee drill with non-matching bill search still shows See trend when payee exists in window.full.
+    // 5. Payee drill with non-matching bill search still shows See trend for a current-period-only payee.
     let mut search_app = App::scene(household::household(), Route::Expenses);
-    search_app.expenses.payee = Some("costco".into());
+    let groc_s = search_app.data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    search_app.data.add_bill(BillInput {
+        date: on(2026, 7, 10),
+        category: groc_s,
+        amount: Money::from_units(45),
+        payee: "New 2026 Bakery".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+    });
+    search_app.expenses.payee = Some("new 2026 bakery".into());
     search_app.expenses.search = rune::TextEdit::new("zzznomatch");
     let mut rt = runtime(search_app);
     rt.frame(0.0);
     frames(&mut rt, 3);
-    assert!(rt.find("expenses/payees/trend").is_some(), "See trend must remain when payee has bills in period");
+    assert!(rt.find("expenses/payees/trend").is_some(), "See trend must remain when payee has bills in current period only");
 }
 
 #[test]

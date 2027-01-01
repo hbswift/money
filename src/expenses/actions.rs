@@ -112,8 +112,9 @@ impl App {
         let Some(id) = self.expenses.outside.take() else { return };
         let Some(b) = self.data.bill(id).cloned() else { return };
         let year = b.date.year();
-        self.set_spending_period(crate::model::periods::Choice::Year(year));
         self.expenses.view = super::View::Spending;
+        self.expenses.trends.return_to = None;
+        self.set_spending_period(crate::model::periods::Choice::Year(year));
         let utility = self.data.category(b.category).is_some_and(|c| c.utility);
         if self.expenses.scope == Scope::Utilities && !utility {
             self.set_expense_scope(Scope::All);
