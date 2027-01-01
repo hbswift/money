@@ -274,6 +274,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
   joined Apple's program that day.
 
 - **Balance review asks only for balances older than 30 days** (the owner's call, 1 January
-  2027, issue #46, revising Balance dates' per-snapshot review trigger from issue #41): on the
-  latest snapshot, only balances whose `Balance as of` date is more than 30 days before today
-  ask for review (details in [balance freshness](choices/balance-freshness.md)).
+  2027, issue #46, revising Balance dates' per-snapshot review trigger from issue #41): for
+  active balances with a known date on the latest snapshot, only those whose `Balance as of`
+  date is more than 30 days before today ask for review (details in
+  [balance freshness](choices/balance-freshness.md)).

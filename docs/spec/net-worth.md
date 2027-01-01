@@ -35,11 +35,13 @@ latest): a summary bar and legend of how each account's balance was obtained (**
 headline and filter for active accounts needing review on the latest snapshot (any active
 account whose **Balance as of** date is more than 30 days before today — strictly over 30 days,
 however it was obtained — or that is not recorded or has an unknown earlier date; archived
-accounts and dates on or after today never need review, and the filter clears on Escape), a
+accounts and dates on or after today never need review, the filter is hidden when nothing needs
+review or when every listed account already needs review, and it clears on Escape), a
 **Review N balances** button (on the latest snapshot, hidden when nothing needs review or in
 read-only newer books) that opens Update balances focused on those accounts while keeping every
-account in the saved snapshot (any edited row stays visible and changing the date expands to
-all accounts), and a table showing each account's status in the snapshot, its **Balance as of**
+account in the saved snapshot (any edited row stays visible, changing the date expands to all
+accounts, and an open Review dialog expands safely to all accounts if the calendar day rolls
+over), and a table showing each account's status in the snapshot, its **Balance as of**
 date (the last snapshot that typed or repriced that amount, so a balance carried forward by a
 price refresh or left untouched in Update balances keeps its earlier date and origin even when
 it is recent enough not to need review), its **Last typed** date, and its balance (keeping a
