@@ -40,10 +40,15 @@ Rules from Rune that apply to this app:
   there, its descendants exit, and a new copy fades in (non-interactive subtrees emit no
   "unkeyed sibling shift" warning). Key dynamic siblings and peers, or keep a hover/selection
   tint mounted at zero alpha.
-- **Keeping a live text row still on hover/focus:** keys alone still let text fade and spring
-  as its width or children change. Put `.instant_changes()` on the row container (leaving
-  colour springs outside it untouched), key its changing branches, and add
-  `.text_color_motion(Anim::INSTANT)` on any text whose ink changes between states.
+- **Keeping a live text row still on hover/focus:** keep the outer row and fixed columns
+  mounted (so outside layout changes such as the sidebar still ease them), key the changing
+  text or branch by what it describes (the month, or `"hint"`), and give it
+  `.transition(Transition::none())` (plus `.mount_whole()` when it holds children, and
+  `.ride_trailing()` on right-aligned content so a swap mid-resize stays pinned to the
+  trailing edge). Fresh elements start at their target ink, so no colour spring runs. Avoid
+  `.instant_changes()` here: it also lands the container's own layout (jumping ahead of
+  easing siblings on a sidebar toggle) and leaves colour springs easing both inside and
+  outside it.
 - **`Dialog` bodies are flush** to the panel's edges unless `.body_padded(true)`; `FormDialog` sets
   it (and `body_scrollable`). Use `FormDialog` rather than a bare `Dialog`.
 - **Return goes to the window's `default_button()`** unless the focused field has `on_submit`.
@@ -284,8 +289,10 @@ Met making switching instant and grouping amounts as typed (December 2026):
   the handler's change before routing that event (`runtime/frame/drain.rs`), ahead of the
   poll, so a handler that switches must land its own commit (`instant::switching`,
   `App::land_switch`). There is no kit or app switch that turns motion off everywhere, and
-  none for a subtree that spares hover: `Kit::motion` only feeds the kit's own controls,
-  Reduce Motion swaps slides for fades, `El::time_scale` speeds up everything under it.
+  none for a subtree that spares a sidebar or period change: `Kit::motion` only feeds the
+  kit's own controls, Reduce Motion swaps slides for fades, `El::time_scale` speeds up
+  everything under it, and `El::instant_changes` (though it spares colour springs) lands the
+  container's own layout and every change inside it.
   In tests `rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE))` before the
   frame queues such an event.
 - **clippy's `disallowed-methods`** resolves a re-exported path
