@@ -79,6 +79,7 @@ pub fn category_name(d: &Data, id: CategoryId) -> String {
     summary::category_label(d, id)
 }
 pub use categories::{CategoriesDialog, CategoryForm};
+#[cfg(test)]
 pub use tables::Column;
 pub use tags::TagsDialog;
 

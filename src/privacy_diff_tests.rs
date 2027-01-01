@@ -125,7 +125,9 @@ fn differential_pair() -> (Data, Data) {
     (build(false), build(true))
 }
 
-fn frame_signature(rt: &Runtime<App>) -> Vec<(String, String, Option<[u8; 4]>)> {
+type FrameSig = Vec<(String, String, Option<[u8; 4]>)>;
+
+fn frame_signature(rt: &Runtime<App>) -> FrameSig {
     let mut out: Vec<_> = rt.elements().into_iter().filter(|e| !e.exiting).filter_map(|e| {
         let t = e.text?;
         if t.trim().is_empty() { return None; }
@@ -154,7 +156,7 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
         rt.frame(0.0);
         frames(&mut rt, 2);
 
-        let mut snapshots: Vec<(&'static str, Vec<(String, String, Option<[u8; 4]>)>)> = Vec::new();
+        let mut snapshots: Vec<(&'static str, FrameSig)> = Vec::new();
         let mut capture = |rt: &mut Runtime<App>, label: &'static str| {
             frames(rt, 2);
             snapshots.push((label, frame_signature(rt)));
