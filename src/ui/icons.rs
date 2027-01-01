@@ -134,4 +134,6 @@ outline!(EXCHANGE, r#"<path d="M4 8h16l-4-4M20 16H4l4 4"/>"#);
 outline!(COPY, r#"<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1"/>"#);
 outline!(TABLE, r#"<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M3 14.5h18M10 9v11"/>"#);
 outline!(SHOP, r#"<path d="M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM5 13v7h14v-7M10 20v-4h4v4"/>"#);
+outline!(EYE, r#"<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>"#);
+outline!(EYE_OFF, r#"<path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a18 18 0 0 1-3.2 4.3M6.7 6.7A17.8 17.8 0 0 0 2 12s3.6 7 10 7a10.2 10.2 0 0 0 5.3-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>"#);
 line_icon!(ALERT_CIRCLE, "money-alert-circle", r#"<circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 10.8h.01"/>"#);

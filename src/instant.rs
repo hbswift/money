@@ -50,6 +50,7 @@ pub struct Shown {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Plain {
     route: Option<Route>,
+    hide_amounts: bool,
     locked: bool,
     newer: bool,
     account: Option<AccountId>,
@@ -87,6 +88,7 @@ impl App {
         let in_flow = self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending && self.expenses.flow.on;
         Plain {
             route: Some(self.route),
+            hide_amounts: self.hide_amounts,
             locked: self.books.locked.is_some(),
             newer: self.books.newer.is_some(),
             // What is effectively shown: an account's page only while the account exists (its
