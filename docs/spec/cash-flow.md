@@ -1,8 +1,8 @@
 # Cash flow
 
 **Cash flow.** A screen of its own (sidebar, View › Cash Flow ⌘4; File › Add Income… ⌘I),
-with four views in its fixed tab row under the toolbar: **By month**, **Income**,
-**Schedules**, and **Next 12 months**. By month and Income cover recorded receipts (date,
+with five views in its fixed tab row under the toolbar: **By month**, **Income**,
+**Schedules**, **Calendar**, and **Next 12 months**. By month and Income cover recorded receipts (date,
 positive amount, source, note) against every logged bill once over Cash flow's own period
 (B10's presets, never past today): By month gives income, spent, kept and the savings rate
 (kept ÷ income, to a tenth of a percent) with loan-gap checks. The table heading gives the
@@ -21,6 +21,23 @@ whenever Pay's take-home or frequency differs, without ever updating the schedul
 automatically. When an occurrence's date arrives while an open book is writable, it is
 recorded idempotently as an ordinary receipt (holding collisions for review, and never
 recreating a deleted receipt).
+**Calendar** shows scheduled income and bills with a reminder together one month at a time,
+starting on the current month with a month picker (the same toolbar context trigger as By month
+and Income) plus previous/next month and `Today` controls. A summary strip totals scheduled
+income and estimated bills separately—never mixing unrecorded and recorded amounts, keeping
+already-recorded totals on a line beneath each when a month has both, counting reminders with
+no prior amount in words (`1 bill has no amount yet`), and switching to `Recorded income` /
+`Recorded bills` in wholly recorded or past months—beside an `All` / `Income` / `Bills` filter.
+A Sunday-first monthly grid sits beside a virtualized dated list (or above it on narrow
+windows): selecting a date highlights its entries, choosing an entry highlights its date, arrow
+keys move across days and months, and opening an entry launches the existing receipt, schedule,
+payment-change, bill-log, bill-edit or match-review dialog in place without losing the month,
+filter or selection. Skipped, moved, recorded and matched occurrences come straight from the
+existing schedule and reminder rules so a recorded item replaces its estimate once; overdue
+unlogged reminders stay on their date marked `Usually logged by now`; one-off receipts and bills
+without a reminder are excluded and a note under the grid says so along with where bill
+estimates come from. Viewing Calendar never writes, posts a bill, or records income, and never
+shows or suggests a checking balance.
 **Next 12 months** totals scheduled income across the next 12 full calendar months against
 one session-only monthly spending figure (seeded from the last 12 full months that have
 bills), shows monthly income/spending bars and drill-down into Schedules, and shows one
