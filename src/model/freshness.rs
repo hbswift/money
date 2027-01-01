@@ -207,6 +207,14 @@ impl SnapshotFreshness {
         self.is_latest && row.needs_review(self.today)
     }
 
+    /// Whether Balance dates should offer the review filter (`All` vs review subset).
+    /// Hidden on earlier snapshots, when nothing needs review, or when every listed row
+    /// already needs review (where filtering would be a no-op).
+    pub fn has_review_filter(&self) -> bool {
+        let rev = self.review.total();
+        self.is_latest && rev > 0 && rev < self.counts.total()
+    }
+
     /// Ids of the active accounts needing review in this snapshot, in display order.
     /// Always empty for earlier snapshots.
     pub fn review_ids(&self) -> Vec<AccountId> {

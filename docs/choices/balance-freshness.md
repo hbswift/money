@@ -21,7 +21,8 @@ book format (`model::LEVEL` stays 2).
 - **30-day review rule (`REVIEW_AFTER_DAYS = 30`, issue #46).** One pure function
   (`AccountFreshness::review_reason(today)`, with `today` passed in from `App::today` so
   `model/` never reads a clock) drives Balance dates' headline, filter, **Review N balances**
-  button, and the filtered Update balances list so their counts always agree:
+  button, and the Update balances review set (when the latest snapshot is not dated in the
+  future):
   - An active account needs review on the latest snapshot when its `Balance as of`
     (`meaningful_date`) is strictly more than 30 days before `today` (`d.days_until(today) >
     30`), whatever its origin (`Typed`, `Priced`, `Carried`, or `Kept`). Exactly 30 days old is
@@ -50,15 +51,20 @@ book format (`model::LEVEL` stays 2).
   snapshot's origins and dates without claiming anything needs review today. Archived accounts
   recorded in a snapshot stay visible in the list (sorted last) and are excluded from review.
   Pressing Escape clears the review filter back to `All` without leaving Balance dates, and
-  rolling the calendar date (`App::roll_date`) updates review counts live and drops a filter
-  that becomes empty.
+  rolling the calendar date (`App::roll_date`) updates review counts live, drops a filter
+  that becomes empty or a no-op (when every listed account needs review), and safely expands
+  an open Review dialog to all accounts while preserving typed edits and the chosen date.
+  Balance dates hides the review filter whenever every listed account already needs review.
 - **Non-destructive review filter in Update balances.** Clicking **Review N balances** opens
-  the existing Update balances dialog pre-filtered to the active accounts needing review,
-  while keeping every account in `UpdateBalances::lines` and in the live `New net worth`
-  preview so saving never drops hidden accounts. In Review mode, when any listed account is
-  prefilled, the review bar notes that retyping an amount confirms it's still right (leaving it
-  untouched keeps its earlier date, whereas retyping the same digits records `By::Typed` and
-  clears it from the review list). Any line edited (or cleared) always stays
+  the existing Update balances dialog pre-filtered to the active accounts needing review
+  (or showing all accounts directly when every listed account needs review, or when the latest
+  snapshot is dated after today), while keeping every account in `UpdateBalances::lines` and
+  in the live `New net worth` preview so saving never drops hidden accounts. When opened from
+  Review on today's date (whether filtered or showing all accounts because every account needs
+  review) and any reviewed account is prefilled, the review bar notes that retyping an amount
+  confirms it's still right (leaving it untouched keeps its earlier date, whereas retyping the
+  same digits records `By::Typed` and clears it from the review list). Any line edited (or
+  cleared) always stays
   visible even when switching back to the review filter, and changing the date away from the
   review date expands to all accounts so backdating never hides defaults. Provenance sits in
   a single-line **Balance as of** column (dialog widened from 660 to 780 pt) beside the

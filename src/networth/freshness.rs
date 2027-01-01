@@ -84,7 +84,7 @@ pub(crate) fn filter_shown(s: &App) -> bool {
     }
     inspected_snapshot(s)
         .and_then(|id| s.data.snapshot_freshness(id, s.today))
-        .is_some_and(|r| r.review.total() > 0)
+        .is_some_and(|r| r.has_review_filter())
 }
 
 #[derive(Clone, Copy)]
@@ -110,11 +110,11 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui
     let Some(snap_id) = inspected_snapshot(s) else { return col() };
     let Some(report) = s.data.snapshot_freshness(snap_id, s.today) else { return col() };
     let counts = report.counts;
-    let active_filter = if report.review.total() > 0 { s.networth.freshness_filter } else { FreshnessFilter::All };
+    let active_filter = if report.has_review_filter() { s.networth.freshness_filter } else { FreshnessFilter::All };
     let cols = Cols::for_width(width, layout);
 
     let summary_block = summary(s, k, &report);
-    let list_head = table_head(s, k, layer, report.date, report.review, counts.total(), active_filter);
+    let list_head = table_head(s, k, layer, report.date, report.review, counts.total(), report.has_review_filter(), active_filter);
     let table_rows = table(s, k, &report, active_filter, cols);
     let footer = footer_note(k, counts);
 
@@ -188,6 +188,7 @@ fn summary(s: &App, k: &Kit, report: &SnapshotFreshness) -> El {
     block
 }
 
+#[allow(clippy::too_many_arguments)]
 fn table_head(
     s: &App,
     k: &Kit,
@@ -195,6 +196,7 @@ fn table_head(
     date: crate::model::Date,
     review: ReviewCounts,
     total: usize,
+    show_filter: bool,
     active_filter: FreshnessFilter,
 ) -> El {
     let mut left = row()
@@ -228,7 +230,7 @@ fn table_head(
     }
 
     let rev = review.total();
-    let filter = (rev > 0).then(|| {
+    let filter = show_filter.then(|| {
         let all_label = format!("All \u{b7} {total}");
         let rev_label = format!("{} \u{b7} {rev}", review_filter_label(review));
         let labels = [all_label.as_str(), rev_label.as_str()];
