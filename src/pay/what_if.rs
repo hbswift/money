@@ -16,7 +16,12 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
     let look = theme::inset_controls(k);
     let hidden = s.hide_amounts;
     let mut view_edit = None;
-    let edit = crate::ui::masked_edit(&draft.edit, hidden, &mut view_edit);
+    let edit = crate::ui::masked_edit(&draft.edit, hidden, true, &mut view_edit);
+    let on_changed = move |s: &mut App, _: &mut Tx| {
+        let hidden = s.hide_amounts;
+        let d = &mut s.pay.what_if;
+        crate::ui::draw_masked(&mut d.edit, &mut d.prior, hidden, true);
+    };
     let field = crate::ui::apply_numeric_mask(
         TextInput::new(edit).width(None).height(40.0).label("What if my salary were")
             .description("Annual salary for comparison only").placeholder(if s.hide_amounts { "Amount" } else { "120,000" }).text_style(theme::SECTION_TITLE)
@@ -25,14 +30,12 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
             .invalid(!empty && parsed.is_err()).caret_color(theme::blue(k)),
         &draft.edit.text,
         hidden,
+        true,
+        move |s: &mut App| crate::ui::sync_mask(&mut s.pay.what_if.edit, hidden, true),
+        on_changed,
     )
-    .on_edit(move |s: &mut App| crate::ui::sync_secure(&mut s.pay.what_if.edit, hidden))
-    .on_change(|s: &mut App, _: &mut Tx| {
-        if !s.hide_amounts {
-            let d = &mut s.pay.what_if;
-            crate::ui::grouping::draw(&mut d.edit, &mut d.prior);
-        }
-    })
+    .on_edit(move |s: &mut App| crate::ui::sync_mask(&mut s.pay.what_if.edit, hidden, true))
+    .on_change(on_changed)
     .build(&look).key("pay/what-if");
     let head = text("Try another salary").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading");
     let result = if empty {
@@ -68,7 +71,7 @@ fn comparison(s: &App, k: &Kit, p: &Person, now: &Breakdown, b: &Breakdown, widt
     };
     let ink = if sym.is_hidden() { k.c.text_base } else if delta.is_positive() { theme::gain(k) } else if delta.is_negative() { theme::loss(k) } else { k.c.text_base };
     let compact = if sym.is_hidden() { crate::model::MASK.to_owned() } else { format!("{}{}", if delta.is_positive() { "+" } else { "" }, delta.format_compact(sym)) };
-    let change = headline_label(k, Some(delta), &delta.format_signed(sym), &compact, width - 90.0, 24.0)
+    let change = headline_label(k, (!sym.is_hidden()).then_some(delta), &delta.format_signed(sym), &compact, width - 90.0, 24.0)
         .key("pay/what-if-delta").color(ink);
     let lead = row().w_full().gap(8.0).items_center().flex_wrap()
         .child(change).child(text("each payday").font(k.ty.ui).color(k.c.text_muted).pt(4.0));

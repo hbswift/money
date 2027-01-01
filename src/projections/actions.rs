@@ -186,8 +186,8 @@ impl App {
         let Some(i) = self.projections.cells.iter().position(|c| c.account == account && c.field == field) else { return };
         let hidden = self.hide_amounts;
         let c = &mut self.projections.cells[i];
-        if field == Field::Monthly && !hidden {
-            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
+        if field == Field::Monthly {
+            crate::ui::draw_masked(&mut c.edit, &mut c.prior, hidden, true);
         }
         self.projections.cells[i].error = self.parse_assumption(field, &self.projections.cells[i].edit.text).err();
     }

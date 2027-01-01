@@ -103,16 +103,17 @@ fn cell(f: &Form, input: Input) -> Option<&Cell> {
 
 /// The lens to a field's draft, created from the saved value on first use.
 fn lens(input: Input, hidden: bool) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
+    let grouped = input.is_amount();
     move |s: &mut App| {
         let current = shown(&s.data.invest, input);
         let edit = &mut slot(&mut s.projections.invest, input).get_or_insert_with(|| {
             let mut c = Cell::new(current);
-            if input.is_amount() && !hidden {
-                crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
+            if grouped {
+                crate::ui::draw_masked(&mut c.edit, &mut c.prior, hidden, true);
             }
             c
         }).edit;
-        crate::ui::sync_secure(edit, hidden)
+        crate::ui::sync_mask(edit, hidden, grouped)
     }
 }
 
@@ -131,8 +132,8 @@ impl App {
         let symbol = self.currency_symbol().to_owned();
         let hidden = self.hide_amounts;
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
-        if input.is_amount() && !hidden {
-            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
+        if input.is_amount() {
+            crate::ui::draw_masked(&mut c.edit, &mut c.prior, hidden, true);
         }
         let typed = c.edit.text.clone();
         let mut plan = self.data.invest;
@@ -195,7 +196,8 @@ impl App {
 /// A typed field: `around` is what sits before and after the text (the symbol, `%`, `years`).
 fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), width: f32, (lead, trail): (Option<crate::model::MoneyFmt<'_>>, Option<&str>)) -> El {
     let f = &s.projections.invest;
-    let hidden = input.is_amount() && s.hide_amounts;
+    let grouped = input.is_amount();
+    let hidden = grouped && s.hide_amounts;
     let draft = cell(f, input);
     let fresh;
     let raw_edit = match draft {
@@ -206,7 +208,8 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         }
     };
     let mut view_edit = None;
-    let edit = crate::ui::masked_edit(raw_edit, hidden, &mut view_edit);
+    let edit = crate::ui::masked_edit(raw_edit, hidden, grouped, &mut view_edit);
+    let edit_lens = lens(input, hidden);
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui_compact).color(k.c.text_muted);
     let mut field = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(label.to_owned())
@@ -215,12 +218,19 @@ fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), wid
         .text_style(tabular(k.ty.ui_compact))
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
-        .on_edit(lens(input, hidden))
+        .on_edit(edit_lens.clone())
         .on_change(move |s: &mut App, _: &mut Tx| s.invest_typed(input))
         .on_submit(move |s: &mut App, _: &mut Tx| s.invest_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.invest_committed(input));
-    if input.is_amount() {
-        field = crate::ui::apply_numeric_mask(field, &raw_edit.text, hidden);
+    if grouped {
+        field = crate::ui::apply_numeric_mask(
+            field,
+            &raw_edit.text,
+            hidden,
+            true,
+            edit_lens,
+            move |s: &mut App, _: &mut Tx| s.invest_typed(input),
+        );
     }
     if let Some(l) = lead {
         field = field.leading(crate::ui::symbol_before(k, l, &raw_edit.text, k.ty.ui_compact).pl(8.0));

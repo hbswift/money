@@ -156,9 +156,10 @@ impl App {
             self.retirement_committed(prior);
         }
         let (symbol, year) = (self.currency_symbol().to_owned(), self.today.year());
-        if input == Input::Spend && !self.hide_amounts {
+        let hidden = self.hide_amounts;
+        if input == Input::Spend {
             let c = slot(self, input);
-            crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
+            crate::ui::draw_masked(&mut c.edit, &mut c.prior, hidden, true);
         }
         let typed = slot(self, input).edit.text.clone();
         let mut r = self.data.retire.clone();
@@ -249,7 +250,8 @@ fn labeled(k: &Kit, name: &str, control: El, error: Option<String>) -> El {
 }
 
 fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
-    let hidden = input == Input::Spend && s.hide_amounts;
+    let grouped = input == Input::Spend;
+    let hidden = grouped && s.hide_amounts;
     let draft = s.retirement.cells.iter().find(|(x, _)| *x == input).map(|(_, c)| c);
     let fresh;
     let raw_edit = match draft {
@@ -260,25 +262,33 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
         }
     };
     let mut view_edit = None;
-    let edit = crate::ui::masked_edit(raw_edit, hidden, &mut view_edit);
+    let edit = crate::ui::masked_edit(raw_edit, hidden, grouped, &mut view_edit);
+    let on_changed = move |s: &mut App, tx: &mut Tx| {
+        s.retirement_typed(input);
+        // On narrow screens the first answer grows above the field being edited.
+        tx.scroll_center_unless_visible_in_instant("retirement/page", input.key());
+    };
     let affix = |t: &str| text(t.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line();
     let style = tabular(theme::CARD_LABEL);
     let mut field = TextInput::new(edit).disabled(crate::ui::edits::locked())
         .label(label.to_owned()).placeholder(placeholder.to_owned())
         .width(None).height(32.0).caret_color(theme::blue(k))
         .text_style(style);
-    if input == Input::Spend {
-        field = crate::ui::apply_numeric_mask(field, &raw_edit.text, hidden);
+    if grouped {
+        field = crate::ui::apply_numeric_mask(
+            field,
+            &raw_edit.text,
+            hidden,
+            true,
+            move |s: &mut App| crate::ui::sync_mask(&mut slot(s, input).edit, hidden, true),
+            on_changed,
+        );
     }
     field = field
         .invalid(draft.is_some_and(|c| c.error.is_some()))
         .select_all_on_focus(true)
-        .on_edit(move |s: &mut App| crate::ui::sync_secure(&mut slot(s, input).edit, hidden))
-        .on_change(move |s: &mut App, tx: &mut Tx| {
-            s.retirement_typed(input);
-            // On narrow screens the first answer grows above the field being edited.
-            tx.scroll_center_unless_visible_in_instant("retirement/page", input.key());
-        })
+        .on_edit(move |s: &mut App| crate::ui::sync_mask(&mut slot(s, input).edit, hidden, grouped))
+        .on_change(on_changed)
         .on_submit(move |s: &mut App, _: &mut Tx| s.retirement_committed(input))
         .on_blur(move |s: &mut App, _: &mut Tx| s.retirement_committed(input));
     let mut look = k.clone();

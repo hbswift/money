@@ -12,7 +12,7 @@ use super::ahead_table::{forecast_table, projections_line};
 use crate::app::App;
 use crate::model::forecast::{AverageOutcome, Forecast, ForecastError, SpendingHistory};
 use crate::model::{Money, ParseMoneyError};
-use crate::ui::{AmountDraft, EmptyState, buttons, grouping, icons, info, theme};
+use crate::ui::{AmountDraft, EmptyState, buttons, icons, info, theme};
 
 const SPENDING_KEY: &str = "cashflow/ahead/spending";
 
@@ -42,7 +42,7 @@ impl App {
         let hidden = self.hide_amounts;
         self.cashflow.ahead_draft_dirty = true;
         let Some(d) = self.cashflow.ahead_draft.as_mut() else { return };
-        if !hidden { grouping::draw(&mut d.edit, &mut d.prior); }
+        crate::ui::draw_masked(&mut d.edit, &mut d.prior, hidden, true);
         let raw = d.edit.text.trim();
         if raw.is_empty() {
             d.error = None;
@@ -273,14 +273,17 @@ fn spending_bar(
     let space = (input_w - 2.0 * pad_x - 9.0 - measure(&shown)).max(crate::ui::symbol_room(sym, &draft.edit.text, style));
     let prefix = crate::ui::symbol_before(k, sym, &draft.edit.text, style).w(space);
     let mut view_edit = None;
-    let edit = crate::ui::masked_edit(&draft.edit, hidden, &mut view_edit);
+    let edit = crate::ui::masked_edit(&draft.edit, hidden, true, &mut view_edit);
     let input = crate::ui::apply_numeric_mask(
         TextInput::new(edit).label("Monthly spending").placeholder("Amount").width(Some(input_w)).height(32.0)
             .text_style(style).invalid(draft.error.is_some()).leading(prefix).select_all_on_focus(true),
         &draft.edit.text,
         hidden,
+        true,
+        move |s: &mut App| crate::ui::sync_mask(&mut ensure_draft(s).edit, hidden, true),
+        |s: &mut App, _: &mut Tx| s.on_ahead_spending_change(),
     )
-    .on_edit(move |s: &mut App| crate::ui::sync_secure(&mut ensure_draft(s).edit, hidden))
+    .on_edit(move |s: &mut App| crate::ui::sync_mask(&mut ensure_draft(s).edit, hidden, true))
     .on_change(|s: &mut App, _: &mut Tx| s.on_ahead_spending_change())
     .on_blur(|s: &mut App, _: &mut Tx| s.commit_ahead_spending())
     .build(k)

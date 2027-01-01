@@ -200,7 +200,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
         let amounts = |of: &dyn Fn(&Flow) -> Option<Money>| widest_figure(
             months.iter().map(|m| &m.flow).chain([total]).filter_map(of).map(|m| MoneyText::new(m, sym).shown()), k.ty.ui_medium);
         let name = months.iter().map(|m| text_width(&month_words(m.span, years), k.ty.ui_medium)).fold(0.0, f32::max);
-        let rate = widest_figure(months.iter().map(|m| &m.flow).chain([total]).filter_map(|f| f.rate_tenths()).map(rate_words), k.ty.ui_medium);
+        let rate = widest_figure(months.iter().map(|m| &m.flow).chain([total]).filter_map(|f| f.rate_tenths()).map(|t| sym.mask_text(rate_words(t))), k.ty.ui_medium);
         let needs = [60.0, name, amounts(&|f| Some(f.income)), amounts(&|f| Some(f.spent)), amounts(&|f| f.kept()), rate.max(text_width("Savings rate", k.ty.small))];
         let beside = if layout.wide() { totals_width(layout) + layout.gap() } else { 0.0 };
         let room = layout.width - beside - 2.0 * 16.0 - 6.0 * 8.0 - 12.0;
