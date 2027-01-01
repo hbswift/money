@@ -174,7 +174,8 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   written since the newest copy (`Worker::files`). Not knowing what a book lists, or which copies
   there are, removes and marks nothing. An unlisted file is left alone and counted in the log; a
   readable one in a book with a password goes as a removed one does. The history keeps files once in `Backups/<Book>/Receipts/`,
-  hard-linked where it can be, marked `.removed-<when>` once no longer listed (and unmarked if listed again), and
+  hard-linked where it can be, marked `.removed-<when>` once no longer listed (and unmarked if listed again; a readable one of a
+  protected book as its encrypted twin, `receipts::twin_of`), and
   removed when no copy made by then is left. `Backups/catalog.json` remembers which ones the extra
   folder has (`extra.receipts`). Startup finishes a rename
   (`Books/.renaming.json`) or a password change (`.changing.json` in the folder, which names both book files by SHA-256) a crash

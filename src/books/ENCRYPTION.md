@@ -142,7 +142,11 @@ it doesn't recognise in the book's place waits until the book is opened.) The st
 [receipts](../../docs/choices/receipts.md). Readable receipts kept with earlier backups are
 counted in "Remove readable backups?" and go with them. A readable receipt that comes back to a
 protected book (its folder was away when the password was set) is encrypted when Money sees it, and one no bill lists is taken out of the folder.
-An imported book's files are decrypted in memory and encrypted again under new keys.
+In a book with a password such a file never goes anywhere readable: its copy in the history, in the
+extra folder or beside an exported book is a **twin**, in the format above, under the file's own
+digits and the key SHA-256(`money-receipt-twin:1`, a line feed, the file's SHA-256 in hex). That
+checksum is only in a book that lists the file, so the twin is as safe as that book; someone who
+already has the very same file could confirm that it is the same. An imported book's files are decrypted in memory and encrypted again under new keys.
 
 Previews are drawn in memory and never cached on disk. They go, with the bytes they came from,
 when the book locks, closes or is switched. "Save a copy" and "Export receipts" are the only ways a readable copy
