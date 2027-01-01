@@ -53,7 +53,8 @@ def signer(*command, key_access="ro", out=None):
     tool = TOOLS / rev[2][:12] / "rune-update-sign"
     if not tool.is_file():
         built = ROOT / "target/release-tools"
-        run("./dev", "cargo", "install", "--locked", "--force", "--git", rev[1], "--rev", rev[2], "--root", built,
+        # Without the build cache: every checkout can write to it.
+        run("./dev", "env", "RUSTC_WRAPPER=", "cargo", "install", "--locked", "--force", "--git", rev[1], "--rev", rev[2], "--root", built,
             "--no-default-features", "--features", "manifest-sign", "--bin", tool.name, "rune-update")
         tool.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         shutil.copy2(built / "bin" / tool.name, tool)

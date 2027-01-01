@@ -24,6 +24,8 @@ BASENAME="Money-$VERSION"
 TARGET="aarch64-apple-darwin"
 
 if [ "$PART" != pack ]; then
+# What people install is compiled from source, never taken from the cache every checkout writes to.
+export RUSTC_WRAPPER=
 MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" \
   cargo zigbuild --locked --release --target "$TARGET"
 
