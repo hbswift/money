@@ -63,19 +63,19 @@ pub fn section(s: &App, k: &Kit, f: &BillForm, width: f32) -> El {
     let d = &f.files;
     let read_only = crate::ui::edits::locked();
     let attach = buttons::row_edit("Attach file").icon(&icons::PAPERCLIP).on_press(|s: &mut App, tx: &mut Tx| s.choose_receipts(Target::Form, tx)).build(k).key(ATTACH);
-    let head = row().w_full().min_h(32.0).gap(12.0).items_center().child(text("Receipts").font(k.ty.ui_medium).color(k.c.text_base).role("heading")).child(el().grow(1.0)).child(attach);
+    let head = row().key("expenses/bill/receipts/head").w_full().min_h(32.0).gap(12.0).items_center().child(text("Receipts").font(k.ty.ui_medium).color(k.c.text_base).role("heading")).child(el().grow(1.0)).child(attach);
     let mut body = form_group(k).key("expenses/bill/receipts").px(16.0).py(12.0).gap(8.0).child(head);
     body = body.children(d.problems.iter().enumerate().map(|(i, p)| text(p.clone()).font(k.ty.small).color(k.c.danger.fg).wrap().role("alert").key(format!("expenses/bill/receipts/problem-{i}"))));
     if !d.files.is_empty() {
         // Two to a row: the sides' insets, the group's, and the gap between them.
         let each = ((width - 2.0 * 24.0 - 2.0 * 16.0 - 12.0) / 2.0).floor();
-        body = body.child(row().w_full().gap(12.0).flex_wrap().children(d.files.iter().map(|x| file(s, k, x, each))));
+        body = body.child(row().key("expenses/bill/receipts/files").w_full().gap(12.0).flex_wrap().children(d.files.iter().map(|x| file(s, k, x, each))));
     }
     if !d.reading.is_empty() {
-        body = body.child(text("Reading\u{2026}").font(k.ty.small).color(k.c.text_muted).role("status"));
+        body = body.child(text("Reading\u{2026}").font(k.ty.small).color(k.c.text_muted).role("status").key("expenses/bill/receipts/reading"));
     }
     if !read_only {
-        body = body.child(col().child(text("Drop images or PDFs, or paste a screenshot. Money keeps a copy.").font(k.ty.small).color(k.c.text_muted).wrap()));
+        body = body.child(col().key("expenses/bill/receipts/hint").child(text("Drop images or PDFs, or paste a screenshot. Money keeps a copy.").font(k.ty.small).color(k.c.text_muted).wrap()));
     }
     body
 }

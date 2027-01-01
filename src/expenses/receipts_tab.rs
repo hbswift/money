@@ -270,7 +270,7 @@ pub fn body(s: &App, d: &Data, k: &Kit, w: &Window, list: &Rc<ReceiptList>, layo
             move |s: &App, i| row().w_full().h(CARD_H + GAP).gap(GAP).items_start().children(rows.with.iter().skip(i * columns).take(columns).map(|r| card(s, &kit, r, card_w))),
         );
         let words = format!("{} on {}", super::plural(list.files, "file"), super::plural(list.with.len(), "bill"));
-        page = page.child(col().w_full().gap(12.0).child(heading(k, "files", words, false, None)).child(grid));
+        page = page.child(col().key("expenses/receipts/files").w_full().gap(12.0).child(heading(k, "files", words, false, None)).child(grid));
     }
     let section = |key: &'static str, rows: fn(&ReceiptList) -> &Vec<ReceiptRow>, head: El| {
         let (keys, shown, kit) = (list.clone(), list.clone(), k.clone());
@@ -280,7 +280,7 @@ pub fn body(s: &App, d: &Data, k: &Kit, w: &Window, list: &Rc<ReceiptList>, layo
             move |_: &App, i| Cow::Owned(format!("plain-{}", rows(&keys)[i].bill)),
             move |s: &App, i| plain(s, &kit, &rows(&shown)[i], width),
         );
-        col().w_full().gap(12.0).child(head).child(col().w_full().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(lines))
+        col().key(format!("expenses/receipts/{key}-section")).w_full().gap(12.0).child(head).child(col().w_full().border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak).child(lines))
     };
     if !list.lost.is_empty() {
         let any_there = list.lost.iter().filter_map(|r| s.data.bills.get(r.at)).flat_map(|b| &b.files).any(|a| s.receipt_lost(a).is_some_and(|l| l != Lost::Missing));

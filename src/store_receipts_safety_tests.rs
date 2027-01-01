@@ -483,4 +483,11 @@ fn a_pipe_chosen_for_a_bill_holds_nothing_up() {
     assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
     let Some(Reply::FilesRead { files, .. }) = b.ask(Job::ReadFiles { request: 1, paths: vec![pipe] }).into_iter().next() else { panic!("no answer") };
     assert_eq!(files[0].result.as_ref().map(|p| p.kind), Err(&Refused::Unreadable));
+    // And one in a receipt's place isn't taken for its contents.
+    let mut b = Bench::new("rs-pipe-stored");
+    let path = b.live().join(stored(&nth(&b, 0)));
+    std::fs::remove_file(&path).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+    assert!(matches!(b.password(None, Some("one")), Err(Some(_))));
+    assert!(path.exists() && b.data.attachments().all(|(_, a)| a.key.is_none()));
 }

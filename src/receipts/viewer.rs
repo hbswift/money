@@ -152,12 +152,12 @@ fn name_line(s: &App, k: &Kit, v: &Viewer, x: &Shown, pages: usize) -> El {
             r
         }
     };
-    let mut line = row().w_full().gap(12.0).items_center().min_h(32.0).child(left);
+    let mut line = row().w_full().gap(12.0).items_center().min_h(32.0).child(left.key("receipts/viewer/named"));
     if pages > 1 {
-        line = line.child(pager(k, true, "Page", v.page, pages, ["page-back", "page-on"], [|s, _| s.turn_receipt_page(-1), |s, _| s.turn_receipt_page(1)]));
+        line = line.child(pager(k, true, "Page", v.page, pages, ["page-back", "page-on"], [|s, _| s.turn_receipt_page(-1), |s, _| s.turn_receipt_page(1)]).key("receipts/viewer/pages"));
     }
     if v.files.len() > 1 {
-        line = line.child(pager(k, v.doing == Doing::Looking, "File", v.at, v.files.len(), ["previous", "next"], [|s, _| s.step_receipt(-1), |s, _| s.step_receipt(1)]));
+        line = line.child(pager(k, v.doing == Doing::Looking, "File", v.at, v.files.len(), ["previous", "next"], [|s, _| s.step_receipt(-1), |s, _| s.step_receipt(1)]).key("receipts/viewer/files"));
     }
     line
 }
@@ -217,12 +217,12 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, size: (f32, f32)) {
     };
     let problem = if let Doing::Renaming(t) = &v.doing { t.0.error.clone() } else { None };
     let body = col().w_full().px(24.0).pt(24.0).pb(12.0).gap(12.0)
-        .child(heading(s, k, &x))
+        .child(heading(s, k, &x).key("receipts/viewer/heading"))
         .children(notice)
         .child(stage(s, k, v, &x, width - 48.0, height))
-        .child(name_line(s, k, v, &x, pages))
-        .children(problem.map(|p| text(p).font(k.ty.small).color(k.c.danger.fg).role("alert")))
-        .child(note.font(k.ty.small).wrap())
+        .child(name_line(s, k, v, &x, pages).key("receipts/viewer/name-line"))
+        .children(problem.map(|p| text(p).font(k.ty.small).color(k.c.danger.fg).role("alert").key("receipts/viewer/problem")))
+        .child(note.font(k.ty.small).wrap().key("receipts/viewer/note"))
         .on_key_preview(on_key);
     Dialog::new(KEY, format!("Receipt, {}", x.name))
         .open(true)

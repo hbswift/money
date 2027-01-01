@@ -101,11 +101,10 @@ fn raster(bytes: &[u8], edge: u32) -> Result<Image, Why> {
 }
 
 /// How many pixels the largest picture in a HEIC file says it has: its `ispe` boxes (a
-/// version, then the width and the height), which are in the header before the pictures.
+/// version, then the width and the height), wherever in the file its header is.
 fn heic_pixels(bytes: &[u8]) -> u64 {
-    let header = &bytes[..bytes.len().min(1 << 20)];
     let side = |b: &[u8]| b.iter().fold(0u64, |n, x| n << 8 | u64::from(*x));
-    header.windows(16).filter(|w| w.starts_with(b"ispe\0\0\0\0")).map(|w| side(&w[8..12]).saturating_mul(side(&w[12..16]))).max().unwrap_or(0)
+    bytes.windows(16).filter(|w| w.starts_with(b"ispe\0\0\0\0")).map(|w| side(&w[8..12]).saturating_mul(side(&w[12..16]))).max().unwrap_or(0)
 }
 
 /// Draws page `page` of a file, with how many pages it has.

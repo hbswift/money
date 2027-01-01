@@ -120,6 +120,10 @@ pub fn raw(path: &Path) -> Result<Vec<u8>, Lost> {
         return Err(Lost::Missing);
     }
     let file = open(path).map_err(|e| lost(&e))?;
+    // (A pipe in its place reads as nothing at all.)
+    if !file.metadata().map_err(|e| lost(&e))?.is_file() {
+        return Err(Lost::Denied);
+    }
     let most = MAX_BYTES + SEALED_EXTRA;
     let mut bytes = Vec::new();
     file.take(most + 1).read_to_end(&mut bytes).map_err(|e| lost(&e))?;
