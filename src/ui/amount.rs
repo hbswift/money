@@ -271,6 +271,18 @@ impl<'a> AmountField<'a> {
         draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static,
         changed: impl Fn(&mut S) + Clone + 'static,
     ) -> El {
+        self.build_taking_paste(k, draft, changed, None)
+    }
+
+    /// [`AmountField::build_with_change`], offering `take` every paste first (a file or a
+    /// picture the form has a place for). What it doesn't take is pasted as text, as ever.
+    pub fn build_taking_paste<S: 'static>(
+        self,
+        k: &Kit,
+        draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static,
+        changed: impl Fn(&mut S) + Clone + 'static,
+        take: Option<fn(&mut S, &rune::ClipboardContent, &mut Tx) -> bool>,
+    ) -> El {
         let hidden = self.fmt.is_hidden();
         let typed = &self.draft.edit.text;
         let contents = || if typed.is_empty() { self.placeholder.clone() } else { numeric_drawn(typed, hidden) };
@@ -281,6 +293,7 @@ impl<'a> AmountField<'a> {
         let mut view_edit = None;
         let edit = masked_edit(&self.draft.edit, hidden, true, &mut view_edit);
         let edit_lens = edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit, hidden, true);
+        let pasted = draft.clone();
         let on_changed = move |s: &mut S, _: &mut Tx| {
             let d = draft(s);
             draw_masked(&mut d.edit, &mut d.prior, hidden, true);
@@ -303,6 +316,17 @@ impl<'a> AmountField<'a> {
         .on_change(on_changed)
         .select_all_on_focus(self.select_all)
         .disabled(super::edits::locked());
+        if let Some(take) = take {
+            input = input.on_input_paste(move |s: &mut S, content, tx| {
+                if take(s, content, tx) {
+                    return true;
+                }
+                if hidden {
+                    super::privacy::select_unseen(&mut pasted(s).edit);
+                }
+                false
+            });
+        }
         input = match self.layout {
             AmountLayout::Centered => {
                 let shown = contents();

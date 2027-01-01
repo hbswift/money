@@ -29,6 +29,8 @@ pub fn window_event(s: &mut App, event: &WindowEvent, tx: &mut Tx) -> bool {
         if *focused {
             s.lock_if_time_is_up();
             if !s.cover_book() {
+                // Files put back in Finder meanwhile show again.
+                s.look_for_receipts();
                 if s.remember_view {
                     let now = crate::model::Date::today();
                     if !s.roll_date(now) {

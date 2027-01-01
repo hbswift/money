@@ -322,8 +322,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         });
     if s.can_recover() {
         let protection = if s.security().is_some() { "The copy keeps this book’s password." } else { "The copy will be readable without a password." };
+        // The copy is written without touching the book's own disk, which may be what hangs.
+        let receipts = if s.data.attachments().next().is_some() { " Its receipts stay in the book\u{2019}s receipts folder, and importing the copy on this Mac finds them there." } else { "" };
         let update = if s.exit.purpose == Purpose::Update { " Quitting this way won\u{2019}t install the update." } else { "" };
-        form = form.field(text(format!("Save a copy to a new file and quit. {protection} Import the copy next time to continue with your changes.{update}"))
+        form = form.field(text(format!("Save a copy to a new file and quit. {protection} Import the copy next time to continue with your changes.{receipts}{update}"))
                 .font(k.ty.ui).color(k.c.text_muted).wrap())
             .secondary("Save a copy", App::recover_copy);
     }

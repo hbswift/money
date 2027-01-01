@@ -110,6 +110,43 @@ A book this session has opened or made as encrypted is never written readable by
 export, whatever is at its path (a file moved away in Finder changes nothing): without its
 key the write is refused. Only removing the password writes it plain.
 
+## Receipts
+
+A book's receipts are files of their own in the folder beside it. In a book with a password each
+is encrypted separately, **under a random 32-byte key of its own kept in the book**, in the entry
+that lists the file (`Bill::files[].key`, base64). The book's envelope protects those keys, so:
+
+- changing the password rewrites no file;
+- an old password with an old backup opens exactly the files that backup lists;
+- a file's key is used for one file, written once, so its nonce can't repeat under it.
+
+The file is `<32 hex digits>.enc`, holding:
+
+| Bytes | What |
+| ---: | --- |
+| 16 | `money-receipt:1` and a line feed: the format and its version |
+| 12 | the nonce, from the operating system's random source |
+| the rest | AES-256-GCM of the file exactly as it was added, the 16-byte tag last |
+
+The associated data is those first 16 bytes and the file's 32 digits, so one encrypted file can't
+be put in another's place. A file that doesn't open is damaged: there is no wrong password to
+tell it from. The book also keeps the SHA-256 of the file as it was added and checks it after
+decrypting. What is readable without the password is how many files there are, their sizes and
+their dates on disk, never their names, types or bills.
+
+Setting a password writes an encrypted copy of every file under a new name, saves the book with
+the new names and keys in one exchange, and then removes the readable ones; removing it is the
+reverse. A note of both lists is in the folder meanwhile, so the next start finishes what a crash
+cut short, without the password. The steps and each crash point are in
+[receipts](../../docs/choices/receipts.md). Readable receipts kept with earlier backups are
+counted in "Remove readable backups?" and go with them. A readable receipt that comes back to a
+protected book (its folder was away when the password was set) is encrypted when Money sees it.
+An imported book's files are decrypted in memory and encrypted again under new keys.
+
+Previews are drawn in memory and never cached on disk. They go, with the bytes they came from,
+when the book locks, closes or is switched. "Save a copy" and "Export receipts" are the only ways a readable copy
+leaves a protected book, and both say so.
+
 ## Inactivity and this session’s keys
 
 A protected book has its own clock. The duration is a Mac preference, initially 12 hours.

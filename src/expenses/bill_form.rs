@@ -13,6 +13,7 @@ use super::split_editor::{self, SplitDraft};
 use super::summary::{bill_category_summary, category_label};
 use super::tag_input::TagsDraft;
 use crate::app::App;
+use crate::receipts;
 use crate::model::{AccountId, Bill, BillId, CategoryId, Date, Money, ReminderId};
 use crate::ui::{AmountDraft, AmountField, ConfirmDialog, DateDraft, DateInput, FormDialog, TextDraft, badges, buttons, icons, form_group, form_row, theme};
 
@@ -46,6 +47,8 @@ pub struct BillForm {
     /// The line under the amount in place of its help ("Last bill on Oct 21 · Check this
     /// month's amount.").
     pub hint: Option<String>,
+    /// Its receipts: those on the bill, and those waiting for Save.
+    pub files: receipts::files::FilesDraft,
 }
 
 impl BillForm {
@@ -66,6 +69,7 @@ impl BillForm {
             note: TextDraft::new(&bill.note),
             tags: TagsDraft::of(&bill.tags),
             debt: bill.debt,
+            files: receipts::files::FilesDraft::of(bill),
             ..BillForm::default()
         }
     }
@@ -86,6 +90,7 @@ impl BillForm {
         self.hint = None;
         self.category_error = None;
         self.date.error = None;
+        self.files = Default::default();
     }
 }
 
@@ -101,7 +106,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let a = &f.amount;
     let help = f.hint.as_deref().unwrap_or("A refund is a negative amount.");
     let input = AmountField::new(a, s.money_fmt()).centered().help(help)
-        .key("expenses/bill/amount").build_with_change(
+        .key("expenses/bill/amount").build_taking_paste(
             k,
             |s: &mut App| &mut form(s).amount,
             |s: &mut App| {
@@ -115,6 +120,7 @@ fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
                     }
                 }
             },
+            Some(receipts::form::paste_in_field),
         );
     let mut line = col().w_full().items_center().py(4.0).gap(4.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
@@ -136,6 +142,7 @@ fn detail(k: &Kit, entry: &TextDraft, label: &str, placeholder: &str, key: &str,
     TextInput::new(&entry.edit).disabled(crate::ui::edits::locked()).label(label).placeholder(placeholder).text_style(style)
         .plain().width(Some(270.0)).height(36.0).leading(el().w(space))
         .on_edit(move |s: &mut App| &mut get(form(s)).edit)
+        .on_input_paste(receipts::form::paste_in_field)
         .build(k).key(key).mr(-8.0)
 }
 
@@ -175,7 +182,8 @@ fn category_menu(k: &Kit, layer: &mut Vec<El>, f: &BillForm, options: Vec<Select
 
 /// Mounts the bill dialog in `layer` while it's open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    let Some(f) = &s.expenses.form else { return };
+    // While one of its receipts is open the viewer has its place.
+    let Some(f) = s.expenses.form.as_ref().filter(|_| s.receipts.viewer.is_none()) else { return };
     let d = &s.data;
     let date = DateInput::new(&f.date).inline(false).label("Date").key("expenses/bill/date")
         .build_with_change_and_submit(k, layer, |s: &mut App| {
@@ -274,8 +282,9 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if let Some(sb) = split_block {
         dialog = dialog.field(sb);
     }
-    let mut dialog = dialog.field(details)
-        .submit(if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| {
+    let mut dialog = dialog.field(details).field(receipts::form::section(s, k, f, width))
+        .submit_enabled(!f.files.busy())
+        .submit(if f.files.busy() { "Saving\u{2026}" } else if editing { "Save" } else { "Add bill" }, |s: &mut App, tx: &mut Tx| {
             s.submit_bill_form_tx(tx);
         })
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_bill_form());
@@ -296,6 +305,14 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .cancel_label("Done");
     }
     dialog.build(k, layer);
+    // The dialog's panel, in the centring layer the kit just pushed: Rune hands a modal's own
+    // element what is dropped on it, and a paste no field takes.
+    if !crate::ui::edits::locked()
+        && let Some(centring) = layer.last_mut()
+        && let Some(panel) = centring.children.pop()
+    {
+        centring.children.push(receipts::form::catches(panel));
+    }
     // The list of matching tags hangs under the field, above the dialog.
     layer.extend(tag_list);
 }
@@ -351,6 +368,10 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         bill.amount.format(s.money_fmt()),
         bill.date.short()
     );
+    if !bill.files.is_empty() {
+        let n = bill.files.len();
+        what.push_str(&format!(" {} with it. Money\u{2019}s backups on this Mac keep {} for as long as they list the bill.", if n == 1 { "Its receipt goes".to_owned() } else { format!("Its {n} receipts go") }, if n == 1 { "it" } else { "them" }));
+    }
     // B3 workflow 10: an occurrence it answered opens again, said before it happens.
     for r in s.data.reminders.iter() {
         for x in r.resolved.iter().filter(|x| x.bill == Some(bill.id)) {

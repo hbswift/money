@@ -236,6 +236,16 @@ pub fn draw_masked(edit: &mut TextEdit, prior: &mut grouping::Prior, hidden: boo
     }
 }
 
+/// Before a paste into a masked field (Cmd+V, its menu, macOS's Edit › Paste): an untouched
+/// prefilled field with a collapsed caret selects all, so what is pasted replaces the unseen
+/// value instead of silently appending to it.
+pub fn select_unseen(edit: &mut TextEdit) {
+    let (a, b) = edit.range();
+    if edit.is_pristine() && a == b && !edit.text.is_empty() {
+        edit.set_selection(0, edit.text.len());
+    }
+}
+
 /// Applies fixed six-dot masking (or drawn thousands grouping when visible) to a numeric
 /// `TextInput`. While hidden:
 /// - Any non-empty value draws `MASK` (six dots), never revealing length at rest, focused,
@@ -265,14 +275,7 @@ pub fn apply_numeric_mask<S: 'static>(
         .text_substitutions(TextSubstitutions::NONE)
         .on_input_copy(|_: &mut S, _, _| Some(ClipboardContent::new("")))
         .on_input_paste(move |s: &mut S, _, _| {
-            // Covers keyboard Cmd+V, context-menu Paste, and macOS native Edit › Paste:
-            // an untouched prefilled field with a collapsed caret selects all so Paste replaces
-            // the unseen value instead of silently appending to it.
-            let edit = paste_lens(s);
-            let (a, b) = edit.range();
-            if edit.is_pristine() && a == b && !edit.text.is_empty() {
-                edit.set_selection(0, edit.text.len());
-            }
+            select_unseen(paste_lens(s));
             false
         })
         .field_menu(

@@ -125,6 +125,7 @@ pub fn editor_open(s: &App) -> bool {
         || s.expenses.dialog_open()
         || s.cashflow.dialog_open()
         || s.csv.dialog_open()
+        || s.receipts.dialog_open()
         || s.import.dialog_open()
         || s.goto.open
         || s.projections.dialog_open()

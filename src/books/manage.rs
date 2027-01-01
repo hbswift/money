@@ -81,12 +81,21 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         Some(sum) => format!("Everything in {name}: {}", sum.counts()),
         None => format!("Everything in {name}"),
     };
+    // A locked book can't say whether it has any.
+    let folder = format!("{name} Receipts");
+    let receipts = match summary_of(s, name).map(|sum| sum.receipts) {
+        Some(0) => None,
+        Some(1) => Some(inline(k, "Its receipt, in the folder ", &folder, ", which moves there too")),
+        Some(n) => Some(inline(k, &format!("Its {n} receipts, in the folder "), &folder, ", which moves there too")),
+        None => Some(inline(k, "Any receipts it has, in the folder ", &folder, ", which moves there too")),
+    };
+    let put_back = if receipts.is_some() { format!("You can put {file} and {folder} back from the Trash.") } else { format!("You can put {file} back from the Trash.") };
     let goes = block(
         k,
         "books/delete/goes",
         true,
         "Goes",
-        vec![bullet(k, text(everything).font(k.ty.ui).color(k.c.text_base).wrap()), bullet(k, inline(k, "Its file, ", &file, ", which moves to the Trash"))],
+        [text(everything).font(k.ty.ui).color(k.c.text_base).wrap(), inline(k, "Its file, ", &file, ", which moves to the Trash")].into_iter().chain(receipts).map(|l| bullet(k, l)).collect(),
     );
     let others: Vec<String> = s.books.list.iter().map(|b| b.name.clone()).filter(|n| n != name).collect();
     let stays_lines = if others.is_empty() {
@@ -131,7 +140,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     } else {
         String::new()
     };
-    after.push_str(&format!("You can put {file} back from the Trash."));
+    after.push_str(&put_back);
     if s.backups.state.live(name).is_some_and(|h| !h.copies.is_empty()) {
         after.push_str(" You can also restore a backup as a new book.");
     }

@@ -91,6 +91,7 @@ impl App {
                         self.books.delete = None;
                         let unlocked = self.books.locked.as_ref().is_some_and(|l| l.name == name && !l.at_launch);
                         self.open_book(name, data);
+                        self.look_for_receipts();
                         if unlocked {
                             self.remember_view_now();
                         }
@@ -127,6 +128,7 @@ impl App {
                         self.books.import = None;
                         self.books.first = Default::default();
                         self.open_book(name.clone(), data);
+                        self.look_for_receipts();
                         self.forget_book_choices(&name);
                         self.books.created = empty.then_some(name);
                         self.route = Route::Overview;

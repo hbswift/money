@@ -229,6 +229,7 @@ pub fn field(s: &App, k: &Kit, f: &BillForm) -> (El, Option<El>) {
         .width(Some(if editing { 126.0 } else if t.chips.is_empty() { 101.0 } else { 38.0 }))
         .invalid(t.typing.error.is_some())
         .on_edit(|s: &mut App| &mut draft(s).typing.edit)
+        .on_input_paste(crate::receipts::form::paste_in_field)
         .on_change(|s: &mut App, _: &mut Tx| {
             if let Some(f) = s.expenses.form.as_mut() {
                 f.tags.changed(&s.data);

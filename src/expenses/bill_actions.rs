@@ -81,7 +81,13 @@ impl App {
     }
 
     pub fn cancel_bill_form(&mut self) {
-        self.expenses.form = None;
+        // A Save that is writing its receipts finishes first.
+        if self.expenses.form.as_ref().is_some_and(|f| f.files.writing.is_some()) {
+            return;
+        }
+        if let Some(f) = self.expenses.form.take() {
+            self.drop_receipts(f.files.unlisted());
+        }
     }
 
     /// Validates the form; if it's good, saves the bill and closes the dialog. Returns the
@@ -101,7 +107,7 @@ impl App {
         self.save_bill_form(true, None)
     }
 
-    fn save_bill_form(&mut self, stay: bool, tx: Option<&mut Tx>) -> Option<BillId> {
+    pub(crate) fn save_bill_form(&mut self, stay: bool, tx: Option<&mut Tx>) -> Option<BillId> {
         let saved = self.save_bill_form_now(stay, tx);
         // A bill logged from Cash flow's review of missing loans: the review goes once nothing
         // is left in it.
@@ -151,6 +157,13 @@ impl App {
         let (Some(date), Some(category), Some(amount)) = (date, category, amount) else { return None };
         // The chips, and whatever is typed and not yet one, as it stands.
         let tags = f.tags.for_saving(&self.data)?;
+        // Its receipts are in the book's folder before the book lists them: this runs again
+        // once they are written.
+        if !self.form_files_ready(stay) {
+            return None;
+        }
+        let f = self.expenses.form.as_ref()?;
+        let files = f.files.entries();
         let debt = f.debt;
         let from = f.from;
         let input = BillInput { date, category, amount, payee: f.payee.value().to_owned(), note: f.note.value().to_owned(), tags, debt, splits };
@@ -176,6 +189,7 @@ impl App {
                 let reopen = self.data.edit_reopens(id, amount, debt);
                 let reopened = self.edit(|d| {
                     d.update_bill(id, input);
+                    d.set_bill_files(id, files);
                     d.resolve_link_changes(&links);
                     if reopen { d.reopen_for_bill(id) } else { Vec::new() }
                 });
@@ -193,6 +207,7 @@ impl App {
             None => {
                 let id = self.edit(|d| {
                     let id = d.add_bill(input);
+                    d.set_bill_files(id, files);
                     d.resolve_link_changes(&links);
                     id
                 });
