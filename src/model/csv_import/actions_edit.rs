@@ -109,14 +109,17 @@ impl ImportReview {
     }
 
     /// Removes a split on a single row so it returns to ordinary single-category review.
+    /// A checking/savings inflow previously added as a refund stays a refund waiting for a
+    /// category rather than bouncing back to `Income?`.
     pub(crate) fn step_clear_split(
         &mut self,
         row: ImportRowId,
         ctx: &ReviewContext<'_>,
     ) -> Result<StepOutcome, ReviewError> {
         let idx = self.find_row(row)?;
+        let is_inflow = self.parsed(&self.rows[idx]).is_some_and(|p| can_be_income(&self.rows[idx], p, ctx));
         if matches!(self.rows[idx].decision.action, Some(UserOutcome::Split { .. })) {
-            self.rows[idx].decision.action = None;
+            self.rows[idx].decision.action = is_inflow.then_some(UserOutcome::AddSeparatelyAsBill);
             self.recompute(ctx);
             return Ok(StepOutcome { affected: 1, skipped: 0 });
         }

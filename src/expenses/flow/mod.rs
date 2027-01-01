@@ -147,7 +147,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     s.expenses.flow.max_rows.set(max_rows);
     let mut flow = d.spending_flow(w.full, s.expenses.scope, max_rows);
     let sym = s.money_fmt();
-    if sym.is_hidden() { detail::fold_refunds_for_privacy(&mut flow, max_rows); }
+    if sym.is_hidden() { detail::fold_refunds_for_privacy(d, w.full, s.expenses.scope, &mut flow, max_rows); }
 
     if s.expenses.flow.overflow && !flow.overflow.is_empty() {
         return overflow_view(s, k, &flow, tiny, roomy);
@@ -368,7 +368,7 @@ impl App {
         let d = tagged.as_ref().unwrap_or(&self.data);
         let (period, max_rows) = (d.window(ui.choice(self.today), self.today).full, ui.flow.max_rows.get());
         let mut flow = d.spending_flow(period, ui.scope, max_rows);
-        if self.hide_amounts { detail::fold_refunds_for_privacy(&mut flow, max_rows); }
+        if self.hide_amounts { detail::fold_refunds_for_privacy(d, period, ui.scope, &mut flow, max_rows); }
         !flow.overflow.is_empty()
     }
 

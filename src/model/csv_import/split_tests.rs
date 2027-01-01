@@ -320,3 +320,126 @@ fn split_bills_are_excluded_from_past_payee_category_suggestions() {
         RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: None }, changed: None }
     );
 }
+
+#[test]
+fn add_separately_preserves_split_and_invalid_debt_protects_split_from_merchant_apply() {
+    let (mut data, _, groceries, household) = setup_book();
+    let health = cat(&data, "Health");
+    let checking = data.add_source_account(
+        "Checking",
+        SourceKind::Checking,
+        Some("1001".into()),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseChecking)),
+    );
+    let loan = data.add_account("Car Loan", crate::model::AccountCategory::Loan);
+    let today = d(2026, 11, 20);
+
+    // Existing merchant rule for Costco -> Groceries to ensure Add separately doesn't silently
+    // drop the split into a single-category rule match.
+    data.import.rules.push(MerchantRule { key: "costco".into(), payee: "Costco".into(), category: groceries });
+
+    data.start_or_add_import_draft(
+        vec![FileInput {
+            name: "chk.csv".into(),
+            source_account: checking,
+            rows: vec![
+                sample_parsed(d(2026, 11, 16), "Costco", 12_000, 2),
+                sample_parsed(d(2026, 11, 17), "Costco", 5_000, 3),
+                ParsedRow {
+                    line: 4,
+                    date: d(2026, 11, 18),
+                    original_description: "STORE REFUND".into(),
+                    payee: "Store".into(),
+                    amount: Money::from_units(-60),
+                    bank_category: None,
+                    statement_kind: StatementKind::Deposit,
+                },
+            ],
+            errors: Vec::new(),
+        }],
+        today,
+    );
+    let split_id = data.import.draft.as_ref().unwrap().rows[0].id;
+    let other_id = data.import.draft.as_ref().unwrap().rows[1].id;
+    let refund_id = data.import.draft.as_ref().unwrap().rows[2].id;
+
+    // 1. Save an unfinished split on row 1 ($85 Groceries, Household blank), then add a matching
+    // $120 bill to trigger PossibleDuplicate; Add separately must preserve the unfinished split!
+    data.step_import_draft(
+        ReviewAction::SetSplit {
+            row: split_id,
+            lines: vec![
+                DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(85)) },
+                DraftSplitLine { category: Some(household), amount: None },
+            ],
+        },
+        today,
+    ).unwrap();
+    data.add_bill(BillInput {
+        date: d(2026, 11, 16), category: groceries, amount: Money::from_units(120),
+        payee: "Other".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new(),
+    });
+    data.recompute_import_draft(today);
+    assert!(matches!(
+        data.import.draft.as_ref().unwrap().row(split_id).unwrap().state,
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. }
+    ));
+    data.step_import_draft(ReviewAction::AddSeparately { row: split_id }, today).unwrap();
+    let after_sep = data.import.draft.as_ref().unwrap().row(split_id).unwrap();
+    assert!(matches!(after_sep.decision.action, Some(UserOutcome::Split { .. })));
+    assert_eq!(after_sep.state.bucket(), RowBucket::ToReview);
+    assert_eq!(after_sep.state.label(), "Finish split");
+
+    // 2. Finish split on row 1 and link Pays debt to loan; then archive loan. Row 1 returns to
+    // ToReview for debt, MUST NOT appear in matching_merchant_rows for row 2, and applying a
+    // category to Costco in view must NOT overwrite row 1's split!
+    data.step_import_draft(
+        ReviewAction::SetSplit {
+            row: split_id,
+            lines: vec![
+                DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(85)) },
+                DraftSplitLine { category: Some(household), amount: Some(Money::from_units(35)) },
+            ],
+        },
+        today,
+    ).unwrap();
+    data.step_import_draft(ReviewAction::SetDebt { row: split_id, debt: Some(loan) }, today).unwrap();
+    data.import.rules.clear();
+    data.accounts.iter_mut().find(|a| a.id == loan).unwrap().archived = true;
+    data.recompute_import_draft(today);
+    let draft = data.import.draft.as_ref().unwrap();
+    assert!(!draft.matching_merchant_rows(other_id, &ReviewFilter::default()).contains(&split_id));
+    data.step_import_draft(
+        ReviewAction::ApplyCategoryToMerchant {
+            row: other_id,
+            category: health,
+            filter: ReviewFilter::default(),
+            remember_rule: false,
+        },
+        today,
+    ).unwrap();
+    assert!(matches!(
+        data.import.draft.as_ref().unwrap().row(split_id).unwrap().decision.action,
+        Some(UserOutcome::Split { .. })
+    ));
+
+    // 3. Checking deposit converted to refund, split, then Remove split -> stays refund review,
+    // never bounces back to Income?.
+    data.step_import_draft(ReviewAction::AddSkippedAsBill { row: refund_id, category: None }, today).unwrap();
+    data.step_import_draft(
+        ReviewAction::SetSplit {
+            row: refund_id,
+            lines: vec![
+                DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(-40)) },
+                DraftSplitLine { category: Some(household), amount: Some(Money::from_units(-20)) },
+            ],
+        },
+        today,
+    ).unwrap();
+    data.step_import_draft(ReviewAction::ClearSplit { row: refund_id }, today).unwrap();
+    let cleared = data.import.draft.as_ref().unwrap().row(refund_id).unwrap();
+    assert!(matches!(
+        cleared.state,
+        RowState::ToReview { reason: ReviewReason::NeedsCategory { .. }, .. }
+    ));
+}

@@ -94,6 +94,14 @@ pub fn bills_preview_summary(
     let symbol = if query.is_empty() { String::new() } else { d.symbol().to_lowercase() };
     let utilities: Option<HashSet<CategoryId>> = (scope == super::expenses::Scope::Utilities)
         .then(|| d.categories.iter().filter(|c| c.utility).map(|c| c.id).collect());
+    if let Some(u) = &utilities
+        && category.is_some_and(|c| !u.contains(&c))
+    {
+        return BillsPreviewSummary {
+            count: 0, row_count: 0, has_splits: false, total: Money::ZERO,
+            sample: Vec::new(), guarded_base: false, guarded_tags: false, guarded_notes: false,
+        };
+    }
     let guarded_cats: HashSet<CategoryId> =
         d.categories.iter().filter(|c| needs_guard(&c.name)).map(|c| c.id).collect();
 

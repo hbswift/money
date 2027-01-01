@@ -376,6 +376,11 @@ impl Data {
         let query = search.trim().to_lowercase();
         let symbol = if query.is_empty() { String::new() } else { self.symbol().to_lowercase() };
         let utilities = (scope == Scope::Utilities).then(|| self.utility_id_set());
+        if let Some(u) = &utilities
+            && category.is_some_and(|c| !u.contains(&c))
+        {
+            return Vec::new();
+        }
         let mut rows: Vec<(Date, BillId, usize)> = self
             .bills
             .iter()

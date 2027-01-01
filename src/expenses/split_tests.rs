@@ -393,3 +393,93 @@ fn six_line_invalid_split_at_min_size_scrolls_error_into_view_and_focuses_line()
     assert!(status.rect[1] >= dlg.rect[1] && err.rect[1] + err.rect[3] <= submit.rect[1],
         "expected status {status:?} and error {err:?} visible inside dialog {dlg:?} above footer {submit:?}");
 }
+
+#[test]
+fn choose_dates_utilities_preview_category_toggle_archived_slot_and_privacy_sign() {
+    let (mut data, groceries, household, water) = book_with_household();
+    let id = data.add_bill(BillInput {
+        date: Date::new(2026, 11, 16).unwrap(),
+        category: groceries,
+        amount: Money::from_units(120),
+        payee: "City Combo".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+        splits: vec![
+            SplitLine { category: groceries, amount: Money::from_units(85) },
+            SplitLine { category: water, amount: Money::from_units(35) },
+        ],
+    });
+    let mut rt = runtime(App::scene(data, Route::Expenses));
+    rt.frame(0.0);
+
+    // 1. Choose dates under Utilities only previews $35.00 (the utility share), not $120.00.
+    rt.update(|s, _| {
+        s.set_expense_scope(Scope::Utilities);
+        s.open_choose_dates();
+        let d = s.expenses.dates.as_mut().unwrap();
+        d.from = crate::ui::DateDraft::new(Date::new(2026, 11, 1).unwrap());
+        d.to = crate::ui::DateDraft::new(Date::new(2026, 11, 30).unwrap());
+    });
+    frames(&mut rt, 10);
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$35.00"));
+    assert!(!shows_text(&tree, "$120.00"));
+    rt.click("expenses/dates/cancel");
+    rt.settle_all();
+
+    // 2. Turning off Water's utility flag while filtered to Water under Utilities clears the filter.
+    rt.update(|s, _| {
+        s.expenses.category = Some(water);
+        s.open_edit_category(water);
+        s.expenses.category_form.utility = false;
+        s.submit_category_form();
+    });
+    assert_eq!(rt.state.expenses.category, None);
+    // Restore Water as utility.
+    rt.update(|s, _| {
+        s.open_edit_category(water);
+        s.expenses.category_form.utility = true;
+        s.submit_category_form();
+        s.expenses.categories = None;
+        s.set_expense_scope(Scope::All);
+    });
+    rt.settle_all();
+
+    // 3. Retained archived category on an edited split bill does NOT consume an active slot.
+    rt.update(|s, _| {
+        for c in &mut s.data.categories {
+            if c.id != groceries && c.id != household {
+                c.archived = true;
+            }
+        }
+        s.open_edit_bill(id);
+    });
+    frames(&mut rt, 10);
+    // Book has 2 active categories (Groceries, Household) and bill has Groceries + archived Water:
+    // Household is still unused, so Add category must remain enabled!
+    rt.click("expenses/bill/split/add");
+    frames(&mut rt, 5);
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().splits.as_ref().unwrap().lines.len(), 3);
+
+    // 4. Privacy mode masks wrong-sign inline error neutrally (never says "refund" or "positive").
+    rt.update(|s, _| {
+        s.expenses.form = Some(crate::expenses::BillForm::new(Date::new(2026, 11, 16).unwrap(), Some(groceries)));
+        let f = s.expenses.form.as_mut().unwrap();
+        f.amount.set_text("-120");
+        f.splits = Some(crate::expenses::split_editor::SplitDraft::from_splits(&[
+            SplitLine { category: groceries, amount: Money::from_units(-85) },
+            SplitLine { category: household, amount: Money::from_units(35) },
+        ]));
+        s.hide_amounts = true;
+    });
+    frames(&mut rt, 5);
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 10);
+    let hidden_tree = rt.accessibility_json();
+    let line2 = node(&hidden_tree, "expenses/bill/split/line-2").expect("split line 2");
+    assert!(shows_text(line2, "Enter a valid amount."));
+    assert!(!shows_text(line2, "refund"));
+    assert!(!shows_text(line2, "negative"));
+    assert!(!shows_text(line2, "positive"));
+}

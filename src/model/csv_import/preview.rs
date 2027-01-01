@@ -132,6 +132,7 @@ impl ImportReview {
     }
 
     /// Matching merchant rows in `filter` waiting for a category alongside `row_id`.
+    /// Split rows are never included in bulk or merchant-wide category application.
     pub fn matching_merchant_rows(
         &self,
         row_id: ImportRowId,
@@ -140,7 +141,9 @@ impl ImportReview {
         let Some(target) = self.row(row_id) else {
             return Vec::new();
         };
-        if !is_category_review(&target.state) {
+        if !is_category_review(&target.state)
+            || matches!(target.decision.action, Some(super::state::UserOutcome::Split { .. }))
+        {
             return Vec::new();
         }
         let target_key = self.merchant_key(target);
@@ -150,7 +153,11 @@ impl ImportReview {
         let mut ids: Vec<ImportRowId> = self
             .filtered_rows(filter)
             .into_iter()
-            .filter(|r| self.merchant_key(r) == target_key && is_category_review(&r.state))
+            .filter(|r| {
+                self.merchant_key(r) == target_key
+                    && is_category_review(&r.state)
+                    && !matches!(r.decision.action, Some(super::state::UserOutcome::Split { .. }))
+            })
             .map(|r| r.id)
             .collect();
         if !ids.contains(&row_id) {

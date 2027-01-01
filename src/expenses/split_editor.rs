@@ -29,6 +29,17 @@ pub fn reveal_invalid(draft: &SplitDraft, dialog: &str, prefix: &str, tx: &mut T
     true
 }
 
+/// Where the shared split editor is mounted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorMode {
+    /// Inline inside the Expenses bill dialog: retains archived categories on existing lines and
+    /// collapses back to the single Category field when removed down to one line.
+    BillForm,
+    /// Modal Split purchase/refund dialog in CSV import review: active categories only, and
+    /// keeps at least two lines (Cancel exits without saving; Remove split lives on the detail card).
+    CsvImport,
+}
+
 /// Renders the shared split-lines editor block (column headers, rows, Add category, live
 /// remaining indicator, inline alert, and explanation sentence).
 #[allow(clippy::too_many_arguments)]
@@ -40,22 +51,24 @@ pub fn editor(
     key_prefix: &'static str,
     draft: &SplitDraft,
     bill_amount: Option<Money>,
-    allow_archived: bool,
+    mode: EditorMode,
     lens: fn(&mut App) -> &mut SplitDraft,
     on_remove: fn(&mut App, u64, &mut Tx),
     on_add: fn(&mut App, &mut Tx),
 ) -> El {
+    let allow_archived = mode == EditorMode::BillForm;
+    let allow_unsplit = mode == EditorMode::BillForm;
     let d = &s.data;
     let sym = s.money_fmt();
     let locked = crate::ui::edits::locked();
     let chosen_cats: Vec<CategoryId> = draft.lines.iter().filter_map(|l| l.category).collect();
     let active_total = d.categories.iter().filter(|c| !c.archived).count();
-    let used_active = d
-        .categories
+    let active_or_blank = draft
+        .lines
         .iter()
-        .filter(|c| !c.archived && chosen_cats.contains(&c.id))
+        .filter(|l| l.category.is_none_or(|id| d.category(id).is_some_and(|c| !c.archived)))
         .count();
-    let can_add = !locked && draft.lines.len() < active_total && used_active < active_total;
+    let can_add = !locked && active_or_blank < active_total;
 
     let head = row()
         .w_full()
@@ -125,13 +138,19 @@ pub fn editor(
             .build_with_change(
                 k,
                 move |s: &mut App| lens(s).line_amount_mut(lid),
-                move |s: &mut App| lens(s).error = None,
+                move |s: &mut App| {
+                    let sp = lens(s);
+                    sp.error = None;
+                    if let Some(l) = sp.line_mut(lid) {
+                        l.amount_wrong_sign = false;
+                    }
+                },
             )
             .w(140.0);
 
         let remove = IconButton::new(&icons::CLOSE_SMALL)
             .variant(IconButtonVariant::GhostMuted)
-            .disabled(locked)
+            .disabled(locked || (!allow_unsplit && draft.lines.len() <= 2))
             .label("Remove category")
             .on_press(move |s: &mut App, tx: &mut Tx| on_remove(s, lid, tx))
             .build(k)
@@ -142,7 +161,14 @@ pub fn editor(
             .w_full()
             .gap(4.0)
             .child(row().w_full().gap(8.0).items_center().child(select).child(amount_el).child(remove));
-        if let Some(err) = line.category_error.as_deref().or(line.amount.error.as_deref()) {
+        let line_err = line.category_error.as_deref().or_else(|| {
+            if line.amount_wrong_sign && sym.is_hidden() {
+                Some("Enter a valid amount.")
+            } else {
+                line.amount.error.as_deref()
+            }
+        });
+        if let Some(err) = line_err {
             line_col = line_col.child(text(err.to_owned()).font(k.ty.small).color(k.c.danger.fg).role("alert"));
         }
         rows = rows.child(line_col);

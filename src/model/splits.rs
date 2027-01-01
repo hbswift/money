@@ -258,6 +258,7 @@ impl Bill {
             }
         }
         match combined.as_slice() {
+            [] => self.splits.clear(),
             [(cat, total)] if *total == i128::from(self.amount.cents()) => {
                 self.category = *cat;
                 self.splits.clear();
@@ -270,7 +271,7 @@ impl Bill {
                     })
                     .collect();
                 match candidate {
-                    Some(lines) if check_splits(self.amount, &lines).is_ok() => {
+                    Some(lines) if !lines.is_empty() && check_splits(self.amount, &lines).is_ok() => {
                         self.category = lines[0].category;
                         self.splits = lines;
                     }

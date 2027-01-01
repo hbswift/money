@@ -9,16 +9,22 @@ use super::canvas::swatch;
 use super::{RowSource, header, item_spoken, mode_switch, row_key_nav};
 use crate::app::App;
 use crate::instant::switching;
-use crate::model::Money;
 use crate::model::book::plural;
-use crate::model::expenses::Scope;
+use crate::model::expenses::{Period, Scope};
 use crate::model::flow::{FlowData, FlowKind, RefundItem};
+use crate::model::{Data, Money};
 use crate::ui::layout::{text_width, widest_figure};
 use crate::ui::{MoneyText, badges, buttons, chip, headline_label, icons, loss, theme};
 
 /// While privacy mode is on, folds net-refund categories into `flow.items` and re-applies
 /// `max_rows` so refund signs never split into a separate section or exceed the row cap.
-pub(super) fn fold_refunds_for_privacy(flow: &mut FlowData, max_rows: usize) {
+pub(super) fn fold_refunds_for_privacy(
+    d: &Data,
+    period: Period,
+    scope: Scope,
+    flow: &mut FlowData,
+    max_rows: usize,
+) {
     if flow.refunds.is_empty() {
         return;
     }
@@ -43,7 +49,7 @@ pub(super) fn fold_refunds_for_privacy(flow: &mut FlowData, max_rows: usize) {
             combined.append(&mut flow.overflow);
             flow.overflow = combined;
         }
-        let bills: usize = flow.overflow.iter().map(|i| i.bills).sum();
+        let bills = d.flow_bill_count(period, scope, &flow.overflow);
         let amount: Money = flow.overflow.iter().map(|i| i.amount).sum();
         flow.items.push(crate::model::flow::FlowItem {
             kind: FlowKind::More,

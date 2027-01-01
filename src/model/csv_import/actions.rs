@@ -388,6 +388,10 @@ impl ImportReview {
         let r = &mut self.rows[idx];
         dismiss_current_candidates(r);
         r.decision.before_skip = None;
+        let keep_bill_decision = matches!(
+            r.decision.action,
+            Some(UserOutcome::Split { .. } | UserOutcome::Bill { .. })
+        );
         match &r.state {
             RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => {
                 clear_bill_extras(r);
@@ -395,13 +399,21 @@ impl ImportReview {
             }
             RowState::Skipped(SkipReason::AlreadyImported { .. }) => {
                 r.decision.allow_already_imported = true;
-                r.decision.action = (!is_inflow).then_some(UserOutcome::AddSeparatelyAsBill);
+                if !keep_bill_decision {
+                    r.decision.action = (!is_inflow).then_some(UserOutcome::AddSeparatelyAsBill);
+                }
             }
             RowState::Skipped(SkipReason::Transfer { .. }) => {
                 r.decision.allow_transfer_override = true;
-                r.decision.action = (!is_inflow).then_some(UserOutcome::AddSeparatelyAsBill);
+                if !keep_bill_decision {
+                    r.decision.action = (!is_inflow).then_some(UserOutcome::AddSeparatelyAsBill);
+                }
             }
-            _ => r.decision.action = Some(UserOutcome::AddSeparatelyAsBill),
+            _ => {
+                if !keep_bill_decision {
+                    r.decision.action = Some(UserOutcome::AddSeparatelyAsBill);
+                }
+            }
         }
         self.recompute(ctx);
         Ok(StepOutcome { affected: 1, skipped: 0 })

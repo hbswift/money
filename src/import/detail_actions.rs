@@ -93,7 +93,12 @@ pub fn bill_candidates_list(
     let sym = s.money_fmt();
     let rows = candidates.iter().map(|c| {
         let bid = c.bill;
-        let who = if c.payee.is_empty() { category_name(&s.data, c.category) } else { c.payee.clone() };
+        let cat_label = s
+            .data
+            .bill(bid)
+            .map(|b| crate::expenses::bill_category_summary(&s.data, b))
+            .unwrap_or_else(|| category_name(&s.data, c.category));
+        let who = if c.payee.is_empty() { cat_label.clone() } else { c.payee.clone() };
         row()
             .key(format!("import/detail/bill-cand-{}", bid.0))
             .w_full()
@@ -105,7 +110,7 @@ pub fn bill_candidates_list(
             .fill(theme::card_fill(k))
             .border(1.0, k.c.border_weak)
             .child(
-                text(format!("{} \u{b7} {who} \u{b7} {}", c.date.short(), category_name(&s.data, c.category)))
+                text(format!("{} \u{b7} {who} \u{b7} {cat_label}", c.date.short()))
                     .font(k.ty.small)
                     .color(k.c.text_base)
                     .single_line()

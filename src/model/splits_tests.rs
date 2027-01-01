@@ -337,6 +337,16 @@ fn hand_edited_malformed_splits_normalize_safely_without_corrupting_totals() {
         SplitLine { category: groceries, amount: Money::from_units(30) },
     ];
 
+    // 3. All-zero hand-edited split lines must fall back cleanly without panicking.
+    let all_zero = data.add_bill(BillInput {
+        date: d(2026, 11, 3), category: groceries, amount: Money::from_units(120),
+        payee: "AllZero".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new(),
+    });
+    data.bills.last_mut().unwrap().splits = vec![
+        SplitLine { category: groceries, amount: Money::ZERO },
+        SplitLine { category: household, amount: Money::ZERO },
+    ];
+
     data.normalize();
     let b_bad = data.bill(bad_sum).unwrap();
     assert!(b_bad.splits.is_empty());
@@ -349,4 +359,35 @@ fn hand_edited_malformed_splits_normalize_safely_without_corrupting_totals() {
         SplitLine { category: groceries, amount: Money::from_units(70) },
         SplitLine { category: household, amount: Money::from_units(30) },
     ]);
+
+    let b_zero = data.bill(all_zero).unwrap();
+    assert!(b_zero.splits.is_empty());
+    assert_eq!(b_zero.category, groceries);
+    assert_eq!(b_zero.amount, Money::from_units(120));
+}
+
+#[test]
+fn flow_overflow_counts_split_bill_across_two_folded_categories_once() {
+    let (mut data, groceries, household, _, _, health) = make_book();
+    let extra1 = data.add_category("Extra 1", false);
+    let extra2 = data.add_category("Extra 2", false);
+    for (cat, amt) in [(groceries, 100), (household, 90), (health, 80)] {
+        data.add_bill(BillInput {
+            date: d(2026, 11, 10), category: cat, amount: Money::from_units(amt),
+            payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new(),
+        });
+    }
+    // One $30 bill split across two categories that both fold into "More categories" at limit = 3.
+    data.add_bill(BillInput {
+        date: d(2026, 11, 12), category: extra1, amount: Money::from_units(30),
+        payee: "Combo".into(), note: String::new(), tags: Vec::new(), debt: None,
+        splits: vec![
+            SplitLine { category: extra1, amount: Money::from_units(20) },
+            SplitLine { category: extra2, amount: Money::from_units(10) },
+        ],
+    });
+    let flow = data.spending_flow(Period::year(2026), Scope::All, 4);
+    let more = flow.items.iter().find(|i| i.kind == FlowKind::More).expect("overflow row");
+    assert_eq!(more.amount, Money::from_units(30));
+    assert_eq!(more.bills, 1, "split bill spanning two overflow categories must count once");
 }

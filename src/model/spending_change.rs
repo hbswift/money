@@ -345,15 +345,27 @@ struct GroupAcc<'a> {
     has_unnamed: bool,
 }
 
-fn push_bill<'a>(
-    groups: &mut HashMap<ChangeGroup, GroupAcc<'a>>,
-    utilities: &HashSet<CategoryId>,
-    scope: Scope,
-    b: &'a Bill,
-    is_current: bool,
-) {
+fn push_part<'a>(groups: &mut HashMap<ChangeGroup, GroupAcc<'a>>, group: ChangeGroup, cat: CategoryId, amt: Money, b: &'a Bill, pkey: String, is_current: bool) {
+    let acc = groups.entry(group).or_default();
+    if pkey.is_empty() { acc.has_unnamed = true; }
+    let p = acc.payees.entry(pkey).or_default();
+    if p.latest.is_none_or(|(d, id, _)| (b.date, b.id) > (d, id)) { p.latest = Some((b.date, b.id, b.payee.as_str())); }
+    let item = ChangeBill { id: b.id, date: b.date, amount: amt, category: cat, bill_total: (amt != b.amount).then_some(b.amount) };
+    if is_current {
+        acc.current += amt; p.current += amt; p.current_bills.push(item);
+    } else {
+        acc.prior += amt; acc.prior_count += 1; p.prior += amt; p.prior_bills.push(item);
+    }
+}
+
+fn push_bill<'a>(groups: &mut HashMap<ChangeGroup, GroupAcc<'a>>, utilities: &HashSet<CategoryId>, scope: Scope, b: &'a Bill, is_current: bool) {
     let pkey = payees::key(&b.payee);
-    let tie = (b.date, b.id);
+    if !b.is_split() {
+        let is_u = utilities.contains(&b.category);
+        if scope == Scope::Utilities && !is_u { return; }
+        let g = if scope == Scope::All && is_u { ChangeGroup::Utilities } else { ChangeGroup::Category(b.category) };
+        return push_part(groups, g, b.category, b.amount, b, pkey, is_current);
+    }
     // Combine parts that land in the same ChangeGroup (possible only for `Utilities` under Scope::All).
     let mut per_group: Vec<(ChangeGroup, CategoryId, Money)> = Vec::new();
     for (cat, amt) in b.parts() {
@@ -364,16 +376,7 @@ fn push_bill<'a>(
         else { per_group.push((g, cat, amt)); }
     }
     for (group, cat, amt) in per_group {
-        let acc = groups.entry(group).or_default();
-        if pkey.is_empty() { acc.has_unnamed = true; }
-        let p = acc.payees.entry(pkey.clone()).or_default();
-        if p.latest.is_none_or(|(d, id, _)| tie > (d, id)) { p.latest = Some((b.date, b.id, b.payee.as_str())); }
-        let item = ChangeBill { id: b.id, date: b.date, amount: amt, category: cat, bill_total: (amt != b.amount).then_some(b.amount) };
-        if is_current {
-            acc.current += amt; p.current += amt; p.current_bills.push(item);
-        } else {
-            acc.prior += amt; acc.prior_count += 1; p.prior += amt; p.prior_bills.push(item);
-        }
+        push_part(groups, group, cat, amt, b, pkey.clone(), is_current);
     }
 }
 

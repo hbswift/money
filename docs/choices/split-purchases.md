@@ -23,7 +23,8 @@ category total, budget, chart, export, and CSV import stays reconciled to the ce
   book is never set aside for malformed splits.
 - **Format guard at `LEVEL = 3`.** `model::LEVEL` is raised from 2 to 3 without bumping `VERSION`.
   Level 1 and 2 books open unchanged; unsplit bills omit `"splits"` in JSON; level 2 builds open
-  a level 3 book read-only and never drop split lines.
+  a level 3 book with posted splits read-only and show a newer-Money page (`Opened::Newer`) when
+  an open CSV import draft contains a split—never setting the book aside or dropping split data.
 - **No stacked dialogs.** In the Expenses bill form (`src/expenses/bill_form.rs`), clicking
   **Split** replaces the Category row inline inside the same `FormDialog` (widened from 462 pt to
   504 pt) using the shared `split_editor::editor` widget, rather than stacking a modal on top of
@@ -48,9 +49,9 @@ category total, budget, chart, export, and CSV import stays reconciled to the ce
   similarly counts that bill once in `FlowKind::Utilities` and once in `total_bills`.
 - **CSV export emits one row per matching category part.** Exporting a split bill writes one CSV
   row per category part matching the active scope/category filter so spreadsheet sums by category
-  and overall total both agree. When any exported bill is split, the Export CSV dialog reports
-  both bill and row counts (`1 bill (2 rows)`) and states that split bills export as one row per
-  category. Unsplit bills export unchanged.
+  and overall total both agree. When any exported bill is split, the Export CSV dialog states that
+  split bills export as one row per category, and shows both bill and row counts (`1 bill (2 rows)`)
+  whenever split bills produce more rows than bills. Unsplit bills export unchanged.
 - **Category delete.** `Data::category_bill_count` counts bills where `has_category(id)`
   is true, so `category_in_use` and `delete_category` refuse deleting a category referenced on any
   split line.

@@ -248,7 +248,8 @@ and the list's filters, optional tags and notes, a note that anyone with the fil
 can read it (amber in a book with a password), a preview, the Mac's save panel, then a UTF-8 file with
 CRLF ends, ISO dates, plain signed amounts and the formula guard. Split bills export as one row
 per matching category part so spreadsheet category sums and overall totals both agree (and the
-dialog says so alongside both bill and row counts whenever a split bill is included); unsplit
+dialog says so whenever a split bill is included, showing both bill and row counts when they
+differ); unsplit
 bills export unchanged. **Snapshots** are one row
 per recorded balance (`Date, Account, Kind, Balance ({code})`, optionally `Snapshot note`),
 newest snapshot first and the book's account order within it, archived accounts included,

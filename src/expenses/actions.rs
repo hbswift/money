@@ -245,6 +245,9 @@ impl App {
         let id = match editing {
             Some(id) => {
                 self.edit(|d| d.update_category(id, &name, utility));
+                if !utility && self.expenses.scope == Scope::Utilities && self.expenses.category == Some(id) {
+                    self.expenses.category = None;
+                }
                 let wc_scope = self.expenses.drill.as_ref().map_or(self.expenses.scope, |d| d.before.scope);
                 if wc_scope == Scope::All
                     && utility
