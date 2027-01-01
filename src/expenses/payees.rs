@@ -298,7 +298,8 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
     let has_trend = !ids.is_empty() || {
         let sel = crate::model::spending::BillSelection::new(s.expenses.scope, s.expenses.tags.clone());
         let w = s.data.window_for(s.expenses.choice(s.today), s.today, &sel.tags);
-        w.last.is_some_and(|p| s.data.selected_bills(p, &sel).any(|b| payees::key(&b.payee) == key))
+        s.data.selected_bills(w.full, &sel).any(|b| payees::key(&b.payee) == key)
+            || w.last.is_some_and(|p| s.data.selected_bills(p, &sel).any(|b| payees::key(&b.payee) == key))
     };
     let trend_btn = has_trend.then(|| {
         let key_for_trend = key.to_owned();

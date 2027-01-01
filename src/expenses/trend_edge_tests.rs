@@ -318,10 +318,11 @@ fn round2_return_sync_default_prior_column_and_fixed_month_comparison() {
     assert!(rt.state.expenses.tags.has("Work"), "renamed tag should follow into return state");
     assert!(!rt.state.expenses.tags.has("reimbursable"), "old tag must not be resurrected");
 
-    // 4. Budget drill + bill search survives period change in Trends and Escape back,
-    //    and unchecking utility prevents restoring a non-utility category under Utilities scope.
+    // 4. Budget drill + bill search: widening period in Trends keeps Trends' All spending & Groceries
+    //    (does not restore pre-drill Utilities only), while Escape restores the full drill and search.
     let mut drill = App::scene(household::household(), Route::Expenses);
     let groc_d = drill.data.categories.iter().find(|c| c.name == "Groceries").unwrap().id;
+    drill.set_expense_scope(Scope::Utilities);
     drill.start_drill(Some(groc_d), Period { from: on(2026, 10, 1), to: on(2026, 10, 31) });
     drill.expenses.search = rune::TextEdit::new("costco");
     let mut rt = runtime(drill);
@@ -331,11 +332,22 @@ fn round2_return_sync_default_prior_column_and_fixed_month_comparison() {
     frames(&mut rt, 2);
     rt.update(|s, _| s.set_spending_period(crate::model::periods::Choice::Year(2026)));
     frames(&mut rt, 2);
+    assert_eq!(rt.state.expenses.scope, Scope::All, "widening period in Trends must keep All spending");
+    assert_eq!(rt.state.expenses.trends.selected_category, Some(TrendCategory::Category(groc_d)));
     press(&mut rt, Key::Escape);
     frames(&mut rt, 3);
     assert_eq!(rt.state.expenses.view, View::Spending);
     assert!(rt.state.expenses.drill.is_some());
     assert_eq!(rt.state.expenses.search.text, "costco");
+
+    // 5. Payee drill with non-matching bill search still shows See trend when payee exists in window.full.
+    let mut search_app = App::scene(household::household(), Route::Expenses);
+    search_app.expenses.payee = Some("costco".into());
+    search_app.expenses.search = rune::TextEdit::new("zzznomatch");
+    let mut rt = runtime(search_app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    assert!(rt.find("expenses/payees/trend").is_some(), "See trend must remain when payee has bills in period");
 }
 
 #[test]
