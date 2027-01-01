@@ -29,7 +29,7 @@ book format (`model::LEVEL` stays 2).
   - Active accounts with no balance in the latest snapshot (`Missing`) or with an unknown
     earlier origin date (`meaningful_date == None`) always need review.
   - Archived accounts never need review.
-  - The 30-day threshold is fixed by the owner (no setting).
+  - The 30-day threshold is fixed, with no setting.
   - Provenance stays separate from review: a recent carried or kept balance still reads
     **Carried forward** or **Kept unchanged** with its earlier date, and the composition bar
     and legend keep showing how balances were obtained, while the review headline states clearly
@@ -55,7 +55,10 @@ book format (`model::LEVEL` stays 2).
 - **Non-destructive review filter in Update balances.** Clicking **Review N balances** opens
   the existing Update balances dialog pre-filtered to the active accounts needing review,
   while keeping every account in `UpdateBalances::lines` and in the live `New net worth`
-  preview so saving never drops hidden accounts. Any line edited (or cleared) always stays
+  preview so saving never drops hidden accounts. In Review mode, when any listed account is
+  prefilled, the review bar notes that retyping an amount confirms it's still right (leaving it
+  untouched keeps its earlier date, whereas retyping the same digits records `By::Typed` and
+  clears it from the review list). Any line edited (or cleared) always stays
   visible even when switching back to the review filter, and changing the date away from the
   review date expands to all accounts so backdating never hides defaults. Provenance sits in
   a single-line **Balance as of** column (dialog widened from 660 to 780 pt) beside the

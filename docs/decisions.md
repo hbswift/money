@@ -273,10 +273,7 @@ What the owner decided, when, and what it replaced. Change none of it without as
   Developer ID and notarized before it is published, and so is every release after it ([build](build.md)). The owner
   joined Apple's program that day.
 
-- **Balance review asks only for balances older than 30 days, with no setting** (the owner's
-  call, 1 January 2027, issue #46, revising Balance dates' per-snapshot review trigger from
-  issue #41): on the latest snapshot, an active account needs review when its `Balance as of`
-  date is more than 30 days before today (whatever its origin: typed, priced, carried, or
-  kept), or when it is not recorded or has an unknown earlier date. Exactly 30 days is fine,
-  archived accounts never need review, and the 30-day threshold is fixed (`model::freshness::REVIEW_AFTER_DAYS`)
-  with no setting ([choices](choices/balance-freshness.md)).
+- **Balance review asks only for balances older than 30 days** (the owner's call, 1 January
+  2027, issue #46, revising Balance dates' per-snapshot review trigger from issue #41): on the
+  latest snapshot, only balances whose `Balance as of` date is more than 30 days before today
+  ask for review (details in [balance freshness](choices/balance-freshness.md)).
