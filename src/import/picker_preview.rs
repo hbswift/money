@@ -75,8 +75,16 @@ pub fn file_preview(
     box_el = box_el.child(head);
 
     if let Some(table) = &f.table {
+        let sym = s.money_fmt();
+        let headers = table
+            .headers
+            .iter()
+            .enumerate()
+            .map(|(i, h)| super::mapping_view::header_label(h, i, sym))
+            .collect::<Vec<_>>()
+            .join(", ");
         box_el = box_el.child(
-            text(table.headers.join(", "))
+            text(headers)
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .single_line()
@@ -173,10 +181,11 @@ pub fn file_preview(
             );
         }
         if parsed.error_rows > 0 {
+            let sym = s.money_fmt();
             let first = parsed
                 .errors
                 .first()
-                .map(|e| format!("Line {} ({}): {}", e.line, e.field, e.reason))
+                .map(|e| format!("Line {} ({}): {}", e.line, super::mapping_view::mask_if_amount(&e.field, sym), e.reason))
                 .unwrap_or_default();
             box_el = box_el.child(
                 Banner::Warning

@@ -69,7 +69,10 @@ impl OverviewReport {
                 Tier::Investable => "investable and total",
                 Tier::Total => "total net worth only",
             };
-            if !sym.is_hidden() && d.amount.is_negative() {
+            if sym.is_hidden() {
+                return format!("{} is included in {scope}.", d.name);
+            }
+            if d.amount.is_negative() {
                 return format!("Your {} credit adds to {scope}.", d.name);
             }
             if d.category == AccountCategory::Mortgage && d.starts_at == Tier::Total && d.name.eq_ignore_ascii_case("mortgage") {
@@ -113,7 +116,7 @@ impl OverviewReport {
             None => return "No recorded accounts.".to_owned(),
         }
         if let Some(d) = owed {
-            parts.push(format!("less {d}"));
+            parts.push(if sym.is_hidden() { format!("and {d}") } else { format!("less {d}") });
         }
         if let Some(c) = credit {
             if credit_list.len() <= 3 {
@@ -140,8 +143,9 @@ impl OverviewReport {
                 d.format(sym)
             }
         };
+        let head = if sym.is_hidden() { "Debts" } else { "Debts deducted" };
         format!(
-            "Debts deducted \u{b7} Liquid {} \u{b7} Investable {} \u{b7} Total {}",
+            "{head} \u{b7} Liquid {} \u{b7} Investable {} \u{b7} Total {}",
             fmt(Tier::Liquid),
             fmt(Tier::Investable),
             fmt(Tier::Total)

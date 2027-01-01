@@ -49,7 +49,7 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
         text.strip_prefix(tok).or_else(|| text.strip_suffix(tok))
     }
     for _ in 0..4 {
-        let trimmed = s.trim_matches(|c: char| matches!(c, '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
+        let trimmed = s.trim_matches(|c: char| matches!(c, '+' | '-' | '\u{2212}') || c.is_whitespace());
         let trimmed = trimmed.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(trimmed).trim();
         let mut best: Option<(usize, &str)> = None;
         let mut consider = |tok: &str| {
@@ -70,7 +70,7 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
         }
         let next = best
             .map_or(trimmed, |(_, rest)| rest)
-            .trim_matches(|c: char| matches!(c, '+' | '-' | '\u{2212}' | ' ' | '\u{a0}'));
+            .trim_matches(|c: char| matches!(c, '+' | '-' | '\u{2212}') || c.is_whitespace());
         if next == s {
             break;
         }
@@ -78,7 +78,7 @@ pub(super) fn looks_like_amount(raw: &str, sym_str: &str) -> bool {
     }
     !s.is_empty()
         && s.bytes().any(|c| c.is_ascii_digit())
-        && s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '\'' | '\u{2019}' | ' ' | '\u{a0}'))
+        && s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '\'' | '\u{2019}') || c.is_whitespace())
 }
 
 /// Masks `raw` to `MASK` when privacy mode is on and `raw` looks like a numeric/currency amount.
@@ -87,6 +87,17 @@ pub(super) fn mask_if_amount(raw: &str, sym: crate::model::MoneyFmt<'_>) -> Stri
         crate::model::MASK.to_owned()
     } else {
         raw.to_owned()
+    }
+}
+
+/// Display label for CSV header `index`, falling back to `Column N` when blank or when privacy
+/// mode is on and a headerless first row contains an amount-like value.
+pub(super) fn header_label(raw: &str, index: usize, sym: crate::model::MoneyFmt<'_>) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || (sym.is_hidden() && looks_like_amount(trimmed, sym.currency_symbol())) {
+        format!("Column {}", index + 1)
+    } else {
+        trimmed.to_owned()
     }
 }
 
@@ -125,13 +136,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
     let mut header_opts = vec![SelectOption::new("", "Choose column")];
     for (i, h) in table.headers.iter().enumerate() {
-        let trimmed = h.trim();
-        let label = if trimmed.is_empty() || (sym.is_hidden() && looks_like_amount(trimmed, sym_str)) {
-            format!("Column {}", i + 1)
-        } else {
-            trimmed.to_owned()
-        };
-        header_opts.push(SelectOption::new(i.to_string(), label));
+        header_opts.push(SelectOption::new(i.to_string(), header_label(h, i, sym)));
     }
     let mut optional_opts = vec![SelectOption::new("", "None")];
     optional_opts.extend(header_opts.iter().skip(1).cloned());
@@ -432,7 +437,10 @@ fn preview_box(
                                 );
                             }
                             PreviewRow::Invalid { line, errors } => {
-                                let msg = errors.first().map(|e| format!("Line {line} ({}): {}", e.field, e.reason)).unwrap_or_else(|| format!("Line {line}: couldn\u{2019}t be read."));
+                                let msg = errors
+                                    .first()
+                                    .map(|e| format!("Line {line} ({}): {}", mask_if_amount(&e.field, sym), e.reason))
+                                    .unwrap_or_else(|| format!("Line {line}: couldn\u{2019}t be read."));
                                 box_el = box_el.child(Banner::error_alert(k, &msg));
                             }
                         }

@@ -180,35 +180,24 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
 
         rt.update(|s, tx| { s.networth.overview_page = None; s.networth.tab = crate::networth::Tab::Accounts; s.land_switch(tx); });
         capture(&mut rt, "networth-accounts");
-
         rt.update(move |s, tx| { s.open_account(inv_id); s.networth.cost_view = false; s.land_switch(tx); });
         capture(&mut rt, "networth-account-holdings");
-
         rt.update(|s, tx| { s.networth.cost_view = true; s.land_switch(tx); });
         capture(&mut rt, "networth-account-cost");
-
         rt.update(|s, tx| { s.networth.account = None; s.networth.tab = crate::networth::Tab::Saved; s.networth.change_open.extend(crate::model::saved_change::ChangePartKind::ALL); s.land_switch(tx); });
         capture(&mut rt, "networth-saved-open");
-
         rt.update(|s, tx| { s.networth.change_open.clear(); s.networth.tab = crate::networth::Tab::Holdings; s.land_switch(tx); });
         capture(&mut rt, "networth-holdings");
-
         rt.update(|s, tx| { s.navigate(Route::Expenses); s.set_expenses_view(crate::expenses::View::Spending); s.set_expenses_flow(true); s.land_switch(tx); });
         capture(&mut rt, "expenses-flow");
-        let mut flow_ys: Vec<(String, i32)> = rt
-            .elements()
-            .into_iter()
+        let mut flow_ys: Vec<(String, i32)> = rt.elements().into_iter()
             .filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("expenses/flow/cat-")))
-            .map(|e| (e.key.unwrap(), e.rect[1].round() as i32))
-            .collect();
+            .map(|e| (e.key.unwrap(), e.rect[1].round() as i32)).collect();
         flow_ys.sort_by(|a, b| a.0.cmp(&b.0));
-
         rt.update(|s, tx| { s.set_expenses_flow(false); s.expenses.comparison = crate::expenses::Column::Percent; s.expenses.grid_tab = true; s.land_switch(tx); });
         capture(&mut rt, "expenses-grid-and-yoy-pct");
-
         rt.update(|s, tx| { s.expenses.grid_tab = false; s.set_expenses_view(crate::expenses::View::Budgets); s.land_switch(tx); });
         capture(&mut rt, "expenses-budgets");
-
         rt.update(|s, tx| { s.set_expenses_view(crate::expenses::View::WhatChanged); s.land_switch(tx); });
         capture(&mut rt, "expenses-what-changed");
         rt.update(|s, tx| {
@@ -218,43 +207,32 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
             s.land_switch(tx);
         });
         capture(&mut rt, "expenses-trends");
-
         rt.update(|s, tx| { s.navigate(Route::CashFlow); s.set_cashflow_view(crate::cashflow::View::Months); s.land_switch(tx); });
         capture(&mut rt, "cashflow-months");
-
         rt.update(|s, tx| s.open_receipt_form(tx));
         capture(&mut rt, "cashflow-add-income");
         rt.update(|s, _| s.cashflow.form = None);
-
         rt.update(|s, tx| { s.set_cashflow_view(crate::cashflow::View::Schedules); s.land_switch(tx); });
         capture(&mut rt, "cashflow-schedules");
-
         rt.update(|s, tx| s.open_new_schedule(tx));
         capture(&mut rt, "cashflow-schedule-new");
         let sc_id = rt.state.data.income_schedules[0].id;
         rt.update(move |s, tx| s.open_edit_schedule(sc_id, tx));
         capture(&mut rt, "cashflow-schedule-edit");
         rt.update(|s, _| s.cashflow.schedule_form = None);
-
         rt.update(|s, tx| { s.set_cashflow_view(crate::cashflow::View::Next12Months); s.land_switch(tx); });
         capture(&mut rt, "cashflow-ahead");
-
         rt.update(|s, tx| { s.navigate(Route::Pay); s.land_switch(tx); });
         capture(&mut rt, "pay");
-
         rt.update(|s, tx| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; s.land_switch(tx); });
         capture(&mut rt, "projections-scenarios");
-
         rt.update(|s, tx| { s.projections.view = crate::projections::View::Goals; s.land_switch(tx); });
         capture(&mut rt, "projections-goals");
-
         let gid = rt.state.data.goals[0].id;
         rt.update(move |s, tx| { s.projections.goals.open = Some(gid); s.land_switch(tx); });
         capture(&mut rt, "projections-goal-page");
-
         rt.update(|s, tx| { s.projections.goals.open = None; s.navigate(Route::Retirement); s.land_switch(tx); });
         capture(&mut rt, "retirement");
-
         rt.update(|s, _| { s.open_csv_export(None); if let Some(d) = &mut s.csv.dialog { d.snapshots = true; } });
         capture(&mut rt, "csv-snapshots");
         rt.update(|s, _| s.csv.dialog = None);
@@ -386,16 +364,18 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         key: crate::model::payees::key("Nt$18429.75"), payee: "Nt$18429.75".into(), category: cat0,
     });
     app.open_csv_import(false);
-    // 4-column CSV with Balance (all currency tags, parenthesized, curly apostrophe) mapped to Payee.
+    // 4-column CSV with amount-like headers, an unreadable row (triggers RowError.field),
+    // and Balance (all currency tags, parenthesized, curly apostrophe, narrow NBSP) mapped to Payee.
     let csv = concat!(
         "Date,Merchant,-18429.75,NZD 18429.75\n",
         "2026-11-01,Fresh Market,-4387.21,NZD (18429.75)\n",
         "2026-11-02,Bakery,12.50,\"18.429,75\"\n",
         "2026-11-03,Shop,-25.00,CHF 18\u{2019}429.75\n",
-        "2026-11-04,Cafe,-9.50,18429.75 CR\n",
+        "2026-11-04,Cafe,-9.50,18\u{202f}429,75 CR\n",
         "2026-11-05,Tea,-15.00,NT$18429.75\n",
         "2026-11-06,Kiwi,15.00,CA$18429.75\n",
         "2026-11-07,Kiwi2,15.00,NT$18429.75\n",
+        "2026-11-08,Bad,not-a-number,NT$18429.75\n",
     );
     let fid = {
         let p = app.import.picker.as_mut().unwrap();
@@ -411,26 +391,34 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         (p.files[0].account_status, p.selected) = (crate::import::files::AccountStatus::Chosen, Some(id));
         id
     };
-    app.open_column_mapping(fid, false);
-    if let Some(m) = &mut app.import.mapping { (m.date, m.amount_col, m.description, m.category) = (Some(0), Some(2), Some(3), None); }
     let mut rt = boxed_runtime(app);
     rt.frame(0.0);
     frames(&mut rt, 3);
-    let check_clean = |rt: &Runtime<App>, stage: &str| {
+    let check_clean = |rt: &Runtime<App>, stage: &str, expect_mask: bool| {
         let strings = collect_frame_strings(rt);
-        for bad in ["4387.21", "18429.75", "18,429", "18.429,75", "18\u{2019}429"] {
+        for bad in ["4387.21", "18429.75", "18,429", "18.429,75", "18\u{2019}429", "18\u{202f}429"] {
             assert!(strings.iter().all(|(_, t)| !t.contains(bad)), "{stage}: leaked {bad:?}");
         }
-        assert!(strings.iter().any(|(_, t)| t == MASK), "{stage}: expected {MASK}");
+        if expect_mask { assert!(strings.iter().any(|(_, t)| t == MASK), "{stage}: expected {MASK}"); }
     };
+    // Initial Choose CSV files dialog must mask amount-like headers before Match columns opens.
+    assert!(collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("Column 3, Column 4")));
+    check_clean(&rt, "picker-initial", false);
+    rt.update(move |s, _| {
+        s.open_column_mapping(fid, true);
+        if let Some(m) = &mut s.import.mapping { (m.date, m.amount_col, m.description, m.category) = (Some(0), Some(2), Some(3), None); }
+    });
+    frames(&mut rt, 3);
     assert!(collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("Preview in ")));
-    check_clean(&rt, "mapping-preview");
+    check_clean(&rt, "mapping-preview", true);
+    // from_change_columns=true returns to Choose CSV files with row-error banner rendered!
     rt.update(|s, tx| s.submit_column_mapping(tx));
     frames(&mut rt, 3);
-    check_clean(&rt, "picker-after-mapping");
+    assert!(rt.state.import.picker.is_some() && collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("couldn\u{2019}t be read")));
+    check_clean(&rt, "picker-after-mapping", true);
     assert!(collect_frame_strings(&rt).iter().all(|(_, t)| !t.contains("Bill ·") && !t.contains("Refund ·")));
     rt.update(|s, tx| s.continue_csv_picker(tx));
-    // Resolve rows (bills, rule-matched refund, skipped) so Post disclosures are actually populated.
+    // Resolve rows (bills, rule-matched refund, skipped) so Post & Row errors dialogs are populated.
     rt.update(|s, _| {
         use crate::model::csv_import::ReviewAction;
         let cat = s.data.categories[0].id;
@@ -440,19 +428,22 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         s.run_import_step(ReviewAction::Skip { rows: vec![ids[2]] });
     });
     frames(&mut rt, 3);
-    check_clean(&rt, "review-transactions");
+    check_clean(&rt, "review-transactions", true);
     let tx_strings = collect_frame_strings(&rt);
     assert!(tx_strings.iter().all(|(_, t)| t != "Refund" && !t.contains("reduces spending")));
-    let rule_pills = tx_strings.iter().filter(|(src, t)| !src.starts_with("a11y:") && t == "Rule").count();
-    assert_eq!(rule_pills, 2, "both rule-matched charge and refund must show Rule pill: {rule_pills}");
+    assert_eq!(tx_strings.iter().filter(|(src, t)| !src.starts_with("a11y:") && t == "Rule").count(), 2);
+    rt.update(|s, _| s.import.errors_open = true);
+    frames(&mut rt, 3);
+    check_clean(&rt, "review-row-errors", true);
     rt.update(|s, tx| {
+        s.import.errors_open = false;
         s.import.view = crate::import::ImportView::Merchants;
         s.import.detail_open = true;
         s.import.selected = s.data.import.draft.as_ref().and_then(|d| d.rows.first().map(|r| r.id));
         s.land_switch(tx);
     });
     frames(&mut rt, 3);
-    check_clean(&rt, "review-merchants");
+    check_clean(&rt, "review-merchants", true);
     assert!(collect_frame_strings(&rt).iter().all(|(_, t)| !t.contains("Purchase and refund")));
     rt.update(|s, _| {
         s.import.post_dialog = Some(crate::import::PostDialog {
@@ -460,7 +451,7 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         });
     });
     frames(&mut rt, 3);
-    check_clean(&rt, "review-post-dialog");
+    check_clean(&rt, "review-post-dialog", true);
     let post_strings = collect_frame_strings(&rt);
     assert!(post_strings.iter().any(|(_, t)| t.contains("2 bills")) && post_strings.iter().any(|(_, t)| t.contains("2 refunds")) && post_strings.iter().any(|(_, t)| t.contains("1 skipped")));
 }

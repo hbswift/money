@@ -115,6 +115,11 @@ exceptions are tightly scoped to:
 - **Bills search:** privacy mode is display-only and does not alter search matching or CSV
   exports, so searching by an exact amount in Expenses › Bills still filters by the underlying
   bill amount.
+- **Unlisted currency spellings in mis-mapped CSV text:** CSV Match columns and Review mask
+  amount-like headers and values across all 30 supported Money currencies plus common shorthands
+  (`US$`, `CA$`, `AU$`, `MX$`, `NZ$`, `HK$`, `C$`, `A$`, `S$`, `RMB`, `CR`, `DR`); an unlisted
+  foreign currency prefix/suffix in a headerless first row or a balance column manually mapped
+  to Payee may remain visible.
 - **Pay quick-fill with non-positive take-home:** while privacy mode is on, Pay quick-fill
   controls (`Schedule in Cash flow`, `Fill from Pay`) keep uniform labels, styling, and enabled
   state so they do not reveal take-home sign at rest. Activating one when Pay has no positive
