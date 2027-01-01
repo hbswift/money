@@ -492,12 +492,13 @@ pub fn stage(root: &Path, name: &str, old: &[u8], files: Option<&BTreeSet<String
         name: name.to_owned(), rel: rel.clone(), today, new_dir: !dir.exists(), file,
         staged: None, catalog: None,
     };
-    let folder = entry.folder.clone();
-    receipts::hold(&crate::books::receipts::dir(root, name), files, &dir, now);
+    let its_folder = entry.folder.clone();
+    receipts::hold(&crate::books::receipts::dir(root, name), files, &dir, folder::is_encrypted_bytes(old), now);
     if let Some(extra) = &mut c.extra {
         // A copy's receipts go before it, so a copy there always has them.
-        for h in receipts::held(&dir).into_iter().filter(|h| h.removed.is_none() && files.is_none_or(|f| f.contains(&h.name)) && !extra.receipts.contains(&h.name)).collect::<Vec<_>>() {
-            extra.pending.push(receipts::waiting(&folder, &h.name));
+        let needed = files.map(receipts::with_twins);
+        for h in receipts::held(&dir).into_iter().filter(|h| h.removed.is_none() && needed.as_ref().is_none_or(|f| f.contains(&h.name)) && !extra.receipts.contains(&h.name)).collect::<Vec<_>>() {
+            extra.pending.push(receipts::waiting(&its_folder, &h.name));
             extra.receipts.push(h.name);
         }
         extra.pending.push(rel);

@@ -6,26 +6,31 @@ use crate::books::crypt::{Lock, Secret};
 use crate::books::folder;
 use crate::books::receipts;
 use crate::books::vault::Security;
+use crate::model::attachments::{Attachment, Refiled};
 
 impl Worker {
-    /// Moves a book to the Trash: its receipts folder first, so that a failure either leaves
-    /// everything as it was or can be put back, then its file.
+    /// Moves a book to the Trash: its file first, then its receipts folder, so that whatever
+    /// stops it between the two never leaves a book without its receipts. If the folder can't
+    /// go the file is put back.
     fn trash_with_receipts(&mut self, name: &str, path: &std::path::Path) -> Result<std::path::PathBuf, String> {
         let dir = receipts::dir_of(path);
         // Without the book's file there is nothing to delete, and its receipts aren't touched.
         let folder = receipts::real_dir(&dir) && path.is_file();
-        let mut went = None;
         if folder {
             let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
             if unheld > 0 {
                 self.log().line("receipts", format!("{unheld} receipt(s) of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups; they are in the Trash"));
             }
-            went = Some(self.trash.put(&dir, self.vault.log()).map_err(|e| format!("its receipts couldn't be moved: {e}"))?);
         }
-        self.trash.put(path, self.vault.log()).map_err(|e| {
-            let back = went.as_ref().is_none_or(|w| !w.as_os_str().is_empty() && folder::move_no_clobber(w, &dir).is_ok());
-            if back { e } else { format!("{e}. Its receipts folder is in the Trash: put it back from there") }
-        })
+        let went = self.trash.put(path, self.vault.log())?;
+        if folder && let Err(e) = self.trash.put(&dir, self.vault.log()) {
+            if !went.as_os_str().is_empty() && folder::move_no_clobber(&went, path).is_ok() {
+                return Err(format!("its receipts couldn't be moved: {e}"));
+            }
+            // The book is gone all the same: its folder is in nobody's way but its name's.
+            self.log().line("receipts", format!("the receipts folder of \u{201c}{name}\u{201d} is still in Books: {e}"));
+        }
+        Ok(went)
     }
 
     /// A book just made or imported at `path` is the one on screen: its key (if it has a
@@ -225,8 +230,16 @@ impl Worker {
                     Err("The book is locked, so no copy was written.".into())
                 } else {
                     // The receipts first: a copy of the book always finds what could be copied.
-                    receipts::copy_out(&receipts::dir_of(&path), &receipts::dir_of(&dest), &data.stored_files())
-                        .and_then(|there| folder::export(&dest, &data, lock.as_ref()).map(|()| data.attachments().count() - there))
+                    receipts::copy_out(&receipts::dir_of(&path), &receipts::dir_of(&dest), &data.stored_files(), lock.is_some())
+                        .and_then(|there| {
+                            let has = |a: &Attachment| a.stored_name().is_some_and(|n| there.contains(&n));
+                            let missing = data.attachments().filter(|(_, a)| !has(a)).count();
+                            // One that went encrypted though it isn't here is listed so.
+                            let twins: Vec<Refiled> = data.attachments().filter(|(_, a)| lock.is_some() && has(a)).filter_map(|(_, a)| receipts::twin_of(a)).map(|a| Refiled { id: a.id, file: a.file, key: a.key }).collect();
+                            let mut data = data;
+                            data.refile(&twins);
+                            folder::export(&dest, &data, lock.as_ref()).map(|()| missing)
+                        })
                         .map_err(|e| format!("Money couldn't write the copy ({e})."))
                 };
                 vec![Reply::Exported { dest, result }]

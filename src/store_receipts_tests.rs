@@ -421,3 +421,5 @@ mod history_tests;
 mod trips;
 #[path = "store_receipts_safety_tests.rs"]
 mod safety;
+#[path = "store_receipts_sealed_tests.rs"]
+mod sealed;
