@@ -33,8 +33,10 @@ windows): selecting a date highlights its entries, choosing an entry highlights 
 keys move across days and months, and opening an entry launches the existing receipt, schedule,
 payment-change, bill-log, bill-edit or match-review dialog in place without losing the month,
 filter or selection. Skipped, moved, recorded and matched occurrences come straight from the
-existing schedule and reminder rules so a recorded item replaces its estimate once; overdue
-unlogged reminders stay on their date marked `Usually logged by now`; one-off receipts and bills
+existing schedule and reminder rules so a recorded item replaces its estimate once (shown in
+the grid as a quiet outlined pill with a check mark so part-recorded months read at a glance);
+unlogged reminders on or before today stay on their date marked `Usually logged by now`
+(matching Recurring bills and Overview); one-off receipts and bills
 without a reminder are excluded and a note under the grid says so along with where bill
 estimates come from. Viewing Calendar never writes, posts a bill, or records income, and never
 shows or suggests a checking balance.

@@ -65,9 +65,6 @@ pub fn grid(
     for (wi, week) in cal.weeks.iter().enumerate() {
         let last_row = wi + 1 == week_count;
         let mut week_row = row().key(format!("cashflow/calendar/week-{wi}")).w_full().h(cell_h).role("row");
-        if !last_row {
-            week_row = week_row.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-        }
         for (ci, maybe_date) in week.iter().enumerate() {
             let last_col = ci == 6;
             let cell = match *maybe_date {
@@ -87,8 +84,9 @@ pub fn grid(
                     list_row_h,
                     list_visible,
                     last_col,
+                    last_row,
                 ),
-                None => blank_cell(k, cell_h, last_col),
+                None => blank_cell(k, cell_h, last_col, last_row),
             };
             week_row = week_row.child(cell);
         }
@@ -98,9 +96,19 @@ pub fn grid(
     col().w_full().child(header).child(body)
 }
 
-fn blank_cell(k: &Kit, cell_h: f32, last_col: bool) -> El {
+fn blank_cell(k: &Kit, cell_h: f32, last_col: bool, last_row: bool) -> El {
     let c = el().grow(1.0).w(0.0).h(cell_h).fill(theme::tint(k));
-    if last_col { c } else { c.border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_weak) }
+    cell_rules(k, c, last_col, last_row)
+}
+
+fn cell_rules(k: &Kit, cell: El, last_col: bool, last_row: bool) -> El {
+    let right = if last_col { 0.0 } else { 1.0 };
+    let bottom = if last_row { 0.0 } else { 1.0 };
+    if right == 0.0 && bottom == 0.0 {
+        cell
+    } else {
+        cell.border_sides([0.0, right, bottom, 0.0], k.c.border_weak)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -120,6 +128,7 @@ fn day_cell(
     list_row_h: f32,
     list_visible: usize,
     last_col: bool,
+    last_row: bool,
 ) -> El {
     let in_month = d.year() == cal.year && d.month() == cal.month;
     let is_today = d == s.today;
@@ -215,10 +224,7 @@ fn day_cell(
     if selected && in_month {
         cell = cell.border(1.5, k.c.border_focus);
     } else {
-        cell = cell.hover_fill(k.c.hover).press_fill(k.c.pressed);
-        if !last_col {
-            cell = cell.border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_weak);
-        }
+        cell = cell_rules(k, cell.hover_fill(k.c.hover).press_fill(k.c.pressed), last_col, last_row);
     }
 
     if in_month {
@@ -272,8 +278,10 @@ fn handle_day_key(
 }
 
 fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, day: Date) -> El {
+    let recorded = entry.status.is_recorded();
     let base_style = theme::tabular(TextStyle { size: 11.0, line_height: 14.0, ..k.ty.small_medium });
-    let text_room = (max_w - 8.0).max(16.0);
+    let icon_w = if recorded { 10.0 } else { 0.0 };
+    let text_room = (max_w - 8.0 - icon_w).max(16.0);
     let (label, style) = match (entry.kind, entry.amount) {
         (EntryKind::Income, Some(m)) => fit_pill_amount(m, sym, true, base_style, text_room),
         (EntryKind::Bill, Some(m)) => fit_pill_amount(m, sym, false, base_style, text_room),
@@ -287,23 +295,38 @@ fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, day: Date) 
         }
     };
 
-    let (fill, ink) = match (entry.kind, entry.status, entry.amount) {
-        (EntryKind::Income, EntryStatus::PendingReview | EntryStatus::DueNotRecorded, _) => {
-            (k.c.warning.fg.alpha(if k.dark { 0.22 } else { 0.12 }), k.c.warning.fg)
-        }
-        (EntryKind::Income, _, _) => {
-            (crate::ui::gain(k).alpha(if k.dark { 0.22 } else { 0.12 }), crate::ui::gain(k))
-        }
-        (EntryKind::Bill, EntryStatus::UsuallyLoggedByNow, _) => {
-            (k.c.warning.fg.alpha(if k.dark { 0.22 } else { 0.12 }), k.c.warning.fg)
-        }
-        (EntryKind::Bill, _, None) => (theme::tint(k), k.c.text_muted),
-        (EntryKind::Bill, _, Some(_)) => {
-            (k.c.text_accent.alpha(if k.dark { 0.22 } else { 0.11 }), k.c.text_accent)
-        }
+    // Recorded entries use a quiet outlined pill with a leading check mark so part-recorded
+    // months can be read from the grid in both themes without relying on colour alone.
+    let (fill, border, ink) = match (entry.kind, entry.status, entry.amount) {
+        (EntryKind::Income, EntryStatus::Recorded, _) => (
+            Color::TRANSPARENT,
+            Some(crate::ui::gain(k).alpha(if k.dark { 0.42 } else { 0.34 })),
+            crate::ui::gain(k),
+        ),
+        (EntryKind::Income, EntryStatus::PendingReview | EntryStatus::DueNotRecorded, _) => (
+            k.c.warning.fg.alpha(if k.dark { 0.22 } else { 0.12 }),
+            None,
+            k.c.warning.fg,
+        ),
+        (EntryKind::Income, _, _) => (
+            crate::ui::gain(k).alpha(if k.dark { 0.22 } else { 0.12 }),
+            None,
+            crate::ui::gain(k),
+        ),
+        (EntryKind::Bill, EntryStatus::Recorded, _) => (
+            Color::TRANSPARENT,
+            Some(k.c.border_strong),
+            k.c.text_muted,
+        ),
+        (EntryKind::Bill, _, None) => (theme::tint(k), None, k.c.text_muted),
+        (EntryKind::Bill, _, Some(_)) => (
+            k.c.text_accent.alpha(if k.dark { 0.22 } else { 0.11 }),
+            None,
+            k.c.text_accent,
+        ),
     };
 
-    row()
+    let mut pill = row()
         .key(format!("cashflow/calendar/pill-{}-{}", day.iso(), entry.id.key_suffix()))
         .h(20.0)
         .px(4.0)
@@ -312,15 +335,21 @@ fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, day: Date) 
         .fill(fill)
         .items_center()
         .justify_center()
-        .a11y_hidden()
-        .child(
-            text(label)
-                .font(style)
-                .color(ink)
-                .single_line()
-                .truncate()
-                .min_w(0.0),
-        )
+        .a11y_hidden();
+    if let Some(bc) = border {
+        pill = pill.border(1.0, bc);
+    }
+    if recorded {
+        pill = pill.child(rune::icon(&crate::ui::icons::CHECK, 10.0).color(ink).a11y_hidden());
+    }
+    pill.child(
+        text(label)
+            .font(style)
+            .color(ink)
+            .single_line()
+            .truncate()
+            .min_w(0.0),
+    )
 }
 
 /// Formats a whole-unit pill amount, switching to compact form and scaling down slightly if
@@ -357,7 +386,15 @@ fn day_a11y_label(d: Date, is_today: bool, entries: &[&CalendarEntry], sym: &str
                 (EntryKind::Bill, Some(m)) => m.format(sym),
                 (_, None) => "amount unknown".to_owned(),
             };
-            format!("{} {amt}", e.title)
+            let status_tag = match e.status {
+                EntryStatus::Recorded => ", recorded",
+                EntryStatus::UsuallyLoggedByNow => ", usually logged by now",
+                EntryStatus::PendingReview => ", needs review",
+                EntryStatus::DueNotRecorded => ", not recorded yet",
+                EntryStatus::Estimated if e.amount.is_some() => ", estimated",
+                EntryStatus::Estimated | EntryStatus::Scheduled => "",
+            };
+            format!("{} {amt}{status_tag}", e.title)
         })
         .collect();
     format!("{wd}, {}{today_tag}: {}", d.short(), parts.join(", "))
