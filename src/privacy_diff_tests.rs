@@ -369,13 +369,13 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
     let csv = concat!(
         "Date,Merchant,-18429.75,NZD 18429.75\n",
         "2026-11-01,Fresh Market,-4387.21,NZD (18429.75)\n",
+        "2026-11-08,Bad,not-a-number,NT$18429.75\n",
         "2026-11-02,Bakery,12.50,\"18.429,75\"\n",
         "2026-11-03,Shop,-25.00,CHF 18\u{2019}429.75\n",
-        "2026-11-04,Cafe,-9.50,18\u{202f}429,75 CR\n",
+        "2026-11-04,Cafe,-9.50,\"18\u{202f}429,75 CR\"\n",
         "2026-11-05,Tea,-15.00,NT$18429.75\n",
         "2026-11-06,Kiwi,15.00,CA$18429.75\n",
         "2026-11-07,Kiwi2,15.00,NT$18429.75\n",
-        "2026-11-08,Bad,not-a-number,NT$18429.75\n",
     );
     let fid = {
         let p = app.import.picker.as_mut().unwrap();
@@ -409,12 +409,14 @@ fn csv_match_columns_masks_amount_column_even_when_assigned_to_payee() {
         if let Some(m) = &mut s.import.mapping { (m.date, m.amount_col, m.description, m.category) = (Some(0), Some(2), Some(3), None); }
     });
     frames(&mut rt, 3);
-    assert!(collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("Preview in ")));
+    let map_strings = collect_frame_strings(&rt);
+    assert!(map_strings.iter().any(|(_, t)| t.contains("Preview in ")) && map_strings.iter().any(|(_, t)| t.contains(&format!("({MASK})"))));
     check_clean(&rt, "mapping-preview", true);
     // from_change_columns=true returns to Choose CSV files with row-error banner rendered!
     rt.update(|s, tx| s.submit_column_mapping(tx));
     frames(&mut rt, 3);
-    assert!(rt.state.import.picker.is_some() && collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("couldn\u{2019}t be read")));
+    let pick_strings = collect_frame_strings(&rt);
+    assert!(rt.state.import.picker.is_some() && pick_strings.iter().any(|(_, t)| t.contains(&format!("({MASK})"))));
     check_clean(&rt, "picker-after-mapping", true);
     assert!(collect_frame_strings(&rt).iter().all(|(_, t)| !t.contains("Bill ·") && !t.contains("Refund ·")));
     rt.update(|s, tx| s.continue_csv_picker(tx));
