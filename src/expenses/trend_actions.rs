@@ -35,7 +35,9 @@ pub struct TrendReturn {
     pub search: String,
     pub payee_search: String,
     pub linked_only: bool,
+    pub flow_overflow: bool,
     pub flow_utilities_drill: Option<super::flow::RowSource>,
+    pub flow_category_from: Option<(CategoryId, super::flow::RowSource)>,
     pub grid_tab: bool,
     pub payees_tab: bool,
     pub drill: Option<super::Drill>,
@@ -177,7 +179,9 @@ impl App {
             search: e.search.text.clone(),
             payee_search: e.payee_search.text.clone(),
             linked_only: e.linked_only,
+            flow_overflow: e.flow.overflow,
             flow_utilities_drill: e.flow.utilities_drill,
+            flow_category_from: e.flow.category_from,
             grid_tab: e.grid_tab,
             payees_tab: e.payees_tab,
             drill: e.drill.clone(),
@@ -246,7 +250,9 @@ impl App {
                 self.expenses.search = rune::TextEdit::new(ret.search);
                 self.expenses.payee_search = rune::TextEdit::new(ret.payee_search);
                 self.expenses.linked_only = ret.linked_only;
+                self.expenses.flow.overflow = ret.flow_overflow;
                 self.expenses.flow.utilities_drill = (ret.scope == Scope::Utilities).then_some(ret.flow_utilities_drill).flatten();
+                self.expenses.flow.category_from = ret.flow_category_from.filter(|(c, _)| self.expenses.category == Some(*c));
                 self.expenses.grid_tab = ret.grid_tab;
                 self.expenses.payees_tab = ret.payees_tab;
             }
@@ -311,6 +317,7 @@ impl App {
             || self.data.trend_catalog(choice, self.today, &sel),
         );
         let Some(subject) = resolve_subject(&catalog, &self.expenses.trends) else {
+            self.expenses.trends.revealed_chart = None;
             return false;
         };
         let trend = self.expenses.caches.trend.get_or_compute(

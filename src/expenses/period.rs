@@ -270,7 +270,13 @@ impl App {
     /// The period the Spending page shows.
     pub fn set_spending_period(&mut self, choice: Choice) {
         // Choosing a period ends a drill's temporary dates (Gemini 7: the choice would be hidden).
-        self.end_drill();
+        // On Trends, drop the drill without restoring pre-drill Spending scope/tags (`return_to`
+        // keeps the full drill for Back/Escape).
+        if self.expenses.view == super::View::Trends {
+            self.expenses.drill = None;
+        } else {
+            self.end_drill();
+        }
         self.expenses.outside = None;
         self.expenses.period = Some(choice);
         self.expenses.period_menu = false;

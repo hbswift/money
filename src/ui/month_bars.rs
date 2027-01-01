@@ -436,6 +436,8 @@ impl MonthBars {
             plot = hv(plot, None);
         }
 
+        let reserve_sel = self.selected.is_some();
+        let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 12.0)).is_some_and(|over| over > 0.0);
         let mut xs = row().key("x-axis").w_full().pt(8.0).a11y_hidden();
         for i in 0..n {
             let active = self.selected == Some(i) || (self.selected.is_none() && self.hovered == Some(i));
@@ -446,23 +448,23 @@ impl MonthBars {
             };
             // Labels may run past a narrow slot (`Nov ’25`): centred on it, never clipped.
             let style = if self.selected == Some(i) { k.ty.small_medium } else { font };
-            xs = xs.child(row().w_frac(1.0 / n as f32).justify_center()
-                .child(text(words).font(style).color(ink).single_line().min_w(0.0).mx(-12.0)));
+            let lbl = text(words).font(style).color(ink).single_line().min_w(0.0);
+            let slot = if wide && reserve_sel && i + 1 == n {
+                row().w_frac(1.0 / n as f32).justify_end().child(lbl.ml(-24.0))
+            } else {
+                row().w_frac(1.0 / n as f32).justify_center().child(lbl.mx(-12.0))
+            };
+            xs = xs.child(slot);
         }
-        let reserve_sel = self.selected.is_some();
-        let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 12.0)).is_some_and(|over| over > 0.0);
         let top_pad = if reserve_sel { 16.0 } else { 0.0 };
         let mut body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
         if reserve_sel { body = body.pt(top_pad); }
         if wide {
-            body = k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0 + top_pad).scroll_x()
-                .child(body.grow(0.0).w(n as f32 * 35.0).min_w(n as f32 * 35.0)));
+            let cw = n as f32 * 35.0;
+            body = k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0 + top_pad).scroll_x().child(body.grow(0.0).w(cw).min_w(cw)));
         }
-        let inner = if reserve_sel {
-            row().w_full().items_start().child(axis.mt(top_pad)).child(body)
-        } else {
-            row().w_full().items_start().pt(8.0).child(axis).child(body)
-        };
+        let inner = if reserve_sel { row().w_full().items_start().child(axis.mt(top_pad)).child(body) }
+            else { row().w_full().items_start().pt(8.0).child(axis).child(body) };
         col().key(self.key.clone()).role("group").label(self.label).w_full().child(inner)
     }
 }
