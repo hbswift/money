@@ -30,7 +30,7 @@ pub fn entry_subtitle(e: &CalendarEntry, today: Date) -> Option<(String, bool)> 
                 Some(md) => format!("Usually logged by now \u{b7} A {} bill may match", date_short(md, today)),
                 None => "Usually logged by now".to_owned(),
             };
-            Some((msg, true))
+            Some((msg, false))
         }
         EntryStatus::PendingReview => Some(("Needs review".to_owned(), true)),
         EntryStatus::DueNotRecorded => Some(("Not recorded yet".to_owned(), true)),
@@ -132,10 +132,12 @@ pub fn list(
                 Some(entry) => {
                     let prev_id = i.checked_sub(1).and_then(|j| items_r.get(j)).map(|e| (e.id, e.date));
                     let next_id = items_r.get(i + 1).map(|e| (e.id, e.date));
-                    let highlighted = match selected_entry {
-                        Some(id) => id == entry.id,
-                        None => selected_date == Some(entry.date),
+                    let is_highlighted = |e: &CalendarEntry| match selected_entry {
+                        Some(id) => id == e.id,
+                        None => selected_date == Some(e.date),
                     };
+                    let highlighted = is_highlighted(entry);
+                    let next_highlighted = items_r.get(i + 1).is_some_and(is_highlighted);
                     entry_row(
                         s,
                         &kit,
@@ -144,7 +146,7 @@ pub fn list(
                         today,
                         row_h,
                         highlighted,
-                        i + 1 == total_len,
+                        i + 1 == total_len || next_highlighted,
                         prev_id,
                         next_id,
                     )
@@ -257,7 +259,6 @@ fn entry_row(
         .px(12.0)
         .gap(12.0)
         .items_center()
-        .radius(k.radius.md)
         .role("option")
         .label(a11y)
         .a11y_selected(highlighted)
@@ -303,12 +304,9 @@ fn entry_row(
         .child(amount_el);
 
     if highlighted {
-        line = line.fill(theme::selected(k));
+        line = line.radius(k.radius.md).fill(theme::selected(k));
     } else {
-        line = line.hover_fill(k.c.hover).press_fill(k.c.pressed);
-        if !last {
-            line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak);
-        }
+        line = theme::row_rule(k, line.hover_fill(k.c.hover).press_fill(k.c.pressed), last);
     }
     k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0)
 }
