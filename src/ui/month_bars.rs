@@ -204,7 +204,9 @@ impl MonthBars {
                         Key::End if n > 0 => n - 1,
                         _ => return false,
                     };
-                    tx.focus(format!("{prefix}-band-{target}"), true);
+                    let target_key = format!("{prefix}-band-{target}");
+                    tx.focus(target_key.clone(), true);
+                    tx.scroll_into_view_in(format!("{prefix}-scroll"), target_key);
                     true
                 })
         }));
@@ -276,6 +278,7 @@ impl MonthBars {
             let emphasized = if self.selected.is_some() { is_selected } else { is_hovered };
             let fade = |col: Color| if !emphasized && !is_hovered && active_any.is_some() { col.alpha(col.a * 0.78) } else { col };
             let high_ink = if emphasized { theme::blue(k) } else { fade(self.colors.1) };
+            // A refund can bring a component below zero; draw the net total with utilities clipped.
             let total = (m.low + m.high).to_units_f64() as f32;
             let utilities = (m.low.to_units_f64() as f32).clamp(total.min(0.0), total.max(0.0));
             let (zero, split, mut end) = (y(0.0), y(utilities), y(total));
@@ -338,19 +341,28 @@ impl MonthBars {
             if is_selected
                 && let Some(lbl) = &self.selected_label
             {
+                let ov_i = self.overlay.as_ref().and_then(|(v, _)| v.get(i).copied().flatten());
+                let above = |start: f32, pos_only: bool| {
+                    let mut top = start;
+                    if let Some(l) = m.last_year.filter(|l| if pos_only { l.is_positive() } else { !l.is_zero() }) {
+                        top = top.min(y(l.to_units_f64() as f32) - 2.0);
+                    }
+                    if let Some(ov) = ov_i.filter(|v| !pos_only || v.is_positive()) {
+                        top = top.min(y(ov.to_units_f64() as f32) - 5.0);
+                    }
+                    (top - 18.0).max(-16.0)
+                };
                 let lbl_y = if total < 0.0 {
-                    (end + 2.0).min((h - 16.0).max(0.0))
+                    let mut bot = end;
+                    if let Some(l) = m.last_year.filter(|l| l.is_negative()) {
+                        bot = bot.max(y(l.to_units_f64() as f32) + 2.0);
+                    }
+                    if let Some(ov) = ov_i.filter(|v| v.is_negative()) {
+                        bot = bot.max(y(ov.to_units_f64() as f32) + 5.0);
+                    }
+                    if bot + 18.0 <= h { bot + 2.0 } else { above(zero, true) }
                 } else {
-                    let mut top_y = end;
-                    if let Some(last) = m.last_year.filter(|l| !l.is_zero()) {
-                        top_y = top_y.min(y(last.to_units_f64() as f32) - 2.0);
-                    }
-                    if let Some((vals, _)) = &self.overlay
-                        && let Some(Some(ov)) = vals.get(i)
-                    {
-                        top_y = top_y.min(y(ov.to_units_f64() as f32) - 5.0);
-                    }
-                    (top_y - 18.0).max(-16.0)
+                    above(end, false)
                 };
                 slot = slot.child(
                     row().absolute(0.0, lbl_y).w_full().justify_center()
@@ -398,6 +410,7 @@ impl MonthBars {
             plot = plot.child(canvas(overlay_shape.view_box(VIEW, VIEW)).key("overlay").absolute(0.0, 0.0).w_full().h_full().a11y_hidden());
         }
 
+        // A horizontal group supports Left/Right; Rune treats lists as vertical.
         let mut hits = row().key("bands").focus_group().role("group").label("Months").absolute(0.0, 0.0).w_full().h_full();
         for (i, m) in self.months.iter().enumerate() {
             let mut band = el().key(format!("{}-band-{i}", self.key)).role("group").label(self.item(i, m)).position_in_set(i + 1, n).w_frac(1.0 / n as f32).h_full();
@@ -431,20 +444,21 @@ impl MonthBars {
                 Some(labels) => labels.get(i).cloned().unwrap_or_default(),
                 None => month_short(i as u32 + 1).to_owned(),
             };
+            // Labels may run past a narrow slot (`Nov ’25`): centred on it, never clipped.
             let style = if self.selected == Some(i) { k.ty.small_medium } else { font };
             xs = xs.child(row().w_frac(1.0 / n as f32).justify_center()
                 .child(text(words).font(style).color(ink).single_line().min_w(0.0).mx(-12.0)));
         }
-        let has_sel_label = self.selected_label.is_some();
+        let reserve_sel = self.selected.is_some();
         let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 12.0)).is_some_and(|over| over > 0.0);
-        let top_pad = if has_sel_label { 16.0 } else { 0.0 };
+        let top_pad = if reserve_sel { 16.0 } else { 0.0 };
         let mut body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
-        if has_sel_label { body = body.pt(top_pad); }
+        if reserve_sel { body = body.pt(top_pad); }
         if wide {
             body = k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0 + top_pad).scroll_x()
                 .child(body.grow(0.0).w(n as f32 * 35.0).min_w(n as f32 * 35.0)));
         }
-        let inner = if has_sel_label {
+        let inner = if reserve_sel {
             row().w_full().items_start().child(axis.mt(top_pad)).child(body)
         } else {
             row().w_full().items_start().pt(8.0).child(axis).child(body)

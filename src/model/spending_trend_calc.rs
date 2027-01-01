@@ -24,6 +24,7 @@ use super::TrendCategory;
 use super::TrendMonth;
 use super::TrendSubject;
 use super::category_display;
+use super::utilities_label;
 
 #[derive(Default)]
 struct BreakAcc {
@@ -88,7 +89,11 @@ fn classify_bucket(
         return MonthStatus::Incomplete(IncompleteKind::Future);
     }
     if today < month_end {
-        return MonthStatus::Incomplete(IncompleteKind::InProgress);
+        return if to < today {
+            MonthStatus::Incomplete(IncompleteKind::PartialRange)
+        } else {
+            MonthStatus::Incomplete(IncompleteKind::InProgress)
+        };
     }
     if first_book_month.is_none_or(|first| month_end < first) {
         return MonthStatus::BeforeRecords;
@@ -136,6 +141,8 @@ impl Data {
         let mut month_totals = vec![Money::ZERO; bucket_n];
         let mut month_bills: Vec<Vec<TrendBill>> = vec![Vec::new(); bucket_n];
         let mut month_refunds = vec![0usize; bucket_n];
+        let mut month_future = vec![false; bucket_n];
+        let mut has_future_bills = false;
         let mut has_unnamed_in_selection = false;
         let mut has_unnamed_in_subject = false;
         let mut any_prior_in_selection = false;
@@ -165,6 +172,7 @@ impl Data {
             })
             .collect();
         let mut prior_month_sums = vec![Money::ZERO; bucket_n];
+        let mut prior_month_counts = vec![0usize; bucket_n];
 
         for b in &self.bills {
             let b_ym = (b.date.year(), b.date.month());
@@ -213,10 +221,16 @@ impl Data {
                 if b.amount.is_negative() {
                     full_refunds += 1;
                 }
+                if b.date > today {
+                    has_future_bills = true;
+                }
                 if let Some(&idx) = bucket_index.get(&(b.date.year(), b.date.month())) {
                     month_totals[idx] += b.amount;
                     if b.amount.is_negative() {
                         month_refunds[idx] += 1;
+                    }
+                    if b.date > today {
+                        month_future[idx] = true;
                     }
                     let (cat_label, _) = category_display(self, b.category);
                     month_bills[idx].push(TrendBill {
@@ -238,10 +252,11 @@ impl Data {
             if in_last {
                 prior_total += b.amount;
                 prior_bills += 1;
-                for (i, cut) in prior_cuts.iter().enumerate() {
-                    if cut.is_some_and(|p| p.contains(b.date)) {
-                        prior_month_sums[i] += b.amount;
-                    }
+                if let Some(&i) = bucket_index.get(&(b.date.year() + 1, b.date.month()))
+                    && prior_cuts[i].is_some_and(|p| p.contains(b.date))
+                {
+                    prior_month_sums[i] += b.amount;
+                    prior_month_counts[i] += 1;
                 }
             }
             match &subject {
@@ -267,8 +282,12 @@ impl Data {
         let keep_len = buckets
             .iter()
             .enumerate()
-            .rposition(|(i, b)| b.from <= today || !month_bills[i].is_empty())
-            .map_or(0, |last| last + 1);
+            .rposition(|(i, b)| {
+                b.from <= today
+                    || !month_bills[i].is_empty()
+                    || (has_prior && prior_cuts[i].is_some() && prior_month_counts[i] > 0)
+            })
+            .map_or(buckets.len(), |last| last + 1);
 
         let first_book_month = first_book_bill.map(Date::first_of_month);
         let mut months: Vec<TrendMonth> = Vec::with_capacity(keep_len);
@@ -298,6 +317,8 @@ impl Data {
                 status,
                 total: month_totals[i],
                 prior: (has_prior && prior_cuts[i].is_some()).then_some(prior_month_sums[i]),
+                prior_span: has_prior.then_some(prior_cuts[i]).flatten(),
+                has_future_bills: month_future[i],
                 rolling_avg: None,
                 bill_count,
                 refund_count: month_refunds[i],
@@ -336,7 +357,7 @@ impl Data {
         let percent = PercentChange::from_totals(effective_prior, current_total, has_prior && effective_prior_bills > 0);
 
         let (label, match_name) = match &subject {
-            TrendSubject::Category(TrendCategory::Utilities) => ("Utilities".to_owned(), "Utilities".to_owned()),
+            TrendSubject::Category(TrendCategory::Utilities) => (utilities_label(self), "Utilities".to_owned()),
             TrendSubject::Category(TrendCategory::Category(id)) => category_display(self, *id),
             TrendSubject::Payee(pk) => {
                 let (raw, cat) = subject_latest.as_ref().map_or(("", CategoryId(0)), |(_, _, s, c)| (s.as_str(), *c));
@@ -373,6 +394,7 @@ impl Data {
             rolling_points,
             rolling_uses_earlier,
             has_incomplete,
+            has_future_bills,
             has_record_gaps,
             has_before_records,
             months,

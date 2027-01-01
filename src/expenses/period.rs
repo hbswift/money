@@ -169,17 +169,23 @@ pub struct Note {
     pub after: Vec<String>,
 }
 
-/// The note for a non-calendar window.
-pub fn note(s: &App, w: &Window, scope: Scope) -> Note {
+/// Builds the "Which dates are compared?" note from already-computed totals (no bill scans).
+pub fn note_with(
+    s: &App,
+    w: &Window,
+    has_last: bool,
+    full: Money,
+    this: Money,
+    prior: Money,
+    first_bill: Option<Date>,
+) -> Note {
     let sym = s.symbol();
-    let sel = BillSelection::new(scope, s.expenses.tags.clone());
-    let Some(last) = w.last.filter(|p| s.data.has_selected_bills(*p, &sel)) else {
+    let Some(last) = w.last.filter(|_| has_last) else {
         return Note { before: vec!["There are no earlier bills for these dates. Money shows the full total without a change.".into()], rows: Vec::new(), after: Vec::new() };
     };
     let mut before = Vec::new();
     let mut after = Vec::new();
-    let (full, this, prior) = (s.data.selected_total(w.full, &sel), s.data.selected_total(w.this, &sel), s.data.selected_total(last, &sel));
-    if let (Some(first), Some(_)) = (s.data.first_bill_date_for(&sel.tags), w.since) {
+    if let (Some(first), Some(_)) = (first_bill, w.since) {
         let original = w.full.from.with_year(w.full.from.year() - 1);
         let months = crate::model::periods::buckets(Period { from: original, to: last.from.add_days(-1) }).len();
         if s.expenses.tags.is_active() {
@@ -209,17 +215,25 @@ pub fn note(s: &App, w: &Window, scope: Scope) -> Note {
     Note { before, rows, after }
 }
 
-/// The line over the figures on a non-calendar page (62): the dates and their kind, and what
-/// changes compare with the "i".
-pub fn date_line(s: &App, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: bool) -> El {
-    let scope = s.expenses.scope;
-    let sel = BillSelection::new(scope, s.expenses.tags.clone());
+/// The line over the figures on a non-calendar page using pre-computed totals (zero bill scans).
+#[allow(clippy::too_many_arguments)]
+pub fn date_line_for(
+    s: &App,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    w: &Window,
+    compact: bool,
+    has_last: bool,
+    full: Money,
+    this: Money,
+    prior: Money,
+    first_bill: Option<Date>,
+) -> El {
     let mut left = row().gap(8.0).items_center().shrink().min_w(0.0)
         .child(text(range_words(w.full)).font(k.ty.ui_medium).color(k.c.text_base).single_line());
     if !compact {
         left = left.child(text(w.choice.kind_words()).font(k.ty.ui).color(k.c.text_muted).single_line());
     }
-    let has_last = w.last.is_some_and(|p| s.data.has_selected_bills(p, &sel));
     let long = w.this.from.add_months(12) <= w.this.to;
     let words = match (has_last, compact, long) {
         (false, _, _) => "No earlier period to compare".to_owned(),
@@ -227,7 +241,7 @@ pub fn date_line(s: &App, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: boo
         (true, false, true) => "Changes compare the same dates one year earlier.".to_owned(),
         (true, false, false) => format!("Changes compare {} in both years.", range_no_year(w.this)),
     };
-    let note = note(s, w, scope);
+    let note = note_with(s, w, has_last, full, this, prior, first_bill);
     let tip = crate::ui::info::info_tip_rows(k, layer, "expenses/compared", "Which dates are compared?", &note.before, &note.rows, &note.after,
         s.expenses.period_info, |s: &mut App, open| s.expenses.period_info = open);
     let right = row().gap(8.0).items_center().shrink().min_w(0.0)
@@ -236,6 +250,20 @@ pub fn date_line(s: &App, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: boo
     row().key("expenses/period-line").w_full().min_h(24.0).gap(16.0).items_center().flex_wrap().justify_between()
         .label(format!("{} {}", range_words(w.full), w.choice.kind_words()))
         .child(left).child(right)
+}
+
+/// The line over the figures on a non-calendar page (62): the dates and their kind, and what
+/// changes compare with the "i".
+pub fn date_line(s: &App, k: &Kit, layer: &mut Vec<El>, w: &Window, compact: bool) -> El {
+    let scope = s.expenses.scope;
+    let sel = BillSelection::new(scope, s.expenses.tags.clone());
+    let has_last = w.last.is_some_and(|p| s.data.has_selected_bills(p, &sel));
+    let (full, this, prior) = match w.last.filter(|_| has_last) {
+        Some(last) => (s.data.selected_total(w.full, &sel), s.data.selected_total(w.this, &sel), s.data.selected_total(last, &sel)),
+        None => (Money::ZERO, Money::ZERO, Money::ZERO),
+    };
+    let first = has_last.then(|| s.data.first_bill_date_for(&sel.tags)).flatten();
+    date_line_for(s, k, layer, w, compact, has_last, full, this, prior, first)
 }
 
 impl App {

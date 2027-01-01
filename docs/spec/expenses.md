@@ -92,18 +92,19 @@ prior-period comparison), bill count (vs. prior count), and average bill (with p
 and median when at least 3 bills exist, noting refunds when present) so price changes can be
 told apart from more visits. The monthly bar chart plots monthly totals (refunds included,
 negative net months drawn downward below zero) with a 3-month rolling average line over 3
-consecutive complete calendar months with records (using earlier recorded months before the
+consecutive whole calendar months with records (using earlier recorded months before the
 chosen period when available, drawing no point where fewer than 3 consecutive complete months
-exist, and skipping incomplete months, record gaps with zero bills anywhere in the book, and
-months before records began), prior-year tick marks, a fixed-height hover preview line above
-the chart, and distinct marks for incomplete months and gaps in the records.
+exist or on incomplete, gap, or before-records months), like-for-like prior-year tick marks,
+a fixed-height hover preview line above the chart, and distinct marks for incomplete months
+and gaps in the records. Long histories scroll horizontally to reveal the selected month.
 Selecting a month (by click or keyboard) reveals the exact bills behind that point (summing to
 the point to the cent; clickable to Edit bill in writable books, non-editable in read-only
 newer books; virtualized above 10 bills), alongside a payee breakdown (for a category) or
 category breakdown (for a payee) with bill counts, average bills, totals, matched changes, and
 a **View {n} bills** jump to Spending's Bills tab. Opening Trends from a **See trend** link on
-What changed? or Spending (category filter or payee drill) adds a blue back link and lets
-Escape return with the origin's selection, period, scope and tags intact. **Pays debt**: a bill (and a
+What changed? or Spending (category filter or payee drill, shown when that subject has bills
+in the current or prior window) adds a blue back link and lets Escape restore the origin's
+selection, period, scope, tags, and drill. **Pays debt**: a bill (and a
 reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
 the filters exports the list's bills.

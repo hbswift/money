@@ -196,8 +196,71 @@ fn rolling_12_months_marks_partial_start_and_in_progress_end() {
     }
     assert!(trend.months[0].rolling_avg.is_none());
     assert!(trend.months[12].rolling_avg.is_none());
+    // Dec 2025 (bucket 1) averages 3 consecutive whole calendar months (Oct, full Nov, Dec 2025).
+    let sum_ym = |y: i32, m: u32| -> Money {
+        d.bills
+            .iter()
+            .filter(|b| b.category == groc && b.date.year() == y && b.date.month() == m)
+            .map(|b| b.amount)
+            .sum()
+    };
+    let expected_dec = periods::average(sum_ym(2025, 10) + sum_ym(2025, 11) + sum_ym(2025, 12), 3);
+    assert_eq!(trend.months[1].rolling_avg, Some(expected_dec));
+    assert!(trend.rolling_uses_earlier);
     assert_eq!(trend.complete_months, 11);
     assert_eq!(trend.months.iter().map(|m| m.total).sum::<Money>(), trend.full_total);
+}
+
+#[test]
+fn future_bill_in_current_month_past_partial_range_prior_only_future_and_utilities_disambiguation() {
+    let mut d = Data::new_file();
+    let groc = cat_id(&d, "Groceries");
+    let elec = cat_id(&d, "Electricity");
+    // User-created category literally named "Utilities" disambiguates the combined group.
+    let custom_util = d.add_category("Utilities", false);
+    d.add_bill(BillInput { date: on(2026, 11, 25), category: groc, amount: Money::from_units(500), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 1, 10), category: groc, amount: Money::from_units(200), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 2, 10), category: elec, amount: Money::from_units(90), payee: "Power".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 2, 12), category: custom_util, amount: Money::from_units(40), payee: "Misc".into(), note: "".into(), tags: vec![], debt: None });
+
+    let today = on(2026, 11, 20);
+    let sel = BillSelection::default();
+
+    // 1. Future-dated bill inside current calendar month marks both trend and month as has_future_bills.
+    let cur = d.spending_trend(Choice::Year(2026), today, &sel, TrendSubject::Category(TrendCategory::Category(groc)));
+    assert!(cur.has_future_bills);
+    assert!(cur.months[10].has_future_bills);
+    assert_eq!(cur.months[10].status, MonthStatus::Incomplete(IncompleteKind::InProgress));
+
+    // 2. Past partial range inside current calendar month (Nov 5–10 on Nov 20) is PartialRange, not InProgress.
+    let partial = d.spending_trend(
+        Choice::Dates(Period { from: on(2026, 11, 5), to: on(2026, 11, 10) }),
+        today,
+        &sel,
+        TrendSubject::Category(TrendCategory::Category(groc)),
+    );
+    assert_eq!(partial.months.len(), 1);
+    assert_eq!(partial.months[0].status, MonthStatus::Incomplete(IncompleteKind::PartialRange));
+
+    // 3. Prior-only future period (Jan–Mar 2027 with bills in Jan–Feb 2026) keeps buckets instead of empty months.
+    let fut = d.spending_trend(
+        Choice::Dates(Period { from: on(2027, 1, 1), to: on(2027, 3, 31) }),
+        today,
+        &sel,
+        TrendSubject::Category(TrendCategory::Category(groc)),
+    );
+    assert!(!fut.months.is_empty(), "prior-only future period must keep months for prior-year ticks");
+    assert_eq!(fut.months[0].prior, Some(Money::from_units(200)));
+    assert_eq!(fut.months[0].status, MonthStatus::Incomplete(IncompleteKind::Future));
+
+    // 4. Combined Utilities group disambiguates as "All utilities" when a category named "Utilities" exists.
+    let catalog = d.trend_catalog(Choice::Year(2026), today, &sel);
+    let combined = catalog
+        .categories
+        .iter()
+        .find(|o| o.subject == TrendSubject::Category(TrendCategory::Utilities))
+        .expect("combined utilities");
+    assert_eq!(combined.label, "All utilities");
 }
 
 #[test]

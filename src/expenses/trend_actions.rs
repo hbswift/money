@@ -1,21 +1,42 @@
 //! Session-only state and `App` actions for Expenses › Trends (issue #37).
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use rune::Tx;
 use rune_kit::SelectState;
 
-use crate::app::App;
+use crate::app::{App, Route};
 use crate::model::expenses::Scope;
 use crate::model::periods::Choice;
 use crate::model::spending::BillSelection;
+use crate::model::spending_change::ChangeGroup;
 use crate::model::spending_trend::{TrendCatalog, TrendCategory, TrendMode, TrendSubject};
-use crate::model::BillId;
+use crate::model::tags::TagFilter;
+use crate::model::{BillId, CategoryId};
 
-/// Where Trends was opened from via a "See trend" link, so Back / Escape returns there with
-/// its selection intact.
+/// Which Expenses view opened Trends via a "See trend" link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrendReturn {
+pub enum TrendOrigin {
     WhatChanged,
     Spending,
+}
+
+/// Originating view and filters captured when opening Trends via "See trend", restored on
+/// Back / Escape even if the user changed period, scope, or tags while exploring Trends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrendReturn {
+    pub origin: TrendOrigin,
+    pub period: Option<Choice>,
+    pub scope: Scope,
+    pub tags: TagFilter,
+    pub category: Option<CategoryId>,
+    pub payee: Option<String>,
+    pub grid_tab: bool,
+    pub payees_tab: bool,
+    pub drill: Option<super::Drill>,
+    pub wc_group: Option<ChangeGroup>,
+    pub wc_payee: Option<String>,
 }
 
 /// Session-only view state for Expenses › Trends (never saved).
@@ -30,6 +51,8 @@ pub struct State {
     pub focused_month: Option<usize>,
     pub subject_menu: SelectState,
     pub return_to: Option<TrendReturn>,
+    /// Hash of the chart context last horizontally scrolled to reveal its selected month.
+    pub revealed_chart: Option<u64>,
 }
 
 /// Encodes a [`TrendSubject`] into a collision-free option id for the subject `Select`.
@@ -138,15 +161,34 @@ impl App {
         self.open_edit_bill_focused(id, tx);
     }
 
+    fn capture_return(&self, origin: TrendOrigin) -> TrendReturn {
+        let e = &self.expenses;
+        TrendReturn {
+            origin,
+            period: e.period,
+            scope: e.scope,
+            tags: e.tags.clone(),
+            category: e.category,
+            payee: e.payee.clone(),
+            grid_tab: e.grid_tab,
+            payees_tab: e.payees_tab,
+            drill: e.drill.clone(),
+            wc_group: e.what_changed.selected_group,
+            wc_payee: e.what_changed.selected_payee.clone(),
+        }
+    }
+
     /// Opens Trends from What changed? for a chosen category, Utilities group, or payee,
     /// keeping the current period, scope, tags, and What changed?'s selection for return.
     pub fn open_trend_from_what_changed(&mut self, subject: TrendSubject, tx: &mut Tx) {
         self.close_menus();
+        let ret = self.capture_return(TrendOrigin::WhatChanged);
         self.expenses.view = super::View::Trends;
-        self.expenses.trends.return_to = Some(TrendReturn::WhatChanged);
+        self.expenses.trends.return_to = Some(ret);
         self.expenses.trends.selected_month = None;
         self.expenses.trends.hover = None;
         self.expenses.trends.focused_month = None;
+        self.expenses.trends.revealed_chart = None;
         self.pin_trend_subject(subject);
         tx.scroll_to_instant("expenses/page", 0.0, 0.0);
         self.land_switch(tx);
@@ -156,27 +198,45 @@ impl App {
     /// scope, tags, and active drill/filter intact on return.
     pub fn open_trend_from_spending(&mut self, subject: TrendSubject, tx: &mut Tx) {
         self.close_menus();
+        let ret = self.capture_return(TrendOrigin::Spending);
         self.expenses.view = super::View::Trends;
-        self.expenses.trends.return_to = Some(TrendReturn::Spending);
+        self.expenses.trends.return_to = Some(ret);
         self.expenses.trends.selected_month = None;
         self.expenses.trends.hover = None;
         self.expenses.trends.focused_month = None;
+        self.expenses.trends.revealed_chart = None;
         self.pin_trend_subject(subject);
         tx.scroll_to_instant("expenses/page", 0.0, 0.0);
         self.land_switch(tx);
     }
 
-    /// Returns from Trends to the Expenses view that opened it, keeping its selection intact.
+    /// Returns from Trends to the Expenses view that opened it, restoring its period, scope,
+    /// tags, drill, and selection (pruned against any edits made while on Trends).
     pub fn return_from_trend(&mut self, tx: &mut Tx) {
-        let Some(origin) = self.expenses.trends.return_to.take() else { return };
+        let Some(ret) = self.expenses.trends.return_to.take() else { return };
         self.expenses.trends.hover = None;
         self.expenses.trends.focused_month = None;
         self.expenses.trends.subject_menu.close();
         self.expenses.tags_menu = false;
-        self.expenses.view = match origin {
-            TrendReturn::WhatChanged => super::View::WhatChanged,
-            TrendReturn::Spending => super::View::Spending,
-        };
+        self.expenses.period = ret.period;
+        self.expenses.scope = ret.scope;
+        self.expenses.tags = ret.tags;
+        self.expenses.drill = ret.drill;
+        match ret.origin {
+            TrendOrigin::WhatChanged => {
+                self.expenses.view = super::View::WhatChanged;
+                self.expenses.what_changed.selected_group = ret.wc_group;
+                self.expenses.what_changed.selected_payee = ret.wc_payee;
+                self.prune_what_changed_state();
+            }
+            TrendOrigin::Spending => {
+                self.expenses.view = super::View::Spending;
+                self.expenses.category = ret.category.filter(|c| self.data.category(*c).is_some());
+                self.expenses.payee = ret.payee;
+                self.expenses.grid_tab = ret.grid_tab;
+                self.expenses.payees_tab = ret.payees_tab;
+            }
+        }
         tx.scroll_to_instant("expenses/page", 0.0, 0.0);
         self.land_switch(tx);
     }
@@ -187,6 +247,12 @@ impl App {
         self.expenses.trends.hover = None;
         self.expenses.trends.focused_month = None;
         self.expenses.trends.subject_menu.close();
+        self.expenses.tags_menu = false;
+        self.expenses.flow.close_overflow();
+        self.expenses.flow.category_from = None;
+        if let Some(drill) = self.expenses.drill.take() {
+            self.expenses.period = Some(Choice::Dates(drill.span));
+        }
         self.expenses.view = super::View::Spending;
         self.expenses.grid_tab = false;
         self.expenses.payees_tab = false;
@@ -209,6 +275,51 @@ impl App {
         }
         self.land_switch(tx);
         super::bills::reveal_list(tx);
+    }
+
+    /// Horizontally reveals the selected month bar when a long scrolling trend opens or changes
+    /// subject/period. Runs once per chart context so idle frames draw nothing.
+    pub fn poll_trends(&mut self, tx: &mut Tx) -> bool {
+        if self.route != Route::Expenses
+            || self.import.open
+            || self.expenses.view != super::View::Trends
+            || self.data.bills.is_empty()
+        {
+            return false;
+        }
+        let choice = self.expenses.choice(self.today);
+        let scope = self.expenses.scope;
+        let tags = self.expenses.tags.clone();
+        let sel = BillSelection::new(scope, tags.clone());
+        let catalog = self.expenses.caches.trend_catalog.get_or_compute(
+            (self.data_revision, self.today, choice, scope, tags.clone()),
+            || self.data.trend_catalog(choice, self.today, &sel),
+        );
+        let Some(subject) = resolve_subject(&catalog, &self.expenses.trends) else {
+            return false;
+        };
+        let trend = self.expenses.caches.trend.get_or_compute(
+            (self.data_revision, self.today, choice, scope, tags.clone(), subject.clone()),
+            || self.data.spending_trend(choice, self.today, &sel, subject.clone()),
+        );
+        let mut h = DefaultHasher::new();
+        (choice, scope, &tags, &subject, trend.months.len()).hash(&mut h);
+        let key = h.finish();
+        if self.expenses.trends.revealed_chart == Some(key) {
+            return false;
+        }
+        self.expenses.trends.revealed_chart = Some(key);
+        if trend.months.len() > 12
+            && let Some(idx) = trend.resolve_month(self.expenses.trends.selected_month)
+        {
+            let reveal_idx = if idx + 2 >= trend.months.len() { trend.months.len() - 1 } else { idx };
+            tx.scroll_center_in_instant(
+                "expenses/trends/monthly-scroll",
+                format!("expenses/trends/monthly-band-{reveal_idx}"),
+            );
+            return true;
+        }
+        false
     }
 
     /// Clears stale Trends selection after edits, deletes, category/tag/scope/period changes,
@@ -241,9 +352,10 @@ impl App {
         {
             self.expenses.trends.selected_payee = None;
         }
-        if let Some((y, m)) = self.expenses.trends.selected_month {
-            let buckets = crate::model::periods::buckets(catalog.window.full);
-            let valid = buckets.iter().any(|b| b.from.year() == y && b.from.month() == m);
+        if let Some(ym) = self.expenses.trends.selected_month {
+            let valid = resolve_subject(&catalog, &self.expenses.trends).is_some_and(|subj| {
+                self.data.spending_trend(choice, self.today, &sel, subj).has_month(ym)
+            });
             if !valid {
                 self.expenses.trends.selected_month = None;
             }

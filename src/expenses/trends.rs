@@ -7,7 +7,7 @@ use rune_kit::{Kit, SegmentedControl, Select, SelectAppearance, SelectOption};
 
 use super::summary::day;
 use super::trend_actions::{
-    TrendReturn, parse_subject_option_id, resolve_subject, subject_option_id,
+    TrendOrigin, parse_subject_option_id, resolve_subject, subject_option_id,
 };
 use super::trend_breakdown::breakdown_section;
 use super::trend_chart::monthly_section;
@@ -76,10 +76,10 @@ pub fn view(
     let compact = page_w < 682.0;
 
     let mut sections: Vec<El> = Vec::new();
-    if let Some(origin) = ui.trends.return_to {
-        let dest = match origin {
-            TrendReturn::WhatChanged => "What changed?",
-            TrendReturn::Spending => "Spending",
+    if let Some(ret) = ui.trends.return_to.as_ref() {
+        let dest = match ret.origin {
+            TrendOrigin::WhatChanged => "What changed?",
+            TrendOrigin::Spending => "Spending",
         };
         let _looking = crate::ui::edits::looking();
         sections.push(
@@ -97,15 +97,35 @@ pub fn view(
     }
     sections.extend(super::bills::outside_line(s, k));
 
-    if !w.choice.is_calendar() && (catalog.full_count > 0 || catalog.has_prior) {
-        sections.push(super::period::date_line(s, k, layer, w, compact));
+    let resolved = resolve_subject(&catalog, &ui.trends);
+    let trend_opt = resolved.as_ref().map(|subject| {
+        ui.caches.trend.get_or_compute(
+            (s.data_revision, s.today, choice, ui.scope, ui.tags.clone(), subject.clone()),
+            || s.data.spending_trend(choice, s.today, &sel, subject.clone()),
+        )
+    });
+
+    if !w.choice.is_calendar()
+        && let Some(trend) = trend_opt.as_ref()
+    {
+        sections.push(super::period::date_line_for(
+            s,
+            k,
+            layer,
+            w,
+            compact,
+            trend.has_prior,
+            trend.full_total,
+            trend.current_total,
+            trend.prior_total,
+            trend.first_tagged_bill,
+        ));
     }
     if let Some(menu) = super::tags::menu(s, k, layer, w) {
         let noun = if ui.scope == Scope::Utilities { "utility bill" } else { "bill" };
         let within = w.in_words();
         let filter_note = if ui.tags.is_active() {
-            let of = s.data.bills_in(w.full, ui.scope).count();
-            format!("{} of {} {within}", catalog.full_count, super::plural(of, noun))
+            format!("{} of {} {within}", catalog.full_count, super::plural(catalog.scope_full_count, noun))
         } else {
             String::new()
         };
@@ -116,16 +136,10 @@ pub fn view(
         sections.push(bar);
     }
 
-    let resolved = resolve_subject(&catalog, &ui.trends);
-    let Some(subject) = resolved else {
+    let Some(trend) = trend_opt else {
         sections.push(empty_period_state(s, k, w));
         return header.over(page_gapped(k, layout, "expenses", 16.0, sections));
     };
-
-    let trend = ui.caches.trend.get_or_compute(
-        (s.data_revision, s.today, choice, ui.scope, ui.tags.clone(), subject.clone()),
-        || s.data.spending_trend(choice, s.today, &sel, subject.clone()),
-    );
     let selected_idx = trend.resolve_month(ui.trends.selected_month);
 
     sections.push(subject_bar(s, k, layer, &catalog, &trend));
@@ -237,9 +251,8 @@ fn headline_strip(s: &App, k: &Kit, trend: &SpendingTrend, layout: crate::ui::La
     let fig_size = if compact { 28.0 } else { layout.size(40.0, 52.0) };
     let fig_h = if compact { 36.0 } else { layout.size(48.0, 64.0) };
 
-    let has_future = trend.months.iter().any(|m| m.from > s.today);
     let total_title = match trend.window.year() {
-        Some(_) if trend.window.to_date && !has_future => format!("{} through {}", trend.label, day(s.today)),
+        Some(_) if trend.window.to_date && !trend.has_future_bills => format!("{} through {}", trend.label, day(s.today)),
         Some(y) => format!("{} in {y}", trend.label),
         None => format!("{} \u{b7} {}", trend.label, trend.window.choice.label()),
     };
@@ -335,7 +348,7 @@ fn delta_caption(k: &Kit, trend: &SpendingTrend, sym: &str) -> El {
         PercentChange::Finite(_) if trend.diff.is_zero() => "No change".to_owned(),
         PercentChange::Unchanged => "No change".to_owned(),
         PercentChange::Finite(r) => format!("{arrow}{} ({})", trend.diff.abs().format(sym), format_unsigned_percent(r)),
-        other => format!("{arrow}{} \u{b7} {}", trend.diff.format_signed(sym), other.short_label(trend.diff)),
+        other => format!("{arrow}{} \u{b7} {}", trend.diff.abs().format(sym), other.short_label(trend.diff)),
     };
     row()
         .w_full()

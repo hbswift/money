@@ -36,11 +36,15 @@ fn bar_label(m: Money, sym: &str) -> String {
 pub(super) fn month_heading(m: &TrendMonth, today: Date) -> String {
     match m.status {
         MonthStatus::Incomplete(IncompleteKind::InProgress) => {
-            let to = m.to.min(today);
-            if m.from.day() == 1 {
-                format!("{} {} (through {})", m.from.month_long(), m.year, day(to))
+            if m.has_future_bills {
+                format!("{} {} (in progress)", m.from.month_long(), m.year)
             } else {
-                format!("{} (in progress)", range_words(Period { from: m.from, to }))
+                let to = m.to.min(today);
+                if m.from.day() == 1 {
+                    format!("{} {} (through {})", m.from.month_long(), m.year, day(to))
+                } else {
+                    format!("{} (in progress)", range_words(Period { from: m.from, to }))
+                }
             }
         }
         MonthStatus::Incomplete(IncompleteKind::PartialRange) => {
@@ -59,12 +63,28 @@ pub(super) fn month_heading(m: &TrendMonth, today: Date) -> String {
 pub(super) fn status_words(m: &TrendMonth, today: Date) -> Option<String> {
     match m.status {
         MonthStatus::Complete => None,
-        MonthStatus::Incomplete(IncompleteKind::InProgress) => Some(format!("Incomplete · through {}", day(m.to.min(today)))),
-        MonthStatus::Incomplete(IncompleteKind::PartialRange) => Some(format!("Incomplete · {}", range_words(Period { from: m.from, to: m.to }))),
-        MonthStatus::Incomplete(IncompleteKind::Future) => Some("Incomplete · future month".to_owned()),
-        MonthStatus::RecordGap => Some("Gap in records · no bills logged in book".to_owned()),
+        MonthStatus::Incomplete(IncompleteKind::InProgress) => {
+            if m.has_future_bills {
+                Some("Incomplete \u{b7} includes future-dated bills".to_owned())
+            } else {
+                Some(format!("Incomplete \u{b7} through {}", day(m.to.min(today))))
+            }
+        }
+        MonthStatus::Incomplete(IncompleteKind::PartialRange) => Some(format!("Incomplete \u{b7} {}", range_words(Period { from: m.from, to: m.to }))),
+        MonthStatus::Incomplete(IncompleteKind::Future) => Some("Incomplete \u{b7} future month".to_owned()),
+        MonthStatus::RecordGap => Some("Gap in records \u{b7} no bills logged in book".to_owned()),
         MonthStatus::BeforeRecords => Some("Before records began".to_owned()),
     }
+}
+
+/// Names the prior-year comparison, stating exact dates when clipped to a partial month (e.g., to-date).
+pub(super) fn prior_label(m: &TrendMonth) -> String {
+    if let Some(p) = m.prior_span
+        && (p.from > p.from.first_of_month() || p.to < p.from.last_of_month())
+    {
+        return format!("prior year ({})", range_words(p));
+    }
+    "prior year".to_owned()
 }
 
 fn axis_label(m: &TrendMonth, base: &str) -> String {
@@ -94,7 +114,7 @@ fn spoken_month(m: &TrendMonth, today: Date, sym: &str) -> String {
         parts.push(format!("3-month rolling average {}", r.format(sym)));
     }
     if let Some(p) = m.prior {
-        parts.push(format!("prior year {}", p.format(sym)));
+        parts.push(format!("{} {}", prior_label(m), p.format(sym)));
     }
     parts.join(", ")
 }
@@ -274,7 +294,12 @@ fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
                 parts.push(format!("3-month avg {}", r.format(sym)));
             }
             if let Some(p) = m.prior {
-                parts.push(format!("prior year {} ({})", p.format(sym), (m.total - p).format_signed(sym)));
+                let lbl = prior_label(m);
+                if m.has_future_bills {
+                    parts.push(format!("{lbl} {}", p.format(sym)));
+                } else {
+                    parts.push(format!("{lbl} {} ({})", p.format(sym), (m.total - p).format_signed(sym)));
+                }
             }
             k.c.text_muted
         }
@@ -293,9 +318,26 @@ fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
         )
 }
 
-/// Short, honest summary below the chart explaining the 3-month average and any skipped months.
+fn join_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        many => format!("{}, and {}", many[..many.len() - 1].join(", "), many[many.len() - 1]),
+    }
+}
+
+/// Short, honest summary below the chart explaining the 3-month average and any months without a point.
 pub(super) fn chart_caption(trend: &SpendingTrend, today: Date) -> String {
-    let mut skipped: Vec<String> = Vec::new();
+    if trend.rolling_points == 0 {
+        return if trend.complete_months == 0 {
+            "No complete months in this period for a 3-month avg.".to_owned()
+        } else {
+            "3-month avg needs 3 consecutive complete months with records.".to_owned()
+        };
+    }
+
+    let mut no_point: Vec<String> = Vec::new();
     if trend.has_incomplete {
         let multi_year = trend.window.full.from.year() != trend.window.full.to.year();
         let inc_names: Vec<String> = trend
@@ -309,6 +351,9 @@ pub(super) fn chart_caption(trend: &SpendingTrend, today: Date) -> String {
                     m.from.month_short().to_owned()
                 };
                 match m.status {
+                    MonthStatus::Incomplete(IncompleteKind::InProgress) if m.has_future_bills => {
+                        format!("{mon} (in progress)")
+                    }
                     MonthStatus::Incomplete(IncompleteKind::InProgress) => {
                         format!("{mon} (through {})", day(m.to.min(today)))
                     }
@@ -319,31 +364,28 @@ pub(super) fn chart_caption(trend: &SpendingTrend, today: Date) -> String {
                 }
             })
             .collect();
-        skipped.push(format!("incomplete {}", inc_names.join(" and ")));
+        no_point.push(format!("incomplete {}", join_list(&inc_names)));
     }
     if trend.has_record_gaps {
         let n = trend.months.iter().filter(|m| m.status == MonthStatus::RecordGap).count();
-        skipped.push(plural(n, "gap month"));
+        no_point.push(plural(n, "gap month"));
     }
     if trend.has_before_records {
         if let Some(first) = trend.first_book_bill {
-            skipped.push(format!("months before {}", first.month_year()));
+            no_point.push(format!("months before {}", first.month_year()));
         } else {
-            skipped.push("months before records began".to_owned());
+            no_point.push("months before records began".to_owned());
         }
     }
 
-    if trend.rolling_points == 0 {
-        return "3-month avg appears once 3 consecutive complete months are recorded.".to_owned();
-    }
     let base = if trend.rolling_uses_earlier {
-        "3-month avg uses 3 consecutive complete months, including earlier recorded months"
+        "3-month avg uses 3 consecutive whole calendar months (including earlier records)"
     } else {
-        "3-month avg uses 3 consecutive complete months"
+        "3-month avg uses 3 consecutive whole calendar months"
     };
-    if skipped.is_empty() {
+    if no_point.is_empty() {
         format!("{base}.")
     } else {
-        format!("{base}; skips {}.", skipped.join(", "))
+        format!("{base}; no point on {}.", no_point.join(", "))
     }
 }
