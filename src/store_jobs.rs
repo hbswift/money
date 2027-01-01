@@ -36,7 +36,6 @@ impl Worker {
     /// A book just made or imported at `path` is the one on screen: its key (if it has a
     /// password) is kept for this session and for the unlock window.
     fn keep(&mut self, path: &std::path::Path, lock: Option<Lock>) -> Option<Security> {
-        self.leave_open_book(path);
         let security = lock.map(|lock| {
             let security = self.vault.remember(&lock);
             self.keys.put(path, lock, security.last_active, security.window);
@@ -45,7 +44,7 @@ impl Worker {
         if security.is_none() {
             self.keys.unseal(path);
         }
-        self.keys.set_open(Some(path));
+        self.now_open(path);
         security
     }
 

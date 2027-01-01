@@ -116,11 +116,14 @@ impl Worker {
         Ok(Refile { changes: change.refiled, missing: change.missing, left })
     }
 
-    /// The book at `to` takes the place of the one on screen.
-    pub(super) fn leave_open_book(&mut self, to: &Path) {
-        if let Some(open) = self.keys.open_path().filter(|p| p != to) {
-            self.protect_returned(&open);
+    /// The book at `path` is the one on screen now. Only now is the one before it done with: had
+    /// this one not opened, the app would go on with that one as it has it, and a receipt
+    /// encrypted behind its back would be lost at the next save.
+    pub(super) fn now_open(&mut self, path: &Path) {
+        if let Some(before) = self.keys.open_path().filter(|p| p != path) {
+            self.protect_returned(&before);
         }
+        self.keys.set_open(Some(path));
     }
 
     /// The unlocked book at `path` is being left: a readable receipt that came back to it and
