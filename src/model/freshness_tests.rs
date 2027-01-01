@@ -42,10 +42,13 @@ fn acceptance_price_refresh_updates_investments_and_checking_keeps_earlier_date(
     assert!(report.snapshot);
 
     let latest = d.latest_snapshot().unwrap().id;
-    let f = d.snapshot_freshness(latest).unwrap();
+    let f = d.snapshot_freshness(latest, today).unwrap();
     assert_eq!(f.date, today);
+    assert!(f.is_latest);
     assert_eq!(f.counts, FreshnessCounts { typed: 0, priced: 1, carried: 1, kept: 0, missing: 0 });
-    assert_eq!(f.counts.attention(), 1);
+    // Yesterday's carried checking is only 1 day old, so nothing needs review.
+    assert_eq!(f.review, ReviewCounts::default());
+    assert!(f.review_ids().is_empty());
 
     // Carried-forward checking comes first and keeps yesterday's date.
     assert_eq!(f.rows[0].account, checking);
@@ -105,9 +108,11 @@ fn distinguishes_confirmed_unchanged_kept_missing_and_recorded_zero() {
         ],
     );
 
-    let f = d.snapshot_freshness(latest).unwrap();
+    let f = d.snapshot_freshness(latest, nov20).unwrap();
     assert_eq!(f.counts, FreshnessCounts { typed: 2, priced: 0, carried: 0, kept: 1, missing: 2 });
-    assert_eq!(f.counts.attention(), 3);
+    // Kept is only 19 days old; only the 2 missing accounts need review (never-recorded first).
+    assert_eq!(f.review, ReviewCounts { old: 0, missing: 2, unknown_date: 0 });
+    assert_eq!(f.review_ids(), vec![never, missing]);
 
     let row = |id| f.rows.iter().find(|r| r.account == id).unwrap();
 
@@ -247,7 +252,7 @@ fn sort_order_puts_missing_then_oldest_carried_then_priced_then_typed() {
         ],
     );
 
-    let f = d.snapshot_freshness(latest).unwrap();
+    let f = d.snapshot_freshness(latest, day(2026, 11, 20)).unwrap();
     let names: Vec<&str> = f.rows.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(
         names,
@@ -263,7 +268,10 @@ fn sort_order_puts_missing_then_oldest_carried_then_priced_then_typed() {
             "Mortgage",
         ]
     );
-    assert_eq!(f.attention_ids(), vec![missing, home, car, visa]);
+    // Travel Card (missing), Home (Jun 1, 172d) and Subaru Outback (Sep 1, 80d) need review;
+    // Visa Signature (Nov 1, 19d) is recent carried and stays out of review.
+    assert_eq!(f.review, ReviewCounts { old: 2, missing: 1, unknown_date: 0 });
+    assert_eq!(f.review_ids(), vec![missing, home, car]);
 }
 
 #[test]
@@ -284,31 +292,43 @@ fn archived_accounts_excluded_from_attention_and_later_accounts_omitted_from_ear
     );
     d.set_archived(closed, true);
 
-    // Earlier snapshot s1 does not flag New Brokerage (first recorded on Nov 1) as Missing.
-    let f1 = d.snapshot_freshness(s1).unwrap();
+    let today = day(2026, 11, 20);
+    // Earlier snapshot s1 does not flag New Brokerage (first recorded on Nov 1) as Missing,
+    // and earlier snapshots never claim anything needs review today.
+    let f1 = d.snapshot_freshness(s1, today).unwrap();
+    assert!(!f1.is_latest);
     assert_eq!(f1.rows.len(), 2);
     assert!(!f1.rows.iter().any(|r| r.account == added_later));
     assert_eq!(f1.counts.missing, 0);
+    assert_eq!(f1.review, ReviewCounts::default());
+    assert!(f1.review_ids().is_empty());
 
-    // Latest snapshot s2 lists archived Closed Savings (carried), but excludes it from attention.
-    let f2 = d.snapshot_freshness(s2).unwrap();
+    // Latest snapshot s2 lists archived Closed Savings (carried from Oct 1, 50 days old),
+    // but archived accounts never need review.
+    let f2 = d.snapshot_freshness(s2, today).unwrap();
+    assert!(f2.is_latest);
     assert_eq!(f2.rows.len(), 3);
     assert_eq!(f2.counts.carried, 1);
-    assert_eq!(f2.attention_counts().attention(), 0);
-    assert!(f2.attention_ids().is_empty());
+    assert_eq!(f2.review, ReviewCounts::default());
+    assert!(f2.review_ids().is_empty());
     // Archived row sorts last.
     assert_eq!(f2.rows.last().unwrap().account, closed);
-    assert!(!f2.rows.last().unwrap().needs_attention());
+    assert!(!f2.rows.last().unwrap().needs_review(today));
 
-    // An account recorded before an earlier snapshot and omitted in it STILL shows as Missing.
+    // An account recorded before an earlier snapshot and omitted in it STILL shows as Missing,
+    // and needs review while s3 is the latest snapshot.
     let s3 = d.upsert_snapshot(day(2026, 11, 20), "", vec![bal(active, 130_000, By::Typed)]);
-    let f3 = d.snapshot_freshness(s3).unwrap();
+    let f3 = d.snapshot_freshness(s3, today).unwrap();
     assert_eq!(f3.rows.len(), 2);
-    assert_eq!(f3.attention_ids(), vec![added_later]);
-    // Deleting s3's omission check on an intermediate snapshot: add s4 and check s3 still flags added_later.
+    assert_eq!(f3.review_ids(), vec![added_later]);
+    // Once s4 becomes latest, s3 is historical: added_later stays Missing in s3, but s3 no
+    // longer claims anything needs review today.
     let _s4 = d.upsert_snapshot(day(2026, 12, 1), "", vec![bal(active, 140_000, By::Typed), bal(added_later, 510_000, By::Typed)]);
-    let f3_mid = d.snapshot_freshness(s3).unwrap();
-    assert_eq!(f3_mid.attention_ids(), vec![added_later]);
+    let f3_mid = d.snapshot_freshness(s3, day(2026, 12, 1)).unwrap();
+    assert!(!f3_mid.is_latest);
+    assert_eq!(f3_mid.counts.missing, 1);
+    assert_eq!(f3_mid.review, ReviewCounts::default());
+    assert!(f3_mid.review_ids().is_empty());
 }
 
 #[test]

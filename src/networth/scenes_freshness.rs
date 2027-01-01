@@ -15,7 +15,8 @@ fn bal(account: crate::model::AccountId, cents: i64, by: By) -> Balance {
 }
 
 /// A household book on Nov 20, 2026 with 3 typed, 2 prices refreshed, and 3 carried forward
-/// balances (Home from Jun 1, Subaru Outback from Sep 1, Visa Signature from Nov 1).
+/// balances: Home (Jun 1, >30 days), Subaru Outback (Sep 1, >30 days), and Visa Signature
+/// (Nov 1, 19 days — recent carried, not listed for review).
 pub(super) fn freshness_sample() -> Data {
     let mut d = Data::new_file();
     d.allow_prices_in("USD");
@@ -102,8 +103,8 @@ pub(super) fn freshness_sample() -> Data {
 }
 
 /// A book showing every balance-freshness distinction side by side: confirmed unchanged,
-/// kept unchanged, recorded $0.00, missing balance, carried forward, prices refreshed,
-/// and a card in credit.
+/// old kept unchanged (Oct 15, >30 days), recent carried forward (Nov 1, 19 days), recorded
+/// $0.00, missing balance, prices refreshed, and a card in credit.
 fn mixed_origins_sample() -> Data {
     let mut d = Data::new_file();
     let checking = d.add_account("Everyday Checking", AccountCategory::Cash);
@@ -115,12 +116,25 @@ fn mixed_origins_sample() -> Data {
     let credit_card = d.add_account("Store Card", AccountCategory::CreditCard);
 
     d.upsert_snapshot(
+        day(2026, 10, 15),
+        "",
+        vec![
+            bal(checking, 315_000, By::Typed),
+            bal(brokerage, 6_400_000, By::Typed),
+            bal(home, 53_251_000, By::Typed),
+            bal(car, 2_650_000, By::Typed),
+            bal(zero_card, 50_000, By::Typed),
+            bal(missing_card, 72_000, By::Typed),
+            bal(credit_card, 0, By::Typed),
+        ],
+    );
+    d.upsert_snapshot(
         day(2026, 11, 1),
         "",
         vec![
             bal(checking, 327_807, By::Typed),
             bal(brokerage, 6_500_000, By::Typed),
-            bal(home, 53_251_000, By::Typed),
+            bal(home, 53_251_000, By::Kept),
             bal(car, 2_601_756, By::Typed),
             bal(zero_card, 42_000, By::Typed),
             bal(missing_card, 84_500, By::Typed),
@@ -134,12 +148,60 @@ fn mixed_origins_sample() -> Data {
             // Retyped same amount: confirmed unchanged.
             bal(checking, 327_807, By::Typed),
             bal(brokerage, 6_817_685, By::Priced),
+            // Kept from Oct 15 (36 days old -> needs review).
             bal(home, 53_251_000, By::Kept),
+            // Carried from Nov 1 (19 days old -> recent, does not need review).
             bal(car, 2_601_756, By::Carried),
             // Explicit recorded zero.
             bal(zero_card, 0, By::Typed),
-            // missing_card omitted from Nov 20 snapshot.
+            // missing_card omitted from Nov 20 snapshot -> needs review.
             bal(credit_card, -12_000, By::Typed),
+        ],
+    );
+    d
+}
+
+/// Three recent carried balances (all within 30 days) after a price refresh: none needs review.
+fn recent_carried_sample() -> Data {
+    let mut d = Data::new_file();
+    d.allow_prices_in("USD");
+    let checking = d.add_account("Everyday Checking", AccountCategory::Cash);
+    let savings = d.add_account("High-Yield Savings", AccountCategory::Cash);
+    let visa = d.add_account("Visa Signature", AccountCategory::CreditCard);
+    let brokerage = d.add_account("Brokerage", AccountCategory::Investment);
+    let roth = d.add_account("Roth IRA", AccountCategory::Retirement);
+
+    d.upsert_snapshot(
+        day(2026, 10, 21),
+        "",
+        vec![
+            bal(checking, 310_000, By::Typed),
+            bal(savings, 3_460_000, By::Typed),
+            bal(visa, 120_000, By::Typed),
+            bal(brokerage, 6_500_000, By::Typed),
+            bal(roth, 4_600_000, By::Typed),
+        ],
+    );
+    d.upsert_snapshot(
+        day(2026, 11, 19),
+        "",
+        vec![
+            bal(checking, 327_807, By::Typed),
+            bal(savings, 3_460_000, By::Kept),
+            bal(visa, 134_499, By::Typed),
+            bal(brokerage, 6_700_000, By::Typed),
+            bal(roth, 4_750_000, By::Typed),
+        ],
+    );
+    d.upsert_snapshot(
+        day(2026, 11, 20),
+        "",
+        vec![
+            bal(checking, 327_807, By::Carried),
+            bal(savings, 3_460_000, By::Carried),
+            bal(visa, 134_499, By::Carried),
+            bal(brokerage, 6_817_685, By::Priced),
+            bal(roth, 4_831_594, By::Priced),
         ],
     );
     d
@@ -195,6 +257,11 @@ pub const SCENES: &[Scene] = &[
         s.networth.tab = Tab::Accounts;
         s.networth.accounts_view = AccountsView::Freshness;
     }),
+    ("networth-balance-dates-recent", |s| {
+        *s = App::scene(recent_carried_sample(), Route::NetWorth);
+        s.networth.tab = Tab::Accounts;
+        s.networth.accounts_view = AccountsView::Freshness;
+    }),
     ("networth-balance-dates-long", |s| {
         *s = App::scene(demo::extreme(), Route::NetWorth);
         s.networth.tab = Tab::Accounts;
@@ -205,9 +272,10 @@ pub const SCENES: &[Scene] = &[
         s.networth.tab = Tab::Accounts;
         s.networth.accounts_view = AccountsView::Freshness;
         if let Some(latest) = s.data.latest_snapshot().map(|x| x.id)
-            && let Some(rep) = s.data.snapshot_freshness(latest)
+            && let Some(rep) = s.data.snapshot_freshness(latest, s.today)
         {
-            s.open_update_balances_review(rep.attention_ids(), "Carried forward");
+            let label = super::freshness_copy::review_filter_label(rep.review);
+            s.open_update_balances_review(rep.review_ids(), label);
         }
     }),
     ("networth-account-carried", |s| {
