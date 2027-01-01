@@ -21,7 +21,7 @@ fn from_bills(s: &mut App) {
 
 fn failed(s: &mut App, e: WriteError) {
     from_bills(s);
-    s.csv.writing = Some((s.books.epoch, false));
+    s.csv.writing = Some((s.books.epoch, false, false));
     s.csv_written(PathBuf::from("/Volumes/Archive/Home - Bills - 2026.csv"), 232, Err(e));
 }
 

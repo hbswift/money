@@ -4,10 +4,11 @@
 //!
 //! Everything here is pure: views call these and only format the results.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::splits::SplitLine;
 use super::{BillId, CategoryId, Data, Date, Money};
 
 /// The categories a new file starts with: name and whether it is a utility.
@@ -59,6 +60,9 @@ pub struct Bill {
     /// counts once, as any bill does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt: Option<super::AccountId>,
+    /// Category breakdown when split across two or more categories (`model::splits`). Empty for an ordinary bill.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub splits: Vec<SplitLine>,
 }
 
 /// What a bill form produces: a bill without its id.
@@ -71,6 +75,7 @@ pub struct BillInput {
     pub note: String,
     pub tags: Vec<String>,
     pub debt: Option<super::AccountId>,
+    pub splits: Vec<SplitLine>,
 }
 
 /// Which bills count: every bill, or only those in utility categories.
@@ -229,9 +234,9 @@ impl Data {
         self.categories.iter().find(|c| c.id == id)
     }
 
-    /// Whether the bill's category is a utility (false for an unknown category).
+    /// Whether any part of `bill` belongs to a utility category (false for unknown categories).
     pub fn is_utility(&self, bill: &Bill) -> bool {
-        self.category(bill.category).is_some_and(|c| c.utility)
+        bill.parts().any(|(c, _)| self.category(c).is_some_and(|cat| cat.utility))
     }
 
     /// Categories offered for new bills, in order.
@@ -257,21 +262,20 @@ impl Data {
     }
 
     /// The set of utility category ids, for counting many bills without a lookup each.
-    fn utility_ids(&self) -> Vec<CategoryId> {
+    fn utility_ids(&self) -> HashSet<CategoryId> {
         self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect()
     }
 
     /// Bills dated in `period` that count in `scope`.
     pub fn bills_in(&self, period: Period, scope: Scope) -> impl Iterator<Item = &Bill> {
-        let utilities = if scope == Scope::Utilities { Some(self.utility_ids()) } else { None };
-        self.bills
-            .iter()
-            .filter(move |b| period.contains(b.date) && utilities.as_ref().is_none_or(|u| u.contains(&b.category)))
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_ids());
+        self.bills.iter().filter(move |b| period.contains(b.date) && utilities.as_ref().is_none_or(|u| b.has_utility(u)))
     }
 
-    /// The sum of bills in `period` and `scope` (refunds subtract).
+    /// The sum of bills in `period` and `scope` (refunds subtract; split bills add only their in-scope parts).
     pub fn total(&self, period: Period, scope: Scope) -> Money {
-        self.bills_in(period, scope).map(|b| b.amount).sum()
+        let u = (scope == Scope::Utilities).then(|| self.utility_ids());
+        self.bills.iter().filter(|b| period.contains(b.date)).map(|b| u.as_ref().map_or(b.amount, |u| b.utility_amount(u))).sum()
     }
 
     /// Whether any bill in `scope` is dated in `period`.
@@ -336,18 +340,20 @@ impl Data {
 
     /// [`Data::monthly_totals`] counting only bills dated on or before `today`.
     pub fn monthly_totals_to_date(&self, year: i32, today: Date, scope: Scope) -> [Money; 12] {
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_ids());
         let mut months = [Money::ZERO; 12];
         for b in self.bills_in(Period::year_to_date(year, today), scope) {
-            months[month_index(b.date)] += b.amount;
+            months[month_index(b.date)] += utilities.as_ref().map_or(b.amount, |u| b.utility_amount(u));
         }
         months
     }
 
     /// Totals for each month of `year` (January first).
     pub fn monthly_totals(&self, year: i32, scope: Scope) -> [Money; 12] {
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_ids());
         let mut months = [Money::ZERO; 12];
         for b in self.bills_in(Period::year(year), scope) {
-            months[month_index(b.date)] += b.amount;
+            months[month_index(b.date)] += utilities.as_ref().map_or(b.amount, |u| b.utility_amount(u));
         }
         months
     }
@@ -363,9 +369,13 @@ impl Data {
 
     /// Spending by category and month in `year`, with row and column totals.
     pub fn month_grid(&self, year: i32, scope: Scope) -> MonthGrid {
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_ids());
         let mut by_category: HashMap<CategoryId, [Money; 12]> = HashMap::new();
         for b in self.bills_in(Period::year(year), scope) {
-            by_category.entry(b.category).or_insert([Money::ZERO; 12])[month_index(b.date)] += b.amount;
+            let mi = month_index(b.date);
+            for (cat, amt) in b.parts().filter(|(c, _)| utilities.as_ref().is_none_or(|u| u.contains(c))) {
+                by_category.entry(cat).or_insert([Money::ZERO; 12])[mi] += amt;
+            }
         }
         // Active categories in scope, always; others (archived, unknown) only with bills.
         let mut order: Vec<CategoryId> = self
@@ -396,12 +406,15 @@ impl Data {
     /// Per category, `year` against the year before over [`Data::comparison`]'s periods.
     pub fn year_over_year(&self, year: i32, today: Date, scope: Scope) -> YearOverYear {
         let cmp = self.comparison(year, today);
+        let u = (scope == Scope::Utilities).then(|| self.utility_ids());
         let mut sums: HashMap<CategoryId, (Money, Money)> = HashMap::new();
-        for b in self.bills_in(cmp.this, scope) {
-            sums.entry(b.category).or_default().0 += b.amount;
-        }
-        for b in self.bills_in(cmp.last, scope) {
-            sums.entry(b.category).or_default().1 += b.amount;
+        for (p, is_this) in [(cmp.this, true), (cmp.last, false)] {
+            for b in self.bills_in(p, scope) {
+                for (cat, amt) in b.parts().filter(|(c, _)| u.as_ref().is_none_or(|u| u.contains(c))) {
+                    let e = sums.entry(cat).or_default();
+                    if is_this { e.0 += amt; } else { e.1 += amt; }
+                }
+            }
         }
         let mut order: Vec<CategoryId> = self.categories.iter().map(|c| c.id).filter(|id| sums.contains_key(id)).collect();
         let mut unknown: Vec<CategoryId> = sums.keys().filter(|id| self.category(**id).is_none()).copied().collect();
@@ -427,31 +440,16 @@ impl Data {
     /// Search only within the visible bill list. Summaries and the monthly
     /// grid still describe the entire year, scope and active tag filter.
     pub fn matching_bills(&self, year: i32, scope: Scope, category: Option<CategoryId>, search: &str) -> Vec<BillId> {
-        let query = search.trim().to_lowercase();
-        let symbol = self.symbol().to_lowercase();
-        let matches = |b: &&Bill| {
-            query.is_empty()
-                || b.payee.to_lowercase().contains(&query)
-                || b.note.to_lowercase().contains(&query)
-                || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
-                || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
-                || b.amount.format_plain().contains(&query)
-                || b.amount.format_unmasked(&symbol).contains(&query)
-                || b.date.short().to_lowercase().contains(&query)
-        };
-        let mut bills: Vec<&Bill> = self.bills_in(Period::year(year), scope)
-            .filter(|b| category.is_none_or(|c| b.category == c))
-            .filter(matches)
-            .collect();
-        bills.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
-        bills.into_iter().map(|b| b.id).collect()
+        self.matching_in(Period::year(year), scope, category, search)
     }
 
     /// Logs a bill. Returns its id.
     pub fn add_bill(&mut self, input: BillInput) -> BillId {
         let id = BillId(self.new_id());
         let tags = self.tag_spellings(input.tags);
-        self.bills.push(Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt });
+        let mut bill = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits };
+        bill.normalize_splits();
+        self.bills.push(bill);
         id
     }
 
@@ -459,7 +457,8 @@ impl Data {
     pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
         let tags = self.tag_spellings(input.tags);
         let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
-        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt };
+        *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits };
+        b.normalize_splits();
         true
     }
 
@@ -470,9 +469,9 @@ impl Data {
         self.bills.len() != before
     }
 
-    /// How many bills use category `id`.
+    /// How many bills use category `id` (including split lines).
     pub fn category_bill_count(&self, id: CategoryId) -> usize {
-        self.bills.iter().filter(|b| b.category == id).count()
+        self.bills.iter().filter(|b| b.has_category(id)).count()
     }
 
     /// Whether another category (archived ones included) already has this name, ignoring case

@@ -77,7 +77,7 @@ pub(super) fn cents() -> App {
             s.data.add_bill(BillInput {
                 date: Date::new(year, month, day).unwrap_or(s.today),
                 category: c.id, amount: Money::from_cents(cents),
-                payee: payee.into(), tags: vec![], note: String::new(), debt: None,
+                payee: payee.into(), tags: vec![], note: String::new(), debt: None, splits: Vec::new()
             });
         }
     }
@@ -152,8 +152,8 @@ pub const SCENES: &[Scene] = &[
         home_scene(s);
         let groceries = s.data.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id);
         if let Some(category) = groceries {
-            s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 6, 2).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(-60_000), payee: "Pantry Co-op".into(), note: "Membership refund".into(), tags: Vec::new(), debt: None });
-            s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 5, 2).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(4_200), payee: "Pantry Co-op".into(), note: String::new(), tags: Vec::new(), debt: None });
+            s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 6, 2).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(-60_000), payee: "Pantry Co-op".into(), note: "Membership refund".into(), tags: Vec::new(), debt: None, splits: Vec::new() });
+            s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 5, 2).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(4_200), payee: "Pantry Co-op".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         }
         s.expenses.payees_tab = true;
     }),
@@ -266,7 +266,7 @@ pub const SCENES: &[Scene] = &[
         let other = s.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id);
         if let Some(category) = other {
             let date = Date::new(2026, 10, 3).unwrap_or(s.today);
-            s.data.add_bill(crate::model::expenses::BillInput { date, category, amount: crate::model::Money::from_cents(-2_500), payee: "Hardware refund".into(), note: String::new(), tags: Vec::new(), debt: None });
+            s.data.add_bill(crate::model::expenses::BillInput { date, category, amount: crate::model::Money::from_cents(-2_500), payee: "Hardware refund".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         }
         dates_scene_keep(s, (2026, 10, 1), (2026, 10, 3));
     }),

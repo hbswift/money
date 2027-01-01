@@ -125,18 +125,31 @@ impl Data {
     /// `max_rows` (at least 1) into a final `More` row.
     pub fn spending_flow(&self, period: Period, scope: Scope, max_rows: usize) -> FlowData {
         let limit = max_rows.max(1);
+        let utilities = self.utility_id_set();
         let mut sums: HashMap<FlowKind, (Money, usize)> = HashMap::new();
         let mut total_bills = 0usize;
         for b in self.bills_in(period, scope) {
-            let kind = if scope == Scope::All && self.is_utility(b) {
-                FlowKind::Utilities
-            } else {
-                FlowKind::Category(b.category)
-            };
-            let entry = sums.entry(kind).or_insert((Money::ZERO, 0));
-            entry.0 += b.amount;
-            entry.1 += 1;
             total_bills += 1;
+            let mut bill_util_counted = false;
+            for (cat, amt) in b.parts() {
+                let is_u = utilities.contains(&cat);
+                if scope == Scope::Utilities && !is_u {
+                    continue;
+                }
+                let kind = if scope == Scope::All && is_u {
+                    FlowKind::Utilities
+                } else {
+                    FlowKind::Category(cat)
+                };
+                let entry = sums.entry(kind).or_insert((Money::ZERO, 0));
+                entry.0 += amt;
+                if kind != FlowKind::Utilities || !bill_util_counted {
+                    entry.1 += 1;
+                    if kind == FlowKind::Utilities {
+                        bill_util_counted = true;
+                    }
+                }
+            }
         }
         let mut positive: Vec<FlowItem> = Vec::new();
         let mut refunds: Vec<RefundItem> = Vec::new();

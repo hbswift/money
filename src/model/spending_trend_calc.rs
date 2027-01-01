@@ -49,12 +49,23 @@ fn median_money(amounts: &mut [Money]) -> Option<Money> {
     }
 }
 
-fn matches_subject(b: &Bill, subject: &TrendSubject, utilities: &HashSet<CategoryId>) -> bool {
+fn subject_amount(b: &Bill, subject: &TrendSubject, scope: super::super::expenses::Scope, utilities: &HashSet<CategoryId>) -> Option<Money> {
     match subject {
-        TrendSubject::Category(TrendCategory::Category(id)) => b.category == *id,
-        TrendSubject::Category(TrendCategory::Utilities) => utilities.contains(&b.category),
-        TrendSubject::Payee(pk) => payees::key(&b.payee) == *pk,
+        TrendSubject::Category(TrendCategory::Category(id)) => b.visible_amount(scope, Some(*id), utilities),
+        TrendSubject::Category(TrendCategory::Utilities) => b.utility_amount_opt(utilities),
+        TrendSubject::Payee(pk) => (payees::key(&b.payee) == *pk).then(|| b.scope_amount_opt(scope, utilities)).flatten(),
     }
+}
+
+fn bill_cat_label_for_subject(d: &Data, b: &Bill, subject: &TrendSubject, scope: super::super::expenses::Scope, utilities: &HashSet<CategoryId>) -> (CategoryId, String) {
+    let matching: Vec<CategoryId> = match subject {
+        TrendSubject::Category(TrendCategory::Category(id)) => vec![*id],
+        TrendSubject::Category(TrendCategory::Utilities) => b.parts().filter(|(c, _)| utilities.contains(c)).map(|(c, _)| c).collect(),
+        TrendSubject::Payee(_) => b.parts().filter(|(c, _)| scope == super::super::expenses::Scope::All || utilities.contains(c)).map(|(c, _)| c).collect(),
+    };
+    let first = matching.first().copied().unwrap_or(b.category);
+    if matching.len() <= 1 { return (first, category_display(d, first).0); }
+    (first, matching.iter().map(|&c| category_display(d, c).0).collect::<Vec<_>>().join(", "))
 }
 
 fn prev_ym((y, m): (i32, u32)) -> (i32, u32) {
@@ -197,11 +208,11 @@ impl Data {
             if (in_full || in_last) && b.payee.trim().is_empty() {
                 has_unnamed_in_selection = true;
             }
-            if !matches_subject(b, &subject, &utilities) {
+            let Some(amt) = subject_amount(b, &subject, selection.scope, &utilities) else {
                 continue;
-            }
+            };
             if in_lookback {
-                *cal_subject_totals.entry(b_ym).or_insert(Money::ZERO) += b.amount;
+                *cal_subject_totals.entry(b_ym).or_insert(Money::ZERO) += amt;
             }
             if !in_full && !in_this && !in_last {
                 continue;
@@ -215,29 +226,31 @@ impl Data {
                 subject_latest = Some((b.date, b.id, b.payee.clone(), b.category));
             }
             if in_full {
-                full_total += b.amount;
+                full_total += amt;
                 full_bills += 1;
-                full_amounts.push(b.amount);
-                if b.amount.is_negative() {
+                full_amounts.push(amt);
+                if amt.is_negative() {
                     full_refunds += 1;
                 }
                 if b.date > today {
                     has_future_bills = true;
                 }
                 if let Some(&idx) = bucket_index.get(&(b.date.year(), b.date.month())) {
-                    month_totals[idx] += b.amount;
-                    if b.amount.is_negative() {
+                    month_totals[idx] += amt;
+                    if amt.is_negative() {
                         month_refunds[idx] += 1;
                     }
                     if b.date > today {
                         month_future[idx] = true;
                     }
-                    let (cat_label, _) = category_display(self, b.category);
+                    let (cat_id, cat_label) =
+                        bill_cat_label_for_subject(self, b, &subject, selection.scope, &utilities);
                     month_bills[idx].push(TrendBill {
                         id: b.id,
                         date: b.date,
-                        amount: b.amount,
-                        category: b.category,
+                        amount: amt,
+                        bill_total: (amt != b.amount).then_some(b.amount),
+                        category: cat_id,
                         category_label: cat_label,
                         payee_key: pk.clone(),
                         payee_label: b.payee.clone(),
@@ -246,34 +259,39 @@ impl Data {
                 }
             }
             if in_this {
-                current_total += b.amount;
+                current_total += amt;
                 current_bills += 1;
             }
             if in_last {
-                prior_total += b.amount;
+                prior_total += amt;
                 prior_bills += 1;
                 if let Some(&i) = bucket_index.get(&(b.date.year() + 1, b.date.month()))
                     && prior_cuts[i].is_some_and(|p| p.contains(b.date))
                 {
-                    prior_month_sums[i] += b.amount;
+                    prior_month_sums[i] += amt;
                     prior_month_counts[i] += 1;
                 }
             }
             match &subject {
                 TrendSubject::Category(_) => {
                     let acc = breakdown_payees.entry(pk).or_default();
-                    if in_full { acc.full += b.amount; acc.bills += 1; }
-                    if in_this { acc.current += b.amount; }
-                    if in_last { acc.prior += b.amount; acc.prior_bills += 1; }
+                    if in_full { acc.full += amt; acc.bills += 1; }
+                    if in_this { acc.current += amt; }
+                    if in_last { acc.prior += amt; acc.prior_bills += 1; }
                     if acc.latest.as_ref().is_none_or(|(d, id, ..)| tie > (*d, *id)) {
                         acc.latest = Some((b.date, b.id, b.payee.clone(), b.category));
                     }
                 }
                 TrendSubject::Payee(_) => {
-                    let acc = breakdown_cats.entry(b.category).or_default();
-                    if in_full { acc.full += b.amount; acc.bills += 1; }
-                    if in_this { acc.current += b.amount; }
-                    if in_last { acc.prior += b.amount; acc.prior_bills += 1; }
+                    for (cat, part_amt) in b.parts() {
+                        if selection.scope == super::super::expenses::Scope::Utilities && !utilities.contains(&cat) {
+                            continue;
+                        }
+                        let acc = breakdown_cats.entry(cat).or_default();
+                        if in_full { acc.full += part_amt; acc.bills += 1; }
+                        if in_this { acc.current += part_amt; }
+                        if in_last { acc.prior += part_amt; acc.prior_bills += 1; }
+                    }
                 }
             }
         }

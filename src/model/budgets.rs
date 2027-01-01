@@ -93,9 +93,9 @@ impl Data {
         self.budgets.sort_by_key(|t| (t.year, t.category));
     }
 
-    /// The signed spending of `category` in `period`.
+    /// The signed spending of `category` in `period` (counting each split bill's portion for `category`).
     pub fn category_spent(&self, category: CategoryId, period: Period) -> Money {
-        self.bills.iter().filter(|b| b.category == category && period.contains(b.date)).map(|b| b.amount).sum()
+        self.bills.iter().filter(|b| period.contains(b.date)).map(|b| b.amount_for_category(category)).sum()
     }
 
     /// What a budget counts of `category` in `period`: its bills' signed sum, `None` with no
@@ -105,9 +105,9 @@ impl Data {
         if period.from > today {
             return None;
         }
-        let mut bills = self.bills.iter().filter(|b| b.category == category && period.contains(b.date)).peekable();
+        let mut bills = self.bills.iter().filter(|b| period.contains(b.date) && b.has_category(category)).peekable();
         bills.peek()?;
-        Some(bills.map(|b| b.amount).sum())
+        Some(bills.map(|b| b.amount_for_category(category)).sum())
     }
 
     /// The first bill dated on or before `today` (a bill dated ahead hasn't started anything).
@@ -179,7 +179,7 @@ impl Data {
     /// $1,200 in January and $1,200 in February is $1,200 a month on Feb 15, never $200.
     pub fn previous_monthly(&self, category: CategoryId, year: i32, today: Date) -> Option<Money> {
         let p = previous_period(year, today)?;
-        if !self.bills.iter().any(|b| b.category == category && p.contains(b.date)) {
+        if !self.bills.iter().any(|b| b.has_category(category) && p.contains(b.date)) {
             return None;
         }
         let first = self.first_budget_month(year - 1, p.to)?;
@@ -192,7 +192,7 @@ impl Data {
     /// current one), or `None` with no bill of it then.
     pub fn previous_yearly(&self, category: CategoryId, year: i32, today: Date) -> Option<Money> {
         let p = previous_period(year, today)?;
-        self.bills.iter().any(|b| b.category == category && p.contains(b.date)).then(|| self.category_spent(category, p))
+        self.bills.iter().any(|b| b.has_category(category) && p.contains(b.date)).then(|| self.category_spent(category, p))
     }
 
     /// The categories the budget editor lists for `year`: active ones, and archived ones with
@@ -202,7 +202,7 @@ impl Data {
         let mut v: Vec<(CategoryId, Money, String)> = self
             .categories
             .iter()
-            .filter(|c| !c.archived || self.target(c.id, year).is_some() || self.bills.iter().any(|b| b.category == c.id && p.contains(b.date)))
+            .filter(|c| !c.archived || self.target(c.id, year).is_some() || self.bills.iter().any(|b| b.has_category(c.id) && p.contains(b.date)))
             .map(|c| (c.id, self.category_spent(c.id, p), c.name.to_lowercase()))
             .collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));

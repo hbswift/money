@@ -18,7 +18,7 @@ fn a_refund_counts_and_nothing_else_is_income() {
     let today = crate::model::demo::today();
     let other = d.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
     d.add_receipt(ReceiptInput { date: today, amount: Money::from_cents(10_000), source: "Alex".into(), note: String::new() });
-    d.add_bill(crate::model::expenses::BillInput { date: today, category: other, amount: Money::from_cents(-2_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(crate::model::expenses::BillInput { date: today, category: other, amount: Money::from_cents(-2_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let f = d.flow(Period { from: today.first_of_month(), to: today });
     assert_eq!(f.kept(), Some(Money::from_cents(12_000)));
     assert_eq!(f.rate_tenths(), Some(1_200));

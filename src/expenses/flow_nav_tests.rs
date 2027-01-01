@@ -144,8 +144,8 @@ fn utilities_keyboard_focuses_first_row_and_pointer_click_leaves_no_ring() {
     let elec = cat_id(&d, "Electricity");
     let g = cat_id(&d, "Groceries");
     let day = Date::new(2026, 11, 5).unwrap();
-    d.add_bill(BillInput { date: day, category: g, amount: Money::from_cents(20_000), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None });
-    d.add_bill(BillInput { date: day, category: elec, amount: Money::from_cents(-5_000), payee: "Power".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day, category: g, amount: Money::from_cents(20_000), payee: "Market".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: day, category: elec, amount: Money::from_cents(-5_000), payee: "Power".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let mut app2 = App::scene(d, Route::Expenses);
     app2.set_expenses_flow(true);
     let mut rt2 = runtime(app2);
@@ -170,10 +170,10 @@ fn escape_from_utilities_opened_in_more_categories_reopens_list_in_one_step() {
     let day = Date::new(2026, 11, 5).unwrap();
     for i in 1..=11 {
         let id = d.add_category(&format!("Big {i:02}"), false);
-        d.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(10_000 + i * 1_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None });
+        d.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(10_000 + i * 1_000), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     }
     let elec = cat_id(&d, "Electricity");
-    d.add_bill(BillInput { date: day, category: elec, amount: Money::from_cents(500), payee: "Power".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day, category: elec, amount: Money::from_cents(500), payee: "Power".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
 
     let mut app = App::scene(d, Route::Expenses);
     app.set_expenses_flow(true);
@@ -210,10 +210,10 @@ fn arrows_home_end_scroll_target_rows_into_view() {
     let mut d = demo::data();
     let day = Date::new(2026, 11, 5).unwrap();
     let subs = cat_id(&d, "Subscriptions");
-    d.add_bill(BillInput { date: day, category: subs, amount: Money::from_cents(-42_000), payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None });
+    d.add_bill(BillInput { date: day, category: subs, amount: Money::from_cents(-42_000), payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     for i in 1..=16 {
         let id = d.add_category(&format!("Extra {i:02}"), false);
-        d.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(1_000 + i * 20), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None });
+        d.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(1_000 + i * 20), payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     }
     let mut app = App::scene(d, Route::Expenses);
     app.set_expenses_flow(true);
@@ -298,7 +298,7 @@ fn overflow_lifecycle_escape_visibility_and_hand_utilities_scope() {
     let mut extra_bills = Vec::new();
     for i in 1..=10 {
         let id = d.add_category(&format!("Cat {i:02}"), false);
-        let b = d.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(2_000 + i * 500), payee: "Shop".into(), note: String::new(), tags: vec!["trip".into()], debt: None });
+        let b = d.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(2_000 + i * 500), payee: "Shop".into(), note: String::new(), tags: vec!["trip".into()], debt: None, splits: Vec::new() });
         extra_bills.push(b);
     }
     let mut app = App::scene(d, Route::Expenses);
@@ -334,7 +334,7 @@ fn overflow_lifecycle_escape_visibility_and_hand_utilities_scope() {
     // Deleting a bill that still leaves overflow rows keeps More categories open;
     // deleting one more so all remaining fit hides overflow and Escape skips FlowOverflow!
     let extra = rt.state.data.add_category("Cat 11", false);
-    let b11 = rt.state.data.add_bill(BillInput { date: day, category: extra, amount: Money::from_cents(1_000), payee: "Shop".into(), note: String::new(), tags: vec!["trip".into()], debt: None });
+    let b11 = rt.state.data.add_bill(BillInput { date: day, category: extra, amount: Money::from_cents(1_000), payee: "Shop".into(), note: String::new(), tags: vec!["trip".into()], debt: None, splits: Vec::new() });
     frames(&mut rt, 2);
     rt.update(|s, _| s.toggle_tag_filter("trip"));
     frames(&mut rt, 2);
@@ -385,7 +385,7 @@ fn overflow_lifecycle_escape_visibility_and_hand_utilities_scope() {
     let mut d_wide = Data::new_file();
     for i in 1..=10 {
         let id = d_wide.add_category(&format!("W {i:02}"), false);
-        d_wide.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(2_000 + i * 100), payee: "S".into(), note: String::new(), tags: vec!["t".into()], debt: None });
+        d_wide.add_bill(BillInput { date: day, category: id, amount: Money::from_cents(2_000 + i * 100), payee: "S".into(), note: String::new(), tags: vec!["t".into()], debt: None, splits: Vec::new() });
     }
     let mut app_w = App::scene(d_wide, Route::Expenses);
     app_w.set_expenses_flow(true);

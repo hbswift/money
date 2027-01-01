@@ -237,7 +237,7 @@ fn use_existing_says_the_bill_will_be_linked_to_the_debt() {
         payee: "EdLoan extra".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: Some(student),
+        debt: Some(student), splits: Vec::new()
     });
     let i = d.reminder(ed).map(|r| r.next().0).unwrap_or_else(|| panic!("reminder"));
     let mut app = App::scene(d, Route::Expenses);

@@ -168,7 +168,7 @@ pub const SCENES: &[Scene] = &[
         let mut d = household();
         if let (Some(m), Some(housing)) = (acct(&d, "Mortgage"), d.categories.iter().find(|c| c.name == "Housing").map(|c| c.id)) {
             for (date, c) in [(on(2026, 10, 1), 2_500), (on(2026, 11, 1), 1_000)] {
-                d.add_bill(crate::model::expenses::BillInput { date, category: housing, amount: Money::from_cents(c), payee: "Cedar Mortgage".into(), note: "Escrow".into(), tags: Vec::new(), debt: Some(m) });
+                d.add_bill(crate::model::expenses::BillInput { date, category: housing, amount: Money::from_cents(c), payee: "Cedar Mortgage".into(), note: "Escrow".into(), tags: Vec::new(), debt: Some(m), splits: Vec::new() });
             }
         }
         saved(s, household::with_paid_in(d));

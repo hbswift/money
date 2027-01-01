@@ -22,7 +22,7 @@ fn spending_flow_switches_land_at_once_and_month_keeps_period_motion() {
             payee: "Shop".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     let mut rt = start_with(App::scene(d, Route::Expenses));
@@ -101,7 +101,7 @@ fn tag_menu_picks_and_empty_clear_land_when_closing_flow_overflow() {
             payee: "Shop".into(),
             note: String::new(),
             tags: vec!["reimbursable".into()],
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     }
     let mut app = App::scene(d, Route::Expenses);
@@ -186,7 +186,7 @@ fn editing_bills_and_categories_across_overflow_cap_is_not_a_switch() {
             payee: "Shop".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         }));
     }
     let mut app = App::scene(d, Route::Expenses);

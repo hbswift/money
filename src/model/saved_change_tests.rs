@@ -198,7 +198,7 @@ fn linked_debt_payment_counts_once_with_adjustment_and_credit_balance() {
         payee: "Auto Lender".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: Some(loan),
+        debt: Some(loan), splits: Vec::new()
     });
     // Stale entered amount on loan must be ignored while a linked bill exists; adjustment applies once.
     d.set_paid_in(loan, s1, s2, Some(cents(99_999)), Some(cents(-10_000)));

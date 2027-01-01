@@ -116,7 +116,18 @@ impl Payees {
 /// Groups `bills` (the selection, already filtered) by payee, high to low spending (ties by
 /// label, then key). `matched` is the selection's comparison: the current matched window and
 /// the prior bills over the prior window (`None`: nothing to compare).
+#[cfg(test)]
 pub fn rank<'a>(bills: impl IntoIterator<Item = &'a Bill>, matched: Option<(Period, &[&'a Bill])>) -> Payees {
+    rank_with(bills, matched, |b| b.amount)
+}
+
+/// Like [`rank`], using `amount_of(b)` for each bill (the full bill amount under All spending,
+/// or only the matching category/utility part when filtered to a category or Utilities only).
+pub fn rank_with<'a>(
+    bills: impl IntoIterator<Item = &'a Bill>,
+    matched: Option<(Period, &[&'a Bill])>,
+    amount_of: impl Fn(&Bill) -> Money,
+) -> Payees {
     let mut groups: HashMap<String, (PayeeRow, BillTie)> = HashMap::new();
     let mut total = Money::ZERO;
     let mut count = 0;
@@ -125,20 +136,21 @@ pub fn rank<'a>(bills: impl IntoIterator<Item = &'a Bill>, matched: Option<(Peri
     let bills: Vec<&Bill> = bills.into_iter().collect();
     let unnamed = bills.iter().any(|b| key(&b.payee).is_empty());
     for b in bills {
+        let amt = amount_of(b);
         let k = key(&b.payee);
-        total += b.amount;
+        total += amt;
         count += 1;
         if let Some((window, _)) = matched
             && window.contains(b.date)
         {
-            *current_matched.entry(k.clone()).or_default() += b.amount;
-            current_total += b.amount;
+            *current_matched.entry(k.clone()).or_default() += amt;
+            current_total += amt;
         }
         let tie = BillTie { date: b.date, id: b.id.0 };
         let label = label(&tidy(&b.payee), &k, unnamed);
         let e = groups.entry(k.clone()).or_insert_with(|| (PayeeRow { key: k.clone(), label: label.clone(), category: b.category, bills: 0, spent: Money::ZERO, last: b.date, change: None }, tie));
         e.0.bills += 1;
-        e.0.spent += b.amount;
+        e.0.spent += amt;
         if tie > e.1 {
             e.1 = tie;
             e.0.label = label;
@@ -153,8 +165,9 @@ pub fn rank<'a>(bills: impl IntoIterator<Item = &'a Bill>, matched: Option<(Peri
         let mut prior_by: HashMap<String, Money> = HashMap::new();
         let mut prior_total = Money::ZERO;
         for b in prior {
-            *prior_by.entry(key(&b.payee)).or_default() += b.amount;
-            prior_total += b.amount;
+            let amt = amount_of(b);
+            *prior_by.entry(key(&b.payee)).or_default() += amt;
+            prior_total += amt;
         }
         for (k, (row, _)) in groups.iter_mut() {
             if let Some(p) = prior_by.get(k) {

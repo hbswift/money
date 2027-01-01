@@ -15,7 +15,7 @@ fn add_bill(d: &mut Data, date: Date, category: CategoryId, cents: i64) {
         payee: String::new(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 }
 
@@ -175,7 +175,7 @@ fn tags_count_a_multi_tagged_bill_once() {
         payee: "Market".into(),
         note: String::new(),
         tags: vec!["trip".into(), "shared".into()],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let mut filter = crate::model::tags::TagFilter::default();
     filter.toggle("trip");

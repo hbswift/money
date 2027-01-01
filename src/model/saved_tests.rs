@@ -50,7 +50,7 @@ fn a_bill_on_the_later_snapshots_date_belongs_to_the_next_pair() {
     let housing = d.categories.iter().find(|c| c.name == "Housing").map(|c| c.id).unwrap_or_default();
     for (day, c) in [((2026, 10, 1), 2_500), ((2026, 11, 1), 1_000)] {
         let date = Date::new(day.0, day.1, day.2).unwrap_or_else(|| panic!("date"));
-        d.add_bill(crate::model::expenses::BillInput { date, category: housing, amount: cents(c), payee: "Cedar Mortgage".into(), note: String::new(), tags: Vec::new(), debt: Some(mortgage) });
+        d.add_bill(crate::model::expenses::BillInput { date, category: housing, amount: cents(c), payee: "Cedar Mortgage".into(), note: String::new(), tags: Vec::new(), debt: Some(mortgage), splits: Vec::new() });
     }
     assert_eq!(d.paid_pair(mortgage, e, l).amount, Some(cents(266_500)));
 }

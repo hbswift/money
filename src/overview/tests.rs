@@ -449,7 +449,7 @@ fn the_spending_headline_counts_through_today_like_its_comparison() {
     let cat = d.categories[0].id;
     let on = |y, m, dd| Date::new(y, m, dd).unwrap_or_else(|| panic!("date"));
     for (date, units) in [(on(2025, 3, 1), 1_000), (on(2026, 3, 1), 1_000), (on(2026, 12, 15), 500)] {
-        d.add_bill(BillInput { date, category: cat, amount: Money::from_units(units), payee: String::new(), note: String::new(), tags: vec![], debt: None });
+        d.add_bill(BillInput { date, category: cat, amount: Money::from_units(units), payee: String::new(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     let today = demo::today();
     let fig = d.figure(2026, today, Scope::All);
@@ -473,7 +473,7 @@ fn a_change_badge_that_falls_back_to_an_amount_reading_zero_is_no_change() {
     let mut d = Data::new_file();
     let cat = d.categories.iter().find(|c| c.utility).map(|c| c.id).unwrap();
     for (y, day, cents) in [(2025, 1, 1000), (2025, 2, -1000), (2026, 1, 25)] {
-        d.add_bill(BillInput { date: Date::new(y, 1, day).unwrap(), category: cat, amount: Money::from_cents(cents), payee: String::new(), note: String::new(), tags: vec![], debt: None });
+        d.add_bill(BillInput { date: Date::new(y, 1, day).unwrap(), category: cat, amount: Money::from_cents(cents), payee: String::new(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     for dark in [false, true] {
         let k = crate::ui::theme::kit(dark);

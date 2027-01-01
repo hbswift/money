@@ -154,15 +154,16 @@ impl TagFilter {
     }
 }
 
-fn collect<'a>(bills: impl Iterator<Item = &'a Bill>) -> Vec<TagInfo> {
+fn collect_with<'a>(bills: impl Iterator<Item = &'a Bill>, amount_of: impl Fn(&Bill) -> Money) -> Vec<TagInfo> {
     // Normalize once per occurrence. The first spelling wins and ties in suggestions
     // follow the same normalized name order as the Tags menu.
     let mut by_name = BTreeMap::new();
     for b in bills {
+        let amt = amount_of(b);
         for t in &b.tags {
             let info = by_name.entry(tag_key(t)).or_insert_with(|| TagInfo { name: t.clone(), bills: 0, total: Money::ZERO });
             info.bills += 1;
-            info.total += b.amount;
+            info.total += amt;
         }
     }
     by_name.into_values().collect()
@@ -171,7 +172,7 @@ fn collect<'a>(bills: impl Iterator<Item = &'a Bill>) -> Vec<TagInfo> {
 impl Data {
     /// Every tag in use, by name, with its bills and total across all years.
     pub fn tags(&self) -> Vec<TagInfo> {
-        collect(self.bills.iter())
+        collect_with(self.bills.iter(), |b| b.amount)
     }
 
     /// The tags on bills dated in `year` and counting in `scope`, with their bills and total
@@ -182,16 +183,18 @@ impl Data {
 
     /// The tags on bills dated in `p` (in `scope`).
     pub fn tags_during(&self, p: super::expenses::Period, scope: Scope) -> Vec<TagInfo> {
-        collect(self.bills_in(p, scope))
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_id_set());
+        collect_with(self.bills_in(p, scope), |b| utilities.as_ref().map_or(b.amount, |u| b.utility_amount(u)))
     }
 
     /// One tag's bills and total across all years (in `scope`).
     pub fn tag_total(&self, tag: &str, scope: Scope) -> TagInfo {
         let key = tag_key(tag);
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_id_set());
         let mut info = TagInfo { name: tag.to_owned(), bills: 0, total: Money::ZERO };
-        for b in self.bills.iter().filter(|b| self.in_scope(b, scope) && b.tags.iter().any(|t| tag_key(t) == key)) {
+        for b in self.bills.iter().filter(|b| utilities.as_ref().is_none_or(|u| b.has_utility(u)) && b.tags.iter().any(|t| tag_key(t) == key)) {
             info.bills += 1;
-            info.total += b.amount;
+            info.total += utilities.as_ref().map_or(b.amount, |u| b.utility_amount(u));
         }
         info
     }

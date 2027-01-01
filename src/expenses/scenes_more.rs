@@ -100,7 +100,7 @@ pub const SCENES: &[Scene] = &[
         budget_scene(s);
         let gas = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);
         if let Some(category) = gas {
-            s.data.add_bill(crate::model::expenses::BillInput { date: crate::model::Date::new(2026, 12, 15).unwrap_or(s.today), category, amount: crate::model::Money::from_units(900), payee: "Ahead".into(), note: String::new(), tags: vec![], debt: None });
+            s.data.add_bill(crate::model::expenses::BillInput { date: crate::model::Date::new(2026, 12, 15).unwrap_or(s.today), category, amount: crate::model::Money::from_units(900), payee: "Ahead".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
         }
         s.expenses.budget_place = Some(super::budgets::Place { year: 2027, month: 1, grid_end: 1 });
         s.open_budget_editor();
@@ -126,7 +126,7 @@ pub const SCENES: &[Scene] = &[
     ("expenses-budget-refund", |s| {
         budget_scene(s);
         if let Some(category) = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id) {
-            s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 11, 18).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(-10_000), payee: "Northern Gas Co.".into(), note: "Refund".into(), tags: Vec::new(), debt: None });
+            s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 11, 18).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(-10_000), payee: "Northern Gas Co.".into(), note: "Refund".into(), tags: Vec::new(), debt: None, splits: Vec::new() });
         }
     }),
     ("expenses-budget-no-bills", |s| {
@@ -393,7 +393,7 @@ pub const SCENES: &[Scene] = &[
     ("expenses-recurring-loan-match", |s| {
         *s = App::scene(crate::model::household::missing_student_loan(), Route::Expenses);
         let other = s.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
-        s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 11, 15).unwrap_or(s.today), category: other, amount: crate::model::Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None });
+        s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 11, 15).unwrap_or(s.today), category: other, amount: crate::model::Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         s.set_expenses_view(View::Recurring);
         if let Some(id) = reminder_of(s, "EdLoan Services") {
             s.expenses.pending_pick = Some(id);

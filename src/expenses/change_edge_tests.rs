@@ -138,7 +138,7 @@ fn honest_empty_states_for_future_bills_and_utilities_only_dates() {
     // Future-only bill in 2026 must NOT say "No bills in 2026".
     let mut d = Data::new_file();
     let other = cat_id(&d, "Other");
-    d.add_bill(BillInput { date: on(2026, 11, 28), category: other, amount: Money::from_units(50), payee: "Future".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 11, 28), category: other, amount: Money::from_units(50), payee: "Future".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     let mut app = App::scene(d, Route::Expenses);
     app.set_expenses_view(View::WhatChanged);
     let mut rt = boxed_runtime(app);
@@ -177,10 +177,10 @@ fn category_utility_toggle_stale_payee_guard_and_virtualization() {
     let mut d = Data::new_file();
     let health = cat_id(&d, "Health");
     let other = cat_id(&d, "Other");
-    d.add_bill(BillInput { date: on(2025, 4, 1), category: other, amount: Money::from_units(100), payee: "BigMover".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 4, 1), category: other, amount: Money::from_units(400), payee: "BigMover".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2025, 4, 1), category: other, amount: Money::from_units(50), payee: "Shared".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 4, 1), category: other, amount: Money::from_units(50), payee: "Shared".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2025, 4, 1), category: other, amount: Money::from_units(100), payee: "BigMover".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 4, 1), category: other, amount: Money::from_units(400), payee: "BigMover".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2025, 4, 1), category: other, amount: Money::from_units(50), payee: "Shared".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 4, 1), category: other, amount: Money::from_units(50), payee: "Shared".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     let mut app_f = App::scene(d, Route::Expenses);
     app_f.set_expenses_view(View::WhatChanged);
     app_f.expenses.what_changed.selected_group = Some(ChangeGroup::Category(health));
@@ -198,12 +198,12 @@ fn category_utility_toggle_stale_payee_guard_and_virtualization() {
     for i in 0..500 {
         let day = (i % 28) + 1;
         let month = ((i / 28) % 10) + 1;
-        heavy.add_bill(BillInput { date: on(2025, month as u32, day as u32), category: groceries, amount: Money::from_cents(1_000 + i), payee: "MegaMart".into(), note: String::new(), tags: vec![], debt: None });
-        heavy.add_bill(BillInput { date: on(2026, month as u32, day as u32), category: groceries, amount: Money::from_cents(1_100 + i), payee: "MegaMart".into(), note: String::new(), tags: vec![], debt: None });
+        heavy.add_bill(BillInput { date: on(2025, month as u32, day as u32), category: groceries, amount: Money::from_cents(1_000 + i), payee: "MegaMart".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+        heavy.add_bill(BillInput { date: on(2026, month as u32, day as u32), category: groceries, amount: Money::from_cents(1_100 + i), payee: "MegaMart".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     for i in 0..100 {
-        heavy.add_bill(BillInput { date: on(2025, 3, 1), category: transport, amount: Money::from_cents(500), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None });
-        heavy.add_bill(BillInput { date: on(2026, 3, 1), category: transport, amount: Money::from_cents(600 + i), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None });
+        heavy.add_bill(BillInput { date: on(2025, 3, 1), category: transport, amount: Money::from_cents(500), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+        heavy.add_bill(BillInput { date: on(2026, 3, 1), category: transport, amount: Money::from_cents(600 + i), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     let mut app_h = App::scene(heavy, Route::Expenses);
     app_h.set_expenses_view(View::WhatChanged);
@@ -233,8 +233,8 @@ fn virtualized_payee_end_key_stays_onscreen_and_literal_none_key_is_unique() {
     let mut heavy = Data::new_file();
     let transport = cat_id(&heavy, "Transport");
     for i in 0..100 {
-        heavy.add_bill(BillInput { date: on(2025, 3, 1), category: transport, amount: Money::from_cents(500), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None });
-        heavy.add_bill(BillInput { date: on(2026, 3, 1), category: transport, amount: Money::from_cents(600 + i), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None });
+        heavy.add_bill(BillInput { date: on(2025, 3, 1), category: transport, amount: Money::from_cents(500), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+        heavy.add_bill(BillInput { date: on(2026, 3, 1), category: transport, amount: Money::from_cents(600 + i), payee: format!("Vendor {i:03}"), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     for size in [(860.0, 560.0), (1180.0, 560.0)] {
         let mut app = App::scene(heavy.clone(), Route::Expenses);
@@ -274,10 +274,10 @@ fn virtualized_payee_end_key_stays_onscreen_and_literal_none_key_is_unique() {
     // 2. Unnamed bill ("") and literal "_none" payee in the same category get distinct keys under strict_keys.
     let mut d = Data::new_file();
     let other = cat_id(&d, "Other");
-    d.add_bill(BillInput { date: on(2025, 4, 1), category: other, amount: Money::from_units(10), payee: "".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 4, 1), category: other, amount: Money::from_units(40), payee: "".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2025, 4, 2), category: other, amount: Money::from_units(10), payee: "_none".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 4, 2), category: other, amount: Money::from_units(25), payee: "_none".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2025, 4, 1), category: other, amount: Money::from_units(10), payee: "".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 4, 1), category: other, amount: Money::from_units(40), payee: "".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2025, 4, 2), category: other, amount: Money::from_units(10), payee: "_none".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 4, 2), category: other, amount: Money::from_units(25), payee: "_none".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     let mut app_n = App::scene(d, Route::Expenses);
     app_n.set_expenses_view(View::WhatChanged);
     let mut rt_n = boxed_runtime(app_n);
@@ -332,7 +332,7 @@ fn budget_drill_bill_save_preserves_what_changed_selection_and_tagged_utility_em
     // 2. Tagged utility empty state qualifies "utility bill" when Utilities only is active.
     let mut d = Data::new_file();
     let health = cat_id(&d, "Health");
-    d.add_bill(BillInput { date: on(2026, 5, 1), category: health, amount: Money::from_units(80), payee: "Clinic".into(), note: String::new(), tags: vec!["work".into()], debt: None });
+    d.add_bill(BillInput { date: on(2026, 5, 1), category: health, amount: Money::from_units(80), payee: "Clinic".into(), note: String::new(), tags: vec!["work".into()], debt: None, splits: Vec::new() });
     let mut app2 = App::scene(d, Route::Expenses);
     app2.set_expenses_view(View::WhatChanged);
     app2.toggle_tag_filter("work");

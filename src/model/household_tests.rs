@@ -94,7 +94,7 @@ fn a_loan_gap_needs_its_date_in_the_chosen_dates_and_a_payment_already_made() {
     let mut later = d.clone();
     let student = later.accounts.iter().find(|a| a.name == "Student Loan").map(|a| a.id);
     let cat = later.categories[0].id;
-    later.add_bill(crate::model::expenses::BillInput { date: date(2026, 11, 25), category: cat, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: student });
+    later.add_bill(crate::model::expenses::BillInput { date: date(2026, 11, 25), category: cat, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: student, splits: Vec::new() });
     assert_eq!(later.loan_gaps(Period { from: date(2026, 11, 1), to: date(2026, 11, 20) }, today).len(), 1);
 }
 

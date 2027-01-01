@@ -63,6 +63,7 @@ pub mod spending;
 mod spending_bundle;
 pub mod spending_change;
 pub mod spending_trend;
+pub mod splits;
 pub mod tags;
 pub mod tax_tables;
 pub mod tiers;
@@ -78,6 +79,7 @@ pub use book::{BookColor, BookIcon, BookSummary};
 #[allow(unused_imports)]
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
+pub use splits::SplitLine;
 pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands, has_symbol};
@@ -94,8 +96,9 @@ pub const VERSION: u32 = 2;
 /// a new kind of value), never for a build that changes nothing in it. A book whose level is
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
-/// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`).
-pub const LEVEL: u32 = 2;
+/// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`);
+/// 3: split purchases (`Bill::splits` and CSV import draft splits).
+pub const LEVEL: u32 = 3;
 
 /// The whole saved document.
 ///
@@ -338,6 +341,9 @@ impl Data {
             if sc.pay_link.is_some_and(|l| !self.pay.people.iter().any(|p| p.id == l.person)) {
                 sc.pay_link = None;
             }
+        }
+        for b in &mut self.bills {
+            b.normalize_splits();
         }
         self.import.normalize();
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));

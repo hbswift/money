@@ -45,7 +45,7 @@ impl BillSelection {
 
     /// Whether `b` passes both the utility scope and active tag filter.
     pub fn matches(&self, b: &Bill, utilities: &HashSet<CategoryId>) -> bool {
-        (self.scope == Scope::All || utilities.contains(&b.category)) && self.matches_tags(b)
+        (self.scope == Scope::All || b.has_utility(utilities)) && self.matches_tags(b)
     }
 }
 
@@ -207,7 +207,7 @@ impl Data {
         let utilities = (selection.scope == Scope::Utilities).then(|| self.utility_id_set());
         self.bills.iter().filter(move |b| {
             period.contains(b.date)
-                && utilities.as_ref().is_none_or(|u| u.contains(&b.category))
+                && utilities.as_ref().is_none_or(|u| b.has_utility(u))
                 && selection.matches_tags(b)
         })
     }
@@ -217,9 +217,14 @@ impl Data {
         self.selected_bills(period, selection).next().is_some()
     }
 
-    /// Total of bills in `period` matching `selection`.
+    /// Total of bills in `period` matching `selection` (counting only in-scope parts for split bills).
     pub fn selected_total(&self, period: Period, selection: &BillSelection) -> Money {
-        self.selected_bills(period, selection).map(|b| b.amount).sum()
+        let utilities = (selection.scope == Scope::Utilities).then(|| self.utility_id_set());
+        self.bills
+            .iter()
+            .filter(|b| period.contains(b.date) && selection.matches_tags(b))
+            .map(|b| utilities.as_ref().map_or(b.amount, |u| b.utility_amount(u)))
+            .sum()
     }
 
     /// Set of utility category ids for O(1) scope checks.
@@ -254,13 +259,12 @@ impl Data {
     pub fn months_in(&self, w: &Window, scope: Scope) -> Vec<Month> {
         let buckets = buckets_of(w);
         let mut months: Vec<Month> = buckets.iter().map(|b| Month { from: b.from, to: b.to, total: Money::ZERO, utilities: Money::ZERO, prior: None }).collect();
-        let utilities = self.utility_set();
+        let utilities = self.utility_id_set();
         for b in self.bills_in(w.full, scope) {
             if let Some(m) = months.iter_mut().find(|m| m.from <= b.date && b.date <= m.to) {
-                m.total += b.amount;
-                if utilities.contains(&b.category) {
-                    m.utilities += b.amount;
-                }
+                let util = b.utility_amount(&utilities);
+                m.total += if scope == Scope::Utilities { util } else { b.amount };
+                m.utilities += util;
             }
         }
         if let Some(year) = w.year() {
@@ -283,19 +287,26 @@ impl Data {
     /// By category: the full sum shown, and the matched sums the change compares. Categories
     /// with a bill in either, in category order (unknown ones last).
     pub fn categories_in(&self, w: &Window, scope: Scope) -> (Vec<CategoryRow>, bool) {
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_id_set());
         let mut sums: HashMap<CategoryId, (Money, Money, Money)> = HashMap::new();
         // A calendar year shows what it compares (the year so far), as it always has.
         let shown = if w.year().is_some() { w.this } else { w.full };
         for b in self.bills_in(shown, scope) {
-            sums.entry(b.category).or_default().0 += b.amount;
+            for (cat, amt) in b.parts().filter(|(c, _)| utilities.as_ref().is_none_or(|u| u.contains(c))) {
+                sums.entry(cat).or_default().0 += amt;
+            }
         }
         for b in self.bills_in(w.this, scope) {
-            sums.entry(b.category).or_default().1 += b.amount;
+            for (cat, amt) in b.parts().filter(|(c, _)| utilities.as_ref().is_none_or(|u| u.contains(c))) {
+                sums.entry(cat).or_default().1 += amt;
+            }
         }
         let last = w.last.filter(|p| self.has_bills(*p, scope));
         if let Some(p) = last {
             for b in self.bills_in(p, scope) {
-                sums.entry(b.category).or_default().2 += b.amount;
+                for (cat, amt) in b.parts().filter(|(c, _)| utilities.as_ref().is_none_or(|u| u.contains(c))) {
+                    sums.entry(cat).or_default().2 += amt;
+                }
             }
         }
         let rows = self
@@ -311,14 +322,17 @@ impl Data {
 
     /// Spending by category and month bucket over the full period.
     pub fn grid_in(&self, w: &Window, scope: Scope) -> Grid {
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_id_set());
         let buckets = buckets_of(w);
         let n = buckets.len();
         let mut by: HashMap<CategoryId, Vec<Money>> = HashMap::new();
         let mut has: HashMap<CategoryId, Vec<bool>> = HashMap::new();
         for b in self.bills_in(w.full, scope) {
             if let Some(i) = buckets.iter().position(|m| m.from <= b.date && b.date <= m.to) {
-                by.entry(b.category).or_insert_with(|| vec![Money::ZERO; n])[i] += b.amount;
-                has.entry(b.category).or_insert_with(|| vec![false; n])[i] = true;
+                for (cat, amt) in b.parts().filter(|(c, _)| utilities.as_ref().is_none_or(|u| u.contains(c))) {
+                    by.entry(cat).or_insert_with(|| vec![Money::ZERO; n])[i] += amt;
+                    has.entry(cat).or_insert_with(|| vec![false; n])[i] = true;
+                }
             }
         }
         let mut order: Vec<CategoryId> = self
@@ -361,21 +375,25 @@ impl Data {
     ) -> Vec<(BillId, usize)> {
         let query = search.trim().to_lowercase();
         let symbol = if query.is_empty() { String::new() } else { self.symbol().to_lowercase() };
-        let utilities = (scope == Scope::Utilities).then(|| self.utility_set());
+        let utilities = (scope == Scope::Utilities).then(|| self.utility_id_set());
         let mut rows: Vec<(Date, BillId, usize)> = self
             .bills
             .iter()
             .enumerate()
             .filter(|(_, b)| {
                 p.contains(b.date)
-                    && utilities.as_ref().is_none_or(|u| u.contains(&b.category))
-                    && category.is_none_or(|c| b.category == c)
+                    && utilities.as_ref().is_none_or(|u| b.has_utility(u))
+                    && category.is_none_or(|c| b.has_category(c))
                     && keep(b)
                     && (query.is_empty()
                         || b.payee.to_lowercase().contains(&query)
                         || b.note.to_lowercase().contains(&query)
                         || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
-                        || self.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
+                        || b.parts().any(|(c, a)| {
+                            self.category(c).is_some_and(|cat| cat.name.to_lowercase().contains(&query))
+                                || a.format_plain().contains(&query)
+                                || a.format_unmasked(&symbol).contains(&query)
+                        })
                         || b.amount.format_plain().contains(&query)
                         || b.amount.format_unmasked(&symbol).contains(&query)
                         || b.date.short().to_lowercase().contains(&query))
@@ -393,10 +411,6 @@ impl Data {
             .into_iter()
             .map(|(_, i)| &self.bills[i])
             .collect()
-    }
-
-    fn utility_set(&self) -> Vec<CategoryId> {
-        self.categories.iter().filter(|c| c.utility).map(|c| c.id).collect()
     }
 
     /// `ids` in category order, unknown categories last (by id).

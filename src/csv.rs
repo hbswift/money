@@ -85,7 +85,7 @@ pub struct Ui {
     pub done: Option<(String, PathBuf)>,
     /// A write under way: the book it was started in (`books.epoch`) and whether it is
     /// snapshots. An answer for another book, or none under way, is only logged.
-    pub writing: Option<(u64, bool)>,
+    pub writing: Option<(u64, bool, bool)>,
     pub(crate) dates_cache: rune::Selector<PeriodDates>,
     pub(crate) bills_preview_cache: rune::Selector<crate::model::csv::BillsPreviewSummary>,
 }
@@ -276,17 +276,19 @@ impl App {
     /// Hands the reviewed selection to the store's thread.
     pub fn write_csv(&mut self, dest: PathBuf) {
         let Some(d) = &self.csv.dialog else { return };
+        let bills_list = if d.snapshots { Vec::new() } else { self.csv_bills() };
         let file = if d.snapshots {
             crate::model::csv::balances(&self.data, &self.csv_balances(), d.snap_notes)
         } else {
-            crate::model::csv::bills(&self.data, &self.csv_bills(), d.tags, d.notes)
+            crate::model::csv::bills_filtered(&self.data, &bills_list, d.filters.scope, d.filters.category, d.tags, d.notes)
         };
+        let split_rows = !d.snapshots && file.rows != bills_list.len();
         let book = self.book_name().to_owned();
         let job = crate::store::Job::WriteCsv { book, dest, text: file.text, rows: file.rows };
         match &self.store {
             Some(store) => {
                 store.run(job);
-                self.csv.writing = Some((self.books.epoch, d.snapshots));
+                self.csv.writing = Some((self.books.epoch, d.snapshots, split_rows));
                 if let Some(d) = &mut self.csv.dialog {
                     d.writing = true;
                     d.error = None;
@@ -303,14 +305,14 @@ impl App {
     /// The store's answer.
     pub fn csv_written(&mut self, dest: PathBuf, rows: usize, result: Result<(), WriteError>) {
         // Only the write this book's dialog started is said (the log has every one).
-        let Some((epoch, snapshots)) = self.csv.writing.take() else { return };
+        let Some((epoch, snapshots, split_rows)) = self.csv.writing.take() else { return };
         if epoch != self.books.epoch {
             return;
         }
         match result {
             Ok(()) => {
                 let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let word = if snapshots { "balance" } else { "bill" };
+                let word = if snapshots { "balance" } else if split_rows { "row" } else { "bill" };
                 self.csv.dialog = None;
                 self.csv.done = Some((format!("Exported {} to {name}.", crate::model::book::plural(rows, word)), dest));
             }

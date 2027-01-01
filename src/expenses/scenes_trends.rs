@@ -50,7 +50,7 @@ pub const SCENES: &[Scene] = &[
                 payee: "Outdoor Co-op".into(),
                 note: "Returned gear".into(),
                 tags: Vec::new(),
-                debt: None,
+                debt: None, splits: Vec::new()
             });
             s.expenses.trends.selected_category = Some(TrendCategory::Category(other));
             s.expenses.trends.selected_month = Some((2026, 8));
@@ -66,7 +66,7 @@ pub const SCENES: &[Scene] = &[
             payee: "Fresh Market".into(),
             note: "Weekly groceries".into(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
         *s = App::scene(d, Route::Expenses);
         s.set_expenses_view(View::Trends);
@@ -87,7 +87,7 @@ pub const SCENES: &[Scene] = &[
                 payee: "Costco".into(),
                 note: String::new(),
                 tags: Vec::new(),
-                debt: None,
+                debt: None, splits: Vec::new()
             });
         }
         d.add_bill(BillInput {
@@ -97,7 +97,7 @@ pub const SCENES: &[Scene] = &[
             payee: "City Power".into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
         *s = App::scene(d, Route::Expenses);
         s.set_expenses_view(View::Trends);
@@ -117,7 +117,7 @@ pub const SCENES: &[Scene] = &[
                     payee: "Costco".into(),
                     note: String::new(),
                     tags: Vec::new(),
-                    debt: None,
+                    debt: None, splits: Vec::new()
                 });
             }
         }

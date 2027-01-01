@@ -1132,7 +1132,7 @@ fn round6_to_9_ui_deferred_gone_rollback_collision_and_moved_scroll_regressions(
     let cat = d5.categories[0].id;
     d5.add_bill(crate::model::expenses::BillInput {
         date: day(2026, 10, 5), category: cat, amount: Money::from_units(-200),
-        payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None,
+        payee: "Refund".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new()
     });
     d5.add_income_schedule(alex(day(2026, 12, 4), None));
     let mut rt5 = boxed_runtime(App::scene(d5, Route::CashFlow));

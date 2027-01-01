@@ -131,13 +131,13 @@ fn incomplete_before_records_and_record_gaps_are_marked_and_excluded_from_rollin
     // Records begin in March 2026; May has 0 bills anywhere in the book (RecordGap);
     // April has only an Electricity bill (real $0 month for Groceries, NOT a record gap!);
     // June, July, August give 3 consecutive complete months after the gap; Sept is in progress.
-    d.add_bill(BillInput { date: on(2026, 3, 10), category: groc, amount: Money::from_units(300), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 4, 10), category: elec, amount: Money::from_units(90), payee: "Power Co".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 3, 10), category: groc, amount: Money::from_units(300), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 4, 10), category: elec, amount: Money::from_units(90), payee: "Power Co".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
     // May: no bills anywhere in the book -> RecordGap!
-    d.add_bill(BillInput { date: on(2026, 6, 10), category: groc, amount: Money::from_units(600), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 7, 10), category: groc, amount: Money::from_units(450), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 8, 10), category: groc, amount: Money::from_units(750), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 9, 5), category: groc, amount: Money::from_units(50), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 6, 10), category: groc, amount: Money::from_units(600), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 7, 10), category: groc, amount: Money::from_units(450), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 8, 10), category: groc, amount: Money::from_units(750), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 9, 5), category: groc, amount: Money::from_units(50), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
 
     let today = on(2026, 9, 15);
     let trend = d.spending_trend(
@@ -218,10 +218,10 @@ fn future_bill_in_current_month_past_partial_range_prior_only_future_and_utiliti
     let elec = cat_id(&d, "Electricity");
     // User-created category literally named "Utilities" disambiguates the combined group.
     let custom_util = d.add_category("Utilities", false);
-    d.add_bill(BillInput { date: on(2026, 11, 25), category: groc, amount: Money::from_units(500), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 1, 10), category: groc, amount: Money::from_units(200), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 2, 10), category: elec, amount: Money::from_units(90), payee: "Power".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 2, 12), category: custom_util, amount: Money::from_units(40), payee: "Misc".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 11, 25), category: groc, amount: Money::from_units(500), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 1, 10), category: groc, amount: Money::from_units(200), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 2, 10), category: elec, amount: Money::from_units(90), payee: "Power".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 2, 12), category: custom_util, amount: Money::from_units(40), payee: "Misc".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
 
     let today = on(2026, 11, 20);
     let sel = BillSelection::default();
@@ -271,12 +271,12 @@ fn single_bill_refunds_and_prior_only_category_work_honestly() {
     let subs = cat_id(&d, "Subscriptions");
 
     // 1 bill only in Groceries (2026-04-12) -> only 1 complete month, no rolling average line.
-    d.add_bill(BillInput { date: on(2026, 4, 12), category: groc, amount: Money::from_cents(4_250), payee: "Corner Grocer".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 4, 12), category: groc, amount: Money::from_cents(4_250), payee: "Corner Grocer".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
     // Refunds in Other: +$100 and -$160 in Apr 2026 -> net -$60.
-    d.add_bill(BillInput { date: on(2026, 4, 5), category: other, amount: Money::from_units(100), payee: "Outdoor Co".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 4, 20), category: other, amount: Money::from_units(-160), payee: "Outdoor Co".into(), note: "Return".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 4, 5), category: other, amount: Money::from_units(100), payee: "Outdoor Co".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 4, 20), category: other, amount: Money::from_units(-160), payee: "Outdoor Co".into(), note: "Return".into(), tags: vec![], debt: None, splits: Vec::new() });
     // Prior-only category: Subscriptions had a bill in 2025, none in 2026.
-    d.add_bill(BillInput { date: on(2025, 4, 1), category: subs, amount: Money::from_units(20), payee: "Stream".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2025, 4, 1), category: subs, amount: Money::from_units(20), payee: "Stream".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
 
     let today = on(2026, 5, 10);
     let sel = BillSelection::default();
@@ -309,10 +309,10 @@ fn tags_scope_and_unnamed_vs_named_no_payee_match_selection_rules() {
     let groc = cat_id(&d, "Groceries");
     let elec = cat_id(&d, "Electricity");
 
-    d.add_bill(BillInput { date: on(2026, 1, 10), category: groc, amount: Money::from_units(100), payee: "".into(), note: "".into(), tags: vec!["work".into()], debt: None });
-    d.add_bill(BillInput { date: on(2026, 2, 10), category: groc, amount: Money::from_units(200), payee: "No payee".into(), note: "".into(), tags: vec!["work".into()], debt: None });
-    d.add_bill(BillInput { date: on(2026, 3, 10), category: elec, amount: Money::from_units(80), payee: "Power".into(), note: "".into(), tags: vec!["work".into()], debt: None });
-    d.add_bill(BillInput { date: on(2026, 4, 10), category: groc, amount: Money::from_units(50), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 1, 10), category: groc, amount: Money::from_units(100), payee: "".into(), note: "".into(), tags: vec!["work".into()], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 2, 10), category: groc, amount: Money::from_units(200), payee: "No payee".into(), note: "".into(), tags: vec!["work".into()], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 3, 10), category: elec, amount: Money::from_units(80), payee: "Power".into(), note: "".into(), tags: vec!["work".into()], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 4, 10), category: groc, amount: Money::from_units(50), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
 
     let today = on(2026, 5, 15);
     let mut tags = TagFilter::default();
@@ -341,7 +341,7 @@ fn custom_36_month_history_keeps_every_bucket() {
     let groc = cat_id(&d, "Groceries");
     for y in 2024..=2026 {
         for m in 1..=12 {
-            d.add_bill(BillInput { date: on(y, m, 15), category: groc, amount: Money::from_units(400 + i64::from(m) * 10), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+            d.add_bill(BillInput { date: on(y, m, 15), category: groc, amount: Money::from_units(400 + i64::from(m) * 10), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None, splits: Vec::new() });
         }
     }
     let span = Period { from: on(2024, 1, 1), to: on(2026, 12, 31) };

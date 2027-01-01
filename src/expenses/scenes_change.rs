@@ -54,7 +54,7 @@ pub const SCENES: &[Scene] = &[
                 payee: "StreamFlix".into(),
                 note: "Annual plan refund".into(),
                 tags: Vec::new(),
-                debt: None,
+                debt: None, splits: Vec::new()
             });
             s.expenses.what_changed.selected_group = Some(ChangeGroup::Category(c));
         }
@@ -66,7 +66,7 @@ pub const SCENES: &[Scene] = &[
                 payee: "Outdoor Co-op".into(),
                 note: "Return".into(),
                 tags: Vec::new(),
-                debt: None,
+                debt: None, splits: Vec::new()
             });
         }
     }),
@@ -83,8 +83,8 @@ pub const SCENES: &[Scene] = &[
         let housing = d.categories.iter().find(|c| c.name == "Housing").map(|c| c.id).unwrap();
         let health = d.categories.iter().find(|c| c.name == "Health").map(|c| c.id).unwrap();
         for y in [2025, 2026] {
-            d.add_bill(BillInput { date: on(y, 3, 1), category: housing, amount: Money::from_units(2_500), payee: "Maple Ridge HOA".into(), note: String::new(), tags: vec![], debt: None });
-            d.add_bill(BillInput { date: on(y, 3, 5), category: health, amount: Money::from_units(45), payee: "Peak Fitness".into(), note: String::new(), tags: vec![], debt: None });
+            d.add_bill(BillInput { date: on(y, 3, 1), category: housing, amount: Money::from_units(2_500), payee: "Maple Ridge HOA".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+            d.add_bill(BillInput { date: on(y, 3, 5), category: health, amount: Money::from_units(45), payee: "Peak Fitness".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
         }
         *s = App::scene(d, Route::Expenses);
         s.set_expenses_view(View::WhatChanged);
@@ -93,10 +93,10 @@ pub const SCENES: &[Scene] = &[
         let mut d = Data::new_file();
         let groceries = d.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id).unwrap();
         let transport = d.categories.iter().find(|c| c.name == "Transport").map(|c| c.id).unwrap();
-        d.add_bill(BillInput { date: on(2025, 4, 1), category: groceries, amount: Money::from_cents(45_000), payee: "Costco".into(), note: String::new(), tags: vec![], debt: None });
-        d.add_bill(BillInput { date: on(2026, 4, 1), category: groceries, amount: Money::from_cents(30_000), payee: "Costco".into(), note: String::new(), tags: vec![], debt: None });
-        d.add_bill(BillInput { date: on(2025, 4, 2), category: transport, amount: Money::from_cents(12_000), payee: "Shell".into(), note: String::new(), tags: vec![], debt: None });
-        d.add_bill(BillInput { date: on(2026, 4, 2), category: transport, amount: Money::from_cents(9_500), payee: "Shell".into(), note: String::new(), tags: vec![], debt: None });
+        d.add_bill(BillInput { date: on(2025, 4, 1), category: groceries, amount: Money::from_cents(45_000), payee: "Costco".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+        d.add_bill(BillInput { date: on(2026, 4, 1), category: groceries, amount: Money::from_cents(30_000), payee: "Costco".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+        d.add_bill(BillInput { date: on(2025, 4, 2), category: transport, amount: Money::from_cents(12_000), payee: "Shell".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+        d.add_bill(BillInput { date: on(2026, 4, 2), category: transport, amount: Money::from_cents(9_500), payee: "Shell".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
         *s = App::scene(d, Route::Expenses);
         s.set_expenses_view(View::WhatChanged);
     }),

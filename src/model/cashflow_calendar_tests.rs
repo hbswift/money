@@ -97,7 +97,7 @@ fn logging_mortgage_replaces_estimate_with_single_recorded_entry() {
         payee: "Cedar Mortgage".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: cedar.debt,
+        debt: cedar.debt, splits: Vec::new()
     });
     assert!(d.resolve_reminder(cedar.id, occurrence, Some(bill_id)));
 
@@ -165,7 +165,7 @@ fn skips_moves_matches_and_unknown_amounts_are_respected() {
         payee: "Coffee Shop".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let cal = d.cashflow_calendar(2026, 12, today);
@@ -361,7 +361,7 @@ fn pending_match_and_unrecorded_due_schedule_and_daily_income() {
         payee: "Internet Co".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let nov3 = d.cashflow_calendar(2026, 11, today);
     let rem = nov3.entries_on(on(2026, 11, 18), CalendarFilter::Bills);
@@ -435,7 +435,7 @@ fn all_frequencies_end_dates_rescheduled_reminders_and_forecast_agreement() {
     });
     let early_bill = d.add_bill(BillInput {
         date: on(2026, 10, 30), category: cat, amount: Money::from_cents(150_000),
-        payee: "Rent".into(), note: String::new(), tags: Vec::new(), debt: None,
+        payee: "Rent".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new()
     });
     assert!(d.resolve_reminder(rid, 0, Some(early_bill)));
     // Nov occurrence is resolved -> no Nov estimate; early bill appears once on Oct 30.
@@ -447,7 +447,7 @@ fn all_frequencies_end_dates_rescheduled_reminders_and_forecast_agreement() {
     // Reopen by deleting a resolved Dec bill -> estimate reappears once.
     let dec_bill = d.add_bill(BillInput {
         date: on(2026, 12, 5), category: cat, amount: Money::from_cents(155_000),
-        payee: "Rent".into(), note: String::new(), tags: Vec::new(), debt: None,
+        payee: "Rent".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new()
     });
     assert!(d.resolve_reminder(rid, 0, Some(dec_bill)));
     d.reopen_for_bill(dec_bill);

@@ -109,8 +109,11 @@ impl Data {
             if !selection.matches_tags(b) {
                 continue;
             }
-            let is_util = utilities.contains(&b.category);
-            let in_scope = selection.matches(b, &utilities);
+            let util_opt = b.utility_amount_opt(&utilities);
+            let is_util = util_opt.is_some();
+            let util_amt = util_opt.unwrap_or(Money::ZERO);
+            let in_scope = scope == Scope::All || is_util;
+            let scope_amt = if scope == Scope::All { b.amount } else { util_amt };
             let in_full = w.full.contains(b.date);
             let in_this = w.this.contains(b.date);
             let in_last = w.last.is_some_and(|p| p.contains(b.date));
@@ -119,21 +122,21 @@ impl Data {
                 all_full += b.amount;
                 all_has_full = true;
                 if is_util {
-                    util_full += b.amount;
+                    util_full += util_amt;
                     util_has_full = true;
                 }
             }
             if in_this {
                 all_this += b.amount;
                 if is_util {
-                    util_this += b.amount;
+                    util_this += util_amt;
                 }
             }
             if in_last {
                 all_last += b.amount;
                 all_has_last = true;
                 if is_util {
-                    util_last += b.amount;
+                    util_last += util_amt;
                     util_has_last = true;
                 }
             }
@@ -142,7 +145,7 @@ impl Data {
             {
                 avg_cal_all += b.amount;
                 if is_util {
-                    avg_cal_util += b.amount;
+                    avg_cal_util += util_amt;
                 }
             }
             if !in_scope {
@@ -157,32 +160,48 @@ impl Data {
                     has_tags = true;
                 }
                 latest_bill_date = Some(latest_bill_date.map_or(b.date, |d| d.max(b.date)));
-                used_cats.insert(b.category);
-                if let Some(i) = bucket_idx(b.date) {
-                    months[i].total += b.amount;
-                    if is_util {
-                        months[i].utilities += b.amount;
+                for (cat, _) in b.parts() {
+                    if scope == Scope::All || utilities.contains(&cat) {
+                        used_cats.insert(cat);
                     }
-                    if month_largest[i].is_none_or(|(amt, _)| b.amount >= amt) {
-                        month_largest[i] = Some((b.amount, b.id));
+                }
+                if let Some(i) = bucket_idx(b.date) {
+                    months[i].total += scope_amt;
+                    if is_util {
+                        months[i].utilities += util_amt;
+                    }
+                    if month_largest[i].is_none_or(|(amt, _)| scope_amt >= amt) {
+                        month_largest[i] = Some((scope_amt, b.id));
                     }
                 }
             }
             if shown_cat_period.contains(b.date) {
-                cat_sums.entry(b.category).or_default().0 += b.amount;
+                for (cat, amt) in b.parts() {
+                    if scope == Scope::All || utilities.contains(&cat) {
+                        cat_sums.entry(cat).or_default().0 += amt;
+                    }
+                }
             }
             if in_this {
-                cat_sums.entry(b.category).or_default().1 += b.amount;
+                for (cat, amt) in b.parts() {
+                    if scope == Scope::All || utilities.contains(&cat) {
+                        cat_sums.entry(cat).or_default().1 += amt;
+                    }
+                }
             }
             if in_last {
                 scope_has_last = true;
-                cat_sums.entry(b.category).or_default().2 += b.amount;
+                for (cat, amt) in b.parts() {
+                    if scope == Scope::All || utilities.contains(&cat) {
+                        cat_sums.entry(cat).or_default().2 += amt;
+                    }
+                }
             }
             if let Some(pp) = prior_cal_period {
                 if pp.contains(b.date) {
                     prior_year_has = true;
                     let mi = (b.date.month() as usize).clamp(1, 12) - 1;
-                    prior_year_months[mi] += b.amount;
+                    prior_year_months[mi] += scope_amt;
                 }
             } else if in_last {
                 let shifted = (b.date.year() + 1 - y0) * 12 + (b.date.month() as i32 - m0);
@@ -190,7 +209,7 @@ impl Data {
                     && let Some(Some(cut)) = prior_cuts.get(i)
                     && cut.contains(b.date)
                 {
-                    prior_bucket_sums[i] += b.amount;
+                    prior_bucket_sums[i] += scope_amt;
                 }
             }
         }

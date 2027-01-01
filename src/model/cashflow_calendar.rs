@@ -439,7 +439,8 @@ impl Data {
         let mut month_candidates: HashMap<(CategoryId, String), Vec<&Bill>> = HashMap::new();
         for b in &self.bills {
             if b.amount.is_positive() && b.date >= month_start && b.date <= month_end && !resolving.contains(&b.id) {
-                month_candidates.entry((b.category, payees::key(&b.payee))).or_default().push(b);
+                let pkey = payees::key(&b.payee);
+                for (cat, _) in b.parts() { month_candidates.entry((cat, pkey.clone())).or_default().push(b); }
             }
         }
         let mut emitted: HashSet<BillId> = HashSet::new();

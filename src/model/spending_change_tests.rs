@@ -180,7 +180,7 @@ fn refunds_and_undefined_percentages_reconcile() {
             payee: payee.into(),
             note: String::new(),
             tags: Vec::new(),
-            debt: None,
+            debt: None, splits: Vec::new()
         });
     };
 
@@ -254,7 +254,7 @@ fn bar_scales_handle_all_negative_all_zero_and_tiny_values() {
 
     // All unchanged (zero diffs)
     for y in [2025, 2026] {
-        d.add_bill(BillInput { date: on(y, 5, 1), category: health, amount: Money::from_cents(5_000), payee: "Gym".into(), note: String::new(), tags: vec![], debt: None });
+        d.add_bill(BillInput { date: on(y, 5, 1), category: health, amount: Money::from_cents(5_000), payee: "Gym".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     }
     let zero = d.spending_changes(Choice::Year(2026), on(2026, 11, 20), &BillSelection::default());
     assert_eq!(zero.diff, Money::ZERO);
@@ -264,10 +264,10 @@ fn bar_scales_handle_all_negative_all_zero_and_tiny_values() {
 
     // All negative and tiny (1 cent and 2 cents)
     let mut d2 = Data::new_file();
-    d2.add_bill(BillInput { date: on(2025, 5, 1), category: health, amount: Money::from_cents(10_000), payee: "Gym".into(), note: String::new(), tags: vec![], debt: None });
-    d2.add_bill(BillInput { date: on(2026, 5, 1), category: health, amount: Money::from_cents(9_998), payee: "Gym".into(), note: String::new(), tags: vec![], debt: None });
-    d2.add_bill(BillInput { date: on(2025, 5, 1), category: other, amount: Money::from_cents(10_000), payee: "Shop".into(), note: String::new(), tags: vec![], debt: None });
-    d2.add_bill(BillInput { date: on(2026, 5, 1), category: other, amount: Money::from_cents(9_999), payee: "Shop".into(), note: String::new(), tags: vec![], debt: None });
+    d2.add_bill(BillInput { date: on(2025, 5, 1), category: health, amount: Money::from_cents(10_000), payee: "Gym".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d2.add_bill(BillInput { date: on(2026, 5, 1), category: health, amount: Money::from_cents(9_998), payee: "Gym".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d2.add_bill(BillInput { date: on(2025, 5, 1), category: other, amount: Money::from_cents(10_000), payee: "Shop".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d2.add_bill(BillInput { date: on(2026, 5, 1), category: other, amount: Money::from_cents(9_999), payee: "Shop".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     let tiny = d2.spending_changes(Choice::Year(2026), on(2026, 11, 20), &BillSelection::default());
     assert_eq!(tiny.diff, Money::from_cents(-3));
     let scale = tiny.bar_scale(ChangeUnit::Amount);
@@ -281,9 +281,9 @@ fn bar_scales_handle_all_negative_all_zero_and_tiny_values() {
 fn unnamed_and_named_no_payee_stay_distinct_and_reconcile() {
     let mut d = Data::new_file();
     let other = cat_id(&d, "Other");
-    d.add_bill(BillInput { date: on(2025, 2, 1), category: other, amount: Money::from_cents(1_000), payee: "".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 2, 1), category: other, amount: Money::from_cents(2_500), payee: "   ".into(), note: String::new(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 3, 1), category: other, amount: Money::from_cents(3_000), payee: "No payee".into(), note: String::new(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2025, 2, 1), category: other, amount: Money::from_cents(1_000), payee: "".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 2, 1), category: other, amount: Money::from_cents(2_500), payee: "   ".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
+    d.add_bill(BillInput { date: on(2026, 3, 1), category: other, amount: Money::from_cents(3_000), payee: "No payee".into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
 
     let r = d.spending_changes(Choice::Year(2026), on(2026, 11, 20), &BillSelection::default());
     assert_reconciles(&r);
@@ -303,7 +303,7 @@ fn overlapping_ranges_net_zero_prior_sign_flips_and_archived_unknown_categories(
     d.set_category_archived(other, true);
 
     let mut add = |date: Date, category: CategoryId, cents: i64, payee: &str| {
-        d.add_bill(BillInput { date, category, amount: Money::from_cents(cents), payee: payee.into(), note: String::new(), tags: vec![], debt: None });
+        d.add_bill(BillInput { date, category, amount: Money::from_cents(cents), payee: payee.into(), note: String::new(), tags: vec![], debt: None, splits: Vec::new() });
     };
 
     // Health: prior $100 + -$100 = $0 net (with 2 prior bills), current $120 => PriorZeroNet ("Zero prior"), NOT "New".

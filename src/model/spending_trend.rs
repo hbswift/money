@@ -133,12 +133,14 @@ impl MonthStatus {
     }
 }
 
-/// One individual bill in a selected month.
+/// One individual bill (or split portion) in a selected month.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrendBill {
     pub id: BillId,
     pub date: Date,
     pub amount: Money,
+    /// Whole bill amount when `amount` is a split portion; `None` when the full bill counts.
+    pub bill_total: Option<Money>,
     pub category: CategoryId,
     pub category_label: String,
     pub payee_key: String,
@@ -310,7 +312,7 @@ impl Data {
 
         for b in &self.bills {
             let in_full = window.full.contains(b.date);
-            if in_full && (selection.scope == Scope::All || utilities.contains(&b.category)) {
+            if in_full && (selection.scope == Scope::All || b.has_utility(&utilities)) {
                 scope_full_count += 1;
             }
             if !selection.matches(b, &utilities) {
@@ -322,19 +324,30 @@ impl Data {
             if !in_full && !in_last {
                 continue;
             }
-            let ce = cats.entry(b.category).or_default();
-            if in_full { ce.full += b.amount; ce.count += 1; }
-            if in_last { ce.prior += b.amount; ce.prior_count += 1; }
-            if selection.scope == Scope::All && utilities.contains(&b.category) {
-                has_util = true;
-                if in_full { util_acc.full += b.amount; util_acc.count += 1; }
-                if in_last { util_acc.prior += b.amount; util_acc.prior_count += 1; }
+            let mut bill_util = Money::ZERO;
+            let mut bill_has_util = false;
+            for (cat, amt) in b.parts() {
+                let is_u = utilities.contains(&cat);
+                if selection.scope == Scope::Utilities && !is_u { continue; }
+                let ce = cats.entry(cat).or_default();
+                if in_full { ce.full += amt; ce.count += 1; }
+                if in_last { ce.prior += amt; ce.prior_count += 1; }
+                if selection.scope == Scope::All && is_u {
+                    bill_util += amt;
+                    bill_has_util = true;
+                }
             }
+            if bill_has_util {
+                has_util = true;
+                if in_full { util_acc.full += bill_util; util_acc.count += 1; }
+                if in_last { util_acc.prior += bill_util; util_acc.prior_count += 1; }
+            }
+            let scope_amt = b.scope_amount(selection.scope, &utilities);
             let pk = payees::key(&b.payee);
             if pk.is_empty() { has_unnamed = true; }
             let pe = payee_map.entry(pk).or_default();
-            if in_full { pe.full += b.amount; pe.count += 1; }
-            if in_last { pe.prior += b.amount; pe.prior_count += 1; }
+            if in_full { pe.full += scope_amt; pe.count += 1; }
+            if in_last { pe.prior += scope_amt; pe.prior_count += 1; }
             let tie = (b.date, b.id);
             if pe.latest.as_ref().is_none_or(|(d, id, ..)| tie > (*d, *id)) {
                 pe.latest = Some((b.date, b.id, b.payee.clone(), b.category));

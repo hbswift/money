@@ -378,7 +378,7 @@ fn reminder_with_possible_match_opens_match_review_and_replaces_estimate() {
         payee: "City Water".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let mut app = App::scene(d, Route::CashFlow);
