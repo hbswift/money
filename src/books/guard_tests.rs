@@ -261,6 +261,9 @@ fn view_tabs_and_horizon_stay_usable_in_a_newer_book() {
     assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Schedules);
     rt.click("cashflow/view/segment3");
     frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Calendar);
+    rt.click("cashflow/view/segment4");
+    frames(&mut rt, 2);
     assert_eq!(rt.state.cashflow.view, crate::cashflow::View::Next12Months);
 
     rt.update(|s, _| s.navigate(Route::Projections));

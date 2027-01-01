@@ -167,7 +167,7 @@ fn view_switches_and_tabs_land_at_once() {
     for (key, view) in [
         ("cashflow/view/segment1", crate::cashflow::View::Income),
         ("cashflow/view/segment2", crate::cashflow::View::Schedules),
-        ("cashflow/view/segment3", crate::cashflow::View::Next12Months),
+        ("cashflow/view/segment4", crate::cashflow::View::Next12Months),
         ("cashflow/view/segment0", crate::cashflow::View::Months),
     ] {
         click_once(&mut rt, key);
@@ -681,7 +681,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
     for (seg, expected, label) in [
         ("cashflow/view/segment1", View::Income, "Income tab"),
         ("cashflow/view/segment2", View::Schedules, "Schedules tab"),
-        ("cashflow/view/segment3", View::Next12Months, "Next 12 months tab"),
+        ("cashflow/view/segment4", View::Next12Months, "Next 12 months tab"),
         ("cashflow/view/segment0", View::Months, "By month tab"),
     ] {
         click_then_release(&mut rt, seg);
@@ -699,7 +699,7 @@ fn cash_flow_schedules_and_next_12_months_switch_at_once() {
     assert_lands(&mut rt, "Review Done");
 
     // Next 12 months -> View schedules -> Open Pay -> Schedule in Cash flow -> Cancel back to Pay.
-    click_then_release(&mut rt, "cashflow/view/segment3");
+    click_then_release(&mut rt, "cashflow/view/segment4");
     assert_lands(&mut rt, "Next 12 months");
     click_then_release(&mut rt, "cashflow/ahead/view-schedules");
     assert_eq!(rt.state.cashflow.view, View::Schedules);
