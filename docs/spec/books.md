@@ -94,3 +94,7 @@ remain, with the date they go.
 this build can't read at all shows "Open this book in a newer Money to see all its data."
 with the same copy. Neither is ever set aside. **A second copy of the app** says "Money is
 already open" and quits.
+
+**Privacy mode** (`View › Hide Amounts`, `⇧⌘H`) stays on across book switches, on the lock
+screen, and on first launch until explicitly turned off. While it is on, the book switcher's
+net worths and combined total and import/restore previews' net worths are masked.

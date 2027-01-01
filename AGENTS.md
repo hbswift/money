@@ -14,7 +14,7 @@ not here.
 | Changing | Read first |
 | --- | --- |
 | What a screen does | its page in `docs/spec/`: [net worth](docs/spec/net-worth.md), [expenses and CSV](docs/spec/expenses.md), [cash flow](docs/spec/cash-flow.md), [projections](docs/spec/projections.md), [pay](docs/spec/pay.md), [retirement](docs/spec/retirement.md), [overview](docs/spec/overview.md), [books, passwords and backups](docs/spec/books.md), [settings](docs/spec/settings.md), [updates](docs/spec/updates.md) |
-| Behaviour that looks odd or wrong | search `docs/choices/` for it: it may have been chosen. Start with [behaviour](docs/choices/behaviour.md); the others are [item 14](docs/choices/item-14.md), [grouping and switching](docs/choices/grouping-and-switching.md), [audit fixes](docs/choices/audit-fixes.md), [view row](docs/choices/view-row.md), [income schedules](docs/choices/income-schedules.md), [Cash flow's Calendar](docs/choices/cash-flow-calendar.md), [Net worth's Overview](docs/choices/net-worth-overview.md), [large windows](docs/choices/large-windows.md). Limits left on purpose are in [known limits](docs/choices/known-limits.md) |
+| Behaviour that looks odd or wrong | search `docs/choices/` for it: it may have been chosen. Start with [behaviour](docs/choices/behaviour.md); the others are [item 14](docs/choices/item-14.md), [grouping and switching](docs/choices/grouping-and-switching.md), [audit fixes](docs/choices/audit-fixes.md), [view row](docs/choices/view-row.md), [income schedules](docs/choices/income-schedules.md), [Cash flow's Calendar](docs/choices/cash-flow-calendar.md), [Net worth's Overview](docs/choices/net-worth-overview.md), [large windows](docs/choices/large-windows.md), [privacy mode](docs/choices/privacy-mode.md). Limits left on purpose are in [known limits](docs/choices/known-limits.md) |
 | Anything the owner decided | [decisions](docs/decisions.md) |
 | Saved data, books, backups, the log, tax tables | [data](docs/data.md), and [encryption](src/books/ENCRYPTION.md) |
 | Any UI | [shared widgets](docs/ui.md) and [Rune's pitfalls](docs/rune.md) |
@@ -121,9 +121,12 @@ There is no documentation site: the source, at the pinned revision, is in
   ("Update balances", "Add bill"); native menu items in Mac title case ("Update Balances…").
   Table column headings in sentence case, never all caps. Empty states name the next step and
   their button does it directly (Projections' "Update balances" opens the form on Net worth).
-- **Amounts.** Display with `MoneyText` or `Money::format*`; never format cents yourself. Liabilities
-  are positive amounts owed, shown without a minus. A drop in a liability or in spending is good:
-  use `good_when_down`. The display minus is U+2212 (`−`); parsing accepts it and `-`.
+- **Amounts.** Display with `MoneyText` or `Money::format*` using `s.money_fmt()` (or
+  `s.money_fmt_for(sym)` for another book) — never format cents yourself or check `hide_amounts`
+  per call site; only non-display code (saving, CSV files, prefilling editable text) calls
+  `Money::format_plain*` or `MoneyFmt::visible`. Liabilities are positive amounts owed, shown
+  without a minus. A drop in a liability or in spending is good: use `good_when_down`. The
+  display minus is U+2212 (`−`); parsing accepts it and `-`.
 - **Dates.** `app.today` for "today"; `Date::short()` (`Nov 1, 2026`) in text, `month_year()` /
   `month_short()` for chart labels, `iso()` only for storage.
 - **Arithmetic** belongs in `model/` as pure functions with tests; views only format and lay out.
