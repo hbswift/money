@@ -154,11 +154,7 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
                     Some(SuggestionSource::PastPayee) => format!("Matched from past {payee} bills in {book}."),
                     Some(SuggestionSource::BankCategory) => match &parsed.bank_category {
                         Some(bc) => format!("{} maps to {cat} in {book}.", super::mapping_view::mask_if_amount(bc, sym)),
-                        None => if sym.is_hidden() {
-                        format!("You chose {cat}.")
-                    } else {
-                        format!("You chose {cat} for this purchase.")
-                    },
+                        None => format!("Mapped to {cat} in {book}."),
                     },
                     None => if sym.is_hidden() {
                         format!("You chose {cat}.")

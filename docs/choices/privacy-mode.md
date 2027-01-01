@@ -118,8 +118,8 @@ exceptions are tightly scoped to:
 - **Pay quick-fill with non-positive take-home:** while privacy mode is on, Pay quick-fill
   controls (`Schedule in Cash flow`, `Fill from Pay`) keep uniform labels, styling, and enabled
   state so they do not reveal take-home sign at rest. Activating one when Pay has no positive
-  take-home leaves the amount to be entered manually rather than copying or saving an invalid
-  figure.
+  take-home clears the amount so it is entered manually rather than copying an invalid figure
+  or keeping a previous hidden amount.
 - **Structural empty and unchanged states:** structural UI cues that reflect whether a record
   exists or changed since the prior snapshot (such as `"Typed · unchanged"` in Update balances,
   `"–"` for months with no bills in Month by category, `"No streams to draw."` when every
