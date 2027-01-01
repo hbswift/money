@@ -1,0 +1,248 @@
+use super::*;
+use crate::books::crypt::{Cost, Lock};
+use crate::books::folder::{Access, book_path, read_with};
+use crate::books::write::{to_bytes, write_with};
+use crate::model::expenses::BillInput;
+use crate::model::splits::SplitLine;
+use crate::model::{CategoryId, Data, Date, Money};
+use crate::testutil::TempDir;
+
+fn d(y: i32, m: u32, day: u32) -> Date {
+    Date::new(y, m, day).unwrap()
+}
+
+fn cat(data: &Data, name: &str) -> CategoryId {
+    data.categories.iter().find(|c| c.name == name).unwrap().id
+}
+
+fn sample_parsed(date: Date, payee: &str, amount_cents: i64, line: usize) -> ParsedRow {
+    ParsedRow {
+        line,
+        date,
+        original_description: payee.to_uppercase(),
+        payee: payee.to_owned(),
+        amount: Money::from_cents(amount_cents),
+        bank_category: None,
+        statement_kind: StatementKind::Purchase,
+    }
+}
+
+fn setup_book() -> (Data, SourceAccountId, CategoryId, CategoryId) {
+    let mut data = Data::new_file();
+    let household = data.add_category("Household", false);
+    let groceries = cat(&data, "Groceries");
+    let acct = data.add_source_account(
+        "Chase card",
+        SourceKind::CreditCard,
+        Some("4821".into()),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
+    );
+    (data, acct, groceries, household)
+}
+
+#[test]
+fn unfinished_split_persists_in_draft_plain_and_encrypted_then_posts_and_reimports_cleanly() {
+    let (mut data, acct, groceries, household) = setup_book();
+    let today = d(2026, 11, 20);
+    let file_input = FileInput {
+        name: "chase.csv".into(),
+        source_account: acct,
+        rows: vec![sample_parsed(d(2026, 11, 16), "Costco", 12_000, 2)],
+        errors: Vec::new(),
+    };
+    data.start_or_add_import_draft(vec![file_input.clone()], today);
+    let row_id = data.import.draft.as_ref().unwrap().rows[0].id;
+
+    // Start an unfinished split ($85 Groceries, $35 left unassigned).
+    data.step_import_draft(
+        ReviewAction::SetSplit {
+            row: row_id,
+            lines: vec![
+                DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(85)) },
+                DraftSplitLine { category: Some(household), amount: None },
+            ],
+        },
+        today,
+    )
+    .unwrap();
+
+    // Row stays ToReview with Mismatch remaining $35 and cannot post.
+    let row_state = data.import.draft.as_ref().unwrap().row(row_id).unwrap().state.clone();
+    assert_eq!(row_state.bucket(), RowBucket::ToReview);
+    assert_eq!(row_state.label(), "Finish split");
+    assert_eq!(
+        row_state,
+        RowState::ToReview {
+            reason: ReviewReason::IncompleteSplit { issue: SplitIssue::Mismatch { remaining: Money::from_units(35) } },
+            changed: None,
+        }
+    );
+    let conf = data.import_post_confirmation(today).unwrap();
+    assert!(!conf.preview.can_post());
+    assert!(matches!(data.post_import_draft(today, &conf), Ok(PostResult::NeedsReview(_))));
+
+    // Round-trip plain AND encrypted books with the unfinished draft.
+    let plain_bytes = to_bytes(&data).unwrap();
+    let mut reopened = crate::books::folder::parse(&plain_bytes).unwrap();
+    reopened.recompute_import_draft(today);
+    assert_eq!(reopened.import.draft.as_ref().unwrap().row(row_id).unwrap().state, row_state);
+
+    let dir = TempDir::new("split-draft-enc");
+    let path = book_path(&dir.0, "Home");
+    let lock = Lock::with_cost("example only", Cost::TEST).unwrap();
+    write_with(&path, &data, Some(&lock)).unwrap();
+    let (mut dec, _) = read_with(&path, Access::Password("example only")).unwrap();
+    dec.recompute_import_draft(today);
+    assert_eq!(dec.import.draft.as_ref().unwrap().row(row_id).unwrap().state, row_state);
+
+    // Finish the split on the reopened book ($85 + $35 = $120).
+    reopened
+        .step_import_draft(
+            ReviewAction::SetSplit {
+                row: row_id,
+                lines: vec![
+                    DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(85)) },
+                    DraftSplitLine { category: Some(household), amount: Some(Money::from_units(35)) },
+                ],
+            },
+            today,
+        )
+        .unwrap();
+    let ready_row = reopened.import.draft.as_ref().unwrap().row(row_id).unwrap();
+    assert_eq!(ready_row.state.bucket(), RowBucket::Ready);
+    assert_eq!(ready_row.state.label(), "Split");
+    assert!(reopened.import.draft.as_ref().unwrap().pending_rules.is_empty(), "split never saves a rule");
+
+    // Post the draft: creates ONE $120 split bill.
+    let conf = reopened.import_post_confirmation(today).unwrap();
+    assert!(conf.preview.can_post());
+    assert_eq!(conf.preview.bills, 1);
+    assert_eq!(conf.preview.spending_added, Money::from_units(120));
+    let PostResult::Posted(out) = reopened.post_import_draft(today, &conf).unwrap() else {
+        panic!("expected post");
+    };
+    assert_eq!(out.bills, 1);
+    assert_eq!(reopened.bills.len(), 1);
+    let bill = &reopened.bills[0];
+    assert_eq!(bill.amount, Money::from_units(120));
+    assert_eq!(bill.category, groceries);
+    assert_eq!(bill.splits, vec![
+        SplitLine { category: groceries, amount: Money::from_units(85) },
+        SplitLine { category: household, amount: Money::from_units(35) },
+    ]);
+
+    // Re-importing the exact same CSV file skips it as AlreadyImported (nothing new).
+    reopened.start_or_add_import_draft(vec![file_input], today);
+    let re = &reopened.import.draft.as_ref().unwrap().rows[0];
+    assert!(matches!(re.state, RowState::Skipped(SkipReason::AlreadyImported { .. })));
+    assert!(!reopened.import_post_confirmation(today).unwrap().preview.can_post());
+}
+
+#[test]
+fn duplicate_matching_matches_single_statement_row_against_posted_split_bill() {
+    let (mut data, acct, groceries, household) = setup_book();
+    let today = d(2026, 11, 20);
+    let bid = data.add_bill(BillInput {
+        date: d(2026, 11, 16),
+        category: groceries,
+        amount: Money::from_units(120),
+        payee: "Costco".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+        splits: vec![
+            SplitLine { category: groceries, amount: Money::from_units(85) },
+            SplitLine { category: household, amount: Money::from_units(35) },
+        ],
+    });
+    // One $120 statement row matches the existing $120 split bill.
+    data.start_or_add_import_draft(
+        vec![FileInput {
+            name: "chase.csv".into(),
+            source_account: acct,
+            rows: vec![sample_parsed(d(2026, 11, 16), "Costco", 12_000, 2)],
+            errors: Vec::new(),
+        }],
+        today,
+    );
+    let row = &data.import.draft.as_ref().unwrap().rows[0];
+    match &row.state {
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
+            assert_eq!(candidates.len(), 1);
+            assert_eq!(candidates[0].bill, bid);
+            assert_eq!(candidates[0].amount, Money::from_units(120));
+        }
+        other => panic!("expected duplicate match, got {other:?}"),
+    }
+}
+
+#[test]
+fn refund_split_and_category_lifecycle_and_bulk_protection_in_csv_review() {
+    let (mut data, acct, groceries, household) = setup_book();
+    let health = cat(&data, "Health");
+    let today = d(2026, 11, 20);
+    data.start_or_add_import_draft(
+        vec![FileInput {
+            name: "chase.csv".into(),
+            source_account: acct,
+            rows: vec![
+                ParsedRow {
+                    line: 2,
+                    date: d(2026, 11, 15),
+                    original_description: "COSTCO RETURN".into(),
+                    payee: "Costco".into(),
+                    amount: Money::from_units(-120),
+                    bank_category: None,
+                    statement_kind: StatementKind::Refund,
+                },
+                sample_parsed(d(2026, 11, 16), "Corner Shop", 2_500, 3),
+            ],
+            errors: Vec::new(),
+        }],
+        today,
+    );
+    let refund_id = data.import.draft.as_ref().unwrap().rows[0].id;
+    let plain_id = data.import.draft.as_ref().unwrap().rows[1].id;
+
+    // Split the -$120 refund across Groceries (-$85) and Household (-$35).
+    data.step_import_draft(
+        ReviewAction::SetSplit {
+            row: refund_id,
+            lines: vec![
+                DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(-85)) },
+                DraftSplitLine { category: Some(household), amount: Some(Money::from_units(-35)) },
+            ],
+        },
+        today,
+    )
+    .unwrap();
+    assert_eq!(data.import.draft.as_ref().unwrap().row(refund_id).unwrap().state.bucket(), RowBucket::Ready);
+
+    // Bulk SetCategoryRows leaves the split row untouched while categorizing the plain row.
+    let out = data
+        .step_import_draft(ReviewAction::SetCategoryRows { rows: vec![refund_id, plain_id], category: health }, today)
+        .unwrap();
+    assert_eq!(out.affected, 1);
+    assert_eq!(out.skipped, 1);
+    assert_eq!(data.import.draft.as_ref().unwrap().row(refund_id).unwrap().state.splits().len(), 2);
+
+    // Archiving Household invalidates the split row.
+    data.set_category_archived(household, true);
+    data.recompute_import_draft(today);
+    assert_eq!(
+        data.import.draft.as_ref().unwrap().row(refund_id).unwrap().state,
+        RowState::ToReview {
+            reason: ReviewReason::IncompleteSplit { issue: SplitIssue::MissingCategory },
+            changed: Some(InvalidationReason::CategoryArchived),
+        }
+    );
+
+    // Restoring and merging Household into Groceries collapses the draft split back to a single-category Bill!
+    data.set_category_archived(household, false);
+    assert!(data.merge_category(household, groceries));
+    data.recompute_import_draft(today);
+    let row = data.import.draft.as_ref().unwrap().row(refund_id).unwrap();
+    assert_eq!(row.decision.action, Some(UserOutcome::Bill { category: groceries }));
+    assert!(row.state.splits().is_empty());
+    assert_eq!(row.state.category(), Some(groceries));
+}

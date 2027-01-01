@@ -22,6 +22,7 @@ mod review;
 mod review_actions;
 pub mod scene_data;
 pub mod scenes;
+mod split_dialog;
 mod tags;
 mod transactions;
 
@@ -42,6 +43,8 @@ mod review_r2_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
+mod split_ui_tests;
+#[cfg(test)]
 mod staged_account_tests;
 #[cfg(test)]
 mod store_tests;
@@ -58,6 +61,7 @@ use rune_kit::{Kit, SelectState, TableState};
 
 pub use files::{PickerState, ReadFileOutcome, read_csv_files_job};
 pub use mapping::MappingDialog;
+pub use split_dialog::ImportSplitDialog;
 
 use crate::app::{App, Route};
 use crate::model::CategoryId;
@@ -140,6 +144,8 @@ pub struct Ui {
     pub pair_row: Option<ImportRowId>,
     /// Row errors list dialog.
     pub errors_open: bool,
+    /// Split purchase / refund dialog for one row in review.
+    pub split_dialog: Option<split_dialog::ImportSplitDialog>,
     /// Review and post confirmation dialog.
     pub post_dialog: Option<PostDialog>,
     /// Draft saved confirmation dialog.
@@ -190,6 +196,7 @@ impl Default for Ui {
             rules_open: false,
             pair_row: None,
             errors_open: false,
+            split_dialog: None,
             post_dialog: None,
             draft_saved: false,
             discard_confirm: false,
@@ -231,6 +238,7 @@ impl Ui {
             || self.rules_open
             || self.pair_row.is_some()
             || self.errors_open
+            || self.split_dialog.is_some()
             || self.post_dialog.is_some()
             || self.draft_saved
             || self.discard_confirm
@@ -241,6 +249,7 @@ impl Ui {
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     picker::dialog(s, k, layer);
     mapping_view::dialog(s, k, layer);
+    split_dialog::dialog(s, k, layer);
     post_dialog::dialog(s, k, layer);
     dialogs::all(s, k, layer);
 }

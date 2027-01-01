@@ -47,7 +47,7 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
         payee: "Cedar Fiber".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let chase_acct = SourceAccountId(1);
@@ -224,6 +224,7 @@ fn issue_worked_example_matches_exact_counts_and_penny_totals() {
         train.state,
         RowState::Ready(ReadyKind::Bill {
             category: transport,
+            splits: Vec::new(),
             suggestion: Some(SuggestionSource::BankCategory),
             is_refund: false,
         })

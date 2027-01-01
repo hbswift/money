@@ -13,6 +13,7 @@ use super::matching::collect_income_candidates;
 use super::parse::ParsedRow;
 use super::preview::ReviewFilter;
 use super::review::ImportReview;
+use super::split::DraftSplitLine;
 use super::state::IncomeCandidate;
 use super::state::IncomeCandidateKey;
 use super::state::ReviewContext;
@@ -35,6 +36,10 @@ use crate::model::schedules::ScheduledOrigin;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReviewAction {
     SetCategory { row: ImportRowId, category: CategoryId, remember_rule: bool },
+    /// Set or update a split on a single purchase or refund row (never in bulk, never saves a rule).
+    SetSplit { row: ImportRowId, lines: Vec<DraftSplitLine> },
+    /// Clear a split on a single row, returning it to normal single-category classification.
+    ClearSplit { row: ImportRowId },
     /// Apply a category to several selected rows; only rows waiting for a category or already
     /// Ready as a bill/refund change (Compare, Income?, and skipped rows are left alone).
     SetCategoryRows { rows: Vec<ImportRowId>, category: CategoryId },
@@ -135,6 +140,8 @@ impl ImportReview {
             ReviewAction::SetCategory { row, category, remember_rule } => {
                 self.step_set_category(row, category, None, remember_rule, ctx)
             }
+            ReviewAction::SetSplit { row, lines } => self.step_set_split(row, lines, ctx),
+            ReviewAction::ClearSplit { row } => self.step_clear_split(row, ctx),
             ReviewAction::SetCategoryRows { rows, category } => {
                 self.step_set_category_rows(&rows, category, ctx)
             }

@@ -2,16 +2,87 @@
 //! panel.
 
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Kit, Select, SelectOption};
+use rune_kit::{Checkbox, Kit, Select, SelectOption};
 
 use crate::app::App;
 use crate::expenses::category_name;
-use crate::model::AccountId;
+use crate::model::{AccountId, CategoryId};
 use crate::model::csv_import::{
-    BillCandidate, DebtDecision, ImportRowId, IncomeCandidate, ParsedRow, ReviewAction, ReviewRow,
-    SkipReason, SourceKind,
+    BillCandidate, DebtDecision, ImportReview, ImportRowId, IncomeCandidate, ParsedRow,
+    ReviewAction, ReviewRow, SkipReason, SourceKind,
 };
 use crate::ui::{MoneyText, buttons, theme};
+
+pub fn category_row(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow) -> El {
+    let controls_kit = theme::inset_controls(k);
+    let mkey = draft.merchant_key(r);
+    let chosen = super::detail::chosen_category(s, r);
+    let active_cats: Vec<SelectOption> = s
+        .data
+        .categories
+        .iter()
+        .filter(|c| !c.archived)
+        .map(|c| SelectOption::new(c.id.0.to_string(), c.name.clone()))
+        .collect();
+    let can_split = active_cats.len() >= 2 && !r.is_income_row() && !parsed.amount.is_zero();
+    let cur = chosen.map(|c| c.0.to_string());
+    let row_id = r.id;
+    let cat_sel = Select::options("import/detail/category", &active_cats)
+        .label("Category")
+        .placeholder("Choose category")
+        .current(cur.as_deref())
+        .open_state(&s.import.detail_cat_menu, |s: &mut App| &mut s.import.detail_cat_menu)
+        .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
+            s.import.detail_cat_pick = val.parse::<u64>().ok().map(|n| (row_id, CategoryId(n)));
+        })
+        .build(&controls_kit, layer)
+        .ml(-8.0);
+    let split_btn = can_split.then(|| {
+        buttons::row_edit("Split")
+            .on_press(move |s: &mut App, tx: &mut Tx| s.open_import_split(row_id, tx))
+            .build(&controls_kit)
+            .key("import/detail/split")
+    });
+
+    let remember_on = super::detail::remember_checked(s, draft, r.id, &mkey);
+    let mkey_toggle = mkey.clone();
+    let remember_cb = Checkbox::new(remember_on)
+        .label(format!("Remember in {}", s.book_name()))
+        .on_toggle(move |s: &mut App| {
+            let has_pending = s.data.import.draft.as_ref().is_some_and(|d| {
+                d.pending_rules
+                    .iter()
+                    .any(|r| crate::model::payees::key(&r.key) == mkey_toggle)
+            });
+            if has_pending {
+                s.import.detail_remember = None;
+                s.run_import_step(ReviewAction::RemovePendingRule { key: mkey_toggle.clone() });
+            } else if s.import.detail_remember == Some(row_id) {
+                s.import.detail_remember = None;
+            } else {
+                s.import.detail_remember = Some(row_id);
+            }
+        })
+        .build(k)
+        .key("import/detail/remember");
+
+    row()
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .child(text("Category").font(k.ty.small).color(k.c.text_muted).w(super::detail::DETAIL_LABEL_W))
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(12.0)
+                .items_center()
+                .flex_wrap()
+                .child(cat_sel)
+                .children(split_btn)
+                .child(remember_cb),
+        )
+}
 
 pub fn bill_candidates_list(
     s: &App,

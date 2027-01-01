@@ -399,32 +399,39 @@ pub(crate) fn resolve_bill_state<'a>(
         );
     }
 
-    match row.decision.action {
-        Some(UserOutcome::Bill { category }) => match book.category_archived.get(&category) {
+    match &row.decision.action {
+        Some(UserOutcome::Bill { category }) => match book.category_archived.get(category) {
             None => (
-                RowState::ToReview {
-                    reason: base_reason,
-                    changed: Some(InvalidationReason::CategoryDeleted),
-                },
+                RowState::ToReview { reason: base_reason, changed: Some(InvalidationReason::CategoryDeleted) },
                 debt_link,
             ),
             Some(true) => (
-                RowState::ToReview {
-                    reason: base_reason,
-                    changed: Some(InvalidationReason::CategoryArchived),
-                },
+                RowState::ToReview { reason: base_reason, changed: Some(InvalidationReason::CategoryArchived) },
                 debt_link,
             ),
             Some(false) => match debt_invalid {
-                Some(why) => {
-                    (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link)
-                }
+                Some(why) => (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link),
                 None => (
-                    RowState::Ready(ReadyKind::Bill { category, suggestion: None, is_refund }),
+                    RowState::Ready(ReadyKind::Bill { category: *category, splits: Vec::new(), suggestion: None, is_refund }),
                     debt_link,
                 ),
             },
         },
+        Some(UserOutcome::Split { lines }) => {
+            match super::split::evaluate_draft_split(parsed.amount, lines, &book.category_archived) {
+                Ok(splits) => match debt_invalid {
+                    Some(why) => (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link),
+                    None => (
+                        RowState::Ready(ReadyKind::Bill { category: splits[0].category, splits, suggestion: None, is_refund }),
+                        debt_link,
+                    ),
+                },
+                Err((issue, inv)) => (
+                    RowState::ToReview { reason: ReviewReason::IncompleteSplit { issue }, changed: inv.or(debt_invalid) },
+                    debt_link,
+                ),
+            }
+        }
         Some(UserOutcome::Income) => (RowState::Ready(ReadyKind::Income), None),
         None if is_unclear_transfer => (
             RowState::ToReview { reason: ReviewReason::UnclearTransfer, changed: None },
@@ -432,23 +439,14 @@ pub(crate) fn resolve_bill_state<'a>(
         ),
         None | Some(UserOutcome::AddSeparatelyAsBill) => match suggestion {
             CategorySuggestion::Suggested { category, source } => match debt_invalid {
-                Some(why) => {
-                    (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link)
-                }
+                Some(why) => (RowState::ToReview { reason: base_reason, changed: Some(why) }, debt_link),
                 None => (
-                    RowState::Ready(ReadyKind::Bill {
-                        category,
-                        suggestion: Some(source),
-                        is_refund,
-                    }),
+                    RowState::Ready(ReadyKind::Bill { category, splits: Vec::new(), suggestion: Some(source), is_refund }),
                     debt_link,
                 ),
             },
             CategorySuggestion::Conflict(categories) => (
-                RowState::ToReview {
-                    reason: ReviewReason::ConflictingHistory { categories },
-                    changed: None,
-                },
+                RowState::ToReview { reason: ReviewReason::ConflictingHistory { categories }, changed: None },
                 debt_link,
             ),
             CategorySuggestion::None { hint } => (
@@ -468,6 +466,6 @@ pub(crate) fn is_deposit_row(row: &ReviewRow, parsed: &ParsedRow, ctx: &ReviewCo
         && parsed.amount.is_negative()
         && !matches!(
             row.decision.action,
-            Some(UserOutcome::Bill { .. } | UserOutcome::AddSeparatelyAsBill)
+            Some(UserOutcome::Bill { .. } | UserOutcome::Split { .. } | UserOutcome::AddSeparatelyAsBill)
         )
 }

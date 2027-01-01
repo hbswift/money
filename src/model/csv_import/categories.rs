@@ -88,28 +88,24 @@ impl<'a> CategoryIndex<'a> {
             if k.is_empty() {
                 continue;
             }
+            let mut parts = bill.parts().map(|(c, _)| c);
+            let Some(first_cat) = parts.next() else { continue };
             match history.get_mut(&k) {
                 None => {
                     let debt = match bill.debt {
                         Some(aid) => DebtHistory::Consistent(aid),
                         None => DebtHistory::MixedOrNone,
                     };
-                    history.insert(k, PayeeEntry { category: PayeeHistory::Single(bill.category), debt });
+                    let mut cat_hist = PayeeHistory::Single(first_cat);
+                    for c in parts {
+                        record_payee_cat(&mut cat_hist, c);
+                    }
+                    history.insert(k, PayeeEntry { category: cat_hist, debt });
                 }
                 Some(entry) => {
-                    match &mut entry.category {
-                        PayeeHistory::Single(existing) if *existing == bill.category => {}
-                        PayeeHistory::Single(existing) => {
-                            let mut cats = vec![*existing, bill.category];
-                            cats.sort_unstable();
-                            entry.category = PayeeHistory::Conflict(cats);
-                        }
-                        PayeeHistory::Conflict(cats) => {
-                            if !cats.contains(&bill.category) {
-                                cats.push(bill.category);
-                                cats.sort_unstable();
-                            }
-                        }
+                    record_payee_cat(&mut entry.category, first_cat);
+                    for c in parts {
+                        record_payee_cat(&mut entry.category, c);
                     }
                     match (&entry.debt, bill.debt) {
                         (DebtHistory::Consistent(existing), Some(aid)) if *existing == aid => {}
@@ -331,6 +327,23 @@ impl<'a> CategoryIndex<'a> {
         match non_util.as_slice() {
             [only] => Some(only.id),
             _ => None,
+        }
+    }
+}
+
+fn record_payee_cat(hist: &mut PayeeHistory, cat: CategoryId) {
+    match hist {
+        PayeeHistory::Single(existing) if *existing == cat => {}
+        PayeeHistory::Single(existing) => {
+            let mut cats = vec![*existing, cat];
+            cats.sort_unstable();
+            *hist = PayeeHistory::Conflict(cats);
+        }
+        PayeeHistory::Conflict(cats) => {
+            if !cats.contains(&cat) {
+                cats.push(cat);
+                cats.sort_unstable();
+            }
         }
     }
 }

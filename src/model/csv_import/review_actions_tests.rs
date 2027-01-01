@@ -85,7 +85,7 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
         payee: "Corner Mart".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     data.add_bill(BillInput {
         date: d(2026, 10, 2),
@@ -94,7 +94,7 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
         payee: "Corner Mart".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let acct = SourceAccountId(1);
@@ -131,6 +131,7 @@ fn category_suggestions_precedence_gas_fuel_vague_and_inactive_rules() {
         rev.rows[0].state,
         RowState::Ready(ReadyKind::Bill {
             category: transport,
+            splits: Vec::new(),
             suggestion: Some(SuggestionSource::BankCategory),
             is_refund: false,
         })
@@ -181,7 +182,7 @@ fn bulk_skip_bulk_category_rule_preservation_and_can_post_rules() {
         payee: "Fiber".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let chk = SourceAccountId(1);
@@ -305,7 +306,7 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
         payee: "Prior".into(),
         note: String::new(),
         tags: vec!["Reimbursable".into()],
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let loan_id = add_account(&mut data, "Car Loan", AccountCategory::Loan);
     let card_id = add_account(&mut data, "Visa", AccountCategory::CreditCard);
@@ -316,7 +317,7 @@ fn tags_edit_payee_invalidation_serde_and_public_api_checks() {
         payee: "Fiber".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let chk = SourceAccountId(1);

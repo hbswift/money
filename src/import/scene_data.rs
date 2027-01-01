@@ -39,7 +39,7 @@ pub fn worked_book() -> (Data, [SourceAccountId; 4], BillId) {
         payee: "Cedar Fiber".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
 
     let cap_one_layout = AccountLayout::Mapped {

@@ -226,7 +226,7 @@ fn dangling_links_tags_categories_accounts_receipts_and_schedules_under_open_dra
     let loan_del = seed.add_account("Del Loan", AccountCategory::Loan);
     let loan_arch = seed.add_account("Arch Loan", AccountCategory::Loan);
     seed.upsert_snapshot(d(2026, 11, 1), "", vec![crate::model::Balance { account: loan_arch, amount: Money::from_units(4_000), by: Default::default() }]);
-    let existing_bill = seed.add_bill(BillInput { date: d(2026, 11, 10), category: groceries, amount: cents(3100), payee: "Existing".into(), note: String::new(), tags: vec!["trip".into(), "Holiday".into()], debt: None });
+    let existing_bill = seed.add_bill(BillInput { date: d(2026, 11, 10), category: groceries, amount: cents(3100), payee: "Existing".into(), note: String::new(), tags: vec!["trip".into(), "Holiday".into()], debt: None, splits: Vec::new() });
     let existing_rec = seed.add_receipt(ReceiptInput { date: d(2026, 11, 12), amount: cents(50000), source: "Bonus".into(), note: String::new() });
     let (sched_id, _) = seed.create_income_schedule(
         ScheduleInput { source: "Pay".into(), amount: cents(200000), cadence: Cadence::Monthly { last_day: false }, first_date: d(2026, 11, 25), end_date: None, pay_link: None },
@@ -274,7 +274,7 @@ fn dangling_links_tags_categories_accounts_receipts_and_schedules_under_open_dra
         assert!(data.update_category(rename_cat, "RenamedCat", false));
         assert!(!data.delete_account(loan_del)); // deleted (no history)
         assert!(data.delete_account(loan_arch)); // archived (has history)
-        assert!(data.update_bill(existing_bill, BillInput { date: d(2026, 11, 10), category: groceries, amount: cents(9900), payee: "Existing".into(), note: String::new(), tags: Vec::new(), debt: None }));
+        assert!(data.update_bill(existing_bill, BillInput { date: d(2026, 11, 10), category: groceries, amount: cents(9900), payee: "Existing".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() }));
         assert!(data.delete_receipt(existing_rec));
         data.income_schedules.retain(|s| s.id != sched_id);
     });

@@ -2,13 +2,10 @@
 //! expanded Merchants groups).
 
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Kit, Select,
-    SelectOption,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use super::copy::{account_label, default_category_for_row, row_badge, why_text};
-use super::detail_actions::{bill_candidates_list, debt_row, income_candidates_list, skipped_actions};
+use super::detail_actions::{bill_candidates_list, category_row, debt_row, income_candidates_list, skipped_actions};
 use crate::app::App;
 use crate::expenses::category_name;
 use crate::model::CategoryId;
@@ -189,6 +186,10 @@ fn detail_fields(
         r.state,
         RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. }
     );
+    let is_split_row = matches!(
+        r.state,
+        RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. }
+    ) || !r.state.splits().is_empty();
     let show_category = matches!(
         r.state,
         RowState::Ready(ReadyKind::Bill { .. })
@@ -199,8 +200,10 @@ fn detail_fields(
                 ..
             }
     );
-    if show_category {
-        body = body.child(category_row(s, k, layer, draft, r).key("import/detail/cat-row"));
+    if is_split_row {
+        body = body.child(super::split_dialog::detail_split_section(s, k, r).key("import/detail/split-row"));
+    } else if show_category {
+        body = body.child(category_row(s, k, layer, draft, r, parsed).key("import/detail/cat-row"));
     }
     if r.state.bucket() != RowBucket::Skipped && !is_compare {
         // Pays debt applies to checking/savings rows, rows with a suggested debt, or any row
@@ -219,69 +222,6 @@ fn detail_fields(
         }
     }
     body
-}
-
-fn category_row(s: &App, k: &Kit, layer: &mut Vec<El>, draft: &ImportReview, r: &ReviewRow) -> El {
-    let controls_kit = theme::inset_controls(k);
-    let mkey = draft.merchant_key(r);
-    let chosen = chosen_category(s, r);
-    let active_cats: Vec<SelectOption> = s
-        .data
-        .categories
-        .iter()
-        .filter(|c| !c.archived)
-        .map(|c| SelectOption::new(c.id.0.to_string(), c.name.clone()))
-        .collect();
-    let cur = chosen.map(|c| c.0.to_string());
-    let row_id = r.id;
-    let cat_sel = Select::options("import/detail/category", &active_cats)
-        .label("Category")
-        .placeholder("Choose category")
-        .current(cur.as_deref())
-        .open_state(&s.import.detail_cat_menu, |s: &mut App| &mut s.import.detail_cat_menu)
-        .on_choose(move |s: &mut App, val: &str, _: &mut Tx| {
-            s.import.detail_cat_pick = val.parse::<u64>().ok().map(|n| (row_id, CategoryId(n)));
-        })
-        .build(&controls_kit, layer)
-        .ml(-8.0);
-
-    let remember_on = remember_checked(s, draft, r.id, &mkey);
-    let mkey_toggle = mkey.clone();
-    let remember_cb = Checkbox::new(remember_on)
-        .label(format!("Remember in {}", s.book_name()))
-        .on_toggle(move |s: &mut App| {
-            let has_pending = s.data.import.draft.as_ref().is_some_and(|d| {
-                d.pending_rules
-                    .iter()
-                    .any(|r| crate::model::payees::key(&r.key) == mkey_toggle)
-            });
-            if has_pending {
-                s.import.detail_remember = None;
-                s.run_import_step(ReviewAction::RemovePendingRule { key: mkey_toggle.clone() });
-            } else if s.import.detail_remember == Some(row_id) {
-                s.import.detail_remember = None;
-            } else {
-                s.import.detail_remember = Some(row_id);
-            }
-        })
-        .build(k)
-        .key("import/detail/remember");
-
-    row()
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .child(text("Category").font(k.ty.small).color(k.c.text_muted).w(DETAIL_LABEL_W))
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(12.0)
-                .items_center()
-                .flex_wrap()
-                .child(cat_sel)
-                .child(remember_cb),
-        )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -393,6 +333,12 @@ fn actions_bar(
                 )
         }
         RowState::Skipped(reason) => skipped_actions(s, &controls_kit, r, parsed, reason),
+        RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. } => {
+            super::split_dialog::detail_split_actions(s, k, &controls_kit, r, parsed, in_merchant_group)
+        }
+        RowState::Ready(ReadyKind::Bill { splits, .. }) if !splits.is_empty() => {
+            super::split_dialog::detail_split_actions(s, k, &controls_kit, r, parsed, in_merchant_group)
+        }
         RowState::ToReview { .. } | RowState::Ready(ReadyKind::Bill { .. }) => {
             category_buttons(s, k, &controls_kit, draft, r, parsed, matching_count, in_merchant_group)
         }
@@ -482,13 +428,13 @@ fn category_buttons(
     row().w_full().gap(8.0).items_center().flex_wrap().children(undo).child(el().grow(1.0)).child(btns)
 }
 
-fn remember_checked(s: &App, draft: &ImportReview, row_id: ImportRowId, mkey: &str) -> bool {
+pub(super) fn remember_checked(s: &App, draft: &ImportReview, row_id: ImportRowId, mkey: &str) -> bool {
     !mkey.is_empty()
         && (s.import.detail_remember == Some(row_id)
             || draft.pending_rules.iter().any(|r| crate::model::payees::key(&r.key) == mkey))
 }
 
-fn chosen_category(s: &App, r: &ReviewRow) -> Option<CategoryId> {
+pub(super) fn chosen_category(s: &App, r: &ReviewRow) -> Option<CategoryId> {
     if let Some((rid, cat)) = s.import.detail_cat_pick
         && rid == r.id
     {

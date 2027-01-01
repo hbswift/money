@@ -34,6 +34,7 @@ pub mod preview;
 pub mod reader;
 pub mod recompute;
 pub mod review;
+pub mod split;
 pub mod state;
 pub mod transfers;
 pub mod types;
@@ -54,6 +55,7 @@ pub use post::{PostConfirmation, PostError, PostOutcome, PostRecheck, PostResult
 pub use preview::{MerchantGroup, PostingPreview, ReviewFilter, SkippedBreakdown, StatusCounts};
 pub use reader::{CsvReadError, CsvTable, read_csv};
 pub use review::{FileInput, ImportReview};
+pub use split::{DraftSplitLine, SplitIssue};
 pub use state::{
     BillCandidate, DebtDecision, IncomeCandidate, InvalidationReason, ReadyKind, ReviewReason,
     ReviewRow, RowBucket, RowState, SkipReason, SuggestionSource,
@@ -76,8 +78,10 @@ pub use layout::{
 pub use matching::{MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES};
 #[cfg(test)]
 pub use reader::{CsvRow, MAX_ROWS, read_csv_with_limit};
+pub use state::UserOutcome;
+
 #[cfg(test)]
-pub use state::{DebtLink, IncomeCandidateKey, ReviewContext, RowDecision, UserOutcome};
+pub use state::{DebtLink, IncomeCandidateKey, ReviewContext, RowDecision};
 
 #[cfg(test)]
 #[path = "fixtures_tests.rs"]
@@ -118,3 +122,7 @@ mod review_r3_tests;
 #[cfg(test)]
 #[path = "review_r4_tests.rs"]
 mod review_r4_tests;
+
+#[cfg(test)]
+#[path = "split_tests.rs"]
+mod split_tests;

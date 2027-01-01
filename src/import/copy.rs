@@ -10,7 +10,7 @@ use crate::model::CategoryId;
 use crate::model::book::plural;
 use crate::model::csv_import::{
     ImportReview, ImportRowId, InvalidationReason, ParsedRow, ReadyKind, ReviewReason, ReviewRow,
-    RowBucket, RowState, SkipReason, SourceAccountId, SuggestionSource,
+    RowBucket, RowState, SkipReason, SourceAccountId, SplitIssue, SuggestionSource, UserOutcome,
 };
 use crate::model::expenses::Period;
 use crate::ui::{Banner, badges, buttons, icons, theme};
@@ -51,12 +51,48 @@ pub fn date_range_words(draft: &ImportReview) -> String {
     }
 }
 
+/// Compact summary of split category names (`"Groceries, Household"`, `"Groceries, Household +1"`).
+pub fn split_categories_text(s: &App, cats: &[CategoryId]) -> String {
+    let mut unique = Vec::new();
+    for &c in cats {
+        if !unique.contains(&c) {
+            unique.push(c);
+        }
+    }
+    match unique.as_slice() {
+        [] => "Split".into(),
+        [a] => category_name(&s.data, *a),
+        [a, b] => format!("{}, {}", category_name(&s.data, *a), category_name(&s.data, *b)),
+        [a, b, rest @ ..] => format!(
+            "{}, {} +{}",
+            category_name(&s.data, *a),
+            category_name(&s.data, *b),
+            rest.len()
+        ),
+    }
+}
+
 /// Category display text for a row in the table (`—` for skipped, `Income` for deposits).
 pub fn row_category_text(s: &App, row: &ReviewRow) -> String {
     match &row.state {
-        RowState::Ready(ReadyKind::Bill { category, .. }) => category_name(&s.data, *category),
+        RowState::Ready(ReadyKind::Bill { category, splits, .. }) => {
+            if splits.is_empty() {
+                category_name(&s.data, *category)
+            } else {
+                let cats: Vec<CategoryId> = splits.iter().map(|l| l.category).collect();
+                split_categories_text(s, &cats)
+            }
+        }
         RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. }) => "Income".into(),
         RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => "Income".into(),
+        RowState::ToReview { reason: ReviewReason::IncompleteSplit { .. }, .. } => {
+            if let Some(UserOutcome::Split { lines }) = &row.decision.action {
+                let cats: Vec<CategoryId> = lines.iter().filter_map(|l| l.category).collect();
+                split_categories_text(s, &cats)
+            } else {
+                "Split".into()
+            }
+        }
         RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: Some(c) }, .. } => {
             category_name(&s.data, *c)
         }
@@ -144,29 +180,59 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
         _ => String::new(),
     };
     let main = match &r.state {
-        RowState::Ready(ReadyKind::Bill { category, suggestion, is_refund }) => {
-            let cat = category_name(&s.data, *category);
-            if !sym.is_hidden() && *is_refund {
-                format!("This refund reduces spending in {cat}.")
+        RowState::Ready(ReadyKind::Bill { category, splits, suggestion, is_refund }) => {
+            if !splits.is_empty() {
+                if !sym.is_hidden() && *is_refund {
+                    format!("Split refund across {} categories. Money posts one bill.", splits.len())
+                } else {
+                    format!("Split across {} categories. Money posts one bill.", splits.len())
+                }
             } else {
-                match suggestion {
-                    Some(SuggestionSource::MerchantRule) => format!("You saved a rule for {payee}."),
-                    Some(SuggestionSource::PastPayee) => format!("Matched from past {payee} bills in {book}."),
-                    Some(SuggestionSource::BankCategory) => match &parsed.bank_category {
-                        Some(bc) => format!("{} maps to {cat} in {book}.", super::mapping_view::mask_if_amount(bc, sym)),
-                        None => format!("Mapped to {cat} in {book}."),
-                    },
-                    None => if sym.is_hidden() {
-                        format!("You chose {cat}.")
-                    } else {
-                        format!("You chose {cat} for this purchase.")
-                    },
+                let cat = category_name(&s.data, *category);
+                if !sym.is_hidden() && *is_refund {
+                    format!("This refund reduces spending in {cat}.")
+                } else {
+                    match suggestion {
+                        Some(SuggestionSource::MerchantRule) => format!("You saved a rule for {payee}."),
+                        Some(SuggestionSource::PastPayee) => format!("Matched from past {payee} bills in {book}."),
+                        Some(SuggestionSource::BankCategory) => match &parsed.bank_category {
+                            Some(bc) => format!("{} maps to {cat} in {book}.", super::mapping_view::mask_if_amount(bc, sym)),
+                            None => format!("Mapped to {cat} in {book}."),
+                        },
+                        None => if sym.is_hidden() {
+                            format!("You chose {cat}.")
+                        } else {
+                            format!("You chose {cat} for this purchase.")
+                        },
+                    }
                 }
             }
         }
         RowState::Ready(ReadyKind::Income) => "Confirmed as income.".into(),
         RowState::Ready(ReadyKind::ScheduledIncome { .. }) => {
             "Will record this held scheduled payment when posted.".into()
+        }
+        RowState::ToReview { reason: ReviewReason::IncompleteSplit { issue }, .. } => {
+            match issue {
+                SplitIssue::NeedMoreLines => "Add at least two categories, or remove the split to use one category.".into(),
+                SplitIssue::MissingCategory => "Choose an active category for every split line before posting.".into(),
+                SplitIssue::DuplicateCategory => "Use each category only once in a split.".into(),
+                SplitIssue::InvalidAmount => "Enter a non-zero amount for every split line before posting.".into(),
+                SplitIssue::WrongSign => if sym.is_hidden() {
+                    "Every split line must match this transaction.".into()
+                } else if parsed.amount.is_negative() {
+                    "Every split line must be negative for a refund.".into()
+                } else {
+                    "Every split line must be positive.".into()
+                },
+                SplitIssue::Mismatch { remaining } => if sym.is_hidden() {
+                    "Split lines must add up to the transaction amount before posting.".into()
+                } else if remaining.is_negative() == parsed.amount.is_negative() {
+                    format!("{} left to split before posting.", remaining.format(sym))
+                } else {
+                    format!("Split lines are {} over the transaction amount.", remaining.abs().format(sym))
+                },
+            }
         }
         RowState::ToReview { reason: ReviewReason::NeedsCategory { hint }, .. } => {
             if let Some(bc) = &parsed.bank_category {

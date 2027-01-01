@@ -59,7 +59,7 @@ fn worked_example_book(today: Date) -> (Data, [SourceAccountId; 4], crate::model
         payee: "Cedar Fiber".into(),
         note: String::new(),
         tags: Vec::new(),
-        debt: None,
+        debt: None, splits: Vec::new()
     });
     let cap_one_map = ColumnMapping {
         date: 0,
@@ -366,7 +366,7 @@ fn deleted_and_edited_posted_bills_stay_remembered_and_deleted_can_be_added_back
 
     // Edit b1 (re-dated, recategorized, amount changed) and delete b2.
     app.edit(|data| {
-        data.update_bill(b1, BillInput { date: d(2026, 11, 1), category: health, amount: cents(2100), payee: "Renamed".into(), note: "tip".into(), tags: Vec::new(), debt: None });
+        data.update_bill(b1, BillInput { date: d(2026, 11, 1), category: health, amount: cents(2100), payee: "Renamed".into(), note: "tip".into(), tags: Vec::new(), debt: None, splits: Vec::new() });
         data.delete_bill(b2);
     });
 
