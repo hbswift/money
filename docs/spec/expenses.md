@@ -22,8 +22,8 @@ year and the utilities switch do (any of them by default, or all of them); one c
 shows its total across all years in place of the monthly average. Tags are tidied in the
 Tags dialog: rename, merge by renaming onto another, delete (the bills stay).
 
-**Expenses' four views** (phase 2 of item 14, plus What changed? from issue #24): a fixed row under the toolbar holds the
-switch **Spending / Budgets / Recurring bills / What changed?** and the view's scope at its end (All spending
+**Expenses' five views** (phase 2 of item 14, What changed? from issue #24, and Trends from issue #37): a fixed row under the toolbar holds the
+switch **Spending / Budgets / Recurring bills / What changed? / Trends** and the view's scope at its end (All spending
 / Utilities only; This month / This year / Grid). **Periods**: the year picker is a menu of
 calendar years, the last 12 months, the last 12 full months, **Month** (a submenu of months
 that have bills plus the current month, newest first, scrolling in small windows) and Choose
@@ -79,7 +79,29 @@ differences add up to that category's. Selecting a category shows its prior and 
 its ranked payees, and the selected payee's individual bills (clickable to open Edit bill in
 writable books; non-editable in read-only newer books; in stacked small windows, activating a
 category brings its detail card into view, and growing payee/bill lists virtualize). Returning
-from editing a bill or switching views keeps the selected category, payee, unit and filters. **Pays debt**: a bill (and a
+from editing a bill or switching views keeps the selected category, payee, unit and filters.
+**See trend** opens the selected category (or Utilities) or payee in **Trends**, keeping the
+current period, scope, tags, and What changed?'s selection on return.
+**Trends**: explores monthly spending over time for a selected category (including combined
+Utilities under All spending) or payee using the exact same period picker, comparison rules,
+utility scope and tag filter as Spending and What changed? (`model::spending::BillSelection`,
+`Data::window_for`, and `model::payees::key`). **By category / By payee** sits beside the
+category or payee picker so the five-tab view row and scope switch still fit on one line at
+860×560 with the sidebar open. The headline strip shows the full total (with matched
+prior-period comparison), bill count (vs. prior count), and average bill (with prior average
+and median when at least 3 bills exist, noting refunds when present) so price changes can be
+told apart from more visits. The monthly bar chart plots monthly totals (refunds included,
+negative net months drawn downward below zero) with a rolling average line over complete months
+with records (stating in words how many complete months it covers, and excluding incomplete
+months, record gaps with zero bills anywhere in the book, and months before records began),
+prior-year tick marks, and distinct marks for incomplete months and gaps in the records.
+Selecting a month (by click or keyboard) reveals the exact bills behind that point (summing to
+the point to the cent; clickable to Edit bill in writable books, non-editable in read-only
+newer books; virtualized above 10 bills), alongside a payee breakdown (for a category) or
+category breakdown (for a payee) with bill counts, average bills, totals, matched changes, and
+a **View {n} bills** jump to Spending's Bills tab. Opening Trends from a **See trend** link on
+What changed? or Spending (category filter or payee drill) adds a blue back link and lets
+Escape return with the origin's selection, period, scope and tags intact. **Pays debt**: a bill (and a
 reminder) may say which mortgage, loan or other debt it pays; the bill counts in spending
 in full as ever, and the link is what cash flow's loan checks read. **Export CSV** beside
 the filters exports the list's bills.

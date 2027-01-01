@@ -136,6 +136,10 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        chart buckets, YoY categories and filter metadata                 (expenses)
   spending_change.rs   What changed? derivation (issue #24): matched category/payee/bill
                        diffs, Amount/Percent ranking, refund & undefined-percent rules   (expenses)
+  spending_trend.rs    Trends derivation (issue #37, with `spending_trend_calc.rs`):
+                       category/payee catalog, monthly buckets, rolling average over
+                       complete months, incomplete/gap/before-records marks, typical
+                       bill stats, per-month bills and payee/category breakdown          (expenses)
   flow.rs              Spending Flow arithmetic: signed category sums, net refunds,
                        largest-remainder shares summing to 100.0%, overflow folding and
                        single-scale ribbon packing (`flow_tests.rs`)                     (expenses)
@@ -248,7 +252,7 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        scenes_credit.rs, credit_tests.rs,
                        tests.rs, overview_tests.rs, overview_more_tests.rs, update_tests.rs,
                        places_tests.rs, holdings_tests.rs, saved_tests.rs
-src/expenses/          four views under a fixed row (mod.rs: View, the switch, the scope):
+src/expenses/          five views under a fixed row (mod.rs: View, the switch, the scope):
                        Spending: the period (period.rs: the picker with Month submenu, Choose
                        dates, the date line and "Which dates are compared?"), stat strip +
                        monthly bars (summary.rs), by category + grid (tables.rs), Flow view
@@ -264,7 +268,14 @@ src/expenses/          four views under a fixed row (mod.rs: View, the switch, t
                        change_chart.rs: diverging bar chart and Amount/Percent toggle;
                        change_detail.rs: category detail card and virtualized payees;
                        change_bills.rs: side-disambiguated virtualized bill list;
-                       scenes_change.rs; change_tests.rs, change_edge_tests.rs); the bill dialog
+                       scenes_change.rs; change_tests.rs, change_edge_tests.rs); Trends
+                       (trends.rs: headline strip, subject picker, empty states;
+                       trend_actions.rs: selection pinning, return preservation,
+                       stale-state pruning; trend_chart.rs: MonthBars rolling average,
+                       incomplete/gap marks, readout, caption; trend_detail.rs: selected
+                       month's virtualized bills; trend_breakdown.rs: virtualized
+                       payee/category table; scenes_trends.rs; trend_tests.rs,
+                       trend_edge_tests.rs); the bill dialog
                        (with "Pays debt"), categories
                        dialog, tags (tag_input.rs, tags.rs), actions.rs, scenes_flow.rs,
                        tests.rs, flow_tests.rs, flow_nav_tests.rs, flow_scroll_tests.rs,
