@@ -178,7 +178,7 @@ mod tests {
                 let outside = write::file_bytes(&Data::new_file(), lock).unwrap();
                 let local = write::file_bytes(&Data::new_file(), Some(&new)).unwrap();
                 let staged = books.join(".Home.json.1-1.exchange");
-                let pending = history::stage(&dir.0, "Home", &original, &Data::new_file(), None, now).unwrap();
+                let pending = history::stage(&dir.0, "Home", &original, &Default::default(), &Data::new_file(), None, now).unwrap();
                 assert!(pending.is_some());
                 fs::write(&staged, &local).unwrap();
                 let next = verify(&staged, &Data::new_file(), Some(&new), &local).unwrap();

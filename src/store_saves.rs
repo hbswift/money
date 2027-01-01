@@ -1,12 +1,32 @@
 //! Save and file ownership checks, run on the store thread before processing a job.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{Job, Reply, Worker, was_failing_before};
 use crate::books::folder;
 use crate::model::Data;
 
 impl Worker {
+    /// Where a save for `path` goes now (following renames), or `None` if its book is gone.
+    pub(super) fn target(&self, path: &Path) -> Option<PathBuf> {
+        let mut p = path.to_path_buf();
+        let mut hops = 0;
+        while let Some(next) = self.moved.get(&p) {
+            p = next.clone();
+            hops += 1;
+            if hops > 64 {
+                break;
+            }
+        }
+        (!self.gone.contains(&p)).then_some(p)
+    }
+
+    /// A book now lives at `path` (made or renamed there): saves for it go there again.
+    pub(super) fn revive(&mut self, path: &Path) {
+        self.gone.retain(|g| g != path);
+        self.moved.remove(path);
+    }
+
     /// Opening another book replaces the one in the app. If that one's latest save failed, its
     /// newest edits are only in memory, so the job is refused and the app stays where it is.
     pub(super) fn refusal(&self, job: &Job) -> Option<Reply> {

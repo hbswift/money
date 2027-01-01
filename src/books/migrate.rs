@@ -202,6 +202,7 @@ pub fn startup_owning(root: &Path, last: Option<&str>, keys: &Keys, owns: bool) 
     if owns {
         super::write::sweep_temps(&folder::books_dir(root));
         notices.extend(super::revision::interrupted(&folder::books_dir(root)));
+        super::receipt_change::recover(root, chrono::Local::now().naive_local());
         crate::backups::history::sweep_temps(root);
         // Books an older Money set aside as "from a newer Money" are books again.
         notices.extend(super::recover::put_back(root).iter().map(super::recover::Recovered::words));

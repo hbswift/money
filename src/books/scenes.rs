@@ -149,7 +149,7 @@ pub fn family(route: Route) -> App {
 }
 
 fn preview_of(data: &Data, size: u64) -> Preview {
-    Preview { summary: BookSummary::of(data), size, modified: Some(at(date(2026, 11, 3), 10)), encrypted: false }
+    Preview { summary: BookSummary::of(data), size, modified: Some(at(date(2026, 11, 3), 10)), encrypted: false, receipts_found: 0 }
 }
 
 pub const SCENES: &[Scene] = &[

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::{How, Reply, Worker};
+use super::{How, Refile, Reply, Worker};
 use crate::books::crypt::{Envelope, Lock, Secret};
 use crate::books::folder::{self, Access, Opened};
 use crate::books::vault::Security;
@@ -180,7 +180,7 @@ impl Worker {
     /// lock (`None`: no password now). On any failure nothing has changed: the file, this
     /// session's key, and what the Keychain holds (the unlock window, Touch ID) are as they
     /// were.
-    pub(super) fn set_password(&mut self, name: &str, data: &Data, current: Option<&Secret>, new: Option<&Secret>) -> Result<Option<Security>, Option<String>> {
+    pub(super) fn set_password(&mut self, name: &str, data: &Data, current: Option<&Secret>, new: Option<&Secret>) -> Result<(Option<Security>, Refile), Option<String>> {
         let path = folder::book_path(&self.root, name);
         let old = self.keys.get(&path);
         match &old {
@@ -201,16 +201,23 @@ impl Worker {
         // book, and no half-written one in either direction.
         // A change of password replaces the file like any save: the day's first keeps the
         // file as it was (with its old password, or readable) in the history.
-        let kept = self.replace_book(&path, data, lock.as_ref(), true).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
-        if kept {
-            self.after_keep();
-        }
+        // The receipts are written again in the same form, unless only the password changes:
+        // their keys are inside the book.
+        let refile = if old.is_some() && lock.is_some() {
+            let kept = self.replace_book(&path, data, lock.as_ref(), true).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
+            if kept {
+                self.after_keep();
+            }
+            Refile::default()
+        } else {
+            self.save_in_form(&path, data, lock.as_ref(), true).map_err(Some)?
+        };
         // The file is rewritten: the old key opens nothing from now on, so both its Keychain
         // items go.
         if let Some(old) = old {
             self.vault.forget(&old.salt_id());
         }
-        Ok(match lock {
+        let security = match lock {
             Some(lock) => {
                 if touch_id {
                     self.vault.carry_touch_id(&lock);
@@ -223,7 +230,8 @@ impl Worker {
                 self.keys.unseal(&path);
                 None
             }
-        })
+        };
+        Ok((security, refile))
     }
 
     /// "Lock now", or the set time running out: gives up the book's key and its unlock window.

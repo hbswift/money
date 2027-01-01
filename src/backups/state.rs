@@ -103,6 +103,23 @@ pub enum Failure {
     Failed,
 }
 
+/// Why keeping a copy failed: the save's error says so in these words (the book's name, and
+/// what went wrong).
+#[derive(Debug)]
+pub struct KeepFailed(pub String, pub std::io::ErrorKind);
+
+impl std::fmt::Display for KeepFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use std::io::ErrorKind::*;
+        match self.1 {
+            PermissionDenied | ReadOnlyFilesystem => write!(f, "Money couldn\u{2019}t keep a backup of {}: it can\u{2019}t write to its Backups folder. Check the folder\u{2019}s permissions and try saving again.", self.0),
+            _ => write!(f, "Money couldn\u{2019}t keep a backup of {}. Check free space and try saving again.", self.0),
+        }
+    }
+}
+
+impl std::error::Error for KeepFailed {}
+
 impl State {
     /// The live book `name`'s history (names compared ignoring case).
     pub fn live(&self, name: &str) -> Option<&History> {

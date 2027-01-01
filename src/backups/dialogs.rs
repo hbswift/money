@@ -126,6 +126,16 @@ fn stop(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .build(k, layer);
 }
 
+/// `4 readable backups`, `4 readable backups and 6 receipts`, `1 readable receipt`.
+pub fn readable_words(copies: usize, receipts: usize) -> String {
+    use crate::model::book::plural;
+    match (copies, receipts) {
+        (c, 0) => plural(c, "readable backup"),
+        (0, r) => plural(r, "readable receipt"),
+        (c, r) => format!("{} and {}", plural(c, "readable backup"), plural(r, "receipt")),
+    }
+}
+
 /// "Remove {n} readable backups?" (window 07), after a password was set.
 fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(r) = &s.backups.readable else { return };
@@ -143,11 +153,21 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .build(k, layer);
         return;
     };
-    let (title, earlier, action, undo) = if n == 1 {
-        ("Remove 1 readable backup?".to_owned(), "the earlier backup".to_owned(), "Remove 1 backup".to_owned(), "Removing this backup from this Mac can\u{2019}t be undone.".to_owned())
-    } else {
-        (format!("Remove {n} readable backups?"), format!("the {n} earlier backups"), format!("Remove {n} backups"), format!("Removing these {n} backups from this Mac can\u{2019}t be undone."))
+    let one = n + r.receipts == 1;
+    let title = format!("Remove {}?", readable_words(n, r.receipts));
+    let earlier = match (n, r.receipts) {
+        (1, 0) => "the earlier backup".to_owned(),
+        (n, 0) => format!("the {n} earlier backups"),
+        (n, files) => format!("the {}", readable_words(n, files).replace("readable ", "earlier ")),
     };
+    let action = if r.receipts == 0 { format!("Remove {}", crate::model::book::plural(n, "backup")) } else { "Remove them".to_owned() };
+    let these = match (one, r.receipts) {
+        (true, 0) => "this backup".to_owned(),
+        (true, _) => "this receipt".to_owned(),
+        (false, 0) => format!("these {n} backups"),
+        (false, _) => "them".to_owned(),
+    };
+    let undo = format!("Removing {these} from this Mac can\u{2019}t be undone.");
     let message = format!("{} now has a password. Anyone with access to this Mac can still read {earlier} in Money\u{2019}s history.", r.book);
     let mut body = col().w_full().gap(16.0);
     // The folders copies may have gone to: never touched from here.
@@ -193,7 +213,7 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     body = body.child(text(undo).font(k.ty.small).color(k.c.text_muted).wrap());
     if r.failed > 0 {
-        let words = if r.failed == 1 { "1 readable backup couldn\u{2019}t be removed.".to_owned() } else { format!("{} readable backups couldn\u{2019}t be removed.", r.failed) };
+        let words = format!("{} couldn\u{2019}t be removed.", readable_words(n, r.receipts));
         body = body.child(text(words).font(k.ty.ui).color(k.c.danger.fg).wrap().role("alert").key("backups/readable/failed"));
     }
     let badge = row()

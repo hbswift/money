@@ -45,6 +45,7 @@ mod overview;
 mod pay;
 mod prices;
 mod projections;
+mod receipts;
 mod retirement;
 mod updates;
 
