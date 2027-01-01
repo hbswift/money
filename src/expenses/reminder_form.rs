@@ -226,12 +226,13 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(crate::ui::buttons::section_action("Show reminder").on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_reminder(id, tx)).build(k).key("expenses/reminder/show-duplicate")));
     }
     if let Some(b) = f.seed.and_then(|id| s.data.bill(id)) {
-        let name = category_label(&s.data, b.category);
+        let badge_name = category_label(&s.data, b.category);
+        let name = super::summary::bill_category_summary(&s.data, b);
         dialog = dialog.field(row().key("expenses/reminder/summary").w_full().gap(8.0).items_center().py(12.0).px(12.0).radius(12.0).fill(theme::tint(k))
-            .child(badges::bill(k, &name, &b.payee).disc(32.0))
+            .child(badges::bill(k, &badge_name, &b.payee).disc(32.0))
             .child(col().grow(1.0).w(0.0).min_w(0.0)
                 .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-                .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
+                .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line().truncate()))
             .child(text(b.amount.format(s.money_fmt())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)));
     } else {
         dialog = dialog.field(LabeledInput::new(&f.payee, "Payee").placeholder("Enter a payee").key("expenses/reminder/payee")
@@ -323,14 +324,15 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 fn bill_card(s: &App, k: &Kit, id: BillId, chosen: bool, pick: bool) -> El {
     let Some(b) = s.data.bill(id) else { return el() };
-    let name = category_label(&s.data, b.category);
+    let badge_name = category_label(&s.data, b.category);
+    let name = super::summary::bill_category_summary(&s.data, b);
     let mut card = row().key(format!("expenses/match/bill-{id}")).w_full().gap(8.0).items_center().py(12.0).px(12.0).radius(12.0)
         .fill(if chosen && pick { theme::selected(k) } else { theme::tint(k) })
         .label(format!("{}, {}, {}, {}", b.payee, b.date.short(), name, b.amount.format(s.money_fmt())))
-        .child(badges::bill(k, &name, &b.payee).disc(32.0))
+        .child(badges::bill(k, &badge_name, &b.payee).disc(32.0))
         .child(col().grow(1.0).w(0.0).min_w(0.0)
             .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-            .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
+            .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line().truncate()))
         .child(text(b.amount.format(s.money_fmt())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base));
     if pick {
         card = card.role("radio").a11y_selected(chosen).focusable(true).cursor(rune::Cursor::Pointer)

@@ -415,13 +415,14 @@ fn empty(s: &App, k: &Kit) -> Vec<El> {
     let choices = suggestions(s);
     for (i, &id) in choices.iter().enumerate() {
         let Some(b) = s.data.bill(id) else { continue };
-        let name = category_label(&s.data, b.category);
+        let badge_name = category_label(&s.data, b.category);
+        let name = super::summary::bill_category_summary(&s.data, b);
         let line = row().w_full().h(55.0).gap(12.0).items_center()
             .child(row().grow(2.0).w(0.0).min_w(0.0).gap(12.0).items_center()
-                .child(badges::bill(k, &name, &b.payee).disc(24.0))
+                .child(badges::bill(k, &badge_name, &b.payee).disc(24.0))
                 .child(col().min_w(0.0).shrink()
                     .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
-                    .child(text(name.clone()).font(k.ty.small).color(k.c.text_muted).single_line())))
+                    .child(text(name).font(k.ty.small).color(k.c.text_muted).single_line().truncate())))
             .child(row().grow(1.0).w(0.0).child(text(b.date.short()).font(k.ty.ui).color(k.c.text_muted)))
             .child(row().grow(1.0).w(0.0).justify_end().child(text(b.amount.format(s.money_fmt())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)))
             .child(row().w(114.0).justify_end().child(rune_kit::Button::new("Repeat").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)

@@ -9,6 +9,7 @@
 //! The arithmetic is in `model::expenses`; this module only lays it out.
 
 mod actions;
+mod bill_actions;
 mod bill_form;
 #[cfg(test)] mod entry_tests;
 #[cfg(test)] mod figure_tests;
@@ -35,6 +36,8 @@ pub mod scenes;
 pub mod scenes_change;
 pub mod scenes_flow;
 pub mod scenes_more;
+pub mod scenes_split;
+#[cfg(test)] mod split_tests;
 mod trend_actions;
 mod trend_breakdown;
 mod trend_chart;
@@ -46,6 +49,8 @@ pub mod scenes_trends;
 #[cfg(test)] mod flow_nav_tests;
 #[cfg(test)] mod flow_scroll_tests;
 mod summary;
+mod split_draft;
+pub(crate) mod split_editor;
 mod tables;
 pub(crate) mod tag_input;
 mod tags;
@@ -79,6 +84,7 @@ fn recurring_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 pub fn category_name(d: &Data, id: CategoryId) -> String {
     summary::category_label(d, id)
 }
+pub use summary::bill_category_summary;
 pub use categories::{CategoriesDialog, CategoryForm};
 #[cfg(test)]
 pub use tables::Column;
@@ -190,6 +196,7 @@ pub struct Ui {
     pub form: Option<BillForm>,
     /// The kit may call the date edit lens on blur after Return closed the form.
     closed_date: crate::ui::DateDraft,
+    pub(crate) split_scratch: split_editor::SplitScratch,
     /// The bill waiting for delete confirmation.
     pub delete: Option<BillId>,
     /// The categories dialog, while open.
@@ -267,6 +274,7 @@ impl Default for Ui {
             tags_dialog: None,
             form: None,
             closed_date: Default::default(),
+            split_scratch: Default::default(),
             delete: None,
             categories: None,
             category_form: CategoryForm::default(),
@@ -290,16 +298,6 @@ impl Default for Ui {
             payees,
             caches: Default::default(),
         }
-    }
-}
-
-impl Ui {
-    /// The period shown (a budget's dates while its bills are shown).
-    pub fn choice(&self, today: Date) -> Choice {
-        if let Some(d) = &self.drill {
-            return Choice::Dates(d.span);
-        }
-        self.period.unwrap_or(Choice::Year(today.year()))
     }
 }
 
@@ -488,7 +486,10 @@ pub(super) fn plural(n: usize, noun: &str) -> String {
 }
 
 impl Ui {
-    /// A dialog of Expenses' is open (menu commands wait for it).
+    pub fn choice(&self, today: Date) -> Choice {
+        self.drill.as_ref().map_or_else(|| self.period.unwrap_or(Choice::Year(today.year())), |d| Choice::Dates(d.span))
+    }
+
     pub fn dialog_open(&self) -> bool {
         self.form.is_some() || self.delete.is_some() || self.categories.is_some() || self.tags_dialog.is_some()
             || self.budget_editor.is_some() || self.dates.is_some() || self.reminder_form.is_some() || self.matching.is_some()
