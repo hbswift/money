@@ -70,8 +70,7 @@ struct Plain {
     expenses_flow: bool,
     expenses_flow_overflow: bool,
     expenses_flow_scope: crate::model::expenses::Scope,
-    grid_tab: bool,
-    payees_tab: bool,
+    lower: crate::expenses::Lower,
     cashflow_view: crate::cashflow::View,
     cashflow_review: bool,
     cashflow_schedules_drill: bool,
@@ -137,8 +136,7 @@ impl App {
             } else {
                 crate::model::expenses::Scope::All
             },
-            grid_tab: self.expenses.grid_tab,
-            payees_tab: self.expenses.payees_tab,
+            lower: self.expenses.lower,
             cashflow_view: self.cashflow.view,
             cashflow_review: self.cashflow.review_batch.is_some(),
             cashflow_schedules_drill: self.cashflow.schedules_drill.is_some(),

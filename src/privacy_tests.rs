@@ -443,7 +443,7 @@ fn expenses_grid_widths_do_not_leak_amount_magnitude_while_hidden() {
         let mut app = App::scene(d, Route::Expenses);
         app.hide_amounts = true;
         app.set_spending_period(crate::model::periods::Choice::Last12);
-        app.expenses.grid_tab = true;
+        app.expenses.lower = crate::expenses::Lower::Grid;
         let mut rt = boxed_runtime_at(app, (1440.0, 800.0));
         rt.frame(0.0);
         frames(&mut rt, 3);

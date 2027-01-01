@@ -325,7 +325,7 @@ fn a_balance_left_blank_isnt_shown_as_a_fall_to_zero() {
 fn overviews_all_accounts_link_opens_the_accounts_whichever_tab_was_left() {
     let mut app = App::scene(demo::data(), Route::Overview);
     app.networth.tab = super::Tab::Snapshots;
-    app.expenses.grid_tab = true;
+    app.expenses.lower = crate::expenses::Lower::Grid;
     let mut rt = runtime(app);
     rt.frame(0.0);
     rt.click("overview/all-accounts");
@@ -337,7 +337,7 @@ fn overviews_all_accounts_link_opens_the_accounts_whichever_tab_was_left() {
     frames(&mut rt, 2);
     rt.click("overview/all-bills");
     frames(&mut rt, 2);
-    assert!(rt.state.route == Route::Expenses && !rt.state.expenses.grid_tab);
+    assert!(rt.state.route == Route::Expenses && rt.state.expenses.lower != crate::expenses::Lower::Grid);
 }
 
 #[test]

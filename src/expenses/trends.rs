@@ -95,7 +95,7 @@ pub fn view(
     if let Some(st) = s.expenses.status.as_ref().filter(|st| !st.skipped) {
         sections.push(super::recurring::status_line(k, st));
     }
-    sections.extend(super::bills::outside_line(s, k));
+    sections.extend(super::period::outside_line(s, k));
 
     let resolved = resolve_subject(&catalog, &ui.trends);
     let trend_opt = resolved.as_ref().map(|subject| {

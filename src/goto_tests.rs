@@ -44,7 +44,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     assert_eq!(screens, ["Overview", "Net worth", "Expenses", "Cash flow", "Projections", "Pay", "Retirement", "Settings"]);
     let of = |page: &str| PLACES.iter().filter(|p| p.page == Some(page)).map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
-    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Budgets", "Recurring bills", "What changed?", "Trends", "Import transactions"]);
+    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Receipts", "Budgets", "Recurring bills", "What changed?", "Trends", "Import transactions"]);
     assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Calendar", "Next 12 months"]);
     assert_eq!(of("Projections"), ["Scenarios", "Regular investment", "Goals"]);
     assert_eq!(of("Settings"), ["Backups"]);
@@ -120,7 +120,7 @@ fn by_keyboard() {
     press(&mut rt, Key::Enter);
     assert!(!rt.state.goto.open);
     assert_eq!(rt.state.route, Route::Expenses);
-    assert!(rt.state.expenses.payees_tab);
+    assert!(rt.state.expenses.lower == crate::expenses::Lower::Payees);
     assert_eq!(rt.state.unlanded, 0);
     frames(&mut rt, 5);
     let tabs = rt.find("expenses/lower-tabs").unwrap_or_else(|| panic!("tabs"));
@@ -136,7 +136,7 @@ fn by_keyboard() {
     // Escape closes it, leaving the page as it was; so does ⌘K again.
     press(&mut rt, Key::Escape);
     frames(&mut rt, 30);
-    assert!(!rt.state.goto.open && rt.state.expenses.payees_tab);
+    assert!(!rt.state.goto.open && rt.state.expenses.lower == crate::expenses::Lower::Payees);
     // A field asks for its text again after it closes: that never opens it.
     rt.update(|s, _| s.goto.query = rune::TextEdit::new("late"));
     frames(&mut rt, 3);
@@ -184,9 +184,12 @@ fn showing(s: &App) -> &'static str {
         },
         Route::Expenses if s.import.open || s.import.picker.is_some() => "expenses-import",
         Route::Expenses => match s.expenses.view {
-            E::Spending if s.expenses.payees_tab => "expenses-payees",
-            E::Spending if s.expenses.grid_tab => "expenses-months",
-            E::Spending => "expenses-bills",
+            E::Spending => match s.expenses.lower {
+                crate::expenses::Lower::Bills => "expenses-bills",
+                crate::expenses::Lower::Grid => "expenses-months",
+                crate::expenses::Lower::Payees => "expenses-payees",
+                crate::expenses::Lower::Receipts => "expenses-receipts",
+            },
             E::Budgets => "expenses-budgets",
             E::Recurring => "expenses-recurring",
             E::WhatChanged => "expenses-what-changed",
@@ -446,7 +449,7 @@ fn spending_goes_back_to_its_top() {
         rt.click(&format!("goto/place-{id}"));
         frames(&mut rt, 5);
         assert!((y(&rt) - top).abs() < 0.5, "{id}: {} is not the top, {top}", y(&rt));
-        assert!(rt.state.expenses.payees_tab, "{id}: still on Payees");
+        assert!(rt.state.expenses.lower == crate::expenses::Lower::Payees, "{id}: still on Payees");
     }
 }
 

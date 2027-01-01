@@ -146,7 +146,7 @@ fn a_comma_the_arrows_and_backspace_work_the_field_without_the_mouse() {
     press(&mut rt, Key::Tab);
     assert!(rt.state.expenses.form.as_ref().is_some_and(|f| f.note.edit.focused), "Tab went to Note");
     press(&mut rt, Key::Tab);
-    assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/cancel"), "Tab moved on to the buttons");
+    assert_eq!(focused_key(&rt).as_deref(), Some("expenses/bill/receipts/attach"), "Tab moved on to the buttons");
 }
 
 #[test]

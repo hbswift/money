@@ -35,8 +35,7 @@ impl App {
             search: ui.search.text.clone(),
             payee: ui.payee.take(),
             payee_search: ui.payee_search.text.clone(),
-            grid_tab: ui.grid_tab,
-            payees_tab: ui.payees_tab,
+            lower: ui.lower,
         };
         ui.drill = Some(super::Drill { category, span, before, budget_origin: None });
         ui.linked_only = false;
@@ -44,8 +43,7 @@ impl App {
         ui.category = category;
         ui.scope = Scope::All;
         ui.view = super::View::Spending;
-        ui.grid_tab = false;
-        ui.payees_tab = false;
+        ui.lower = super::Lower::Bills;
         ui.search = rune::TextEdit::default();
         ui.payee_search = rune::TextEdit::default();
         ui.hover = None;
@@ -72,8 +70,7 @@ impl App {
             ui.search = rune::TextEdit::new(&b.search);
             ui.payee = b.payee;
             ui.payee_search = rune::TextEdit::new(&b.payee_search);
-            ui.grid_tab = b.grid_tab;
-            ui.payees_tab = b.payees_tab;
+            ui.lower = b.lower;
             ui.linked_only = false;
             ui.bills.clear_selection();
             ui.flow.close_overflow();
@@ -141,8 +138,7 @@ impl App {
         if ui.linked_only && b.debt.is_none() {
             ui.linked_only = false;
         }
-        self.expenses.grid_tab = false;
-        self.expenses.payees_tab = false;
+        self.expenses.lower = super::Lower::Bills;
         if tags_cleared {
             self.prune_what_changed_state();
             self.prune_trends_state();

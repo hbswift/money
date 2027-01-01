@@ -38,8 +38,7 @@ pub struct TrendReturn {
     pub flow_overflow: bool,
     pub flow_utilities_drill: Option<super::flow::RowSource>,
     pub flow_category_from: Option<(CategoryId, super::flow::RowSource)>,
-    pub grid_tab: bool,
-    pub payees_tab: bool,
+    pub lower: super::Lower,
     pub drill: Option<super::Drill>,
     pub wc_group: Option<ChangeGroup>,
     pub wc_payee: Option<String>,
@@ -182,8 +181,7 @@ impl App {
             flow_overflow: e.flow.overflow,
             flow_utilities_drill: e.flow.utilities_drill,
             flow_category_from: e.flow.category_from,
-            grid_tab: e.grid_tab,
-            payees_tab: e.payees_tab,
+            lower: e.lower,
             drill: e.drill.clone(),
             wc_group: e.what_changed.selected_group,
             wc_payee: e.what_changed.selected_payee.clone(),
@@ -231,6 +229,7 @@ impl App {
         self.expenses.trends.subject_menu.close();
         self.expenses.tags_menu = false;
         self.expenses.period = ret.period;
+        self.keep_all_years();
         self.expenses.scope = ret.scope;
         self.expenses.tags = ret.tags;
         self.expenses.drill = ret.drill;
@@ -253,8 +252,7 @@ impl App {
                 self.expenses.flow.overflow = ret.flow_overflow;
                 self.expenses.flow.utilities_drill = (ret.scope == Scope::Utilities).then_some(ret.flow_utilities_drill).flatten();
                 self.expenses.flow.category_from = ret.flow_category_from.filter(|(c, _)| self.expenses.category == Some(*c));
-                self.expenses.grid_tab = ret.grid_tab;
-                self.expenses.payees_tab = ret.payees_tab;
+                self.expenses.lower = ret.lower;
             }
         }
         tx.scroll_to_instant("expenses/page", 0.0, 0.0);
@@ -274,8 +272,7 @@ impl App {
             self.expenses.period = Some(Choice::Dates(drill.span));
         }
         self.expenses.view = super::View::Spending;
-        self.expenses.grid_tab = false;
-        self.expenses.payees_tab = false;
+        self.expenses.lower = super::Lower::Bills;
         self.expenses.search = rune::TextEdit::default();
         self.expenses.linked_only = false;
         self.expenses.bills.clear_selection();

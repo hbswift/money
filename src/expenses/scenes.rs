@@ -34,7 +34,7 @@ pub fn home_scene(s: &mut App) {
 
 fn payees_scene(s: &mut App) {
     home_scene(s);
-    s.expenses.payees_tab = true;
+    s.expenses.lower = super::Lower::Payees;
 }
 
 fn dates_scene(s: &mut App, from: (i32, u32, u32), to: (i32, u32, u32)) {
@@ -108,13 +108,13 @@ pub const SCENES: &[Scene] = &[
     }),
     ("expenses-grid-cents", |s| {
         *s = cents();
-        s.expenses.grid_tab = true;
+        s.expenses.lower = super::Lower::Grid;
         s.expenses.grid.select("total");
     }),
     ("expenses-grid-rolling", |s| {
         home_scene(s);
         s.set_spending_period(Choice::Last12);
-        s.expenses.grid_tab = true;
+        s.expenses.lower = super::Lower::Grid;
     }),
     ("expenses-spending", home_scene),
     ("expenses-payees", payees_scene),
@@ -129,14 +129,14 @@ pub const SCENES: &[Scene] = &[
     }),
     ("expenses-payees-no-bills", |s| {
         dates_scene(s, (2024, 1, 1), (2024, 3, 31));
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
     }),
     ("expenses-payees-unnamed", |s| {
         home_scene(s);
         for b in &mut s.data.bills {
             b.payee.clear();
         }
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
     }),
     ("expenses-payees-spelling", |s| {
         home_scene(s);
@@ -146,7 +146,7 @@ pub const SCENES: &[Scene] = &[
         if let Some(b) = s.data.bills.iter_mut().find(|b| b.payee == "Shell" && b.date.year() == 2026) {
             b.payee = "Costco Gas".into();
         }
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
     }),
     ("expenses-payees-net-refund", |s| {
         home_scene(s);
@@ -155,7 +155,7 @@ pub const SCENES: &[Scene] = &[
             s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 6, 2).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(-60_000), payee: "Pantry Co-op".into(), note: "Membership refund".into(), tags: Vec::new(), debt: None, splits: Vec::new() });
             s.data.add_bill(crate::model::expenses::BillInput { date: Date::new(2026, 5, 2).unwrap_or(s.today), category, amount: crate::model::Money::from_cents(4_200), payee: "Pantry Co-op".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
         }
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
     }),
     ("expenses-payees-ascending", |s| {
         payees_scene(s);
@@ -167,7 +167,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("expenses-payees-no-prior", |s| {
         dates_scene(s, (2024, 12, 1), (2025, 6, 30));
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
     }),
     ("expenses-payees-tags", |s| {
         home_scene(s);
@@ -176,7 +176,7 @@ pub const SCENES: &[Scene] = &[
         }
         s.toggle_tag_filter("bulk");
         s.toggle_tag_filter("family");
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
     }),
     ("expenses-payees-empty-drill", |s| {
         home_scene(s);
@@ -194,7 +194,7 @@ pub const SCENES: &[Scene] = &[
             b.payee = "Fresh Market & Delicatessen of the Willamette Valley Co-operative".into();
         }
         s.set_spending_period(Choice::Last12);
-        s.expenses.payees_tab = true;
+        s.expenses.lower = super::Lower::Payees;
     }),
     ("expenses-period-menu", |s| {
         home_scene(s);

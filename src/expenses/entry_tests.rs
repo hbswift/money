@@ -139,7 +139,7 @@ fn bill_fields_and_buttons_follow_the_system_tab_policy() {
         order.extend(["date-month", "date-day", "date-year"]);
         if navigation { order.push("date-picker"); }
         order.extend(["tags", "note"]);
-        if navigation { order.extend(["cancel", "secondary", "submit", "category-trigger"]); }
+        if navigation { order.extend(["receipts/attach", "cancel", "secondary", "submit", "category-trigger"]); }
 
         for id in &order {
             press(&mut rt, Key::Tab);

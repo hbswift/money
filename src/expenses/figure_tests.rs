@@ -16,7 +16,7 @@ fn drawn(rt: &Runtime<App>, key: &str) -> String {
 #[test]
 fn whole_headlines_and_grid_show_exact_figures_on_the_keyboard() {
     let mut app = cents();
-    app.expenses.grid_tab = true;
+    app.expenses.lower = super::Lower::Grid;
     let mut rt = runtime(app);
     rt.set_full_keyboard_access(true);
     frames(&mut rt, 2);

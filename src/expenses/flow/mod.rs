@@ -432,8 +432,7 @@ impl App {
             }
             FlowKind::Category(id) => {
                 self.expenses.category = Some(id);
-                self.expenses.grid_tab = false;
-                self.expenses.payees_tab = false;
+                self.expenses.lower = crate::expenses::Lower::Bills;
                 self.expenses.payee = None;
                 self.expenses.search = rune::TextEdit::default();
                 self.expenses.linked_only = false;

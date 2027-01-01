@@ -188,15 +188,15 @@ fn a_drill_puts_back_the_search_the_payee_and_the_tab() {
     let mut app = App::scene(household(), Route::Expenses);
     app.expenses.search = rune::TextEdit::new("cost");
     app.expenses.payee = Some("costco".into());
-    app.expenses.payees_tab = true;
+    app.expenses.lower = super::Lower::Payees;
     let nov = crate::model::expenses::Period { from: Date::new(2026, 11, 1).unwrap_or_else(|| panic!()), to: Date::new(2026, 11, 30).unwrap_or_else(|| panic!()) };
     let mut tx = rune::Tx::default();
     app.show_bills_for(nov, false, &mut tx);
-    assert!(app.expenses.search.text.is_empty() && app.expenses.payee.is_none() && !app.expenses.payees_tab);
+    assert!(app.expenses.search.text.is_empty() && app.expenses.payee.is_none() && app.expenses.lower != super::Lower::Payees);
     app.end_drill();
     assert_eq!(app.expenses.search.text, "cost");
     assert_eq!(app.expenses.payee.as_deref(), Some("costco"));
-    assert!(app.expenses.payees_tab);
+    assert!(app.expenses.lower == super::Lower::Payees);
 }
 
 /// Astra round 2, 19: Show bill clears a filter that would hide the bill it selects.

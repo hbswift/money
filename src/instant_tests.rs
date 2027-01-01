@@ -278,7 +278,7 @@ fn a_dialog_still_fades_in() {
 fn a_payee_and_the_lower_tabs_switch_at_once() {
     let mut rt = start(Route::Expenses);
     click_once(&mut rt, "expenses/lower-tabs/segment2");
-    assert!(rt.state.expenses.payees_tab);
+    assert!(rt.state.expenses.lower == crate::expenses::Lower::Payees);
     assert_lands(&mut rt, "Payees");
     // A row opens on Return (or a double click), after a click puts the cursor on it.
     click_once(&mut rt, "payee-cedar mortgage");
@@ -286,10 +286,10 @@ fn a_payee_and_the_lower_tabs_switch_at_once() {
     rt.physical_input(rune::PhysicalInput::Modifiers(Mods::NONE));
     rt.frame(DT);
     assert_eq!(rt.state.expenses.payee.as_deref(), Some("cedar mortgage"), "the payee's bills");
-    assert!(!rt.state.expenses.payees_tab);
+    assert!(rt.state.expenses.lower != crate::expenses::Lower::Payees);
     assert_lands(&mut rt, "a payee's row");
     click_then_release(&mut rt, "expenses/payees/back");
-    assert!(rt.state.expenses.payees_tab && rt.state.expenses.payee.is_none());
+    assert!(rt.state.expenses.lower == crate::expenses::Lower::Payees && rt.state.expenses.payee.is_none());
     assert_lands(&mut rt, "All payees");
     click_once(&mut rt, "payee-metro auto finance");
     rt.key(KeyEvent::from(Key::Enter));
@@ -451,10 +451,10 @@ fn a_period_chosen_during_a_drill_puts_the_tab_back_at_once() {
         arrange(&mut rt, |s, _| {
             let gas = s.data.categories.iter().find(|c| c.name == "Gas").map(|c| c.id);
             let today = s.today;
-            s.expenses.payees_tab = true;
+            s.expenses.lower = crate::expenses::Lower::Payees;
             s.start_drill(gas, crate::model::expenses::Period { from: today, to: today });
         });
-        assert!(!rt.state.expenses.payees_tab && rt.state.expenses.drill.is_some(), "the drill set Payees aside");
+        assert!(rt.state.expenses.lower != crate::expenses::Lower::Payees && rt.state.expenses.drill.is_some(), "the drill set Payees aside");
         if item == "expenses/dates/submit" {
             arrange(&mut rt, |s, _| s.open_choose_dates());
         } else {
@@ -464,7 +464,7 @@ fn a_period_chosen_during_a_drill_puts_the_tab_back_at_once() {
             rt.state.unlanded = 0;
         }
         click_then_release(&mut rt, item);
-        assert!(rt.state.expenses.payees_tab && rt.state.expenses.drill.is_none(), "{how}: Payees is back");
+        assert!(rt.state.expenses.lower == crate::expenses::Lower::Payees && rt.state.expenses.drill.is_none(), "{how}: Payees is back");
         if item == "expenses/period-2025" {
             assert_eq!(rt.state.expenses.period, Some(Choice::Year(2025)));
         }
