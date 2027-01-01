@@ -31,6 +31,8 @@ mod keyboard_tests;
 mod wide_columns_tests;
 #[cfg(test)]
 mod bar_hover_tests;
+#[cfg(test)]
+mod bar_readout_tests;
 mod ui;
 mod view_prefs;
 
