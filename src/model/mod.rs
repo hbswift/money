@@ -9,6 +9,7 @@ mod accounts_history;
 pub mod budgets;
 mod balances;
 pub mod book;
+pub mod cashflow_calendar;
 pub mod coins;
 pub mod credit;
 pub mod csv;

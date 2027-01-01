@@ -53,6 +53,11 @@ impl Date {
         self.0.day()
     }
 
+    /// Day of the week with Sunday = 0 through Saturday = 6 (matches Rune's default `Weekday`).
+    pub fn weekday_sun0(self) -> u32 {
+        self.0.weekday().num_days_from_sunday()
+    }
+
     /// `n` months later (earlier if negative), the day clamped to the month's last day
     /// (Jan 31 + 1 month = Feb 28 or 29). Saturates at chrono's supported range.
     pub fn add_months(self, n: i32) -> Date {
