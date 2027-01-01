@@ -389,6 +389,17 @@ fn add_separately_preserves_split_and_invalid_debt_protects_split_from_merchant_
     assert!(matches!(after_sep.decision.action, Some(UserOutcome::Split { .. })));
     assert_eq!(after_sep.state.bucket(), RowBucket::ToReview);
     assert_eq!(after_sep.state.label(), "Finish split");
+    // Undoing Add separately returns to PossibleDuplicate without losing the unfinished split,
+    // so a second Add separately still restores the unfinished split!
+    data.step_import_draft(ReviewAction::Restore { row: split_id }, today).unwrap();
+    assert!(matches!(
+        data.import.draft.as_ref().unwrap().row(split_id).unwrap().state,
+        RowState::ToReview { reason: ReviewReason::PossibleDuplicate { .. }, .. }
+    ));
+    data.step_import_draft(ReviewAction::AddSeparately { row: split_id }, today).unwrap();
+    let after_sep2 = data.import.draft.as_ref().unwrap().row(split_id).unwrap();
+    assert!(matches!(after_sep2.decision.action, Some(UserOutcome::Split { .. })));
+    assert_eq!(after_sep2.state.label(), "Finish split");
 
     // 2. Finish split on row 1 and link Pays debt to loan; then archive loan. Row 1 returns to
     // ToReview for debt, MUST NOT appear in matching_merchant_rows for row 2, and applying a

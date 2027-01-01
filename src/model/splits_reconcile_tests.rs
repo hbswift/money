@@ -69,6 +69,20 @@ fn csv_export_writes_one_row_per_split_part_and_filters_accurately() {
     assert_eq!(preview_mismatch.count, 0);
     assert_eq!(preview_mismatch.row_count, 0);
     assert_eq!(preview_mismatch.total, Money::ZERO);
+
+    // Searching by displayed combined utility subtotal ($80.00 of $110.00) matches in both list and CSV.
+    let elec = cat(&data, "Electricity");
+    data.add_bill(BillInput {
+        date: d(2026, 11, 17), category: water, amount: Money::from_units(110),
+        payee: "City Services".into(), note: String::new(), tags: Vec::new(), debt: None,
+        splits: vec![
+            SplitLine { category: water, amount: Money::from_units(45) },
+            SplitLine { category: elec, amount: Money::from_units(35) },
+            SplitLine { category: household, amount: Money::from_units(30) },
+        ],
+    });
+    assert_eq!(data.matching_bill_indices(Period::year(2026), Scope::Utilities, None, "$80.00", |_| true).len(), 1);
+    assert_eq!(bills_preview_summary(&data, Period::year(2026), Scope::Utilities, None, "$80.00", |_| true).count, 1);
 }
 
 #[test]

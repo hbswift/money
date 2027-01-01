@@ -129,6 +129,9 @@ pub fn bills_preview_summary(
                         || a.format_plain().contains(&query)
                         || a.format_unmasked(&symbol).contains(&query)
                 })
+                || utilities.as_ref().and_then(|u| b.utility_amount_opt(u)).is_some_and(|m| {
+                    m.format_plain().contains(&query) || m.format_unmasked(&symbol).contains(&query)
+                })
                 || b.amount.format_plain().contains(&query)
                 || b.amount.format_unmasked(&symbol).contains(&query)
                 || b.date.short().to_lowercase().contains(&query))
