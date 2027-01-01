@@ -9,6 +9,10 @@
 
 pub mod ahead;
 mod ahead_table;
+pub mod calendar;
+pub mod calendar_actions;
+mod calendar_grid;
+mod calendar_list;
 pub mod due;
 mod income;
 mod loans;
@@ -23,8 +27,11 @@ pub mod schedules_view;
 mod upcoming_list;
 mod upcoming_rows;
 pub mod scenes;
+pub mod scenes_calendar;
 pub mod scenes_schedules;
 mod source_input;
+#[cfg(test)]
+mod calendar_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -56,13 +63,14 @@ use crate::ui::{AmountDraft, Screen, TopBar, buttons, icons, page_gapped};
 
 pub use receipt_form::ReceiptForm;
 
-/// Cash flow's four views in the fixed tab row under the toolbar.
+/// Cash flow's five views in the fixed tab row under the toolbar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum View {
     #[default]
     Months,
     Income,
     Schedules,
+    Calendar,
     Next12Months,
 }
 
@@ -72,7 +80,8 @@ impl View {
             View::Months => 0,
             View::Income => 1,
             View::Schedules => 2,
-            View::Next12Months => 3,
+            View::Calendar => 3,
+            View::Next12Months => 4,
         }
     }
 
@@ -80,7 +89,8 @@ impl View {
         match i {
             1 => View::Income,
             2 => View::Schedules,
-            3 => View::Next12Months,
+            3 => View::Calendar,
+            4 => View::Next12Months,
             _ => View::Months,
         }
     }
@@ -201,6 +211,8 @@ pub struct Ui {
     pub(crate) sources_cache: rune::Selector<Vec<(String, String)>>,
     /// Cached `(SpendingHistory, base Forecast with spending=None)` for Next 12 months.
     pub(crate) ahead_cache: rune::Selector<(crate::model::forecast::SpendingHistory, Result<crate::model::forecast::Forecast, crate::model::forecast::ForecastError>)>,
+    /// Calendar view state (month, filter, selection, month menu, cache).
+    pub calendar: calendar_actions::CalendarUi,
 }
 
 /// The Income list's temporary dates, and what they set aside.
@@ -289,10 +301,10 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let ui = &s.cashflow;
     let choice = ui.choice(s.today);
     let label = choice.label();
-    let trigger = rune_kit::Button::new(label.clone()).variant(rune_kit::ButtonVariant::Ghost)
-        .trailing_with(|ink| rune::icon(&icons::CHEVRON_DOWN, 12.0).color(ink))
-        .on_press(|s: &mut App, _: &mut Tx| s.cashflow.period_menu = !s.cashflow.period_menu)
-        .build(k).key("cashflow/period-button")
+    let trigger = crate::expenses::period::trigger(k, &label, |s: &mut App, _: &mut Tx| {
+        s.cashflow.period_menu = !s.cashflow.period_menu;
+    })
+        .key("cashflow/period-button")
         .label(format!("Cash flow period, {label}")).help(range_words(s.cashflow_named_span()));
     let mut m = Menu::new("cashflow/period").trigger(trigger).open(ui.period_menu).min_width(217.0).max_width(217.0)
         .focus_return("cashflow/period-button")
@@ -330,12 +342,13 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     loans::dialogs(s, k, layer);
     schedule_form::dialogs(s, k, layer);
     schedules_view::dialogs(s, k, layer);
+    calendar_actions::choose_month_dialog(s, k, layer);
     if !loans::editing_from_review(s) {
         months::detail_dialog(s, k, layer);
     }
     months::dates_dialog(s, k, layer);
 
-    let tab_labels = &["By month", "Income", "Schedules", "Next 12 months"];
+    let tab_labels = &["By month", "Income", "Schedules", "Calendar", "Next 12 months"];
     let tabs = SegmentedControl::new(tab_labels, Some(s.cashflow.view.index()))
         .label("Cash flow view").as_tabs().scrolls(false)
         .width(Some(crate::ui::theme::segments_width(k, tab_labels)))
@@ -350,6 +363,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let show_period = matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.review_batch.is_none();
     if show_period {
         header = header.context(picker(s, k, layer));
+    } else if s.cashflow.view == View::Calendar {
+        header = header.context(calendar::month_context(s, k, layer));
     }
 
     match s.cashflow.view {
@@ -373,6 +388,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
                     .build(k).key("cashflow/schedules/new"));
             }
         }
+        View::Calendar => {}
         View::Next12Months => {
             if !s.data.income_schedules.is_empty() {
                 let btn = rune_kit::Button::new("View schedules").variant(rune_kit::ButtonVariant::Neutral)
@@ -397,6 +413,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         View::Months => months::page(s, k, layout, compact),
         View::Income => income::page(s, cx, k, layer, layout, compact),
         View::Schedules => schedules_view::page(s, k, layer, schedules_compact),
+        View::Calendar => calendar::page(s, k, layout, compact),
         View::Next12Months => ahead::page(s, k, layer, layout, compact),
     };
     if matches!(s.cashflow.view, View::Months | View::Income) && s.cashflow.outside.is_some() {
@@ -411,7 +428,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         _ if compact => 12.0,
         _ => crate::ui::theme::SECTION_GAP,
     };
-    if layout.wide() && matches!(s.cashflow.view, View::Months | View::Next12Months) {
+    if layout.wide() && matches!(s.cashflow.view, View::Months | View::Calendar | View::Next12Months) {
         header.over(layout.page(k, "cashflow", layout.gap(), sections))
     } else {
         header.over(page_gapped(k, layout, "cashflow", gap, sections))
@@ -466,32 +483,6 @@ impl Ui {
             || self.pending_review.is_some()
             || self.change_payment.is_some()
             || self.schedules_choose_month.is_some()
+            || self.calendar.choose_month.is_some()
     }
-}
-
-/// Both monthly views place their totals next to the same table area.
-fn totals_width(layout: crate::ui::Layout) -> f32 {
-    (layout.width * 0.28).round()
-}
-
-fn totals_metrics(k: &Kit, layout: crate::ui::Layout, compact: bool, count: usize) -> (f32, impl Fn() -> El + '_) {
-    let padding = if compact { 12.0 } else { 24.0 };
-    let rule = move || rune::el().w(1.0).mx(padding).fill(k.c.border_weak).a11y_hidden();
-    let width = if layout.wide() {
-        totals_width(layout) - 2.0 * layout.gap()
-    } else {
-        (layout.width - (count - 1) as f32 * (2.0 * padding + 1.0)) / count as f32
-    };
-    (width, rule)
-}
-
-fn totals_column(k: &Kit, layout: crate::ui::Layout, key: &str, figures: impl IntoIterator<Item = El>) -> El {
-    let mut column = crate::ui::card(k).key(key.to_owned()).padding(layout.gap()).gap(layout.gap());
-    for (i, figure) in figures.into_iter().enumerate() {
-        if i > 0 {
-            column = column.child(crate::ui::theme::divider(k));
-        }
-        column = column.child(figure);
-    }
-    column
 }

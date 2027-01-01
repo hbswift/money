@@ -100,7 +100,7 @@ pub fn page(s: &App, k: &Kit, layout: crate::ui::Layout, compact: bool) -> Vec<E
     out.push(col().w_full().gap(12.0).child(table).child(note(k, &words)));
     if layout.wide() {
         let detail = col().gap(layout.gap()).children(out);
-        return vec![layout.columns(totals, super::totals_width(layout), detail)];
+        return vec![layout.columns(totals, totals_width(layout), detail)];
     }
     out.insert(0, totals);
     out
@@ -126,7 +126,7 @@ fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, layout: crat
     let through = s.cashflow_span().to;
     let kept = total.kept();
     let rate = total.rate_tenths();
-    let (width, rule) = super::totals_metrics(k, layout, compact, 4);
+    let (width, rule) = totals_metrics(k, layout, compact, 4);
     let size = if compact { 24.0 } else { layout.size(32.0, 48.0) };
     let label = |w: &str| text(w.to_owned()).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate();
     let under = |w: String| text(w).font(k.ty.small).color(k.c.text_muted).single_line().truncate();
@@ -154,7 +154,7 @@ fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, layout: crat
     let income = cell(label("Income received"), money(total.income, k.c.text_base), under(format!("Through {} {}", through.month_short(), through.day())), format!("Income received: {}", total.income.format(sym)));
     let spent = cell(label(if gap { "Spent so far" } else { "Spent" }), signed(total.spent, if total.spent.is_negative_whole() { crate::ui::gain(k) } else { k.c.text_base }), under(crate::model::book::plural(total.bills, "bill")), format!("Spent: {}", total.spent.format(sym)));
     if layout.wide() {
-        return super::totals_column(k, layout, "cashflow/figures", [income, spent, kept_cell, rate_cell]);
+        return totals_column(k, layout, "cashflow/figures", [income, spent, kept_cell, rate_cell]);
     }
     row().key("cashflow/figures").w_full().items_stretch()
         .child(income).child(rule()).child(spent).child(rule())
@@ -199,7 +199,7 @@ fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout:
         let name = months.iter().map(|m| text_width(&month_words(m.span, years), k.ty.ui_medium)).fold(0.0, f32::max);
         let rate = widest_figure(months.iter().map(|m| &m.flow).chain([total]).filter_map(|f| f.rate_tenths()).map(rate_words), k.ty.ui_medium);
         let needs = [60.0, name, amounts(&|f| Some(f.income)), amounts(&|f| Some(f.spent)), amounts(&|f| f.kept()), rate.max(text_width("Savings rate", k.ty.small))];
-        let beside = if layout.wide() { super::totals_width(layout) + layout.gap() } else { 0.0 };
+        let beside = if layout.wide() { totals_width(layout) + layout.gap() } else { 0.0 };
         let room = layout.width - beside - 2.0 * 16.0 - 6.0 * 8.0 - 12.0;
         let t = fit(room, &[tracks[3], tracks[0], tracks[1], tracks[2], tracks[4], tracks[5]], &needs);
         [t[1], t[2], t[3], t[0], t[4], t[5]]
@@ -440,4 +440,31 @@ pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         })
         .on_cancel(|s: &mut App, _: &mut Tx| s.cashflow.dates = None)
         .build(k, layer);
+}
+
+/// Both monthly views place their totals next to the same table area.
+pub(super) fn totals_width(layout: crate::ui::Layout) -> f32 {
+    (layout.width * 0.28).round()
+}
+
+pub(super) fn totals_metrics(k: &Kit, layout: crate::ui::Layout, compact: bool, count: usize) -> (f32, impl Fn() -> El + '_) {
+    let padding = if compact { 12.0 } else { 24.0 };
+    let rule = move || rune::el().w(1.0).mx(padding).fill(k.c.border_weak).a11y_hidden();
+    let width = if layout.wide() {
+        totals_width(layout) - 2.0 * layout.gap()
+    } else {
+        (layout.width - (count - 1) as f32 * (2.0 * padding + 1.0)) / count as f32
+    };
+    (width, rule)
+}
+
+pub(super) fn totals_column(k: &Kit, layout: crate::ui::Layout, key: &str, figures: impl IntoIterator<Item = El>) -> El {
+    let mut column = crate::ui::card(k).key(key.to_owned()).padding(layout.gap()).gap(layout.gap());
+    for (i, figure) in figures.into_iter().enumerate() {
+        if i > 0 {
+            column = column.child(crate::ui::theme::divider(k));
+        }
+        column = column.child(figure);
+    }
+    column
 }
