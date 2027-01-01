@@ -449,10 +449,10 @@ impl MonthBars {
             // Labels may run past a narrow slot (`Nov ’25`): centred on it, never clipped.
             let style = if self.selected == Some(i) { k.ty.small_medium } else { font };
             let lbl = text(words).font(style).color(ink).single_line().min_w(0.0);
-            let slot = if wide && reserve_sel && i + 1 == n {
-                row().w_frac(1.0 / n as f32).justify_end().child(lbl.ml(-24.0))
-            } else {
-                row().w_frac(1.0 / n as f32).justify_center().child(lbl.mx(-12.0))
+            let slot = match (wide && reserve_sel, i == 0, i + 1 == n) {
+                (true, true, false) => row().w_frac(1.0 / n as f32).justify_start().child(lbl.mr(-24.0)),
+                (true, false, true) => row().w_frac(1.0 / n as f32).justify_end().child(lbl.ml(-24.0)),
+                _ => row().w_frac(1.0 / n as f32).justify_center().child(lbl.mx(-12.0)),
             };
             xs = xs.child(slot);
         }
