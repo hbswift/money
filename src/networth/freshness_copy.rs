@@ -1,7 +1,7 @@
 //! Shared balance-freshness wording, colours and markers used by Balance dates, an account's
 //! own page, and Update balances. Never claims confirmation for `Kept` or `Carried` balances.
 
-use rune::{Color, El, Tx, el, row, text};
+use rune::{Color, El, Tx, col, el, row, text};
 use rune_kit::{Kit, SegmentedControl};
 
 use crate::app::App;
@@ -235,21 +235,24 @@ pub(super) fn update_meta(
     }
 }
 
+/// Inputs for Update balances' review filter bar.
+pub(super) struct ReviewBar {
+    pub review_only: bool,
+    pub review_label: &'static str,
+    pub review: usize,
+    pub extra_edited: usize,
+    pub total: usize,
+    pub replacing_source: bool,
+    pub has_prefilled: bool,
+}
+
 /// Filter bar shown inside Update balances when opened from Balance dates' Review button.
-pub(super) fn review_bar(
-    k: &Kit,
-    review_only: bool,
-    review_label: &'static str,
-    review: usize,
-    extra_edited: usize,
-    total: usize,
-    replacing_source: bool,
-) -> El {
-    let note = review_bar_note(review_only, review, extra_edited, total, replacing_source);
-    let all_label = format!("All \u{b7} {total}");
-    let rev_label = format!("{review_label} \u{b7} {review}");
+pub(super) fn review_bar(k: &Kit, bar: ReviewBar) -> El {
+    let note = review_bar_note(bar.review_only, bar.review, bar.extra_edited, bar.total, bar.replacing_source);
+    let all_label = format!("All \u{b7} {}", bar.total);
+    let rev_label = format!("{} \u{b7} {}", bar.review_label, bar.review);
     let labels = [all_label.as_str(), rev_label.as_str()];
-    let toggle = SegmentedControl::new(&labels, Some(usize::from(review_only)))
+    let toggle = SegmentedControl::new(&labels, Some(usize::from(bar.review_only)))
         .width(Some(theme::segments_width(k, &labels)))
         .label("Filter accounts to update")
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
@@ -259,13 +262,25 @@ pub(super) fn review_bar(
         })
         .build(&theme::segments(k))
         .key("networth/update/review-filter");
+    let hint = (bar.review_only && bar.has_prefilled).then(|| {
+        text("Retype an amount to confirm it's still right.")
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .wrap()
+    });
+    let notes = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(4.0)
+        .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap())
+        .children(hint);
     row()
         .key("networth/update/review-bar")
         .w_full()
         .gap(12.0)
         .items_center()
         .flex_wrap()
-        .child(text(note).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).min_w(0.0))
+        .child(notes)
         .child(toggle)
 }
 

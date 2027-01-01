@@ -344,12 +344,13 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let active_review = f.active_review_count();
     if f.review_active() && active_review > 0 && active_review < f.lines.len() {
-        let extra = f.lines.iter()
-            .filter(|l| !f.review_ids.contains(&l.account) && !untouched(&l.amount.edit, &l.offered))
-            .count();
-        dialog = dialog.field(super::freshness_copy::review_bar(
-            k, f.review_only, f.review_label, active_review, extra, f.lines.len(), f.source.is_some(),
-        ));
+        let extra_edited = f.lines.iter().filter(|l| !f.review_ids.contains(&l.account) && !untouched(&l.amount.edit, &l.offered)).count();
+        let has_prefilled = f.lines.iter().any(|l| f.review_ids.contains(&l.account) && !l.offered.is_empty());
+        let bar = super::freshness_copy::ReviewBar {
+            review_only: f.review_only, review_label: f.review_label, review: active_review,
+            extra_edited, total: f.lines.len(), replacing_source: f.source.is_some(), has_prefilled,
+        };
+        dialog = dialog.field(super::freshness_copy::review_bar(k, bar));
     }
     dialog
         .field(list)

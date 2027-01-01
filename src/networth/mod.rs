@@ -49,6 +49,8 @@ mod freshness_tests;
 #[cfg(test)]
 mod freshness_more_tests;
 #[cfg(test)]
+mod freshness_review_tests;
+#[cfg(test)]
 mod link_question_tests;
 mod overview;
 mod overview_breakdown;
