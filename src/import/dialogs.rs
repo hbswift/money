@@ -253,8 +253,10 @@ fn errors_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     let row_count = s.data.import.draft.as_ref().map_or(0, |d| d.row_error_count());
     let errs = s.data.import.draft.as_ref().map_or_else(Vec::new, |d| d.row_errors());
+    let sym = s.money_fmt();
     let last = errs.len().saturating_sub(1);
     let rows = errs.iter().enumerate().map(|(i, err)| {
+        let field = super::mapping_view::mask_if_amount(&err.field, sym);
         let line = row()
             .key(format!("import/errors/row-{i}"))
             .w_full()
@@ -265,7 +267,7 @@ fn errors_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 col()
                     .w(170.0)
                     .child(text(err.file.clone()).font(k.ty.small_medium).color(k.c.text_base).single_line().truncate())
-                    .child(text(format!("Line {} \u{b7} {}", err.line, err.field)).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
+                    .child(text(format!("Line {} \u{b7} {field}", err.line)).font(k.ty.small).color(k.c.text_muted).single_line().truncate()),
             )
             .child(text(err.reason.clone()).font(k.ty.small).color(k.c.text_base).wrap().grow(1.0).w(0.0));
         theme::row_rule(k, line, i == last)
