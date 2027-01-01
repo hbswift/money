@@ -70,22 +70,22 @@ fn non_negative_parse() {
 
 #[test]
 fn formats() {
-    assert_eq!(Money::from_cents(123_450).format("$"), "$1,234.50");
-    assert_eq!(Money::from_cents(-5_000).format("$"), "−$50.00");
-    assert_eq!(Money::from_cents(7).format("€"), "€0.07");
-    assert_eq!(Money::ZERO.format("$"), "$0.00");
-    assert_eq!(Money::from_cents(100_000_000).format("$"), "$1,000,000.00");
-    assert_eq!(Money::from_cents(MAX_CENTS).format("$"), "$999,999,999,999.99");
-    assert_eq!(Money::from_cents(i64::MIN).format("$"), "−$92,233,720,368,547,758.08");
+    assert_eq!(Money::from_cents(123_450).format(crate::model::MoneyFmt::visible("$")), "$1,234.50");
+    assert_eq!(Money::from_cents(-5_000).format(crate::model::MoneyFmt::visible("$")), "−$50.00");
+    assert_eq!(Money::from_cents(7).format(crate::model::MoneyFmt::visible("€")), "€0.07");
+    assert_eq!(Money::ZERO.format(crate::model::MoneyFmt::visible("$")), "$0.00");
+    assert_eq!(Money::from_cents(100_000_000).format(crate::model::MoneyFmt::visible("$")), "$1,000,000.00");
+    assert_eq!(Money::from_cents(MAX_CENTS).format(crate::model::MoneyFmt::visible("$")), "$999,999,999,999.99");
+    assert_eq!(Money::from_cents(i64::MIN).format(crate::model::MoneyFmt::visible("$")), "−$92,233,720,368,547,758.08");
 
-    assert_eq!(Money::from_cents(2_500).format_signed("$"), "+$25.00");
-    assert_eq!(Money::from_cents(-2_500).format_signed("$"), "−$25.00");
-    assert_eq!(Money::ZERO.format_signed("$"), "$0.00");
+    assert_eq!(Money::from_cents(2_500).format_signed(crate::model::MoneyFmt::visible("$")), "+$25.00");
+    assert_eq!(Money::from_cents(-2_500).format_signed(crate::model::MoneyFmt::visible("$")), "−$25.00");
+    assert_eq!(Money::ZERO.format_signed(crate::model::MoneyFmt::visible("$")), "$0.00");
 
-    assert_eq!(Money::from_cents(123_450).format_whole("$"), "$1,235");
-    assert_eq!(Money::from_cents(123_449).format_whole("$"), "$1,234");
-    assert_eq!(Money::from_cents(-5_050).format_whole("$"), "−$51");
-    assert_eq!(Money::from_cents(-49).format_whole("$"), "$0");
+    assert_eq!(Money::from_cents(123_450).format_whole(crate::model::MoneyFmt::visible("$")), "$1,235");
+    assert_eq!(Money::from_cents(123_449).format_whole(crate::model::MoneyFmt::visible("$")), "$1,234");
+    assert_eq!(Money::from_cents(-5_050).format_whole(crate::model::MoneyFmt::visible("$")), "−$51");
+    assert_eq!(Money::from_cents(-49).format_whole(crate::model::MoneyFmt::visible("$")), "$0");
 
     assert_eq!(Money::from_cents(-5).format_plain(), "-0.05");
     assert_eq!(Money::from_cents(123_450).format_plain(), "1234.50");
@@ -95,15 +95,15 @@ fn formats() {
 fn formatted_amounts_parse_back() {
     for cents in [0, 1, -1, 99, 100, 123_456_789, -987_654_321, MAX_CENTS, -MAX_CENTS] {
         let m = Money::from_cents(cents);
-        assert_eq!(Money::parse(&m.format("$"), "$"), Ok(m), "{}", m.format("$"));
-        assert_eq!(Money::parse(&m.format_signed("$"), "$"), Ok(m));
+        assert_eq!(Money::parse(&m.format(crate::model::MoneyFmt::visible("$")), "$"), Ok(m), "{}", m.format(crate::model::MoneyFmt::visible("$")));
+        assert_eq!(Money::parse(&m.format_signed(crate::model::MoneyFmt::visible("$")), "$"), Ok(m));
         assert_eq!(Money::parse(&m.format_plain(), "$"), Ok(m));
     }
 }
 
 #[test]
 fn compact() {
-    let c = |cents: i64| Money::from_cents(cents).format_compact("$");
+    let c = |cents: i64| Money::from_cents(cents).format_compact(crate::model::MoneyFmt::visible("$"));
     assert_eq!(c(95_000), "$950");
     assert_eq!(c(1_250_000), "$12.5K");
     assert_eq!(c(100_000), "$1K");
@@ -117,7 +117,7 @@ fn compact() {
 
 #[test]
 fn compact_rolls_over_rounds_half_away_and_never_reads_minus_nothing() {
-    let c = |cents: i64| Money::from_cents(cents).format_compact("$");
+    let c = |cents: i64| Money::from_cents(cents).format_compact(crate::model::MoneyFmt::visible("$"));
     // A figure that rounds to a thousand of its unit is the next unit.
     assert_eq!(c(99_999), "$1K");
     assert_eq!(c(99_950), "$1K");
@@ -133,7 +133,7 @@ fn compact_rolls_over_rounds_half_away_and_never_reads_minus_nothing() {
     assert_eq!(c(9_995_000), "$100K");
     // Ties round half away from zero, as `format_whole` does.
     assert_eq!(c(250), "$3");
-    assert_eq!(c(250), Money::from_cents(250).format_whole("$"));
+    assert_eq!(c(250), Money::from_cents(250).format_whole(crate::model::MoneyFmt::visible("$")));
     assert_eq!(c(-250), "−$3");
     assert_eq!(c(350), "$4");
     assert_eq!(c(1_225_000), "$12.3K");
@@ -153,7 +153,7 @@ fn compact_is_within_half_its_last_digit_of_the_amount() {
     for i in 0..20_000 {
         seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         let cents = ((seed >> 1) as i64) >> (i % 62);
-        let shown = Money::from_cents(cents).format_compact("$");
+        let shown = Money::from_cents(cents).format_compact(crate::model::MoneyFmt::visible("$"));
         let body = shown.trim_start_matches(MINUS).trim_start_matches('$');
         let (digits, unit) = match body.chars().last() {
             Some('K') => (&body[..body.len() - 1], 1e3),
@@ -286,11 +286,43 @@ fn every_format_reads_as_it_did_when_built_part_by_part() {
     for cents in amounts {
         let m = Money::from_cents(cents);
             for symbol in ["$", "\u{20ac}", "kr", "CHF", "", "Fr.", "R0"] {
-            assert_eq!(m.format(symbol), plainly::format(cents, symbol), "format {cents}");
-            assert_eq!(m.format_whole(symbol), plainly::whole(cents, symbol), "whole {cents}");
-            assert_eq!(m.format_signed(symbol), plainly::signed(cents, symbol), "signed {cents}");
+            assert_eq!(m.format(crate::model::MoneyFmt::visible(symbol)), plainly::format(cents, symbol), "format {cents}");
+            assert_eq!(m.format_whole(crate::model::MoneyFmt::visible(symbol)), plainly::whole(cents, symbol), "whole {cents}");
+            assert_eq!(m.format_signed(crate::model::MoneyFmt::visible(symbol)), plainly::signed(cents, symbol), "signed {cents}");
         }
         assert_eq!(group_thousands(cents.unsigned_abs()), plainly::grouped(cents.unsigned_abs()));
     }
     assert_eq!(group_thousands(u64::MAX), "18,446,744,073,709,551,615");
+}
+
+#[test]
+fn hidden_fmt_masks_every_formatter_to_six_dots() {
+    use super::super::{MASK, MoneyFmt};
+    assert_eq!(MASK.chars().count(), 6);
+    for symbol in ["$", "€", "CHF", "kr", ""] {
+        let hidden = MoneyFmt::new(symbol, true);
+        assert!(hidden.is_hidden());
+        assert!(hidden.without_symbol().is_hidden());
+        assert!(hidden.to_owned().is_hidden());
+        for cents in [-MAX_CENTS, -123_456, -50, -1, 0, 1, 50, 123_456, MAX_CENTS] {
+            let m = Money::from_cents(cents);
+            assert_eq!(m.format(hidden), MASK);
+            assert_eq!(m.format_whole(hidden), MASK);
+            assert_eq!(m.format_signed(hidden), MASK);
+            assert_eq!(m.format_compact(hidden), MASK);
+            assert_eq!(hidden.format_prefixed("+", m), MASK);
+            assert_eq!(hidden.format_prefixed("\u{2212}", m), MASK);
+        }
+        assert_eq!(hidden.mask_text("42.5%"), MASK);
+        assert_eq!(hidden.mask_with(|| "12.3%".into()), MASK);
+        // Unmasked helpers still work for saving, CSV export, and prefilling input drafts.
+        let m = Money::from_cents(-123_456);
+        assert_eq!(m.format_plain(), "-1234.56");
+        assert_eq!(m.format_plain_signed(), "\u{2212}1234.56");
+        assert_eq!(m.format_unmasked("$"), "\u{2212}$1,234.56");
+    }
+    let visible = MoneyFmt::visible("$");
+    assert!(!visible.is_hidden());
+    assert_eq!(visible.format_prefixed("+", Money::from_cents(500)), "+$5.00");
+    assert_eq!(visible.mask_text("42.5%"), "42.5%");
 }

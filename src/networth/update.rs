@@ -242,7 +242,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         return;
     }
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let before = f.baseline(d);
     let date = DateInput::new(&f.date).label("Date").inline(true).key("networth/update/date")
         .build_with_change(k, layer, |s: &mut App| &mut form(s).date, |s| {
@@ -297,7 +297,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         // under it. Tab still walks straight down the amounts.
         for g in group_by_place(lines.iter().filter_map(|l| d.account(l.account))) {
             let of_group = |l: &&&BalanceLine| g.accounts.iter().any(|a| a.id == l.account);
-            let typed: Money = lines.iter().filter(of_group).filter_map(|l| l.amount.parse(sym, true).ok()).sum();
+            let typed: Money = lines.iter().filter(of_group).filter_map(|l| l.amount.parse(sym.currency_symbol(), true).ok()).sum();
             let half = if kind == AccountKind::Asset { "assets" } else { "liabilities" };
             list = list.child(
                 row()
@@ -389,11 +389,11 @@ fn line_row(
 ) -> El {
     let Some(a) = s.data.account(l.account) else { return col() };
     let id = a.id;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let old = before.and_then(|snap| snap.balance(id));
     let blank = l.amount.edit.text.trim().is_empty();
     let edited = !untouched(&l.amount.edit, &l.offered);
-    let value = (!blank).then(|| l.amount.parse(sym, true).ok()).flatten();
+    let value = (!blank).then(|| l.amount.parse(sym.currency_symbol(), true).ok()).flatten();
     let delta = value.zip(old).map(|(now, was)| now - was).filter(|d| !d.is_zero());
     let mut field = AmountField::new(&l.amount, sym)
         .label(a.name.clone())
@@ -461,7 +461,7 @@ fn line_row(
 }
 
 fn preview(s: &App, k: &Kit, f: &UpdateBalances, before: Option<&Snapshot>) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut panel = col().key("networth/update/preview").role("status")
         .child(text("New net worth").font(k.ty.small).color(k.c.text_muted));
     let Some(totals) = f.preview(&s.data) else {

@@ -17,7 +17,7 @@ const ABOUT_CLASSES: &str = "Each column uses its own total. Only positive asset
 
 pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &OverviewReport, layout: crate::ui::Layout, compact: bool) -> El {
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let all_pos = report.tier(Tier::Total).positive_assets;
     let liq_pos = report.tier(Tier::Liquid).positive_assets;
 
@@ -158,7 +158,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
     col().key("networth/overview/breakdown").w_full().gap(if compact { 4.0 } else { 8.0 }).child(head).child(body)
 }
 
-fn breakdown_note(report: &OverviewReport, sym: &str, compact: bool) -> String {
+fn breakdown_note(report: &OverviewReport, sym: crate::model::MoneyFmt<'_>, compact: bool) -> String {
     let mut parts = Vec::new();
     if !report.overdrawn_assets.is_empty() {
         let n = report.overdrawn_assets.len();
@@ -212,7 +212,7 @@ fn ring_slices(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> (Vec<
     let single_only = if active.len() == 1 && report.classes.len() > 1 { Some(active[0].class.label()) } else { None };
     let mut parts = Vec::with_capacity(active.len());
     let mut desc = Vec::with_capacity(active.len());
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     for r in &active {
         let amt = if liquid { r.liquid.unwrap_or(Money::ZERO) } else { r.all };
         let share = if liquid { r.liquid_share.as_deref().unwrap_or("\u{2014}") } else { r.all_share.as_str() };
@@ -226,7 +226,7 @@ fn ring_slices(s: &App, k: &Kit, report: &OverviewReport, liquid: bool) -> (Vec<
 }
 
 fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, size: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let total = if liquid { report.tier(Tier::Liquid).positive_assets } else { report.tier(Tier::Total).positive_assets };
     let (parts, desc, single_only) = ring_slices(s, k, report, liquid);
     let title = if liquid { "Liquid assets" } else { "All assets" };
@@ -256,7 +256,7 @@ fn wide_ring(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, size: f32)
 }
 
 fn compact_ring_card(s: &App, k: &Kit, report: &OverviewReport, liquid: bool, card_w: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let total = if liquid { report.tier(Tier::Liquid).positive_assets } else { report.tier(Tier::Total).positive_assets };
     if liquid && !total.is_positive() {
         return col()
@@ -314,7 +314,7 @@ fn no_liquid_box(k: &Kit, size: f32) -> El {
 }
 
 fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacked: bool, extra: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let small = |t: &str, end: bool| {
         let e = text(t.to_owned()).font(k.ty.small_medium).color(k.c.text_muted).single_line();
         if end { e.align(Align::End) } else { e }
@@ -475,7 +475,7 @@ fn classes_table(s: &App, k: &Kit, report: &OverviewReport, table_w: f32, stacke
 }
 
 fn no_positive_assets_empty(s: &App, k: &Kit, report: &OverviewReport) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let has_active_assets = s.data.active_accounts().any(|a| !a.is_liability());
     let has_archived_assets = s.data.accounts.iter().any(|a| a.archived && !a.is_liability());
     let only_debts = report.tier(Tier::Total).asset_entries.is_empty();

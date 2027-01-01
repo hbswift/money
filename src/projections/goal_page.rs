@@ -11,7 +11,7 @@ use crate::model::Money;
 use crate::ui::{Screen, TopBar, icons, page, series_color, theme};
 
 /// `$3,390.15 short`, `$13,825.65 over`, `At target`.
-fn gap_words(gap: Money, sym: &str) -> (String, Tone) {
+fn gap_words(gap: Money, sym: crate::model::MoneyFmt<'_>) -> (String, Tone) {
     if gap.is_zero() { ("At target".into(), Tone::Good) }
     else if gap.is_positive() { (format!("{} short", gap.format(sym)), Tone::Bad) }
     else { (format!("{} over", gap.abs().format(sym)), Tone::Good) }
@@ -24,7 +24,7 @@ fn count_words(n: usize) -> String {
 
 /// The note under the estimates.
 fn note(s: &App, g: &Goal, st: &Status) -> String {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let tail = "These estimates use your monthly amounts and growth rates. No deposits are scheduled.";
     if let (true, Some(due)) = (st.beyond(), g.due()) {
         let end = st.as_of.first_of_month().add_months(st.months as i32);
@@ -67,7 +67,7 @@ impl App {
 }
 
 pub fn view(s: &App, k: &Kit, g: &Goal, layout: crate::ui::Layout) -> Screen {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let back = crate::ui::buttons::back(k, "Goals", crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_goal()))
         .key("projections/goal-page/back");
     let id = g.id;

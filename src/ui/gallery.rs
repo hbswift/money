@@ -48,7 +48,7 @@ fn units(n: i64) -> Money {
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let g = &s.gallery;
     let header = TopBar::new("Widgets")
         .subtitle("Shared components in src/ui")

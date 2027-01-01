@@ -19,7 +19,7 @@ pub fn bill_candidates_list(
     row_id: ImportRowId,
     candidates: &[BillCandidate],
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let rows = candidates.iter().map(|c| {
         let bid = c.bill;
         let who = if c.payee.is_empty() { category_name(&s.data, c.category) } else { c.payee.clone() };
@@ -61,7 +61,7 @@ pub fn income_candidates_list(
     row_id: ImportRowId,
     matches: &[IncomeCandidate],
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let book = s.book_name();
     let rows = matches.iter().enumerate().map(|(idx, c)| {
         let (desc, btn_label, action) = match c {

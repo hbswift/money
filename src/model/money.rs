@@ -9,6 +9,8 @@ use std::ops::{Add, AddAssign, Neg, Sub, SubAssign};
 
 use serde::{Deserialize, Serialize};
 
+use super::money_fmt::{MASK, MoneyFmt};
+
 /// The display minus sign (U+2212), which lines up with `+` in tabular figures. Parsing accepts
 /// it as well as the ASCII hyphen.
 pub const MINUS: char = '\u{2212}';
@@ -185,7 +187,16 @@ impl Money {
     }
 
     /// `$1,234.50`, `−$50.00`: grouped, two decimals, typographic minus before the symbol.
-    pub fn format(self, symbol: &str) -> String {
+    /// Returns [`MASK`] when `fmt.is_hidden()`.
+    pub fn format(self, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() {
+            return MASK.to_owned();
+        }
+        self.format_unmasked(fmt.currency_symbol())
+    }
+
+    /// Always-unmasked `$1,234.50` / `−$50.00` (for explicit non-display callers).
+    pub fn format_unmasked(self, symbol: &str) -> String {
         let mut out = String::with_capacity(symbol.len() + 28);
         if self.0 < 0 {
             out.push(MINUS);
@@ -196,8 +207,12 @@ impl Money {
     }
 
     /// `$1,235`, `−$50`: rounded to whole units (half away from zero), for headline figures
-    /// where cents are noise.
-    pub fn format_whole(self, symbol: &str) -> String {
+    /// where cents are noise. Returns [`MASK`] when `fmt.is_hidden()`.
+    pub fn format_whole(self, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() {
+            return MASK.to_owned();
+        }
+        let symbol = fmt.currency_symbol();
         let abs = self.0.unsigned_abs();
         let units = abs / 100 + u64::from(abs % 100 >= 50);
         let mut out = String::with_capacity(symbol.len() + 28);
@@ -210,8 +225,13 @@ impl Money {
         out
     }
 
-    /// `+$1,234.50` / `−$50.00` / `$0.00`: for changes and deltas.
-    pub fn format_signed(self, symbol: &str) -> String {
+    /// `+$1,234.50` / `−$50.00` / `$0.00`: for changes and deltas. Returns [`MASK`] when
+    /// `fmt.is_hidden()`.
+    pub fn format_signed(self, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() {
+            return MASK.to_owned();
+        }
+        let symbol = fmt.currency_symbol();
         let mut out = String::with_capacity(symbol.len() + 28);
         match self.0 {
             0 => {}
@@ -231,6 +251,14 @@ impl Money {
         format!("{sign}{}.{:02}", abs / 100, abs % 100)
     }
 
+    /// `1234.50` / `−50.00`: ungrouped text with the typographic minus, for prefilling
+    /// balance columns (`AmountDraft::grouped`).
+    pub fn format_plain_signed(self) -> String {
+        let sign = if self.0 < 0 { "\u{2212}" } else { "" };
+        let abs = self.0.unsigned_abs();
+        format!("{sign}{}.{:02}", abs / 100, abs % 100)
+    }
+
     /// `$950`, `$12.5K`, `$1.25M`, `−$3B`: short labels for chart axes and dense summaries.
     ///
     /// Three significant figures at most (two decimals under 10 of a unit, one under 100, none
@@ -238,7 +266,12 @@ impl Money {
     /// figure in Money (`$2.50` is `$3`), trailing zeros dropped. A figure that rounds up to a
     /// thousand of its unit is written in the next one (`$999,950` is `$1M`, never `$1000K`),
     /// and one that rounds to nothing has no minus (`$0`, never `−$0`).
-    pub fn format_compact(self, symbol: &str) -> String {
+    /// Returns [`MASK`] when `fmt.is_hidden()`.
+    pub fn format_compact(self, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() {
+            return MASK.to_owned();
+        }
+        let symbol = fmt.currency_symbol();
         let (shown, decimals, suffix) = compact_parts(self.0.unsigned_abs());
         let mut out = String::with_capacity(symbol.len() + 16);
         if self.0 < 0 && shown != 0 {

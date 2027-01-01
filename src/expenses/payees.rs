@@ -87,7 +87,7 @@ fn share_words(r: &Payees, spent: crate::model::Money) -> String {
 
 /// The columns where there is room to fit them (`Layout::roomy`): every figure (the total's
 /// too) has the room it needs, which comes off the bars first and then the names.
-fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width: f32) -> Columns {
+fn fitted(k: &Kit, sym: crate::model::MoneyFmt<'_>, r: &Payees, versus: &str, multi_year: bool, width: f32) -> Columns {
     use crate::ui::layout::{text_width, tracks, widest_figure};
     // Between a figure and the column before it.
     const GAP: f32 = 12.0;
@@ -121,7 +121,7 @@ fn fitted(k: &Kit, sym: &str, r: &Payees, versus: &str, multi_year: bool, width:
 /// The ranking table, its pinned total and the note under it; or the empty states.
 pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layout: crate::ui::Layout) -> El {
     let ui = &s.expenses;
-    let sym = s.symbol().to_owned();
+    let sym = s.money_fmt().to_owned();
     let within = match w.year() { Some(y) => format!("in {y}"), None => "in this period".to_owned() };
     if r.rows.is_empty() {
         let query = ui.payee_search.text.trim().to_owned();
@@ -169,7 +169,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
     let (cells, ids) = (rows.clone(), rows.clone());
     let ink = theme::book_ink(k, s.book_color()).alpha(0.86);
     let multi_year = rows.rows.iter().any(|p| p.last.year() != w.full.to.year()) || w.full.from.year() != w.full.to.year();
-    let columns = layout.roomy().then(|| fitted(k, s.symbol(), &rows, &versus, multi_year, width));
+    let columns = layout.roomy().then(|| fitted(k, s.money_fmt(), &rows, &versus, multi_year, width));
     let mut table = Table::new(
         |s: &App| &s.expenses.payees,
         |s: &mut App| &mut s.expenses.payees,
@@ -212,9 +212,9 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
                 "share" => {
                     Cell::el(text(share_words(&cells, p.spent)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).align(Align::End).w_full())
                 }
-                "spent" => Cell::el(MoneyText::new(p.spent, &sym).compact_if_huge().style(k.ty.ui_medium).build(k).w_full()),
+                "spent" => Cell::el(MoneyText::new(p.spent, sym.as_fmt()).compact_if_huge().style(k.ty.ui_medium).build(k).w_full()),
                 "change" => match p.change {
-                    Some(c) => Cell::el(MoneyText::new(c, &sym).change().good_when_down().compact_if_huge().build(k).w_full()),
+                    Some(c) => Cell::el(MoneyText::new(c, sym.as_fmt()).change().good_when_down().compact_if_huge().build(k).w_full()),
                     None => Cell::el(text("\u{2014}").font(k.ty.ui).color(k.c.text_faint).align(Align::End).w_full().help(format!("No earlier bills for {}", p.label))),
                 },
                 _ => Cell::el(row().w_full().justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))),
@@ -242,7 +242,7 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
     let strong = |words: String| text(words).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line();
     let mut total = row().key("expenses/payees/total").w_full().h(row_h).items_center()
         .fill(theme::tint(k)).radius(8.0)
-        .label(format!("{total_words}, {} bills, {}", rows.bills, rows.total.format(s.symbol())))
+        .label(format!("{total_words}, {} bills, {}", rows.bills, rows.total.format(s.money_fmt())))
         .child(sized(0, if compact { 1.63 } else { 1.92 }).min_w(0.0).pl(8.0).child(text(total_words).font(k.ty.ui_medium).color(k.c.text_base).single_line()))
         .child(cell(1, if compact { 0.38 } else { 0.46 }, strong(rows.bills.to_string())));
     if !compact {
@@ -252,9 +252,9 @@ pub fn list(s: &App, d: &Data, k: &Kit, w: &Window, r: Payees, width: f32, layou
             None => rune::el().grow(0.83 + 1.55).w(0.0),
         }).child(cell(4, 0.58, strong(share)));
     }
-    total = total.child(cell(5, if compact { 0.82 } else { 0.96 }, MoneyText::new(rows.total, s.symbol()).compact_if_huge().style(k.ty.ui_medium).build(k)));
+    total = total.child(cell(5, if compact { 0.82 } else { 0.96 }, MoneyText::new(rows.total, s.money_fmt()).compact_if_huge().style(k.ty.ui_medium).build(k)));
     if let Some(c) = rows.change {
-        total = total.child(cell(6, if compact { 0.86 } else { 1.04 }, MoneyText::new(c, s.symbol()).change().good_when_down().compact_if_huge().style(k.ty.ui_medium).build(k)));
+        total = total.child(cell(6, if compact { 0.86 } else { 1.04 }, MoneyText::new(c, s.money_fmt()).change().good_when_down().compact_if_huge().style(k.ty.ui_medium).build(k)));
     }
     total = total.child(rune::el().w(16.0));
     let only_blank = rows.rows.len() == 1 && rows.rows[0].key.is_empty();
@@ -294,7 +294,7 @@ pub fn drill_line(s: &App, d: &Data, k: &Kit, key: &str, ids: &[BillId]) -> El {
         .on_remove("expenses/payee-chip/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.clear_payee()))
         .build(k)
         .key("expenses/payee-chip");
-    let summary = format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()));
+    let summary = format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.money_fmt()));
     let has_trend = !ids.is_empty() || {
         let sel = crate::model::spending::BillSelection::new(s.expenses.scope, s.expenses.tags.clone());
         let w = s.data.window_for(s.expenses.choice(s.today), s.today, &sel.tags);

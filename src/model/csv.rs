@@ -103,7 +103,7 @@ pub fn bills_preview_summary(
                 || b.tags.iter().any(|t| t.to_lowercase().contains(&query))
                 || d.category(b.category).is_some_and(|c| c.name.to_lowercase().contains(&query))
                 || b.amount.format_plain().contains(&query)
-                || b.amount.format(&symbol).contains(&query)
+                || b.amount.format_unmasked(&symbol).contains(&query)
                 || b.date.short().to_lowercase().contains(&query))
         {
             continue;

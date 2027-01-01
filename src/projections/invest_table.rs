@@ -14,7 +14,7 @@ use crate::ui::theme::{row_rule, tabular};
 
 /// The years along the way: paid in, growth, the value, and the value two points either side.
 pub(super) fn table(s: &App, k: &Kit) -> El {
-    let (p, sym) = (s.invest_preview(), s.symbol());
+    let (p, sym) = (s.invest_preview(), s.money_fmt());
     let (low, high) = p.nearby_rates();
     let (low, high) = (low.max(-crate::model::projection::MAX_RATE_BP), high.min(crate::model::projection::MAX_RATE_BP));
     const W: f32 = 96.0;

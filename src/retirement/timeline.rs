@@ -42,7 +42,7 @@ pub(super) fn build(s: &App, k: &Kit, plan: &Plan, width: f32, height: f32) -> E
     });
     let values = plan.rows.iter().map(|y| y.start).chain([plan.left()]).collect();
     let (blue, violet) = (theme::blue(k), crate::ui::series_color(k, 2));
-    let plot = Plot::new("retirement/chart", s.symbol())
+    let plot = Plot::new("retirement/chart", s.money_fmt())
         .label("Savings each year, in today’s money")
         .labels(labels).line("Savings", values, blue).phases(at, title, violet)
         .x_labels(ages(first, n, at, width)).height(height)

@@ -43,7 +43,7 @@ pub fn span_words_of(p: crate::model::expenses::Period) -> String {
 
 /// The question's lines, one per affected pair, oldest first.
 pub fn lines(s: &App, changes: &[LinkChange], appended: bool) -> Vec<String> {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let name = |c: &LinkChange| s.data.account(c.account).map_or_else(String::new, |a| a.name.clone());
     let replaced = changes.iter().any(|c| c.kind == LinkKind::Replaced);
     let mut out: Vec<String> = changes.iter().map(|c| match c.kind {
@@ -63,7 +63,7 @@ impl App {
     pub fn link_changes_to(&self, trial: &Data) -> Vec<LinkChange> {
         let mut changes = link_changes(&self.data, trial);
         if let Some(f) = &self.networth.saved {
-            let sym = self.symbol();
+            let sym = self.currency_symbol();
             for ln in &f.lines {
                 let Ok(typed) = ln.draft.parse(sym, true) else { continue };
                 if ln.draft.edit.text.trim().is_empty() || !gains_bills(&self.data, trial, ln.account, f.from, f.to) {

@@ -156,7 +156,7 @@ pub fn control(s: &App, k: &Kit, layer: &mut Vec<El>, key: &str) -> El {
 
 /// The sentence beside the switch under the chart.
 pub fn sentence(s: &App, nominal_end: crate::model::Money, real_end: crate::model::Money, compact: bool) -> String {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let on = s.todays_money();
     match (on, compact) {
         (true, false) => format!("{} before inflation. Monthly payments and growth rates stay as entered.", nominal_end.format_whole(sym)),

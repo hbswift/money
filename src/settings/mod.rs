@@ -192,8 +192,8 @@ fn this_book(s: &App, k: &Kit, layer: &mut Vec<El>, pad: f32) -> El {
         .key("settings/currency-pick-trigger");
     let example = format!(
         "Amounts look like {} and {}.",
-        Money::from_cents(123_456).format(s.symbol()),
-        Money::from_cents(-123_456).format(s.symbol())
+        Money::from_cents(123_456).format(s.money_fmt()),
+        Money::from_cents(-123_456).format(s.money_fmt())
     );
     let currency = row().gap(12.0).items_center().flex_wrap().child(pick).child(text(example).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0));
     let file = match (s.book_path().or_else(|| s.books.folder().map(|f| f.join(file_name(&name)))), s.saves()) {

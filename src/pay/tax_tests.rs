@@ -212,10 +212,10 @@ fn the_demo_couple_what_if_and_the_coming_years_follow_the_tables() {
     let alex = shown(&rt.state).cloned().unwrap_or_else(|| panic!("alex"));
     assert!(alex.lines.iter().all(|l| !l.name.contains("Federal") && !l.name.contains("State")), "the demo doesn't count a tax twice");
     let h = rt.state.data.household(demo::today());
-    assert_eq!(name_of(&rt, "pay/household-take-home"), format!("Household take-home: {}", h.total().format("$")));
+    assert_eq!(name_of(&rt, "pay/household-take-home"), format!("Household take-home: {}", h.total().format(crate::model::MoneyFmt::visible("$"))));
     // The coming years: each year's own table where there is one, and it says where not.
     for y in rt.state.data.pay_outlook(&alex, demo::today(), super::YEARS_AHEAD) {
-        assert_eq!(name_of(&rt, &format!("pay/year-{}", y.year)), format!("{}: salary {}, take-home {}", y.year, y.salary.format("$"), y.total().format("$")));
+        assert_eq!(name_of(&rt, &format!("pay/year-{}", y.year)), format!("{}: salary {}, take-home {}", y.year, y.salary.format(crate::model::MoneyFmt::visible("$")), y.total().format(crate::model::MoneyFmt::visible("$"))));
     }
     assert_eq!(
         name_of(&rt, "pay/years/tables"),

@@ -77,9 +77,9 @@ fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -
         source = source.child(text(note_text.clone()).font(k.ty.small).color(k.c.text_muted).single_line().truncate());
     }
     let spoken = if from_schedule {
-        format!("Edit {} income from {}, {}, from schedule", r.source_label(), r.date.short(), r.amount.format(s.symbol()))
+        format!("Edit {} income from {}, {}, from schedule", r.source_label(), r.date.short(), r.amount.format(s.money_fmt()))
     } else {
-        format!("Edit {} income from {}, {}", r.source_label(), r.date.short(), r.amount.format(s.symbol()))
+        format!("Edit {} income from {}, {}", r.source_label(), r.date.short(), r.amount.format(s.money_fmt()))
     };
     let mut line = row().key(format!("cashflow/receipt-{id}")).w_full().h(row_h).items_center().border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
         .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
@@ -90,7 +90,7 @@ fn receipt_row(s: &App, k: &Kit, order: &[String], r: &Receipt, compact: bool) -
     if !compact {
         line = line.child(row().grow(1.28).w(0.0).min_w(0.0).child(text(note_text).font(k.ty.ui).color(k.c.text_muted).single_line().truncate()));
     }
-    line = line.child(row().w(amount_w).justify_end().child(MoneyText::new(r.amount, s.symbol()).style(theme::tabular(k.ty.ui_medium)).build(k)))
+    line = line.child(row().w(amount_w).justify_end().child(MoneyText::new(r.amount, s.money_fmt()).style(theme::tabular(k.ty.ui_medium)).build(k)))
         .child(row().w(if compact { 20.0 } else { 24.0 }).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
     // Inside the list's scroll: the ring is drawn within the row.
     k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0)
@@ -226,10 +226,10 @@ pub fn page(s: &App, cx: &Cx<App>, k: &Kit, layer: &mut Vec<El>, layout: Layout,
             let same_label = recent.iter().any(|other| {
                 r.id != other.id && r.source_label() == other.source_label() && r.amount == other.amount
             });
-            let mut spoken = format!("Use {} income of {} from {}", r.source_label(), amount.format(s.symbol()), date.short());
+            let mut spoken = format!("Use {} income of {} from {}", r.source_label(), amount.format(s.money_fmt()), date.short());
             let description = if note.is_empty() { "No note".to_owned() } else { format!("Note \u{201c}{note}\u{201d}") };
             if same_label { spoken.push_str(&format!(", {description}")); }
-            let label = format!("{}  \u{b7}  {}", r.source_label(), r.amount.format(s.symbol()));
+            let label = format!("{}  \u{b7}  {}", r.source_label(), r.amount.format(s.money_fmt()));
             let button = Button::new(label).variant(ButtonVariant::Neutral).icon(&icons::PLUS)
                 .disabled(crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.open_receipt_from(&source, amount, &note, date, tx))
@@ -321,7 +321,7 @@ impl App {
 
 /// No income in the period (22 / 120): what to record, and the bills that already count.
 pub fn no_income(s: &App, k: &Kit, span: Period, f: &Flow, gaps: &[Gap]) -> Vec<El> {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let period = match s.cashflow.choice(s.today) { Choice::Year(y) => y.to_string(), _ => crate::model::periods::range_words(span) };
     let message = if s.data.pay.people.is_empty() {
         "Enter what arrived after deductions. One total a month is enough.".to_owned()

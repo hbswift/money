@@ -93,14 +93,14 @@ pub(super) fn small(value: Money) -> bool {
     !value.is_zero() && value.reads_zero_whole()
 }
 
-pub(super) fn rounded(value: Money, sym: &str) -> String {
+pub(super) fn rounded(value: Money, sym: crate::model::MoneyFmt<'_>) -> String {
     if small(value) { value.format(sym) } else { value.format_whole(sym) }
 }
 
 /// Shared by Spending and Budgets. Keyboard focus expands the value in place.
 pub(super) fn figure(s: &App, k: &Kit, key: &str, value: Money, width: f32, size: f32) -> El {
     let key = format!("{key}/amount");
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let exact = value.format(sym);
     let amount = if s.expenses.focused_figure.as_ref() == Some(&key) {
         headline_label(k, Some(value), &exact, &exact, width, size)
@@ -119,7 +119,7 @@ pub(super) fn figure(s: &App, k: &Kit, key: &str, value: Money, width: f32, size
 pub fn strip(s: &App, k: &Kit, b: &SpendingBundle, layout: crate::ui::Layout) -> El {
     let w = &b.window;
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let scope = s.expenses.scope;
     let compact = width < 785.0;
     let caption = |words: String| text(words).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0);
@@ -204,7 +204,7 @@ pub fn strip(s: &App, k: &Kit, b: &SpendingBundle, layout: crate::ui::Layout) ->
 pub fn monthly(s: &App, d: &Data, k: &Kit, b: &SpendingBundle, room: f32, height: f32, side_by_side: bool) -> El {
     let w = &b.window;
     let scope = s.expenses.scope;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let buckets = &b.months;
     let has_last = buckets.iter().any(|m| m.prior.is_some());
     let ink = theme::teal(k);
@@ -251,7 +251,7 @@ pub fn monthly(s: &App, d: &Data, k: &Kit, b: &SpendingBundle, room: f32, height
 }
 
 fn readout(s: &App, d: &Data, k: &Kit, m: &crate::model::spending::Month, largest_id: Option<BillId>, room: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let span = crate::model::expenses::Period { from: m.from, to: m.to };
     let whole = m.from.day() == 1 && m.to == m.to.last_of_month();
     let name = if whole { format!("{} {}", m.from.month_long(), m.from.year()) } else { crate::model::periods::range_words(span) };

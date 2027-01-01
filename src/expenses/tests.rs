@@ -301,7 +301,7 @@ fn switch_year() {
     assert!(shows_text(&tree, "bills in 2025"));
     assert!(shows_text(&tree, "By category"));
     let total = rt.state.data.total(Period::year(2025), Scope::All);
-    assert!(shows_text(&tree, &format!("Spent in 2025: {}", total.format("$"))));
+    assert!(shows_text(&tree, &format!("Spent in 2025: {}", total.format(crate::model::MoneyFmt::visible("$")))));
     assert!(node(&tree, &format!("bill-{}", newest(&rt, 2025))).is_some());
     assert!(node(&tree, &format!("bill-{}", newest(&rt, 2026))).is_none());
     // 2024 has nothing before it to compare with.
@@ -334,7 +334,7 @@ fn utilities_only_changes_every_figure_and_the_list() {
     let utilities = d.figure(2026, demo::today(), Scope::Utilities).total;
     let grocery = d.bill_list(2026, Scope::All, Some(category(d, "Groceries")))[0];
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, &format!("Spent in 2026: {}", all.format("$"))));
+    assert!(shows_text(&tree, &format!("Spent in 2026: {}", all.format(crate::model::MoneyFmt::visible("$")))));
     assert!(node(&tree, &format!("bill-{grocery}")).is_some());
     assert!(node(&tree, "expenses/yoy-total").is_some());
 
@@ -343,7 +343,7 @@ fn utilities_only_changes_every_figure_and_the_list() {
     assert_eq!(rt.state.expenses.scope, Scope::Utilities);
     let tree = rt.accessibility_json();
     assert!(!shows_text(&tree, "Spent in 2026"), "the all-spending figure is gone");
-    assert!(shows_text(&tree, &format!("Utilities in 2026: {}", utilities.format("$"))));
+    assert!(shows_text(&tree, &format!("Utilities in 2026: {}", utilities.format(crate::model::MoneyFmt::visible("$")))));
     assert!(node(&tree, &format!("bill-{grocery}")).is_none(), "groceries left the list");
     assert!(shows_text(&tree, "Utilities by month"));
     assert!(shows_text(&tree, "utility bills in 2026"));
@@ -437,7 +437,7 @@ fn empty_and_thin_states() {
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "No bills in 2027"));
     let last = rt.state.data.total(Period { from: Date::new(2026, 1, 1).unwrap_or(demo::today()), to: Date::new(2026, 1, 4).unwrap_or(demo::today()) }, Scope::All);
-    assert!(shows_text(&tree, &format!("By Jan 4, 2026 you had logged {}", last.format("$"))));
+    assert!(shows_text(&tree, &format!("By Jan 4, 2026 you had logged {}", last.format(crate::model::MoneyFmt::visible("$")))));
     assert!(node(&tree, "expenses/total").is_some());
     assert!(!shows_text(&tree, "100%"), "an empty year isn't shown as a saving");
 }
@@ -451,7 +451,7 @@ fn search_and_date_sort_filter_only_the_bill_list_and_open_the_matching_row() {
     let ids = d.matching_bills(year, Scope::All, None, " COSTCO ");
     assert!(ids.len() > 1 && ids.len() < all.len());
     assert!(ids.iter().all(|id| d.bill(*id).is_some_and(|b| b.payee == "Costco")));
-    let total = d.total(Period::year(year), Scope::All).format_whole(d.symbol());
+    let total = d.total(Period::year(year), Scope::All).format_whole(crate::model::MoneyFmt::visible(d.symbol()));
     rt.click("expenses/bills/search");
     frames(&mut rt, 2);
     type_text(&mut rt, "Costco");

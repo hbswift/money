@@ -29,6 +29,7 @@ mod ids;
 pub mod invest;
 pub mod loans;
 mod money;
+mod money_fmt;
 pub mod overview;
 pub mod pay;
 pub mod payees;
@@ -80,6 +81,8 @@ pub use expenses::{Bill, ExpenseCategory};
 pub use ids::{AccountId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands, has_symbol};
+#[allow(unused_imports)]
+pub use money_fmt::{MASK, MoneyFmt, MoneyFmtOwned};
 pub use projection::{Assumption, Scenario, ScenarioPreset};
 
 /// The saved file format's version. 2 since the format guard (`books::guard`): builds from

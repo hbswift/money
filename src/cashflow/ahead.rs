@@ -27,7 +27,7 @@ impl App {
             if d.error.is_some() {
                 return None;
             }
-            return match Money::parse(&d.edit.text, self.symbol()) {
+            return match Money::parse(&d.edit.text, self.currency_symbol()) {
                 Ok(m) if !m.is_negative() => Some(m),
                 _ => None,
             };
@@ -38,7 +38,7 @@ impl App {
     /// Re-parses the live Monthly spending draft after each edit (does not overwrite the last
     /// committed trial until Return or blur so Escape restores the committed value).
     pub fn on_ahead_spending_change(&mut self) {
-        let sym = self.symbol().to_owned();
+        let sym = self.currency_symbol().to_owned();
         self.cashflow.ahead_draft_dirty = true;
         let Some(d) = self.cashflow.ahead_draft.as_mut() else { return };
         grouping::draw(&mut d.edit, &mut d.prior);
@@ -70,7 +70,7 @@ impl App {
             self.cashflow.ahead_draft = None;
             return;
         }
-        let sym = self.symbol().to_owned();
+        let sym = self.currency_symbol().to_owned();
         let Some(d) = self.cashflow.ahead_draft.as_mut() else { return };
         let raw = d.edit.text.trim();
         if raw.is_empty() {
@@ -252,7 +252,7 @@ fn spending_bar(
 ) -> El {
     // Looking-only: typing a spending trial stays usable even in a read-only newer book!
     let _looking = crate::ui::edits::looking();
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let expected_seed = s.cashflow.ahead_custom.or_else(|| hist.default_spending());
     let expected_plain = expected_seed.map(|m| m.format_plain()).unwrap_or_default();
     let fallback_draft;
@@ -352,7 +352,7 @@ fn spending_bar(
 }
 
 fn spending_status(
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     hist: &SpendingHistory,
     draft: &AmountDraft,
     trial_active: bool,
@@ -439,7 +439,7 @@ fn about_spending_words(hist: &SpendingHistory) -> String {
 
 /// Three-column headline strip: Scheduled income, Kept/Short over 12 months, Months short.
 fn stat_strip(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let size = if compact { 24.0 } else { layout.size(32.0, 48.0) };
     let (width, rule) = super::months::totals_metrics(k, layout, compact, 3);
     let label = |w: &str| text(w.to_owned()).font(k.ty.ui_medium).color(k.c.text_muted).single_line().truncate();

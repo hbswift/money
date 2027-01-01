@@ -24,8 +24,8 @@ fn the_calendar_year_keeps_the_year_arithmetic() {
     assert_eq!(all.change(), Some((cents(53_493), Some((5_960_337.0 - 5_906_844.0) / 5_906_844.0))));
     let util = d.figure_in(&w, Scope::Utilities);
     assert_eq!((util.total, util.last), (cents(474_213), Some(cents(466_465))));
-    assert_eq!(d.average_in(&w, today(), Scope::All).0.format_whole("$"), "$5,418");
-    assert_eq!(d.average_in(&w, today(), Scope::Utilities).0.format_whole("$"), "$431");
+    assert_eq!(d.average_in(&w, today(), Scope::All).0.format_whole(crate::model::MoneyFmt::visible("$")), "$5,418");
+    assert_eq!(d.average_in(&w, today(), Scope::Utilities).0.format_whole(crate::model::MoneyFmt::visible("$")), "$431");
     assert_eq!(d.months_in(&w, Scope::All).len(), 12);
 }
 

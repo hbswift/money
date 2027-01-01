@@ -151,10 +151,10 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: Layout
                     .pt(8.0)
                     .pb(4.0)
                     .items_center()
-                    .label(format!("{}, {} in {}", g.title(), whole_words(kind == AccountKind::Liability, end, s.symbol()), years_word(s.projections.horizon)))
+                    .label(format!("{}, {} in {}", g.title(), whole_words(kind == AccountKind::Liability, end, s.money_fmt()), years_word(s.projections.horizon)))
                     .child(text(g.title().to_owned()).font(k.ty.ui_medium).color(k.c.text_base).grow(1.0).shrink().min_w(0.0).single_line().truncate())
                     .child({
-                        let end = MoneyText::new(end, s.symbol()).whole().compact_if_huge().muted();
+                        let end = MoneyText::new(end, s.money_fmt()).whole().compact_if_huge().muted();
                         if kind == AccountKind::Liability { end.owed() } else { end }.build(k).w(end_width(layout))
                     }),
             );
@@ -163,7 +163,7 @@ fn table(s: &App, k: &Kit, sc: &Scenario, p: Option<&Projection>, layout: Layout
         Some(c)
     };
     let held: Vec<String> =
-        s.data.held_accounts().map(|(a, m)| format!("{} ({})", a.name, whole_words(a.is_liability(), m, s.symbol()))).collect();
+        s.data.held_accounts().map(|(a, m)| format!("{} ({})", a.name, whole_words(a.is_liability(), m, s.money_fmt()))).collect();
     let note = (!held.is_empty()).then(|| {
         let (what, verb) = if held.len() == 1 { ("An archived account", "is") } else { ("Archived accounts", "are") };
         text(format!(
@@ -184,7 +184,7 @@ fn heading(k: &Kit, words: &str) -> El {
 }
 
 fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projection>, layout: Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let assumption = sc.assumption(a);
     let path = p.and_then(|p| p.account(a.id));
     let now = path.map(|x| x.start).unwrap_or_default();
@@ -278,7 +278,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
     let space = width - measure(&drawn) - 25.0;
     input = match field {
         Field::Rate => input.leading(el().w((space - measure("%") - 8.0).max(0.0))).trailing(affix("%")),
-        Field::Monthly => input.leading(crate::ui::symbol_before(k, s.symbol(), &edit.text, k.ty.ui_compact).w(space.max(crate::ui::symbol_room(s.symbol(), &edit.text, tabular(k.ty.ui_compact))))),
+        Field::Monthly => input.leading(crate::ui::symbol_before(k, s.money_fmt(), &edit.text, k.ty.ui_compact).w(space.max(crate::ui::symbol_room(s.money_fmt(), &edit.text, tabular(k.ty.ui_compact))))),
     };
     // Esc puts the value back. A focused text field takes keys before `on_key` (Rune's key
     // routing skips the bubble walk for it), so this catches Escape on the way down with
@@ -302,8 +302,8 @@ fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>, end_w: f32) -> El
     let mut c = col().w(end_w).items_end();
     let Some(path) = path else { return c };
     // A debt that starts in credit stays there (nothing is owed, nothing is paid): a credit.
-    let end = MoneyText::new(path.end, s.symbol()).whole().compact_if_huge().style(k.ty.ui_medium);
-    c = c.child(if path.liability { end.owed() } else { end }.build(k).w_full().truncate().help(whole_words(path.liability, path.end, s.symbol())));
+    let end = MoneyText::new(path.end, s.money_fmt()).whole().compact_if_huge().style(k.ty.ui_medium);
+    c = c.child(if path.liability { end.owed() } else { end }.build(k).w_full().truncate().help(whole_words(path.liability, path.end, s.money_fmt())));
     let horizon_months = s.projections.horizon * 12;
     let note = match path.payoff {
         Some(Payoff::InMonths(m)) => {
@@ -324,6 +324,6 @@ fn outcome(s: &App, k: &Kit, path: Option<&AccountProjection>, end_w: f32) -> El
 
 /// A balance in whole units for a label or a sentence: a debt in credit is a credit, never a
 /// minus.
-fn whole_words(liability: bool, amount: Money, sym: &str) -> String {
+fn whole_words(liability: bool, amount: Money, sym: crate::model::MoneyFmt<'_>) -> String {
     if liability { crate::ui::owed_words_whole(amount, sym) } else { amount.format_whole(sym) }
 }

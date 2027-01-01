@@ -26,7 +26,7 @@ pub(super) fn class_page(
     width: f32,
     layout: crate::ui::Layout,
 ) -> Screen {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let compact = width < 720.0;
     let narrow = width < 520.0;
     let row_data = report.classes.iter().find(|r| r.class == class);
@@ -133,7 +133,7 @@ pub(super) fn class_page(
                         .into()
                 },
                 move |_: &App, i| match items.get(i) {
-                    Some(c) => contributor_row(&kit, &sym_rc, c, ro, narrow, amt_w),
+                    Some(c) => contributor_row(&kit, sym_rc.as_fmt(), c, ro, narrow, amt_w),
                     None => el().h(row_h),
                 },
             );
@@ -197,7 +197,7 @@ pub(super) fn class_page(
                             .w_full()
                             .h(card_h)
                             .pb(16.0)
-                            .child(split_reconciliation_colored(&kit, &sym_rc, c, sp, p_col, s_col, narrow)),
+                            .child(split_reconciliation_colored(&kit, sym_rc.as_fmt(), c, sp, p_col, s_col, narrow)),
                         None => el().h(card_h),
                     },
                     _ => el().h(card_h),
@@ -238,7 +238,7 @@ pub(super) fn class_page(
     back_bar(s, k, class.label()).over(page(k, layout, "networth-class", crate::prices::banner(s, k).into_iter().chain([body])))
 }
 
-fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: bool, amt_w: f32) -> El {
+fn contributor_row(k: &Kit, sym: crate::model::MoneyFmt<'_>, c: &ClassContributor, ro: bool, narrow: bool, amt_w: f32) -> El {
     let small = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line();
     if narrow {
         let mut top = row()
@@ -315,10 +315,10 @@ fn contributor_row(k: &Kit, sym: &str, c: &ClassContributor, ro: bool, narrow: b
 fn split_reconciliation(s: &App, k: &Kit, report: &OverviewReport, c: &ClassContributor, sp: crate::model::tiers::ClassSplit, narrow: bool) -> El {
     let p_col = class_color(s, k, report, c.primary_class);
     let s_col = class_color(s, k, report, sp.second_class);
-    split_reconciliation_colored(k, s.symbol(), c, sp, p_col, s_col, narrow)
+    split_reconciliation_colored(k, s.money_fmt(), c, sp, p_col, s_col, narrow)
 }
 
-fn split_reconciliation_colored(k: &Kit, sym: &str, c: &ClassContributor, sp: crate::model::tiers::ClassSplit, p_col: rune::Color, s_col: rune::Color, narrow: bool) -> El {
+fn split_reconciliation_colored(k: &Kit, sym: crate::model::MoneyFmt<'_>, c: &ClassContributor, sp: crate::model::tiers::ClassSplit, p_col: rune::Color, s_col: rune::Color, narrow: bool) -> El {
     let p_ratio = f64::from(sp.primary_bps()) / 10_000.0;
     let s_ratio = f64::from(sp.share_bps) / 10_000.0;
     let amt_w = if narrow { 116.0 } else { 140.0 };

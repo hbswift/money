@@ -65,12 +65,12 @@ fn prices_are_each_holdings_own_never_an_average() {
 
 #[test]
 fn the_ring_centre_rolls_over_to_a_million() {
-    assert_eq!(ring_centre(Money::from_cents(11_653_928), "$"), "$116.5K");
-    assert_eq!(ring_centre(Money::from_units(1_000), "$"), "$1.0K");
-    assert_eq!(ring_centre(Money::from_units(999), "$"), "$999");
-    assert_eq!(ring_centre(Money::from_cents(11_665_000), "$"), "$116.7K", "a tie rounds away from zero");
-    assert_eq!(ring_centre(Money::from_units(999_949), "$"), "$999.9K");
+    assert_eq!(ring_centre(Money::from_cents(11_653_928), crate::model::MoneyFmt::visible("$")), "$116.5K");
+    assert_eq!(ring_centre(Money::from_units(1_000), crate::model::MoneyFmt::visible("$")), "$1.0K");
+    assert_eq!(ring_centre(Money::from_units(999), crate::model::MoneyFmt::visible("$")), "$999");
+    assert_eq!(ring_centre(Money::from_cents(11_665_000), crate::model::MoneyFmt::visible("$")), "$116.7K", "a tie rounds away from zero");
+    assert_eq!(ring_centre(Money::from_units(999_949), crate::model::MoneyFmt::visible("$")), "$999.9K");
     // $999,950 used to read "$1000.0K".
-    assert_eq!(ring_centre(Money::from_units(999_950), "$"), "$1M");
-    assert_eq!(ring_centre(Money::from_units(1_250_000), "$"), "$1.25M");
+    assert_eq!(ring_centre(Money::from_units(999_950), crate::model::MoneyFmt::visible("$")), "$1M");
+    assert_eq!(ring_centre(Money::from_units(1_250_000), crate::model::MoneyFmt::visible("$")), "$1.25M");
 }

@@ -52,7 +52,7 @@ pub fn controls(s: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
 /// The tab's body.
 pub fn view(s: &App, k: &Kit, compact: bool, layout: crate::ui::Layout) -> El {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     if d.snapshots.len() < 2 {
         return EmptyState::new("Choose two different snapshots", "A second date is needed to show a change.")
             .icon(&icons::CALENDAR).short().build(k).key("networth/saved/one");
@@ -135,7 +135,7 @@ pub fn dates(a: crate::model::Date, b: crate::model::Date) -> (String, String) {
     if a.year() == b.year() { (format!("{} {}", a.month_short(), a.day()), b.short()) } else { (a.short(), b.short()) }
 }
 
-fn row_words(d: &Data, r: &SplitRow, sym: &str) -> String {
+fn row_words(d: &Data, r: &SplitRow, sym: crate::model::MoneyFmt<'_>) -> String {
     let name = d.account(r.account).map(|a| a.name.clone()).unwrap_or_default();
     match (r.change, r.paid, r.growth) {
         (None, _, _) => format!("{name}, Balance not recorded"),

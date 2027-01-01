@@ -305,7 +305,7 @@ fn bulk_bar(s: &App, k: &Kit, layer: &mut Vec<El>, selected: &[ImportRowId]) -> 
 }
 
 fn footer(s: &App, k: &Kit, preview: &crate::model::csv_import::PostingPreview, layout: Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let can_post = preview.can_post();
     let post_reason = if preview.to_review > 0 {
         format!("Review {} left before posting.", plural(preview.to_review, "transaction"))

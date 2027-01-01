@@ -269,7 +269,7 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             let matches = s.data.reminder_matches(r, i);
             let second = match (matches.first(), s.data.last_logged(r)) {
                 (Some(b), _) => format!("{}  \u{b7}  A {} bill may match", subject(s, r), date_words(b.date, s.today)),
-                (None, Some(b)) => format!("{}  \u{b7}  Last logged {} for {}", subject(s, r), date_words(b.date, s.today), b.amount.format(s.symbol())),
+                (None, Some(b)) => format!("{}  \u{b7}  Last logged {} for {}", subject(s, r), date_words(b.date, s.today), b.amount.format(s.money_fmt())),
                 (None, None) => format!("{}  \u{b7}  Due {}", subject(s, r), date_words(date, s.today)),
             };
             let name = category_label(&s.data, r.category);
@@ -379,7 +379,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             line = line.child(cell(tracks[2], text(last.map_or_else(|| "\u{2014}".to_owned(), |b| date_words(b.date, s.today))).font(font).color(k.c.text_muted).single_line(), false));
         }
         line = line
-            .child(cell(tracks[tracks.len() - 2], text(last.map_or_else(|| "\u{2014}".to_owned(), |b| b.amount.format(s.symbol()))).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line(), true))
+            .child(cell(tracks[tracks.len() - 2], text(last.map_or_else(|| "\u{2014}".to_owned(), |b| b.amount.format(s.money_fmt()))).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line(), true))
             .child(cell(tracks[tracks.len() - 1], text(next_words).font(theme::tabular(if due { k.ty.ui_medium } else { font }))
                 .color(if due { k.c.text_accent } else if r.paused { k.c.text_muted } else { k.c.text_base }).single_line().align(Align::End), true))
             .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
@@ -422,7 +422,7 @@ fn empty(s: &App, k: &Kit) -> Vec<El> {
                     .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                     .child(text(name.clone()).font(k.ty.small).color(k.c.text_muted).single_line())))
             .child(row().grow(1.0).w(0.0).child(text(b.date.short()).font(k.ty.ui).color(k.c.text_muted)))
-            .child(row().grow(1.0).w(0.0).justify_end().child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)))
+            .child(row().grow(1.0).w(0.0).justify_end().child(text(b.amount.format(s.money_fmt())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)))
             .child(row().w(114.0).justify_end().child(rune_kit::Button::new("Repeat").variant(rune_kit::ButtonVariant::Neutral).control_size(rune_kit::ControlSize::Small)
                 .disabled(crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.open_repeat_bill(id, tx)).build(k)

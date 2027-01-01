@@ -129,7 +129,7 @@ pub fn default_category_for_row(_s: &App, r: &ReviewRow) -> Option<CategoryId> {
 /// Plain-language explanation of why Money classified `r` in its current state.
 pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow) -> String {
     let book = s.book_name();
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let payee = draft.display_payee(r);
     let prefix = match &r.state {
         RowState::ToReview { changed: Some(why), .. } => format!("{} ", invalidation_words(*why)),

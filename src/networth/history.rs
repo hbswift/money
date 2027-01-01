@@ -44,7 +44,7 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: Rc<Vec<HistoryEntry>>, layout: 
     )
     .key("networth/snapshot-delete");
     let trailing = row().gap(8.0).items_center().child(edit).child(delete);
-    let sym = s.symbol().to_owned();
+    let sym = s.money_fmt().to_owned();
     let n = history.len();
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
@@ -55,8 +55,8 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: Rc<Vec<HistoryEntry>>, layout: 
         let need = crate::ui::layout::widest_figure(figures.map(|m| m.shown()), k.ty.text_small) + 2.0 * style.cell_pad;
         need.max(130.0)
     };
-    let net_w = amounts(&mut history.iter().map(|h| MoneyText::new(h.totals.net_worth, &sym)));
-    let change_w = amounts(&mut history.iter().filter_map(|h| h.change).map(|c| MoneyText::new(c.net_worth, &sym).change()));
+    let net_w = amounts(&mut history.iter().map(|h| MoneyText::new(h.totals.net_worth, sym.as_fmt())));
+    let change_w = amounts(&mut history.iter().filter_map(|h| h.change).map(|c| MoneyText::new(c.net_worth, sym.as_fmt()).change()));
     let date_w = 120.0;
     let room = crate::ui::section_body_width(layout.width) - date_w - net_w - change_w;
     let by_w = (room - 80.0).clamp(100.0, 190.0);
@@ -85,9 +85,9 @@ fn list(s: &App, cx: &Cx<App>, k: &Kit, history: Rc<Vec<HistoryEntry>>, layout: 
             "date" => Cell::text(h.date.short()),
             "note" => Cell::text(h.note.clone()).color(k.c.text_muted),
             "by" => Cell::text(s.data.snapshots.get(rows.len() - 1 - i).map(|x| x.recorded_by().label()).unwrap_or_default()).color(k.c.text_muted),
-            "net" => Cell::el(MoneyText::new(h.totals.net_worth, &sym).style(k.ty.text_small).build(k).w_full()),
+            "net" => Cell::el(MoneyText::new(h.totals.net_worth, sym.as_fmt()).style(k.ty.text_small).build(k).w_full()),
             _ => match h.change {
-                Some(c) => Cell::el(MoneyText::new(c.net_worth, &sym).change().style(k.ty.text_small).build(k).w_full()),
+                Some(c) => Cell::el(MoneyText::new(c.net_worth, sym.as_fmt()).change().style(k.ty.text_small).build(k).w_full()),
                 None => Cell::text("First").color(k.c.text_muted),
             },
         }

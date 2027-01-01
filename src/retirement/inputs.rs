@@ -64,7 +64,7 @@ pub fn shown(r: &Retirement, input: Input, this_year: i32) -> String {
         Input::RetireAge(i) => person(i).map(|p| p.retire_age.to_string()).unwrap_or_default(),
         Input::Spend if r.monthly_spend.is_zero() => String::new(),
         // No comma in the text: the field draws its grouping (`ui::grouping`).
-        Input::Spend => r.monthly_spend.format("").replace(',', "").trim_end_matches(".00").to_owned(),
+        Input::Spend => r.monthly_spend.format_plain_signed().trim_end_matches(".00").to_owned(),
         Input::Inflation => format_rate(r.inflation_bp),
         Input::EndAge => r.end_age.to_string(),
         Input::Growth => format_rate(r.growth_after_bp),
@@ -155,7 +155,7 @@ impl App {
         {
             self.retirement_committed(prior);
         }
-        let (symbol, year) = (self.symbol().to_owned(), self.today.year());
+        let (symbol, year) = (self.currency_symbol().to_owned(), self.today.year());
         if input == Input::Spend {
             let c = slot(self, input);
             crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
@@ -278,7 +278,7 @@ fn typed(s: &App, k: &Kit, input: Input, label: &str, placeholder: &str) -> El {
     let mut look = k.clone();
     if matches!(input, Input::RetireAge(_)) { look.c.text_base = k.c.text_accent; }
     field = match input {
-        Input::Spend => field.leading(crate::ui::symbol_before(k, s.symbol(), &edit.text, style).single_line().pl(4.0)),
+        Input::Spend => field.leading(crate::ui::symbol_before(k, s.money_fmt(), &edit.text, style).single_line().pl(4.0)),
         Input::Growth => field.trailing(affix("% per year").pr(4.0)),
         Input::Age(_) | Input::RetireAge(_) | Input::EndAge => field
             .description("Use the up and down arrows to change the age by one year.")

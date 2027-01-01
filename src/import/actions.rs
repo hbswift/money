@@ -218,7 +218,7 @@ impl App {
         {
             return Vec::new();
         }
-        let sym = self.symbol();
+        let sym = self.currency_symbol();
         f.lines
             .iter()
             .filter(|ln| !ln.draft.edit.text.trim().is_empty())

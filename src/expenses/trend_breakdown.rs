@@ -39,7 +39,7 @@ pub(super) fn breakdown_section(
     if trend.breakdown.is_empty() {
         return None;
     }
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let is_cat = matches!(trend.subject, TrendSubject::Category(_));
     let title = if is_cat {
         format!("Payees in {}", trend.label)
@@ -182,7 +182,7 @@ pub(super) fn breakdown_section(
                 },
                 move |_: &App, i| {
                     let Some(r) = t_row.breakdown.get(i) else { return el().h(row_h) };
-                    theme::row_rule(&kit, render_breakdown_row(&kit, r, &sym_rc, cols), i + 1 == count)
+                    theme::row_rule(&kit, render_breakdown_row(&kit, r, sym_rc.as_fmt(), cols), i + 1 == count)
                 },
             )
             .virtual_rows_version(version);
@@ -235,7 +235,7 @@ struct ColWidths {
     row_h: f32,
 }
 
-fn render_breakdown_row(k: &Kit, r: &TrendBreakdownRow, sym: &str, c: ColWidths) -> El {
+fn render_breakdown_row(k: &Kit, r: &TrendBreakdownRow, sym: crate::model::MoneyFmt<'_>, c: ColWidths) -> El {
     let avg_el = match r.average_bill {
         Some(a) => MoneyText::new(a, sym).compact_if_huge().style(k.ty.ui).column(k, c.avg_w),
         None => text("\u{2014}").font(k.ty.ui).color(k.c.text_muted).w(c.avg_w).align(Align::End).single_line(),

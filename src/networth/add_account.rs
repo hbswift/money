@@ -142,7 +142,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     } else {
         "Optional. Recorded as today's balance. An overdrawn account is a negative amount."
     };
-    let balance = AmountField::new(&form.balance, s.symbol())
+    let balance = AmountField::new(&form.balance, s.money_fmt())
         .label("Current balance")
         .help(help)
         .key("networth/add/balance")
@@ -233,7 +233,7 @@ fn added_line(s: &App, last: &Account, n: usize) -> String {
     let mut what = vec![last.name.clone(), last.category.label().to_owned()];
     what.extend(last.place().map(str::to_owned));
     if let Some(b) = s.data.latest_balance(last.id) {
-        what.push(if last.is_liability() { crate::ui::owed_words(b, s.symbol()) } else { b.format(s.symbol()) });
+        what.push(if last.is_liability() { crate::ui::owed_words(b, s.money_fmt()) } else { b.format(s.money_fmt()) });
     }
     let what = what.join(" \u{b7} ");
     if n == 1 { format!("Added {what}.") } else { format!("Added {what}. {n} accounts added.") }

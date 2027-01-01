@@ -91,7 +91,7 @@ impl Plot {
         color_bits(k.c.hover).hash(&mut h);
         color_bits(theme::selected(k)).hash(&mut h);
         self.key.hash(&mut h);
-        self.symbol.hash(&mut h);
+        self.fmt.hash(&mut h);
         self.height.to_bits().hash(&mut h);
         self.zero.hash(&mut h);
         self.area.hash(&mut h);
@@ -127,9 +127,10 @@ impl Plot {
     }
 
     pub(super) fn legend(&self, k: &Kit) -> El {
+        let fmt = self.fmt.as_fmt();
         row().key("end-legend").w_full().items_center().flex_wrap().gap(16.0).pt(8.0)
             .children(self.lines.iter().map(|l| {
-                let value = l.words(l.values.len().saturating_sub(1), &self.symbol);
+                let value = l.words(l.values.len().saturating_sub(1), fmt);
                 row().gap(4.0).items_center().max_w(280.0)
                     .child(el().size(8.0, 8.0).radius(4.0).fill(l.color))
                     .child(text(l.name.clone()).font(k.ty.ui).color(k.c.text_muted).shrink().min_w(0.0).single_line().truncate().help_when_truncated(l.name.clone()))
@@ -160,12 +161,12 @@ impl Plot {
                 .single_line().truncate().help_when_truncated(l.name.clone()).shrink().min_w(0.0);
             let dot = el().size(8.0, 8.0).radius(4.0).mt(if expanded { 4.0 } else { 0.0 }).fill(l.color);
             let content = if expanded {
-                let amount = crate::ui::headline(k, *v, &self.symbol, width - 16.0, 18.0);
+                let amount = crate::ui::headline(k, *v, self.fmt.as_fmt(), width - 16.0, 18.0);
                 row().gap(8.0).items_start().pt(4.0).child(dot)
                     .child(col().w(0.0).grow(1.0).min_w(0.0).child(name).child(amount))
             } else {
                 row().gap(4.0).items_center().child(dot).child(name).child(el().grow(1.0))
-                    .child(text(v.format_compact(&self.symbol)).font(tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
+                    .child(text(v.format_compact(self.fmt.as_fmt())).font(tabular(k.ty.ui_medium)).color(k.c.text_base).single_line())
             };
             g = g.child(content.absolute(0.0, top).w(width).h(line));
         }
@@ -186,7 +187,7 @@ impl Plot {
                 .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
                 .child(text(l.name.clone()).font(k.ty.small).color(k.c.text_muted)
                     .single_line().min_w(0.0).grow(1.0).w(0.0).truncate())
-                .child(crate::ui::MoneyText::new(*v, &self.symbol).whole().compact_if_huge()
+                .child(crate::ui::MoneyText::new(*v, self.fmt.as_fmt()).whole().compact_if_huge()
                     .style(k.ty.small_medium).build(k)));
         }
         let slot = row().absolute(0.0, 0.0).w_full().px(4.0).items_start();
@@ -201,7 +202,7 @@ impl Plot {
             r = r.child(text(l.clone()).font(k.ty.small).color(k.c.text_muted).single_line());
         }
         for l in &self.lines {
-            let v = l.words(i, &self.symbol);
+            let v = l.words(i, self.fmt.as_fmt());
             r = r.child(
                 row().max_w(300.0)
                     .gap(4.0)
@@ -227,7 +228,7 @@ impl Plot {
             }
             out.push_str(&l.name);
             out.push(' ');
-            out.push_str(&l.words(i, &self.symbol));
+            out.push_str(&l.words(i, self.fmt.as_fmt()));
         }
         out
     }

@@ -25,7 +25,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let preview = draft.posting_preview(&ctx);
     let links = s.import_link_changes();
     let book = s.book_name();
-    let sym = s.symbol();
+    let sym = s.money_fmt();
 
     let mut summary = format!("{} from {}", super::copy::entries_words(preview.entries), plural(draft.files.len(), "file"));
     let range = date_range_words(draft);
@@ -245,7 +245,7 @@ fn disclosure_rows(
     if !open || rows.is_empty() {
         return head;
     }
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let list = rows.iter().filter_map(|r| {
         let p = draft.parsed(r)?;
         let cat = r.state.category().map(|c| category_name(&s.data, c)).unwrap_or_default();
@@ -281,7 +281,7 @@ fn disclosure_income(
     rows: &[&crate::model::csv_import::ReviewRow],
     draft: &ImportReview,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let gain = !rows.is_empty();
     let total_el = text(total.format(sym))
         .font(theme::tabular(k.ty.ui_medium))

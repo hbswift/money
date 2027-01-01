@@ -78,13 +78,13 @@ fn amounts_round_trip_with_every_symbol() {
     for x in &CURRENCIES {
         for cents in amounts {
             let m = Money::from_cents(cents);
-            for written in [m.format(x.symbol), m.format_signed(x.symbol)] {
+            for written in [m.format(crate::model::MoneyFmt::visible(x.symbol)), m.format_signed(crate::model::MoneyFmt::visible(x.symbol))] {
                 assert_eq!(Money::parse(&written, x.symbol), Ok(m), "{} {written:?}", x.code);
             }
             // As people type it: the symbol after the number, or none.
             assert_eq!(Money::parse(&format!("{} {}", m.format_plain(), x.symbol), x.symbol), Ok(m), "{} after", x.code);
             assert_eq!(Money::parse(&m.format_plain(), x.symbol), Ok(m), "{} plain", x.code);
         }
-        assert_eq!(Money::parse(&Money::from_cents(123_400).format_whole(x.symbol), x.symbol), Ok(Money::from_cents(123_400)), "{} whole", x.code);
+        assert_eq!(Money::parse(&Money::from_cents(123_400).format_whole(crate::model::MoneyFmt::visible(x.symbol)), x.symbol), Ok(Money::from_cents(123_400)), "{} whole", x.code);
     }
 }

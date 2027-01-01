@@ -193,7 +193,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 Some(dir) => format!(" and leaves the file in {dir} as it is."),
                 None => " and leaves the original as it is.".to_owned(),
             };
-            d = d.field(book(s, k, f)).field(summary(k, p)).field(file_line(k, "Money copies it to ", &file_name(&f.name), &left));
+            d = d.field(book(s, k, f)).field(summary(s, k, p)).field(file_line(k, "Money copies it to ", &file_name(&f.name), &left));
         }
         // An encrypted file: its password is asked for before anything in it is shown.
         Some(Err(ReadError::Locked { .. })) => d = d.field(book(s, k, f)).field(file_password(k, f)),
@@ -275,7 +275,7 @@ pub(crate) fn book(s: &App, k: &Kit, f: &ImportBook) -> El {
 }
 
 /// What the file holds: the summary the app makes of any book.
-fn summary(k: &Kit, p: &Preview) -> El {
+fn summary(s: &App, k: &Kit, p: &Preview) -> El {
     let sum = &p.summary;
     let saved = p.modified.map(|t| format!(", last saved {}", super::manage::date_of(t).short())).unwrap_or_default();
     let mut parts = vec![plural(sum.accounts, "account")];
@@ -285,7 +285,7 @@ fn summary(k: &Kit, p: &Preview) -> El {
         _ => snaps,
     });
     parts.push(plural(sum.bills, "bill"));
-    parts.push(format!("net worth {}", sum.net_worth.format_whole(&sum.symbol)));
+    parts.push(format!("net worth {}", sum.net_worth.format_whole(s.money_fmt_for(&sum.symbol))));
     let kind = if p.encrypted { "An encrypted Money file" } else { "A Money file" };
     if p.encrypted {
         parts.push("it keeps its password".to_owned());

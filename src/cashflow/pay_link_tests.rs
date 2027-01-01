@@ -134,7 +134,7 @@ fn pay_change_shows_quiet_row_notice_and_opens_edit_ready_to_fill_without_auto_u
 
     // Row shows the quiet notice naming the new figure and the Update button.
     let tree = rt.accessibility_json();
-    let expected_row_notice = format!("Pay is now {}", new_take_home.format("$"));
+    let expected_row_notice = format!("Pay is now {}", new_take_home.format(crate::model::MoneyFmt::visible("$")));
     assert!(shows_text(&tree, &expected_row_notice), "row notice missing: {expected_row_notice}");
     assert!(node(&tree, &format!("cashflow/schedules/pay-update-{sid}")).is_some());
 
@@ -145,7 +145,7 @@ fn pay_change_shows_quiet_row_notice_and_opens_edit_ready_to_fill_without_auto_u
     assert_eq!(focused_key(&rt).as_deref(), Some(format!("cashflow/schedule/pay-{alex_id}").as_str()));
     assert_eq!(rt.state.data.income_schedule(sid).unwrap().amount, initial_link.amount);
     let edit_tree = rt.accessibility_json();
-    assert!(shows_text(&edit_tree, &format!("Alex\u{2019}s pay is now {}", new_take_home.format("$"))));
+    assert!(shows_text(&edit_tree, &format!("Alex\u{2019}s pay is now {}", new_take_home.format(crate::model::MoneyFmt::visible("$")))));
 
     // Clicking Alex's Fill from Pay button updates the draft and clears the warning; Save commits.
     rt.click(&format!("cashflow/schedule/pay-{alex_id}"));
@@ -188,7 +188,7 @@ fn read_only_newer_book_shows_pay_notice_with_update_button_disabled() {
     frames(&mut rt, 2);
 
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, &format!("Pay is now {}", new_take_home.format("$"))));
+    assert!(shows_text(&tree, &format!("Pay is now {}", new_take_home.format(crate::model::MoneyFmt::visible("$")))));
     let update_node = node(&tree, &format!("cashflow/schedules/pay-update-{sid}")).expect("Update shown");
     assert!(has_state(update_node, "disabled"), "{update_node}");
     // Clicking the disabled button does not open Edit schedule.

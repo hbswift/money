@@ -32,7 +32,7 @@ const MONTHLY_STEP_CENTS: i64 = 50_00;
 /// A monthly amount for its field: `1,650` or `1,650.50` (no symbol; parses back).
 pub fn format_monthly(m: Money) -> String {
     // No comma in the text: the field draws its grouping (`ui::grouping`).
-    let s = m.format("").replace(',', "");
+    let s = m.format_plain_signed();
     s.strip_suffix(".00").map(str::to_owned).unwrap_or(s)
 }
 
@@ -163,7 +163,7 @@ impl App {
         match field {
             Field::Rate => parse_rate(text).map(Value::Rate).map_err(|e| e.to_string()),
             Field::Monthly => {
-                Money::parse_non_negative(text, self.symbol()).map(Value::Monthly).map_err(|e| e.to_string())
+                Money::parse_non_negative(text, self.currency_symbol()).map(Value::Monthly).map_err(|e| e.to_string())
             }
         }
     }

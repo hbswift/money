@@ -380,7 +380,7 @@ fn view_trend_bills_clears_budget_drill_and_compared_tip_uses_subject_totals() {
         crate::model::spending_trend::TrendSubject::Category(TrendCategory::Category(groc)),
     );
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, &groc_trend.current_total.format("$")));
+    assert!(shows_text(&tree, &groc_trend.current_total.format(crate::model::MoneyFmt::visible("$"))));
 
     // Opening from a budget drill and clicking View N bills must not leave a stale Budgets drill behind.
     let mut drill_app = App::scene(household::household(), Route::Expenses);

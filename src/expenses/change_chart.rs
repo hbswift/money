@@ -21,7 +21,7 @@ pub(super) fn group_key(group: ChangeGroup) -> String {
 
 /// Formats a category or payee value string for the active unit (used for width measurement
 /// and Percent mode display).
-pub(super) fn value_words(diff: crate::model::Money, pct: crate::model::spending_change::PercentChange, unit: ChangeUnit, sym: &str) -> String {
+pub(super) fn value_words(diff: crate::model::Money, pct: crate::model::spending_change::PercentChange, unit: ChangeUnit, sym: crate::model::MoneyFmt<'_>) -> String {
     match unit {
         ChangeUnit::Amount => MoneyText::new(diff, sym).change().good_when_down().compact_if_huge().shown(),
         ChangeUnit::Percent => pct.short_label(diff),
@@ -34,7 +34,7 @@ pub(super) fn value_el(
     diff: crate::model::Money,
     pct: crate::model::spending_change::PercentChange,
     unit: ChangeUnit,
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     style: rune::TextStyle,
     width: Option<f32>,
 ) -> El {
@@ -86,7 +86,7 @@ pub(super) fn category_chart(
     layout: crate::ui::Layout,
 ) -> El {
     let unit = s.expenses.what_changed.unit;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let labels = ["Amount", "Percent"];
     let unit_switch = SegmentedControl::new(&labels, Some(usize::from(unit == ChangeUnit::Percent)))
         .label("Change display unit")
@@ -229,7 +229,7 @@ fn category_row(
     base_k: &Kit,
     cat: &CategoryChange,
     unit: ChangeUnit,
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     shown: Option<ChangeGroup>,
     is_selected: bool,
     stacked: bool,

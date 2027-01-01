@@ -30,7 +30,7 @@ pub struct State {
 /// A draft holding `m`, without cents when it is a whole amount (`1,500,000`).
 pub fn draft(m: Option<Money>) -> AmountDraft {
     match m {
-        Some(m) if m.cents() % 100 == 0 => AmountDraft::with_text(m.format_whole("").replace(',', "")),
+        Some(m) if m.cents() % 100 == 0 => AmountDraft::with_text(m.format_whole(crate::model::MoneyFmt::visible("")).replace(',', "")),
         _ => AmountDraft::grouped(m),
     }
 }
@@ -38,7 +38,7 @@ pub fn draft(m: Option<Money>) -> AmountDraft {
 /// The question's amount: the one typed, the milestone chip's, or a million.
 pub fn quick_target(s: &App) -> Option<Money> {
     match &s.projections.goals.target {
-        Some(d) => d.parse(s.symbol(), false).ok().filter(|m| m.is_positive()),
+        Some(d) => d.parse(s.currency_symbol(), false).ok().filter(|m| m.is_positive()),
         None => Some(s.projections.quick_target.unwrap_or(Money::from_units(1_000_000))),
     }
 }
@@ -71,7 +71,7 @@ pub fn ink(k: &Kit, tone: Tone) -> rune::Color {
 
 /// A goal row's assessment under one scenario: `$2,668 short in Mar`, `Ahead of Dec 2027`.
 pub fn assessment(s: &App, g: &Goal, st: &Status, scenario: usize) -> (String, Tone) {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let start = st.as_of.first_of_month();
     let Some(track) = st.tracks.get(scenario) else { return (String::new(), Tone::Plain) };
     if st.reached(g.target) {
@@ -99,7 +99,7 @@ pub fn assessment(s: &App, g: &Goal, st: &Status, scenario: usize) -> (String, T
 
 /// A gap in whole units (`$2,668`), or to the cent when it is under half a unit (`$0.30`):
 /// a gap that is there never reads `$0 short` or `$0 above target`.
-pub fn gap_amount(gap: Money, sym: &str) -> String {
+pub fn gap_amount(gap: Money, sym: crate::model::MoneyFmt<'_>) -> String {
     let gap = gap.abs();
     if gap.cents() < 50 { gap.format(sym) } else { gap.format_whole(sym) }
 }
@@ -130,7 +130,7 @@ pub fn percent_words(tenths: i64) -> String {
 
 /// The net-worth question: amount, one row per scenario, and the Today's money switch.
 fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], start: Date, compact: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let typed = s.projections.goals.target.clone().unwrap_or_else(|| draft(quick_target(s)));
     let target = quick_target(s);
     // A what-if, never saved: usable in a book that can't be changed.
@@ -142,7 +142,7 @@ fn question(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], s
                 s.projections.goals.target.get_or_insert(fresh)
             })
     };
-    let field = col().w(148.0).child(field).children(typed.error.clone().or_else(|| (s.projections.goals.target.is_some() && target.is_none() && typed.parse(sym, false).is_ok()).then(|| "Enter a positive amount.".to_owned()))
+    let field = col().w(148.0).child(field).children(typed.error.clone().or_else(|| (s.projections.goals.target.is_some() && target.is_none() && typed.parse(s.currency_symbol(), false).is_ok()).then(|| "Enter a positive amount.".to_owned()))
         .map(|e| text(e).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap()));
     let title = text("Net worth target").font(theme::TOOLBAR_TITLE).color(k.c.text_base).role("heading");
     let head = row().w_full().gap(12.0).items_center().flex_wrap().child(title).child(field);
@@ -206,7 +206,7 @@ fn goal_line(goal: El, progress: El, amounts: Option<(El, El)>, date: El, end: E
 
 /// A goal's row in the list.
 fn goal_row(s: &App, k: &Kit, g: &Goal, st: Option<&Status>, scenario: usize, compact: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let id = g.id;
     let names = account_names(s, g);
     let lead = col().gap(4.0)

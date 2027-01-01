@@ -41,7 +41,7 @@ pub(super) fn hash_version(v: impl Hash) -> u64 {
 
 /// Picks the widest formatted candidate among `Money` amounts in O(N) integer comparisons without
 /// allocating strings for every row on large lists.
-pub(super) fn widest_money_width(amounts: impl Iterator<Item = Money>, sym: &str, style: rune::TextStyle, signed: bool) -> f32 {
+pub(super) fn widest_money_width(amounts: impl Iterator<Item = Money>, sym: crate::model::MoneyFmt<'_>, style: rune::TextStyle, signed: bool) -> f32 {
     let (mut max_pos, mut min_neg, mut max_non_huge_pos, mut min_non_huge_neg) =
         (None::<Money>, None::<Money>, None::<Money>, None::<Money>);
     for m in amounts {
@@ -80,7 +80,7 @@ fn bill_date_words(date: Date, multi_year: bool) -> String {
     }
 }
 
-fn payee_bills_summary(report: &SpendingChanges, payee: &PayeeChange, sym: &str) -> String {
+fn payee_bills_summary(report: &SpendingChanges, payee: &PayeeChange, sym: crate::model::MoneyFmt<'_>) -> String {
     let (c, p) = (payee.current_bills.len(), payee.prior_bills.len());
     let w = &report.window;
     match w.year() {
@@ -139,7 +139,7 @@ fn render_bill_row(
     amt_w: f32,
     fixed_h: Option<f32>,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let ro = s.read_only();
     let date_str = bill_date_words(b.date, multi_year);
     let extra = (group == ChangeGroup::Utilities)
@@ -224,7 +224,7 @@ pub(super) fn bills_section(
     let cat = &report.categories[cat_idx];
     let payee = &cat.payees[payee_idx];
     let group = cat.group;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let summary = payee_bills_summary(report, payee, sym);
     let both = !payee.current_bills.is_empty() && !payee.prior_bills.is_empty();
     let multi_year_cur = report.window.this.from.year() != report.window.this.to.year();

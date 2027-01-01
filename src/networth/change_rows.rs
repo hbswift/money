@@ -33,9 +33,12 @@ fn part_title(kind: ChangePartKind) -> &'static str {
     }
 }
 
-fn signed_compact(m: Money, sym: &str) -> String {
+fn signed_compact(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     let body = m.format_compact(sym);
-    if m.is_positive() && body != format!("{sym}0") {
+    if m.is_positive() && body != format!("{}0", sym.currency_symbol()) {
         format!("+\u{2060}{body}")
     } else if let Some(rest) = body.strip_prefix('\u{2212}') {
         format!("\u{2212}\u{2060}{rest}")
@@ -51,7 +54,7 @@ fn capitalize_first(s: &mut String) {
     }
 }
 
-fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
+fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: crate::model::MoneyFmt<'_>) -> String {
     let n = part.items.len();
     match part.kind {
         ChangePartKind::Deposits => {
@@ -123,7 +126,7 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: &str) -> String {
 
 /// Renders the "What changed" section (heading, table of expandable parts, and total).
 pub fn what_changed(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let narrow = width < 660.0;
     let amt_w = (if width >= 760.0 { 142.0 } else if narrow { 114.0 } else { 128.0 }) + layout.size(0.0, 17.0);
     // When the missing-inputs warning banner already offers Edit/Enter amounts directly above,
@@ -187,7 +190,7 @@ pub fn what_changed(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, layout: c
 }
 
 fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: bool, amt_w: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let kind = part.kind;
     let open = s.networth.change_open.contains(&kind);
     let title = part_title(kind);
@@ -319,7 +322,7 @@ fn part_block(s: &App, k: &Kit, b: &ChangeBreakdown, part: &ChangePart, narrow: 
         .children(details)
 }
 
-fn subtotal_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f32) -> El {
+fn subtotal_row(k: &Kit, sym: crate::model::MoneyFmt<'_>, b: &ChangeBreakdown, narrow: bool, amt_w: f32) -> El {
     let note = format!(
         "{} {} (paid {} \u{b7} growth {})",
         b.explained_count,
@@ -367,7 +370,7 @@ fn subtotal_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f3
     )
 }
 
-fn total_row(k: &Kit, sym: &str, b: &ChangeBreakdown, narrow: bool, amt_w: f32) -> El {
+fn total_row(k: &Kit, sym: crate::model::MoneyFmt<'_>, b: &ChangeBreakdown, narrow: bool, amt_w: f32) -> El {
     let note = format!(
         "{} {} \u{b7} {} to {}",
         b.total_accounts,

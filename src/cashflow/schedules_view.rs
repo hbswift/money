@@ -166,7 +166,7 @@ fn empty_schedules(s: &App, k: &Kit) -> Vec<El> {
 
     let mut out = vec![empty];
     if !s.data.pay.people.is_empty() {
-        let sym = s.symbol();
+        let sym = s.money_fmt();
         let mut btns = row().w_full().gap(12.0).flex_wrap();
         for p in &s.data.pay.people {
             let pid = p.id;
@@ -363,7 +363,7 @@ fn schedules_section(s: &App, k: &Kit, order: &[String], compact: bool) -> El {
         .child(col().w_full().role("table").label("Income schedules").child(header).child(list_body))
 }
 
-fn pay_change_words(status: &PayLinkStatus, sym: &str) -> Option<String> {
+fn pay_change_words(status: &PayLinkStatus, sym: crate::model::MoneyFmt<'_>) -> Option<String> {
     let PayLinkStatus::Changed {
         copied_amount,
         copied_frequency,
@@ -399,7 +399,7 @@ fn schedule_row(
     tail_w: f32,
 ) -> El {
     let id = sc.id;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let ink = source_ink(order, k, &sc.source);
     let cad_words = sc.cadence.display_label();
     let next_str = if is_dup {

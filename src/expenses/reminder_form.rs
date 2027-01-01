@@ -231,7 +231,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(col().grow(1.0).w(0.0).min_w(0.0)
                 .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
                 .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
-            .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)));
+            .child(text(b.amount.format(s.money_fmt())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base)));
     } else {
         dialog = dialog.field(LabeledInput::new(&f.payee, "Payee").placeholder("Enter a payee").key("expenses/reminder/payee")
             .build(k, |s: &mut App| &mut form(s).payee));
@@ -325,12 +325,12 @@ fn bill_card(s: &App, k: &Kit, id: BillId, chosen: bool, pick: bool) -> El {
     let name = category_label(&s.data, b.category);
     let mut card = row().key(format!("expenses/match/bill-{id}")).w_full().gap(8.0).items_center().py(12.0).px(12.0).radius(12.0)
         .fill(if chosen && pick { theme::selected(k) } else { theme::tint(k) })
-        .label(format!("{}, {}, {}, {}", b.payee, b.date.short(), name, b.amount.format(s.symbol())))
+        .label(format!("{}, {}, {}, {}", b.payee, b.date.short(), name, b.amount.format(s.money_fmt())))
         .child(badges::bill(k, &name, &b.payee).disc(32.0))
         .child(col().grow(1.0).w(0.0).min_w(0.0)
             .child(text(b.payee.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate())
             .child(text(format!("{name}  \u{b7}  {}", b.date.short())).font(k.ty.small).color(k.c.text_muted).single_line()))
-        .child(text(b.amount.format(s.symbol())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base));
+        .child(text(b.amount.format(s.money_fmt())).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base));
     if pick {
         card = card.role("radio").a11y_selected(chosen).focusable(true).cursor(rune::Cursor::Pointer)
             .on_press(move |s: &mut App, _: &mut Tx| if let Some(m) = &mut s.expenses.matching { m.chosen = Some(id); m.error = None; });

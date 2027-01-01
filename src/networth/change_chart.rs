@@ -62,9 +62,12 @@ fn step_spoken_label(kind: ChangePartKind) -> &'static str {
     }
 }
 
-fn signed_whole(m: Money, sym: &str) -> String {
+fn signed_whole(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     let body = m.abs().format_whole(sym);
-    if body == format!("{sym}0") {
+    if body == format!("{}0", sym.currency_symbol()) {
         body
     } else if m.is_positive() {
         format!("+{body}")
@@ -73,16 +76,22 @@ fn signed_whole(m: Money, sym: &str) -> String {
     }
 }
 
-fn signed_compact(m: Money, sym: &str) -> String {
+fn signed_compact(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     let body = m.format_compact(sym);
-    if m.is_positive() && body != format!("{sym}0") {
+    if m.is_positive() && body != format!("{}0", sym.currency_symbol()) {
         format!("+{body}")
     } else {
         body
     }
 }
 
-fn tick_label(value: f64, symbol: &str) -> String {
+fn tick_label(value: f64, symbol: crate::model::MoneyFmt<'_>) -> String {
+    if symbol.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     let mag = value.abs();
     let (divisor, suffix) = [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
         .into_iter()
@@ -96,7 +105,7 @@ fn tick_label(value: f64, symbol: &str) -> String {
     };
     let digits = digits.trim_end_matches('0').trim_end_matches('.');
     let sign = if value < 0.0 && digits != "0" { "\u{2212}" } else { "" };
-    format!("{sign}{symbol}{digits}{suffix}")
+    format!("{sign}{}{digits}{suffix}", symbol.currency_symbol())
 }
 
 fn axis_bounds(levels: &[f64]) -> (f64, f64, f64) {
@@ -172,17 +181,17 @@ fn huge(m: Money) -> bool {
     m.abs() >= Money::from_cents(1_000_000_000_000)
 }
 
-fn bar_whole(m: Money, sym: &str) -> String {
+fn bar_whole(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
     if huge(m) { m.format_compact(sym) } else { m.format_whole(sym) }
 }
 
-fn bar_signed_whole(m: Money, sym: &str) -> String {
+fn bar_signed_whole(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
     if huge(m) { signed_compact(m, sym) } else { signed_whole(m, sym) }
 }
 
 /// Renders the net worth change waterfall chart.
 pub fn waterfall(s: &App, k: &Kit, b: &ChangeBreakdown, width: f32, height: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let accent = book_ink(k, s.book_color());
     let parts = b.parts();
 

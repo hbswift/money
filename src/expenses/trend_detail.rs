@@ -30,7 +30,7 @@ pub(super) fn hash_ver(v: impl Hash) -> u64 {
 
 pub(super) fn widest_money(
     amounts: impl Iterator<Item = Money>,
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     style: rune::TextStyle,
     signed: bool,
 ) -> f32 {
@@ -67,7 +67,7 @@ pub(super) fn month_detail_card(
     card_w: f32,
 ) -> El {
     let m = &trend.months[month_idx];
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let heading = month_heading(m, s.today);
     let multi_year = trend.window.full.from.year() != trend.window.full.to.year();
     let total_el = match m.status {
@@ -241,7 +241,7 @@ fn render_bill_row(
     amt_w: f32,
     fixed_h: Option<f32>,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let ro = s.read_only();
     let date_str = bill_date(b.date, multi_year);
     let primary = if matches!(subject, TrendSubject::Payee(_)) {

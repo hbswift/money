@@ -127,7 +127,7 @@ impl App {
         {
             self.invest_committed(prior);
         }
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let Some(c) = slot(&mut self.projections.invest, input).as_mut() else { return };
         if input.is_amount() {
             crate::ui::grouping::draw(&mut c.edit, &mut c.prior);
@@ -191,7 +191,7 @@ impl App {
 }
 
 /// A typed field: `around` is what sits before and after the text (the symbol, `%`, `years`).
-fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), width: f32, (lead, trail): (Option<&str>, Option<&str>)) -> El {
+fn typed(s: &App, k: &Kit, input: Input, (label, placeholder): (&str, &str), width: f32, (lead, trail): (Option<crate::model::MoneyFmt<'_>>, Option<&str>)) -> El {
     let f = &s.projections.invest;
     let draft = cell(f, input);
     let fresh;
@@ -303,9 +303,9 @@ fn inputs(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .w_full()
         .gap(12.0)
         .child(col().w_full().gap(4.0)
-            .child(typed(s, k, Input::Start, ("Starting amount", "0"), 150.0, (Some(s.symbol()), None)))
+            .child(typed(s, k, Input::Start, ("Starting amount", "0"), 150.0, (Some(s.money_fmt()), None)))
             .child(caption(k, "Already invested today. It grows for the whole term.".into())))
-        .child(typed(s, k, Input::Amount, ("Amount", "1,500"), 150.0, (Some(s.symbol()), None)))
+        .child(typed(s, k, Input::Amount, ("Amount", "1,500"), 150.0, (Some(s.money_fmt()), None)))
         .child(KitField::new().label("How often").control(cadence).build(k))
         .child(labelled("It goes in at", when, format!("Of each {}, starting {}", p.cadence.period(), first_deposit(p, s.today).short())))
         .child(
@@ -337,7 +337,7 @@ impl Input {
 
 /// Before there is an amount (or a starting amount): an example instead of a row of zeros.
 fn example(s: &App, k: &Kit) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let eg = InvestPlan { amount: Money::from_cents(150_000), ..InvestPlan::default() };
     let words = format!(
         "For example {} at the beginning of each month, at 10% a year, for 20 years comes to {}. The answer, the deposits and the growth appear here as you type.",
@@ -361,7 +361,7 @@ pub(super) fn at(s: &App, years: u32, rate_bp: i32, compounding: Compounding) ->
 }
 
 fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
-    let (p, sym) = (s.invest_preview(), s.symbol());
+    let (p, sym) = (s.invest_preview(), s.money_fmt());
     // A starting amount alone is a real calculation; with neither, an example.
     if !p.has_amounts() {
         return example(s, k);
@@ -451,7 +451,7 @@ fn answer(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 }
 
 /// `paid in · 240 deposits`, `paid in · $10,000 to start, 240 deposits`, `paid in · to start`.
-fn paid_words(p: &InvestPlan, deposits: u32, sym: &str) -> String {
+fn paid_words(p: &InvestPlan, deposits: u32, sym: crate::model::MoneyFmt<'_>) -> String {
     let n = format!("{} deposits", crate::model::group_thousands(u64::from(deposits)));
     match (p.start.is_zero(), p.amount.is_zero()) {
         (true, _) => format!("paid in \u{b7} {n}"),

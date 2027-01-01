@@ -24,7 +24,7 @@ fn bar_kind(status: MonthStatus) -> BarKind {
 }
 
 /// Compact bar value label above the selected bar (e.g. `$936`, `$0.25`, `−$120`, `CHF771K`).
-fn bar_label(m: Money, sym: &str) -> String {
+fn bar_label(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
     if m.abs() >= Money::from_units(100_000) {
         return m.format_compact(sym);
     }
@@ -115,7 +115,7 @@ fn axis_label(m: &TrendMonth, base: &str) -> String {
     }
 }
 
-fn spoken_month(m: &TrendMonth, today: Date, sym: &str) -> String {
+fn spoken_month(m: &TrendMonth, today: Date, sym: crate::model::MoneyFmt<'_>) -> String {
     let mut parts = vec![month_heading(m, today)];
     match m.status {
         MonthStatus::BeforeRecords => parts.push("before records began".to_owned()),
@@ -148,7 +148,7 @@ pub(super) fn monthly_section(
     room: f32,
     height: f32,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let bar_ink = theme::pair(k, "#8ab8fa", "#4a6f9e");
     let avg_ink = theme::amber(k);
     let active_idx = s.expenses.trends.hover.or(s.expenses.trends.focused_month).filter(|&i| i < trend.months.len());
@@ -293,7 +293,7 @@ fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
         );
     };
 
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let title = month_heading(m, s.today);
     let mut parts: Vec<String> = Vec::new();
     let detail_ink = match m.status {

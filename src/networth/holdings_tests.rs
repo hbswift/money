@@ -44,12 +44,12 @@ fn an_accounts_page_shows_its_holdings_unallocated_and_a_total_equal_to_the_bala
     assert_eq!(al.allocated + al.unallocated, balance);
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Fidelity · Investment"), "where it's held and what it is");
-    assert_eq!(name_of(&rt, "networth/account/balance"), format!("Balance on Nov 1, 2026: {}", balance.format("$")));
-    assert_eq!(name_of(&rt, "networth/account/in-holdings"), format!("In 4 holdings: {}", al.allocated.format("$")));
-    assert_eq!(name_of(&rt, "networth/holdings/unallocated"), format!("Unallocated: {}", al.unallocated.format("$")));
-    assert_eq!(name_of(&rt, "networth/holdings/total"), format!("Brokerage: {}", balance.format("$")));
+    assert_eq!(name_of(&rt, "networth/account/balance"), format!("Balance on Nov 1, 2026: {}", balance.format(crate::model::MoneyFmt::visible("$"))));
+    assert_eq!(name_of(&rt, "networth/account/in-holdings"), format!("In 4 holdings: {}", al.allocated.format(crate::model::MoneyFmt::visible("$"))));
+    assert_eq!(name_of(&rt, "networth/holdings/unallocated"), format!("Unallocated: {}", al.unallocated.format(crate::model::MoneyFmt::visible("$"))));
+    assert_eq!(name_of(&rt, "networth/holdings/total"), format!("Brokerage: {}", balance.format(crate::model::MoneyFmt::visible("$"))));
     for h in d.holdings_of(a) {
-        assert_eq!(name_of(&rt, &format!("networth/holding-{}", h.id)), format!("{}, {}", h.label(), h.value.format("$")));
+        assert_eq!(name_of(&rt, &format!("networth/holding-{}", h.id)), format!("{}, {}", h.label(), h.value.format(crate::model::MoneyFmt::visible("$"))));
     }
     assert!(node(&tree, "networth/holdings/over-note").is_none());
     assert!(shows_text(&tree, "$291.40"), "the price a share works out to");
@@ -105,7 +105,7 @@ fn holdings_are_added_by_keyboard_with_command_enter_for_a_run() {
     assert!(shows_text(&tree, "$291.40 a share."));
     let balance = rt.state.data.latest_balance(a).unwrap_or_default();
     let left = balance - Money::from_cents(1_821_250);
-    assert_eq!(name_of(&rt, "networth/holding/after"), format!("401(k) after this: {} of {} left unallocated.", left.format("$"), balance.format("$")));
+    assert_eq!(name_of(&rt, "networth/holding/after"), format!("401(k) after this: {} of {} left unallocated.", left.format(crate::model::MoneyFmt::visible("$")), balance.format(crate::model::MoneyFmt::visible("$"))));
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::CMD });
     frames(&mut rt, 2);
     let form = rt.state.networth.holding.as_ref().unwrap_or_else(|| panic!("still open"));
@@ -178,8 +178,8 @@ fn more_than_the_balance_is_flagged_and_one_button_records_the_holdings_total() 
     let tree = rt.accessibility_json();
     assert!(node(&tree, "networth/holdings/over-note").is_some());
     assert!(node(&tree, "networth/holdings/unallocated").is_none(), "never a negative Unallocated");
-    assert_eq!(name_of(&rt, "networth/holdings/over"), format!("The holdings come to {} more than the balance", al.over.format("$")));
-    assert_eq!(name_of(&rt, "networth/holdings/total"), format!("Roth IRA: {}", al.balance.format("$")), "the balance stays the truth");
+    assert_eq!(name_of(&rt, "networth/holdings/over"), format!("The holdings come to {} more than the balance", al.over.format(crate::model::MoneyFmt::visible("$"))));
+    assert_eq!(name_of(&rt, "networth/holdings/total"), format!("Roth IRA: {}", al.balance.format(crate::model::MoneyFmt::visible("$"))), "the balance stays the truth");
 
     // Adding to it is allowed, and the dialog says what will happen.
     rt.click("networth/account/add-holding");
@@ -320,7 +320,7 @@ fn coins_and_metal_are_added_from_the_same_dialog() {
     press(&mut rt, Key::Enter);
     frames(&mut rt, 3);
     let h = rt.state.data.holdings_of(safe).next().cloned().unwrap_or_else(|| panic!("the silver"));
-    assert_eq!((h.kind(), h.unit, h.label(), h.quantity_words().as_str()), (Kind::Metal(Metal::Silver), WeightUnit::Gram, "Silver", "311.034768 g"));
+    assert_eq!((h.kind(), h.unit, h.label(), h.quantity_words(crate::model::MoneyFmt::visible("$")).as_str()), (Kind::Metal(Metal::Silver), WeightUnit::Gram, "Silver", "311.034768 g"));
     assert_eq!(h.ask(), Some(crate::model::prices::Ask::Ticker("SI=F".into())), "priced from the futures symbol");
     assert!((h.priced_quantity() - 10.0).abs() < 1e-9);
     let tree = rt.accessibility_json();
@@ -447,7 +447,7 @@ fn a_holdings_page_compares_like_with_like_per_account() {
     assert!(shows_text(row, "2 oz t") && shows_text(row, "$2,650.00"), "{row}");
     assert!(shows_text(&tree, "Value per troy ounce"), "{tree}");
     assert!(!shows_text(&tree, "Prices vary"), "{tree}");
-    assert_eq!(crate::model::holdings::Holding::price_words(0.0042, "$"), "$0.0042");
+    assert_eq!(crate::model::holdings::Holding::price_words(0.0042, crate::model::MoneyFmt::visible("$")), "$0.0042");
 }
 
 #[test]

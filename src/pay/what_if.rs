@@ -9,10 +9,10 @@ use crate::model::pay::{Breakdown, Person};
 use crate::ui::{MoneyText, headline_label, icons, symbol_before, theme};
 
 pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let draft = &s.pay.what_if;
     let empty = draft.edit.text.trim().is_empty();
-    let parsed = draft.parse(sym, false);
+    let parsed = draft.parse(s.currency_symbol(), false);
     let look = theme::inset_controls(k);
     let field = TextInput::new(&draft.edit).width(None).height(40.0).label("What if my salary were")
         .description("Annual salary for comparison only").placeholder("120,000").text_style(theme::SECTION_TITLE)
@@ -45,7 +45,7 @@ pub(super) fn build(s: &App, k: &Kit, p: &Person, now: &Breakdown, width: f32) -
 }
 
 fn comparison(s: &App, k: &Kit, p: &Person, now: &Breakdown, b: &Breakdown, width: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let net = p.per_period(b.take_home);
     let delta = net - p.per_period(now.take_home);
     let more = b.take_home - now.take_home;

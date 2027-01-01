@@ -108,7 +108,7 @@ pub fn list(
     let items = Rc::new(filtered);
     let (items_k, items_r, kit) = (items.clone(), items.clone(), k.clone());
     let today = s.today;
-    let sym = s.symbol().to_owned();
+    let sym = s.money_fmt().to_owned();
     let total_len = items.len();
     let list_h = row_h * total_len.min(visible) as f32;
 
@@ -151,7 +151,7 @@ pub fn list(
                         s,
                         &kit,
                         entry,
-                        &sym,
+                        sym.as_fmt(),
                         today,
                         row_h,
                         visible,
@@ -190,7 +190,7 @@ fn entry_row(
     s: &App,
     k: &Kit,
     entry: &CalendarEntry,
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     today: Date,
     row_h: f32,
     visible: usize,

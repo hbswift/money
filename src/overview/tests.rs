@@ -53,12 +53,12 @@ fn the_demo_dashboard_shows_the_models_figures() {
     let change = now.change().unwrap_or_else(|| panic!("change")).net_worth;
     let nw = name(&tree, "overview/net-worth");
     for expected in [
-        format!("Net worth {}", now.totals.net_worth.format_whole(&sym)),
-        format!("{} {}", if change.is_negative() { "down" } else { "up" }, change.abs().format(&sym)),
-        crate::ui::percent(now.ratio().unwrap_or_default().abs()),
+        format!("Net worth {}", now.totals.net_worth.format_whole(crate::model::MoneyFmt::visible(&sym))),
+        format!("{} {}", if change.is_negative() { "down" } else { "up" }, change.abs().format(crate::model::MoneyFmt::visible(&sym))),
+        crate::ui::percent(now.ratio().unwrap_or_default().abs(), crate::model::MoneyFmt::visible(&sym)),
         format!("since {}", prev_date.short()),
-        format!("Assets {}", now.totals.assets.format_whole(&sym)),
-        format!("liabilities {}", now.totals.liabilities.format_whole(&sym)),
+        format!("Assets {}", now.totals.assets.format_whole(crate::model::MoneyFmt::visible(&sym))),
+        format!("liabilities {}", now.totals.liabilities.format_whole(crate::model::MoneyFmt::visible(&sym))),
         format!("Balances from {}", now.date.short()),
     ] {
         assert!(nw.contains(&expected), "net worth block says {nw:?}, missing {expected:?}");
@@ -79,10 +79,10 @@ fn the_demo_dashboard_shows_the_models_figures() {
         let (average, months) = d.monthly_average(year, today, scope);
         let said = name(&tree, key);
         for expected in [
-            format!("{title}: {}", fig.to_date.format_whole(&sym)),
-            format!("{} {}", if delta.is_positive() { "up" } else { "down" }, delta.abs().format(&sym)),
+            format!("{title}: {}", fig.to_date.format_whole(crate::model::MoneyFmt::visible(&sym))),
+            format!("{} {}", if delta.is_positive() { "up" } else { "down" }, delta.abs().format(crate::model::MoneyFmt::visible(&sym))),
             format!("vs. Jan 1 – {}, {}", day(cmp.last.to), year - 1),
-            format!("{} a month on average over {months} months", average.format_whole(&sym)),
+            format!("{} a month on average over {months} months", average.format_whole(crate::model::MoneyFmt::visible(&sym))),
         ] {
             assert!(said.contains(&expected), "{key} says {said:?}, missing {expected:?}");
         }
@@ -92,8 +92,8 @@ fn the_demo_dashboard_shows_the_models_figures() {
     let o = d.outlook(OUTLOOK_YEARS).unwrap_or_else(|| panic!("demo projects"));
     let said = name(&tree, "overview/outlook");
     for expected in [
-        format!("In 10 years: {} under the Expected scenario", o.net_worth.format_whole(&sym)),
-        format!("From {} to {} across 3 scenarios", o.low.format_compact(&sym), o.high.format_compact(&sym)),
+        format!("In 10 years: {} under the Expected scenario", o.net_worth.format_whole(crate::model::MoneyFmt::visible(&sym))),
+        format!("From {} to {} across 3 scenarios", o.low.format_compact(crate::model::MoneyFmt::visible(&sym)), o.high.format_compact(crate::model::MoneyFmt::visible(&sym))),
     ] {
         assert!(said.contains(&expected), "outlook says {said:?}, missing {expected:?}");
     }
@@ -202,14 +202,14 @@ fn one_snapshot_shows_net_worth_without_a_change_or_chart() {
     let rt = open(d.clone());
     let tree = rt.accessibility_json();
     let nw = name(&tree, "overview/net-worth");
-    assert!(nw.contains(&format!("Net worth {}.", now.net_worth.format_whole(d.symbol()))), "{nw}");
+    assert!(nw.contains(&format!("Net worth {}.", now.net_worth.format_whole(crate::model::MoneyFmt::visible(d.symbol())))), "{nw}");
     assert!(!nw.contains("since"), "{nw}");
     assert!(shows_text(&tree, "The chart starts with your second snapshot."));
     assert!(!has(&tree, "overview/chart"));
     // Bills and the projection don't depend on a second snapshot.
     assert!(has(&tree, "overview/utilities"));
     let o = d.outlook(OUTLOOK_YEARS).unwrap_or_else(|| panic!("projects"));
-    assert!(name(&tree, "overview/outlook").contains(&o.net_worth.format_whole(d.symbol())));
+    assert!(name(&tree, "overview/outlook").contains(&o.net_worth.format_whole(crate::model::MoneyFmt::visible(d.symbol()))));
 }
 
 #[test]
@@ -218,13 +218,13 @@ fn no_bills_leaves_net_worth_and_the_outlook_alone() {
     let rt = open(d.clone());
     let tree = rt.accessibility_json();
     let nw = name(&tree, "overview/net-worth");
-    assert!(nw.contains(&d.current_totals().net_worth.format_whole(d.symbol())), "{nw}");
+    assert!(nw.contains(&d.current_totals().net_worth.format_whole(crate::model::MoneyFmt::visible(d.symbol()))), "{nw}");
     assert!(has(&tree, "overview/chart"));
     assert!(name(&tree, "overview/spending").contains("no bills logged yet"));
     assert!(shows_text(&tree, "No bills logged yet"));
     assert!(!has(&tree, "overview/utilities"), "one prompt, not two empty tiles");
     let o = d.outlook(OUTLOOK_YEARS).unwrap_or_else(|| panic!("projects"));
-    assert!(name(&tree, "overview/outlook").contains(&o.net_worth.format_whole(d.symbol())));
+    assert!(name(&tree, "overview/outlook").contains(&o.net_worth.format_whole(crate::model::MoneyFmt::visible(d.symbol()))));
 }
 
 #[test]
@@ -236,9 +236,9 @@ fn bills_without_accounts_show_spending_and_ask_for_accounts() {
     assert!(!has(&tree, "overview/welcome") && !has(&tree, "overview/net-worth"));
     assert!(shows_text(&tree, "Add your accounts"));
     let total = d.figure(today.year(), today, Scope::All).to_date;
-    assert!(name(&tree, "overview/spending").contains(&total.format_whole(d.symbol())));
+    assert!(name(&tree, "overview/spending").contains(&total.format_whole(crate::model::MoneyFmt::visible(d.symbol()))));
     let utilities = d.figure(today.year(), today, Scope::Utilities).to_date;
-    assert!(name(&tree, "overview/utilities").contains(&utilities.format_whole(d.symbol())));
+    assert!(name(&tree, "overview/utilities").contains(&utilities.format_whole(crate::model::MoneyFmt::visible(d.symbol()))));
     assert!(name(&tree, "overview/outlook").contains("Once your accounts have balances"));
     rt.click("overview/add-accounts");
     frames(&mut rt, 2);
@@ -275,7 +275,7 @@ fn a_new_year_before_its_first_bill_shows_last_year_instead_of_a_comparison() {
     let said = name(&tree, "overview/spending");
     assert!(said.contains("Nothing logged yet this year"), "{said}");
     let last = d.total(Period::year(2026), Scope::All);
-    assert!(said.contains(&format!("{} in 2026 as a whole", last.format_whole(d.symbol()))), "{said}");
+    assert!(said.contains(&format!("{} in 2026 as a whole", last.format_whole(crate::model::MoneyFmt::visible(d.symbol())))), "{said}");
     assert!(!said.contains(" up ") && !said.contains(" down "), "an empty year isn't a saving: {said}");
 }
 
@@ -349,7 +349,7 @@ fn a_card_payment_adds_to_net_worth() {
     let rt = open(d.clone());
     let tree = rt.accessibility_json();
     let row = node(&tree, &format!("overview/change-{}", card.account)).unwrap();
-    assert!(shows_text(row, &(-card.change()).format_signed(d.symbol())));
+    assert!(shows_text(row, &(-card.change()).format_signed(crate::model::MoneyFmt::visible(d.symbol()))));
     assert!(shows_text(row, "Lower card balance"));
 }
 

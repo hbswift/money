@@ -112,7 +112,7 @@ pub fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 n += 1;
                 sum += bill.amount;
             }
-            Some(preview(k, &crate::model::book::plural(n, "bill"), &sum.format(s.symbol()), &range_words(p)))
+            Some(preview(k, &crate::model::book::plural(n, "bill"), &sum.format(s.money_fmt()), &range_words(p)))
         }
         _ => None,
     };
@@ -179,7 +179,7 @@ pub fn note_with(
     prior: Money,
     first_bill: Option<Date>,
 ) -> Note {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let Some(last) = w.last.filter(|_| has_last) else {
         return Note { before: vec!["There are no earlier bills for these dates. Money shows the full total without a change.".into()], rows: Vec::new(), after: Vec::new() };
     };
@@ -357,7 +357,7 @@ pub(super) fn no_bills_in_year(s: &App, k: &Kit, year: i32) -> El {
     let last = s.data.total(cmp.last, scope);
     if cmp.to_date && s.data.has_bills(cmp.last, scope) {
         let what = if scope == Scope::Utilities { "utility bills" } else { "bills" };
-        message = format!("{message} By {} you had logged {} of {what}.", cmp.last.to.short(), last.format(s.symbol()));
+        message = format!("{message} By {} you had logged {} of {what}.", cmp.last.to.short(), last.format(s.money_fmt()));
     }
     crate::ui::EmptyState::new(title, message)
         .icon(&icons::EXPENSES)
@@ -414,7 +414,7 @@ pub fn axis_labels(buckets: &[(Date, Date)], width: f32) -> Vec<String> {
 
 /// A bucket's accessible name: `{dates}, total {a}, utilities {b}, other spending {c}, prior
 /// year {d}` (or `no prior record`).
-pub fn bucket_words(from: Date, to: Date, total: Money, utilities: Money, prior: Option<Money>, sym: &str) -> String {
+pub fn bucket_words(from: Date, to: Date, total: Money, utilities: Money, prior: Option<Money>, sym: crate::model::MoneyFmt<'_>) -> String {
     let dates = if from.day() == 1 && to == to.last_of_month() { from.month_year() } else { span(Period { from, to }) };
     let prior = prior.map_or_else(|| "no prior record".to_owned(), |p| format!("prior year {}", p.format(sym)));
     format!("{dates}, total {}, utilities {}, other spending {}, {prior}", total.format(sym), utilities.format(sym), (total - utilities).format(sym))

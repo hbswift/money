@@ -391,7 +391,7 @@ pub fn draft_strip(s: &App, k: &Kit) -> Option<El> {
 /// Post-import status line shown on Spending after posting a batch.
 pub fn post_banner(s: &App, k: &Kit) -> Option<El> {
     let out = s.import.last_post.as_ref()?;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut parts = Vec::new();
     if out.bills > 0 {
         parts.push(plural(out.bills, "bill"));

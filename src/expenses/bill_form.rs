@@ -92,7 +92,7 @@ fn form(s: &mut App) -> &mut BillForm {
 fn amount(s: &App, k: &Kit, f: &BillForm) -> El {
     let a = &f.amount;
     let help = f.hint.as_deref().unwrap_or("A refund is a negative amount.");
-    let input = AmountField::new(a, s.symbol()).centered().help(help)
+    let input = AmountField::new(a, s.money_fmt()).centered().help(help)
         .key("expenses/bill/amount").build(k, |s: &mut App| &mut form(s).amount);
     let mut line = col().w_full().items_center().py(4.0).gap(4.0)
         .child(text("Amount").font(k.ty.ui_medium).color(k.c.text_muted))
@@ -220,7 +220,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     }
     if let Some(last) = f.added.last().and_then(|id| d.bill(*id)) {
         let n = f.added.len();
-        let mut what = vec![category_label(d, last.category), last.amount.format(s.symbol()), last.date.short()];
+        let mut what = vec![category_label(d, last.category), last.amount.format(s.money_fmt()), last.date.short()];
         if !last.payee.is_empty() {
             what.insert(0, last.payee.clone());
         }
@@ -284,7 +284,7 @@ pub fn delete_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut what = format!(
         "{} · {} · {}. This can't be undone.",
         category_label(&s.data, bill.category),
-        bill.amount.format(s.symbol()),
+        bill.amount.format(s.money_fmt()),
         bill.date.short()
     );
     // B3 workflow 10: an occurrence it answered opens again, said before it happens.

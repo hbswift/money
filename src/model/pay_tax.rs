@@ -147,15 +147,15 @@ fn tenths_of(mine: Money, theirs: Money) -> i64 {
 impl Worked {
     /// What came off on the way, in words: `$5,820 deducted, $512 credit`. On a joint return,
     /// the couple's: `$32,200 deducted on the joint return, a 59.6% share of $17,609.08`.
-    pub fn allowances(&self, sym: &str) -> String {
+    pub fn allowances(&self, fmt: super::MoneyFmt<'_>) -> String {
         let base = match (self.deduction.is_zero(), self.credit.is_zero()) {
             (true, true) => "nothing deducted".to_owned(),
-            (false, true) => format!("{} deducted", self.deduction.format_whole(sym)),
-            (true, false) => format!("{} credit", self.credit.format_whole(sym)),
-            (false, false) => format!("{} deducted, {} credit", self.deduction.format_whole(sym), self.credit.format_whole(sym)),
+            (false, true) => format!("{} deducted", self.deduction.format_whole(fmt)),
+            (true, false) => format!("{} credit", self.credit.format_whole(fmt)),
+            (false, false) => format!("{} deducted, {} credit", self.deduction.format_whole(fmt), self.credit.format_whole(fmt)),
         };
         match &self.joint {
-            Some(j) => format!("{base} on the joint return, a {} share of {}", super::income::rate_words(j.tenths), j.total.format(sym)),
+            Some(j) => format!("{base} on the joint return, a {} share of {}", fmt.mask_text(super::income::rate_words(j.tenths)), j.total.format(fmt)),
             None => base,
         }
     }

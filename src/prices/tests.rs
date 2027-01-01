@@ -176,7 +176,7 @@ fn a_balance_retyped_at_the_amount_offered_was_typed_by_hand_and_stands() {
         // the form's text has none: grouping is only drawn).
         if let Some(l) = s.networth.update.as_mut().and_then(|f| f.lines.iter_mut().find(|l| l.account == brokerage)) {
             let offered_text = l.amount.edit.text.clone();
-            let retyped = offered.format("");
+            let retyped = offered.format(crate::model::MoneyFmt::visible(""));
             assert_ne!(offered_text, retyped, "{offered_text} / {retyped}");
             l.amount.set_text(retyped);
         }

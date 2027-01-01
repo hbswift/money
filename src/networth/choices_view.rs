@@ -18,7 +18,7 @@ const ABOUT_DEDUCT_FROM: &str = "Choose which figures this debt reduces. A credi
 /// Mounts the "Net worth choices" modal while open.
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(ed) = &s.networth.choices else { return };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let is_debt = ed.is_debt();
     let default_tier = Tier::default_for(ed.category);
 

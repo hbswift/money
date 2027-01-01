@@ -17,7 +17,7 @@ use crate::ui::{AmountDraft, AmountField, Layout, MoneyText, loss, percent};
 
 /// All active cards together, from the latest snapshot (`on`). `None` when none has a limit.
 pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let summary = s.data.credit_summary()?;
     let label = |words: &str| text(words.to_owned()).font(k.ty.ui).color(k.c.text_muted).single_line();
     let figure = |key: &str, words: &str, amount: Option<Money>| {
@@ -39,11 +39,11 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
                 let of = |amount: String| format!("of {amount} used");
                 (of(MoneyText::new(u.limit, sym).compact_if_huge().shown()), of(u.limit.format(sym)))
             });
-            let said = format!("Total utilization: {}", percentage(u));
+            let said = format!("Total utilization: {}", percentage(u, sym));
             total.label(part.iter().fold(said, |said, (_, full)| format!("{said} {full}")))
                 .child(row().w_full().flex_wrap().gaps(4.0, 8.0).items_center()
                     .child(label("Total utilization").grow(1.0))
-                    .child(share(k, u))
+                    .child(share(k, u, sym))
                     .children(part.map(|(shown, full)| label(&shown).label(full))))
                 .child(meter(k, s, u.used, u.limit, 8.0).a11y_hidden())
         }
@@ -73,15 +73,15 @@ pub fn band(s: &App, k: &Kit, layout: Layout, on: Date) -> Option<El> {
 /// The rows under a card's balance: its utilization, when it has one, and its limit. Nothing
 /// for an account without a limit, or an archived card.
 pub fn rows(s: &App, k: &Kit, a: &Account) -> Option<El> {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let limit = a.credit_limit.filter(|_| !a.archived)?;
     let line = |words: &str, value: El| row().w_full().gap(12.0).items_center()
         .child(text(words.to_owned()).font(k.ty.ui).color(k.c.text_muted).grow(1.0))
         .child(value);
     let used = s.data.utilization(a).map(|u| {
         col().key("networth/account/utilization").w_full().gap(8.0)
-            .label(format!("Utilization: {}", percentage(u)))
-            .child(line("Utilization", share(k, u)))
+            .label(format!("Utilization: {}", percentage(u, sym)))
+            .child(line("Utilization", share(k, u, sym)))
             .child(meter(k, s, u.used, u.limit, 8.0).a11y_hidden())
     });
     let amount = MoneyText::new(limit, sym).compact_if_huge().style(theme::CARD_LABEL).build(k);
@@ -92,19 +92,23 @@ pub fn rows(s: &App, k: &Kit, a: &Account) -> Option<El> {
 
 /// The percentage in words. `percent` has no decimals from 100% up, so just over the limit would
 /// read as being at it.
-fn percentage(u: Utilization) -> String {
-    let words = percent(u.ratio());
+fn percentage(u: Utilization, fmt: crate::model::MoneyFmt<'_>) -> String {
+    if fmt.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
+    let words = percent(u.ratio(), fmt);
     if u.is_over() && words == "100%" { format!(">{words}") } else { words }
 }
 
 /// The percentage itself, in the loss colour over the limit, as its bar is.
-fn share(k: &Kit, u: Utilization) -> El {
-    text(percentage(u)).font(display(20.0)).color(if u.is_over() { loss(k) } else { k.c.text_base }).single_line()
+fn share(k: &Kit, u: Utilization, fmt: crate::model::MoneyFmt<'_>) -> El {
+    let ink = if fmt.is_hidden() { k.c.text_base } else if u.is_over() { loss(k) } else { k.c.text_base };
+    text(percentage(u, fmt)).font(display(20.0)).color(ink).single_line()
 }
 
 /// The "Credit limit" field, for a credit card's form. `prefix` is the dialog's key.
 pub fn field(s: &App, k: &Kit, prefix: &str, draft: &AmountDraft, lens: impl for<'a> Fn(&'a mut App) -> &'a mut AmountDraft + Clone + 'static) -> El {
-    AmountField::new(draft, s.symbol())
+    AmountField::new(draft, s.money_fmt())
         .label("Credit limit")
         .help("Optional. Add a limit to see utilization.")
         .select_all_on_focus()

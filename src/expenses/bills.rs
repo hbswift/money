@@ -245,7 +245,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
         return line.child(crate::ui::chip::Chip::new(dates.clone()).max_width(260.0)
                 .on_remove("expenses/drill-dates/remove", crate::instant::switching(|s: &mut App, _: &mut Tx| s.end_drill()))
                 .build(k).key("expenses/drill-dates").label(dates))
-            .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line());
+            .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.money_fmt()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line());
     };
     if s.expenses.category == Some(category) {
         let name = category_label(d, category);
@@ -254,7 +254,7 @@ pub fn budget_line(s: &App, d: &Data, k: &Kit, drill: &super::Drill, ids: &[Bill
             .build(k).key("expenses/budget-chip").label(name));
     }
     line.child(text(dates).font(k.ty.ui).color(k.c.text_muted).single_line())
-        .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.symbol()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
+        .child(text(format!("{}  \u{b7}  {}", crate::model::book::plural(ids.len(), "bill"), sum.format(s.money_fmt()))).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line())
         .child(el().grow(1.0))
         .child(ui::buttons::back(k, "Budgets", crate::instant::switching(App::leave_drill))
             .label("Back to budgets").key("expenses/budget-back").mr(ui::buttons::BACK_END))
@@ -337,7 +337,7 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
         let pos = matched.iter().position(|(b, _)| *b == id)?;
         Some(if asc { count - 1 - pos } else { pos })
     });
-    let symbol = s.symbol().to_owned();
+    let symbol = s.money_fmt().to_owned();
     let (cells, ids_of) = (matched.clone(), matched.clone());
     // A tag from another year should still be manageable, without
     // reserving a whole column for empty cells. Keep columns stable
@@ -405,7 +405,7 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
             }
             _ => {
                 let k = if picked == Some(b.id) { &chosen } else { &kit };
-                Cell::el(MoneyText::new(b.amount, &symbol).compact_if_huge().style(k.ty.ui_medium).column(k, cell_w))
+                Cell::el(MoneyText::new(b.amount, symbol.as_fmt()).compact_if_huge().style(k.ty.ui_medium).column(k, cell_w))
             }
         }
     })

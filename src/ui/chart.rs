@@ -13,7 +13,7 @@
 use rune::{Color, El};
 use rune_kit::{BarChart, Kit, LineChart};
 
-use crate::model::Money;
+use crate::model::{Money, MoneyFmt, MoneyFmtOwned};
 
 /// Colour of series `i`: blue, amber, violet, teal, rose and slate, repeating (the book
 /// colours, so neighbouring lines differ strongly, even for colour-blind readers; none is the
@@ -94,7 +94,7 @@ fn compact(symbol: &str) -> impl Fn(f32) -> String + 'static {
 /// ```
 pub struct MoneyLineChart {
     key: String,
-    symbol: String,
+    fmt: MoneyFmtOwned,
     label: Option<String>,
     labels: Vec<String>,
     series: Vec<(String, Vec<Money>)>,
@@ -107,10 +107,10 @@ pub struct MoneyLineChart {
 }
 
 impl MoneyLineChart {
-    pub fn new(key: impl Into<String>, symbol: &str) -> MoneyLineChart {
+    pub fn new(key: impl Into<String>, fmt: MoneyFmt<'_>) -> MoneyLineChart {
         MoneyLineChart {
             key: key.into(),
-            symbol: symbol.to_owned(),
+            fmt: fmt.to_owned(),
             label: None,
             labels: Vec::new(),
             series: Vec::new(),
@@ -182,7 +182,7 @@ impl MoneyLineChart {
     pub fn build(self, k: &Kit) -> El {
         let all = self.series.iter().flat_map(|(_, v)| v.iter().copied());
         let (lo, hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
-        let mut chart = LineChart::new(self.key).labels(self.labels).range(lo, hi).format(compact(&self.symbol)).hovered(self.hovered);
+        let mut chart = LineChart::new(self.key).labels(self.labels).range(lo, hi).format(compact(self.fmt.currency_symbol())).hovered(self.hovered);
         for (i, (name, values)) in self.series.iter().enumerate() {
             let ink = if i == 0 { self.first.unwrap_or_else(|| series_color(k, 0)) } else { series_color(k, i) };
             chart = chart.series_colored(name.clone(), units(values), ink);
@@ -212,13 +212,13 @@ impl MoneyLineChart {
 /// ```
 pub struct MoneyBarChart {
     chart: BarChart,
-    symbol: String,
+    fmt: MoneyFmtOwned,
     color: Option<Color>,
 }
 
 impl MoneyBarChart {
-    pub fn new(key: impl Into<String>, symbol: &str) -> MoneyBarChart {
-        MoneyBarChart { chart: BarChart::new(key), symbol: symbol.to_owned(), color: None }
+    pub fn new(key: impl Into<String>, fmt: MoneyFmt<'_>) -> MoneyBarChart {
+        MoneyBarChart { chart: BarChart::new(key), fmt: fmt.to_owned(), color: None }
     }
 
     pub fn label(mut self, l: impl Into<String>) -> Self {
@@ -260,7 +260,7 @@ impl MoneyBarChart {
 
     pub fn build(self, k: &Kit) -> El {
         let color = self.color.unwrap_or_else(|| series_color(k, 0));
-        self.chart.color(color).format(compact(&self.symbol)).build(k)
+        self.chart.color(color).format(compact(self.fmt.currency_symbol())).build(k)
     }
 }
 

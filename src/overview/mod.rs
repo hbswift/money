@@ -165,13 +165,16 @@ fn heading(k: &Kit, title: String) -> El {
 }
 
 /// `up $534.93 (2.6%)`, `down $3,517.31 (0.8%)`, `no change`: a change for assistive technology.
-fn change_words(change: crate::model::Money, ratio: Option<f64>, sym: &str) -> String {
+fn change_words(change: crate::model::Money, ratio: Option<f64>, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     if change.is_zero() {
         return "no change".to_owned();
     }
     let dir = if change.is_positive() { "up" } else { "down" };
     match ratio {
-        Some(r) => format!("{dir} {} ({})", change.abs().format(sym), crate::ui::percent(r.abs())),
+        Some(r) => format!("{dir} {} ({})", change.abs().format(sym), crate::ui::percent(r.abs(), sym)),
         None => format!("{dir} {}", change.abs().format(sym)),
     }
 }

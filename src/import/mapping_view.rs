@@ -280,7 +280,7 @@ fn preview_box(
     table: &CsvTable,
     mapping: &Result<ColumnMapping, String>,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut box_el = col()
         .key("import/mapping/preview")
         .w_full()
@@ -295,7 +295,7 @@ fn preview_box(
         Ok(m) => {
             box_el = box_el.child(text(format!("Preview in {}", s.book_name())).font(k.ty.small_medium).color(k.c.text_base));
             let is_deposit_acct = matches!(file_source_kind(s, picker, file), SourceKind::Checking | SourceKind::Savings);
-            match preview_mapped(&file.file_name, table, m, sym, s.today, 3) {
+            match preview_mapped(&file.file_name, table, m, s.currency_symbol(), s.today, 3) {
                 Ok(rows) if rows.is_empty() => {
                     box_el = box_el.child(text("No data rows to preview.").font(k.ty.small).color(k.c.text_muted));
                 }

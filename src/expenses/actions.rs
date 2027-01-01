@@ -278,7 +278,7 @@ impl App {
     }
 
     fn save_bill_form_now(&mut self, stay: bool, mut tx: Option<&mut Tx>) -> Option<BillId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let known: Vec<CategoryId> = self.data.categories.iter().map(|c| c.id).collect();
         let f = self.expenses.form.as_mut()?;
         let date = f.date.validate();

@@ -420,7 +420,7 @@ fn suggestions_list(
         if i == chosen { r.fill(k.c.hover) } else { r }
     };
     let mut rows: Vec<El> = search.matches.iter().enumerate().map(|(i, t)| {
-        let used = format!("{} \u{b7} {}", plural(t.bills, "bill"), t.total.format_whole(s.symbol()));
+        let used = format!("{} \u{b7} {}", plural(t.bills, "bill"), t.total.format_whole(s.money_fmt()));
         line(i, format!("{prefix}/tag-opt-{}", tag_key(&t.name)), format!("{}, {used}", t.name), chip(k, &t.name), Some(used))
     }).collect();
     if let Some(new) = &search.create {

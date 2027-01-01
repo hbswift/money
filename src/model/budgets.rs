@@ -224,21 +224,24 @@ fn sort_by_year_spend(d: &Data, year: i32, lines: &mut [Line]) {
 }
 
 /// A remaining amount's words: `$75.00 left`, `$13.16 over`, `At target`, `$75.00 under`.
-pub fn remaining_words(r: Money, symbol: &str, closed: bool) -> String {
+pub fn remaining_words(r: Money, fmt: super::MoneyFmt<'_>, closed: bool) -> String {
+    if fmt.is_hidden() {
+        return super::MASK.to_owned();
+    }
     if r < Money::ZERO {
-        format!("{} over", (-r).format(symbol))
+        format!("{} over", (-r).format(fmt))
     } else if r == Money::ZERO {
         "At target".to_owned()
     } else if closed {
-        format!("{} under", r.format(symbol))
+        format!("{} under", r.format(fmt))
     } else {
-        format!("{} left", r.format(symbol))
+        format!("{} left", r.format(fmt))
     }
 }
 
 /// A target as set: whole units when its cents are zero (`$3,000`), else `$84.99`.
-pub fn limit_words(m: Money, symbol: &str) -> String {
-    if m.cents() % 100 == 0 { m.format_whole(symbol) } else { m.format(symbol) }
+pub fn limit_words(m: Money, fmt: super::MoneyFmt<'_>) -> String {
+    if m.cents() % 100 == 0 { m.format_whole(fmt) } else { m.format(fmt) }
 }
 
 #[cfg(test)]

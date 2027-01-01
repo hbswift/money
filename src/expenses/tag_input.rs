@@ -302,7 +302,7 @@ fn list(s: &App, k: &Kit, search: &TagSearch, chosen: usize) -> El {
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            let used = format!("{} \u{b7} {}", plural(t.bills, "bill"), t.total.format_whole(s.symbol()));
+            let used = format!("{} \u{b7} {}", plural(t.bills, "bill"), t.total.format_whole(s.money_fmt()));
             line(i, format!("expenses/bill/tag-option-{}", tag_key(&t.name)), format!("{}, {used}", t.name), chip(k, &t.name), Some(used))
         })
         .collect();

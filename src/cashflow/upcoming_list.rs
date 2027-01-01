@@ -318,7 +318,7 @@ pub(super) fn upcoming_section(s: &App, k: &Kit, layer: &mut Vec<El>, order: &[S
             foot = foot
                 .child(el().grow(1.0))
                 .child(text(format!("{} income", m.month_long())).font(k.ty.ui).color(k.c.text_muted))
-                .child(MoneyText::new(sum, s.symbol()).style(theme::tabular(k.ty.ui_medium)).build(k));
+                .child(MoneyText::new(sum, s.money_fmt()).style(theme::tabular(k.ty.ui_medium)).build(k));
             section = section.child(foot);
         } else {
             let footer_words = if s.read_only() {

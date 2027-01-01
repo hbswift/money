@@ -255,7 +255,7 @@ fn summary_strip(
     layout: Layout,
     compact: bool,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let fig_size = if compact { 24.0 } else { layout.size(28.0, 36.0) };
     let fig_w = if compact {
         ((layout.width - 180.0) * 0.5).max(120.0)
@@ -316,7 +316,7 @@ fn total_block(
     title: &str,
     amount: Option<Money>,
     sub: Option<String>,
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     width: f32,
     size: f32,
     spoken: String,
@@ -340,11 +340,11 @@ fn total_block(
         .children(sub.map(|w| text(w).font(k.ty.small).color(k.c.text_muted).wrap()))
 }
 
-fn fmt_sum(m: Option<Money>, sym: &str) -> String {
+fn fmt_sum(m: Option<Money>, sym: crate::model::MoneyFmt<'_>) -> String {
     m.map_or_else(|| "too large to total".to_owned(), |v| v.format(sym))
 }
 
-fn spoken_summary(title: &str, amount: Option<Money>, sub: Option<&str>, sym: &str) -> String {
+fn spoken_summary(title: &str, amount: Option<Money>, sub: Option<&str>, sym: crate::model::MoneyFmt<'_>) -> String {
     match (amount, sub) {
         (Some(m), Some(s)) => format!("{title}: {}, {s}", m.format(sym)),
         (Some(m), None) => format!("{title}: {}", m.format(sym)),
@@ -353,7 +353,7 @@ fn spoken_summary(title: &str, amount: Option<Money>, sub: Option<&str>, sym: &s
     }
 }
 
-fn income_summary(cal: &CalendarMonth, sym: &str) -> (&'static str, Option<Money>, Option<String>, String) {
+fn income_summary(cal: &CalendarMonth, sym: crate::model::MoneyFmt<'_>) -> (&'static str, Option<Money>, Option<String>, String) {
     let mut parts: Vec<String> = Vec::new();
     let (title, amount) = if cal.is_past() {
         let amt = (cal.recorded_income_count > 0).then_some(cal.recorded_income).flatten();
@@ -408,7 +408,7 @@ fn income_summary(cal: &CalendarMonth, sym: &str) -> (&'static str, Option<Money
     (title, amount, sub, spoken)
 }
 
-fn bills_summary(cal: &CalendarMonth, sym: &str) -> (&'static str, Option<Money>, Option<String>, String) {
+fn bills_summary(cal: &CalendarMonth, sym: crate::model::MoneyFmt<'_>) -> (&'static str, Option<Money>, Option<String>, String) {
     let unknown_words = match cal.unknown_bills_count {
         0 => None,
         1 => Some("1 bill has no amount yet".to_owned()),

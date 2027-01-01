@@ -32,7 +32,7 @@ struct Line {
 }
 
 fn line(s: &App, k: &Kit, sig: &Signal) -> Option<Line> {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let d = &s.data;
     let small = |button: rune_kit::Button, key: &'static str, f: Action| {
         button.on_press(move |s: &mut App, tx: &mut Tx| { f(s, tx); s.land_switch(tx); }).build(k).key(key)

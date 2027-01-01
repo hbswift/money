@@ -6,7 +6,7 @@ use rune::Key;
 fn the_currency_is_chosen_from_the_list_and_sets_code_and_symbol_together() {
     let mut rt = runtime(App::scene(demo::data(), Route::Settings));
     rt.frame(0.0);
-    assert_eq!((rt.state.data.currency_code().as_str(), rt.state.symbol()), ("USD", "$"));
+    assert_eq!((rt.state.data.currency_code().as_str(), rt.state.currency_symbol()), ("USD", "$"));
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "USD $") && shows_text(&tree, "Amounts look like $1,234.56"));
     assert!(node(&tree, "settings/symbol").is_none(), "there is no symbol to type any more");
@@ -52,11 +52,11 @@ fn only_a_currency_of_the_list_can_be_set_and_the_same_one_is_no_edit() {
     assert!(!app.is_dirty(), "already US dollars");
     app.set_currency("RUB");
     app.set_currency("");
-    assert_eq!((app.data.currency_code().as_str(), app.symbol()), ("USD", "$"));
+    assert_eq!((app.data.currency_code().as_str(), app.currency_symbol()), ("USD", "$"));
     assert!(!app.is_dirty());
     // Two currencies with one symbol are still two: the code changes.
     app.set_currency("CAD");
-    assert_eq!((app.data.currency_code().as_str(), app.symbol()), ("CAD", "$"));
+    assert_eq!((app.data.currency_code().as_str(), app.currency_symbol()), ("CAD", "$"));
     assert!(app.is_dirty());
 }
 

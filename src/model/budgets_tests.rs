@@ -91,12 +91,12 @@ fn targets_carry_forward_until_changed_and_earlier_years_stay() {
 
 #[test]
 fn remaining_words() {
-    assert_eq!(super::remaining_words(cents(7_500), "$", false), "$75.00 left");
-    assert_eq!(super::remaining_words(cents(-1_316), "$", false), "$13.16 over");
-    assert_eq!(super::remaining_words(Money::ZERO, "$", false), "At target");
-    assert_eq!(super::remaining_words(cents(7_500), "$", true), "$75.00 under");
-    assert_eq!(limit_words(cents(300_000), "$"), "$3,000");
-    assert_eq!(limit_words(cents(8_499), "$"), "$84.99");
+    assert_eq!(super::remaining_words(cents(7_500), crate::model::MoneyFmt::visible("$"), false), "$75.00 left");
+    assert_eq!(super::remaining_words(cents(-1_316), crate::model::MoneyFmt::visible("$"), false), "$13.16 over");
+    assert_eq!(super::remaining_words(Money::ZERO, crate::model::MoneyFmt::visible("$"), false), "At target");
+    assert_eq!(super::remaining_words(cents(7_500), crate::model::MoneyFmt::visible("$"), true), "$75.00 under");
+    assert_eq!(limit_words(cents(300_000), crate::model::MoneyFmt::visible("$")), "$3,000");
+    assert_eq!(limit_words(cents(8_499), crate::model::MoneyFmt::visible("$")), "$84.99");
 }
 
 /// Astra round 3, 11: a first bill dated after today starts nothing: the year's monthly

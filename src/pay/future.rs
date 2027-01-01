@@ -24,7 +24,7 @@ fn head_cell(k: &Kit, t: &str, w: f32) -> El {
 }
 
 /// "10% of salary · every year", "$5,000.00 · in 2026".
-pub fn bonus_words(b: &Bonus, sym: &str) -> String {
+pub fn bonus_words(b: &Bonus, sym: crate::model::MoneyFmt<'_>) -> String {
     let what = match b.value {
         Value::Percent(bp) => format!("{} of salary", pct(bp)),
         Value::Amount(m) => m.format(sym),
@@ -37,7 +37,7 @@ pub fn bonus_words(b: &Bonus, sym: &str) -> String {
 }
 
 pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let add = buttons::section_add("Add bonus").on_press(|s: &mut App, _: &mut Tx| s.open_add_bonus()).build(k).key("pay/bonuses/add");
     if p.bonuses.is_empty() {
         let none = text("No bonuses. Add one as an amount or a percentage of salary, every year or once, with what is withheld from it.")
@@ -107,7 +107,7 @@ pub fn bonuses(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layo
 
 /// This year at today's salary and the years after it, each raised from the one before.
 pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let rows = s.data.pay_outlook(p, s.today, YEARS_AHEAD);
     let raise = width >= 560.0;
     let bonuses = rows.iter().any(|y| !y.bonus_net.is_zero());
@@ -194,14 +194,20 @@ pub fn years(s: &App, k: &Kit, p: &Person, width: f32, layout: crate::ui::Layout
 
 /// Every salary so far, newest first, with the date it took effect.
 pub fn past(s: &App, k: &Kit, p: &Person) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let current = p.salary_on(s.today).map(|x| x.from);
     let only = p.salaries.len() == 1;
     let mut before: Option<Money> = None;
     let mut rows: Vec<El> = Vec::new();
     for x in &p.salaries {
         let from = x.from;
-        let change = before.and_then(|b| b.change_ratio(x.annual)).map(|r| format!("{}{}", if r >= 0.0 { "+" } else { "\u{2212}" }, crate::ui::percent(r.abs())));
+        let change = before.and_then(|b| b.change_ratio(x.annual)).map(|r| {
+            if sym.is_hidden() {
+                crate::model::MASK.to_owned()
+            } else {
+                format!("{}{}", if r >= 0.0 { "+" } else { "\u{2212}" }, crate::ui::percent(r.abs(), sym))
+            }
+        });
         before = Some(x.annual);
         let mut note = format!("from {}", from.short());
         if Some(from) == current {

@@ -114,7 +114,7 @@ pub fn file_preview(
             .or_else(|| parsed.rows.iter().find(|r| !r.amount.is_zero()))
             .or_else(|| parsed.rows.first());
         if let Some(sample) = sample {
-            let sym = s.symbol();
+            let sym = s.money_fmt();
             let is_income = matches!(file_source_kind(s, picker, f), SourceKind::Checking | SourceKind::Savings)
                 && sample.amount.is_negative();
             let is_transfer = matches!(sample.statement_kind, StatementKind::CardPayment | StatementKind::Transfer);

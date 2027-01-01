@@ -54,7 +54,7 @@ fn line(k: &Kit, key: String, mark: badges::Mark, name: &str, kind: &str, cells:
         .child(mark.disc(super::MARK)).child(theme::row_rule(k, content, last))
 }
 
-fn movement(k: &Kit, sym: &str, to: Money, change: Money, debt: bool) -> El {
+fn movement(k: &Kit, sym: crate::model::MoneyFmt<'_>, to: Money, change: Money, debt: bool) -> El {
     // This column is the effect on net worth. The underlying balance
     // (including any credit) stays available under the pointer.
     let effect = if debt { -change } else { change };
@@ -71,7 +71,7 @@ fn changes(s: &App, k: &Kit, count: usize) -> Option<El> {
     if rows.is_empty() {
         return None;
     }
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let by_place = d.uses_places() && s.overview.changes_by_place;
     let lines: Vec<El> = if by_place {
         // A place's assets and its debts are separate lines; the debt one says "owed" and
@@ -125,7 +125,7 @@ fn bills(s: &App, k: &Kit, count: usize) -> Option<El> {
     if latest.is_empty() {
         return None;
     }
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let n = latest.len();
     // A bill from another year shows its year too, and needs the room.
     let date_w = if latest.iter().any(|b| b.date.year() != s.today.year()) { 92.0 } else { 52.0 };

@@ -204,7 +204,7 @@ impl App {
     }
 
     fn save_holding(&mut self, stay: bool) -> Option<HoldingId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let f = self.networth.holding.as_mut()?;
         // How many: shares, coins or weight. Not for a plain name and amount.
         let quantity = |f: &mut HoldingForm, missing: &str| match Quantity::parse(&f.shares.edit.text) {
@@ -322,12 +322,12 @@ impl App {
 
 /// What the account will look like once this holding is saved.
 fn after(s: &App, k: &Kit, f: &HoldingForm) -> El {
-    let (d, sym) = (&s.data, s.symbol());
+    let (d, sym) = (&s.data, s.money_fmt());
     let name = d.account(f.account).map(|a| a.name.clone()).unwrap_or_default();
     let balance = d.latest_balance(f.account).unwrap_or_default();
     // When editing, the holding's saved value is replaced by what's typed.
     let was = f.editing.and_then(|id| d.holding(id)).map(|h| h.value).unwrap_or_default();
-    let al = d.allocation_with(f.account, balance, f.typed_value(sym) - was);
+    let al = d.allocation_with(f.account, balance, f.typed_value(s.currency_symbol()) - was);
     let (words, warn) = if al.is_over() {
         (
             format!(
@@ -359,7 +359,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         ConfirmDialog::new(
             "networth/remove-holding",
             format!("Remove \u{201c}{}\u{201d}?", h.label()),
-            format!("Its {} goes back to Unallocated. The account's balance doesn't change.{}", h.value.format(s.symbol()), if h.cost.is_some() { " Its cost basis will also be removed." } else { "" }),
+            format!("Its {} goes back to Unallocated. The account's balance doesn't change.{}", h.value.format(s.money_fmt()), if h.cost.is_some() { " Its cost basis will also be removed." } else { "" }),
         )
         .open(true)
         .confirm("Remove holding", |s: &mut App, _: &mut Tx| s.confirm_remove_holding())
@@ -369,7 +369,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let editing = f.editing.is_some();
     let mut d = FormDialog::new("networth/holding", if editing { "Edit holding" } else { "Add holding" }).open(true).width(440.0);
     if let Some(a) = s.data.account(f.account) {
@@ -400,7 +400,7 @@ fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &HoldingForm) {
     // What one share, coin or ounce comes to, once both are typed.
     // A very small holding may be worth zero cents. The editor opens with a
     // blank value in this case, but the quoted unit price still applies.
-    let value = if f.value.edit.text.trim().is_empty() { Some(Money::ZERO) } else { f.value.parse(sym, false).ok() };
+    let value = if f.value.edit.text.trim().is_empty() { Some(Money::ZERO) } else { f.value.parse(sym.currency_symbol(), false).ok() };
     let per = Quantity::parse(&f.shares.edit.text).ok().filter(|q| !q.is_zero()).zip(value);
     let value_today = |each: &str, unit: fn(f64) -> f64| {
         let help = if let Some(price) = per.and_then(|(q, v)| f.quoted_price(s, q, v)) {

@@ -18,7 +18,7 @@ pub fn gain(h: &Holding) -> Option<Money> {
 
 /// The holding form's cost field, its help and the gain it gives.
 pub fn cost_field(s: &App, k: &Kit, f: &HoldingForm) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let shares = crate::model::holdings::Quantity::parse(&f.shares.edit.text).ok();
     let help = match (f.kind, shares) {
         (super::holding_form::FormKind::Ticker, Some(q)) if q.plain() == "1" => "Use the cost of the share you still own. Update this amount if your share count changes.".to_owned(),
@@ -30,8 +30,8 @@ pub fn cost_field(s: &App, k: &Kit, f: &HoldingForm) -> El {
     let field = AmountField::new(&f.cost, sym).label("Total cost basis (optional)").placeholder("0.00").help(help)
         .select_all_on_focus().key("networth/holding/cost")
         .build(k, |s: &mut App| &mut s.networth.holding.get_or_insert_with(HoldingForm::default).cost);
-    let value = f.value.parse(sym, false).ok().filter(|_| !f.value.edit.text.trim().is_empty());
-    let cost = f.cost.parse(sym, false).ok().filter(|c| !f.cost.edit.text.trim().is_empty() && !c.is_negative());
+    let value = f.value.parse(sym.currency_symbol(), false).ok().filter(|_| !f.value.edit.text.trim().is_empty());
+    let cost = f.cost.parse(sym.currency_symbol(), false).ok().filter(|c| !f.cost.edit.text.trim().is_empty() && !c.is_negative());
     let well = match (value, cost) {
         (Some(v), Some(c)) => Some(row().key("networth/holding/gain").w_full().py(12.0).px(12.0).radius(k.radius.md).fill(theme::tint(k)).role("status")
             .child(text("Unrealized gain").font(k.ty.ui).color(k.c.text_base).grow(1.0))
@@ -45,7 +45,7 @@ pub fn cost_field(s: &App, k: &Kit, f: &HoldingForm) -> El {
 
 /// The Cost and gain table: each holding's value, cost and gain, then Unallocated.
 pub fn table(s: &App, k: &Kit, holdings: &[&Holding], al: &Allocation, shade: impl Fn(usize) -> rune::Color, unallocated: rune::Color) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let tracks = [1.8, 0.84, 0.87, 0.95];
     let cell = |i: usize, e: El, end: bool| {
         let c = row().grow(tracks[i]).w(0.0).min_w(0.0).items_center();

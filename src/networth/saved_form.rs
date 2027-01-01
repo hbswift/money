@@ -113,7 +113,7 @@ impl App {
 
     /// Save amounts: every line at once, or the errors under their fields.
     pub fn save_saved_amounts(&mut self) {
-        let sym = self.symbol().to_owned();
+        let sym = self.currency_symbol().to_owned();
         let Some(f) = &mut self.networth.saved else { return };
         let (from, to) = (f.from, f.to);
         let mut entries = Vec::new();
@@ -153,7 +153,7 @@ impl App {
 
     /// Apply: stages the adjustment (blank clears it) and returns to the form.
     pub fn apply_saved_adjustment(&mut self) {
-        let sym = self.symbol().to_owned();
+        let sym = self.currency_symbol().to_owned();
         let Some(f) = &mut self.networth.saved else { return };
         let Some(a) = &mut f.adjust else { return };
         let value = if a.draft.edit.text.trim().is_empty() { None } else {
@@ -181,7 +181,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let (Some(e), Some(l)) = (d.snapshot(f.from), d.snapshot(f.to)) else { return };
     let (a, b) = super::saved::dates(e.date, l.date);
     // In the 667-point dialog the Net paid in track is about 118 points: the fields are laid
@@ -220,7 +220,7 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
                 .label(label).key(format!("networth/saved-form/bills-{}", acc.id)),
              text(total.format_signed(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line(), Some(total))
         } else {
-            let parsed = ln.draft.parse(sym, true).ok().filter(|_| !ln.draft.edit.text.trim().is_empty());
+            let parsed = ln.draft.parse(sym.currency_symbol(), true).ok().filter(|_| !ln.draft.edit.text.trim().is_empty());
             if ln.draft.edit.text.trim().is_empty() { blanks += 1; }
             let field = AmountField::new(&ln.draft, sym).bare().placeholder("Unknown").label(format!("Net paid in to {}", acc.name))
                 .column(118.0, 28.0).key(format!("networth/saved-form/amount-{}", acc.id));
@@ -270,7 +270,7 @@ fn amounts_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm) {
 
 fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adjust) {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let (Some(e), Some(l), Some(acc)) = (d.snapshot(f.from), d.snapshot(f.to), d.account(a.account)) else { return };
     let last = l.date.add_days(-1);
     let span = crate::model::periods::range_words(crate::model::expenses::Period { from: e.date, to: last }).replace(" \u{2013} ", " through ");
@@ -295,7 +295,7 @@ fn payments_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForm, a: &Adj
             .child(row().grow(0.83).w(0.0).justify_end().child(text(b.amount.format(sym)).font(theme::tabular(k.ty.ui)).color(k.c.text_base)))
             .child(row().w(12.0).child(rune::icon(&crate::ui::icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted))), 2.0, -2.0));
     }
-    let parsed = if a.draft.edit.text.trim().is_empty() { Some(Money::ZERO) } else { a.draft.parse(sym, true).ok() };
+    let parsed = if a.draft.edit.text.trim().is_empty() { Some(Money::ZERO) } else { a.draft.parse(sym.currency_symbol(), true).ok() };
     let preview = parsed.map_or_else(|| "\u{2014}".to_owned(), |adj| (sum + adj).format_signed(sym));
     let field = AmountField::new(&a.draft, sym).label(format!("Adjustment for {}", acc.name)).placeholder("0.00")
         .help("Enter new borrowing as a negative amount. Leave blank to use the bills as logged.")

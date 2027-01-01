@@ -12,7 +12,7 @@ use crate::ui::{MoneyText, buttons, icons, theme};
 /// 12-month forecast table with bar column (wide) or 6-month pager (compact).
 pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::Layout, compact: bool) -> El {
     let width = if layout.wide() { layout.width - super::months::totals_width(layout) - layout.gap() } else { layout.width };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let title = format!("{} \u{2013} {}", f.range.from.month_year(), f.range.to.month_year());
     let page = s.cashflow.ahead_page.min(1);
     let shown: &[ForecastMonth] = if compact {
@@ -234,7 +234,7 @@ pub(super) fn forecast_table(s: &App, k: &Kit, f: &Forecast, layout: crate::ui::
 }
 
 /// The columns in `room` points: month, schedule, income, the bar, spending, kept.
-fn fitted(k: &Kit, sym: &str, f: &Forecast, room: f32, shares: &[f32]) -> [f32; 6] {
+fn fitted(k: &Kit, sym: crate::model::MoneyFmt<'_>, f: &Forecast, room: f32, shares: &[f32]) -> [f32; 6] {
     let widest = |all: &mut dyn Iterator<Item = Money>| crate::ui::layout::widest_figure(all.map(|m| MoneyText::new(m, sym).compact_if_huge().shown()), k.ty.ui_medium);
     let month = |m: &ForecastMonth| crate::ui::layout::text_width(&format!("{} {}", m.month.month_long(), m.month.year()), k.ty.ui_medium);
     let needs = [
@@ -275,7 +275,7 @@ fn schedule_cell_text(m: &ForecastMonth) -> String {
     }
 }
 
-fn month_breakdown(m: &ForecastMonth, sym: &str, today: crate::model::Date) -> String {
+fn month_breakdown(m: &ForecastMonth, sym: crate::model::MoneyFmt<'_>, today: crate::model::Date) -> String {
     let mut parts = Vec::new();
     for o in &m.occurrences {
         let date = super::receipt_form::date_short(o.date, today);
@@ -356,7 +356,7 @@ fn month_bar(k: &Kit, book_ink: rune::Color, income: Money, spending: Option<Mon
 
 /// Single comparison line against Projections' Expected scenario + `Projections >` link.
 pub(super) fn projections_line(s: &App, k: &Kit, f: &Forecast) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let cmp = s.data.expected_comparison();
     let (words, target_scenario) = match (&f.spending, &cmp) {
         (None, ExpectedComparison::Ready { name, scenario, .. }) => {

@@ -27,7 +27,7 @@ pub fn column(layout: crate::ui::Layout) -> f32 {
 
 pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&OverviewReport>) -> El {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let pair = if s.networth.tab == super::Tab::Accounts
         && s.networth.accounts_view == super::AccountsView::Freshness
     {
@@ -209,7 +209,7 @@ fn chart(s: &App, k: &Kit, history: &[crate::model::accounts::HistoryEntry], fro
     let labels = s.networth.chart_labels_cache.get_or_compute(super::data_stamp(s), || dates.iter().map(|d| d.short()).collect());
     let at = |id| history.iter().position(|h| h.id == id);
     let marks: Vec<usize> = [from.and_then(at), at(to)].into_iter().flatten().collect();
-    let mut p = Plot::new("networth/chart", s.symbol())
+    let mut p = Plot::new("networth/chart", s.money_fmt())
         .label("Net worth over time")
         .shared_labels(labels)
         .line("Net worth", history.iter().map(|h| h.totals.net_worth).collect(), book_ink(k, s.book_color()));

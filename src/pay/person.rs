@@ -21,7 +21,7 @@ pub fn pct(bp: i32) -> String {
     format!("{}%", format_rate(bp))
 }
 
-pub fn line_rate(l: &PayLine, sym: &str) -> String {
+pub fn line_rate(l: &PayLine, sym: crate::model::MoneyFmt<'_>) -> String {
     match l.value {
         Value::Percent(bp) => format!("{} {}", pct(bp), l.kind.base()),
         Value::Amount(m) => format!("{} a payday", m.format(sym)),
@@ -47,7 +47,7 @@ fn line(k: &Kit, name: &str, note: &str, kind: PayRow) -> El {
 
 /// A row's two figures: its payday share (`model::payday`: the column adds up to the
 /// take-home) and its year.
-fn amounts(k: &Kit, sym: &str, payday: Money, year: Money, deduction: bool) -> [El; 2] {
+fn amounts(k: &Kit, sym: crate::model::MoneyFmt<'_>, payday: Money, year: Money, deduction: bool) -> [El; 2] {
     let style = tabular(if deduction { k.ty.ui } else { k.ty.ui_medium });
     let show = |m: Money| {
         let signed = if deduction { -m } else { m };
@@ -60,7 +60,7 @@ fn amounts(k: &Kit, sym: &str, payday: Money, year: Money, deduction: bool) -> [
 }
 
 pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let id = p.id;
     let edit = crate::ui::buttons::link(k, "pay/edit-person", format!("Edit {}", p.name), move |s: &mut App, _| s.open_edit_person(id));
     let head = row().w_full().items_center().gap(8.0)
@@ -114,7 +114,7 @@ pub fn lines(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate::ui::Lay
     body.child(disclosure(s, k, p, b))
 }
 
-fn line_row(k: &Kit, l: &PayLine, b: &Breakdown, payday: Money, sym: &str) -> El {
+fn line_row(k: &Kit, l: &PayLine, b: &Breakdown, payday: Money, sym: crate::model::MoneyFmt<'_>) -> El {
     let id = l.id;
     let note = match (l.value, l.kind) {
         (Value::Percent(bp), LineKind::Tax) => pct(bp),
@@ -129,7 +129,7 @@ fn line_row(k: &Kit, l: &PayLine, b: &Breakdown, payday: Money, sym: &str) -> El
     k.focus_ring(crate::ui::describe_row(r), 2.0, 1.0)
 }
 
-fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: &str) -> El {
+fn worked_row(k: &Kit, p: &Person, w: &Worked, payday: Money, sym: crate::model::MoneyFmt<'_>) -> El {
     let (key, tables) = match w.level {
         Level::Federal => ("pay/worked-federal", "tables"),
         Level::State => ("pay/worked-state", "table"),
@@ -197,7 +197,7 @@ pub fn explanation(s: &App, k: &Kit, p: &Person, b: &Breakdown) -> El {
         .child(text("How it works").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     body = body.children(tax::notes(s, k, p, &b.income_tax, false));
     for w in b.income_tax.lines() {
-        body = body.child(text(format!("{} · {}", w.name, w.allowances(s.symbol()))).font(k.ty.ui).color(k.c.text_muted).wrap());
+        body = body.child(text(format!("{} · {}", w.name, w.allowances(s.money_fmt()))).font(k.ty.ui).color(k.c.text_muted).wrap());
     }
     body.child(tax::about(k, p, &b.income_tax))
 }

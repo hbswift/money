@@ -208,11 +208,13 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, width: f32, layout: crate::ui
 }
 
 fn header_block(s: &App, k: &Kit, layer: &mut Vec<El>, b: &ChangeBreakdown, width: f32, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let full = b.change.format_signed(sym);
-    let compact_str = {
+    let compact_str = if sym.is_hidden() {
+        crate::model::MASK.to_owned()
+    } else {
         let body = b.change.format_compact(sym);
-        if b.change.is_positive() && body != format!("{sym}0") {
+        if b.change.is_positive() && body != format!("{}0", sym.currency_symbol()) {
             format!("+{body}")
         } else {
             body
@@ -291,7 +293,7 @@ fn missing_banner(s: &App, k: &Kit, b: &ChangeBreakdown, compact: bool) -> Optio
     if b.unexplained_count == 0 {
         return None;
     }
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let ro = s.read_only();
     let bal = missing_balance_phrase(b);
     let bal_explain = if b.missing_between_balance_count == 0 {
@@ -395,7 +397,7 @@ fn missing_banner(s: &App, k: &Kit, b: &ChangeBreakdown, compact: bool) -> Optio
 }
 
 fn footer_note(s: &App, k: &Kit, b: &ChangeBreakdown) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut words = format!(
         "Balances from {} to {} (this span can differ from Cash flow\u{2019}s calendar month).",
         b.from_date.short(),

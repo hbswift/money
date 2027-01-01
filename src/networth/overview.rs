@@ -32,7 +32,7 @@ const ABOUT_NET_WORTH: &str = "Liquid means money you can use or sell now. Inves
 /// The Overview tab's body (rendered below `summary::block`).
 pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, layout: crate::ui::Layout, report: &OverviewReport, summary: &mut Option<El>) -> El {
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let compact = width < 760.0;
 
     // A snapshot with no known-account balances at all: never fabricate a zero report.
@@ -200,7 +200,7 @@ fn tier_strip(
     include_total: bool,
     debt_line: &str,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let width = if layout.wide() { super::summary::column(layout) } else { layout.width };
     let stacked = layout.wide() || width < 500.0;
     let compact = layout.width < 760.0;
