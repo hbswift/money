@@ -28,11 +28,13 @@ bank logins. Your data stays in a file on your Mac.
 ## What it does
 
 - **Net worth.** Update your balances when you like, and Money keeps the history: what you own, what
-  you owe, what changed, and how much of it you saved and how much it grew.
+  you owe, when each balance was last updated, and how much of a change came from saving, paying
+  down debt or growth.
 - **Expenses.** Log bills one by one, then see them by month, category and payee, against last year
-  and against your budgets. Money can remind you of the bills that come round.
-- **Cash flow.** Record income by hand or on a schedule, and see what you kept each month and what
-  the next twelve could look like.
+  and against your budgets. See what pushed spending up or down, and follow one category or payee
+  over time. Money can remind you of the bills that come round.
+- **Cash flow.** Record income by hand or on a schedule, see paydays and bills on a calendar, and see
+  what you kept each month and what the next twelve could look like.
 - **Projections.** Compare scenarios up to 40 years out, set goals, and switch to today's money to
   take inflation out.
 - **Pay.** Go from salary to take-home, with US federal and state income tax worked out if you want
@@ -64,7 +66,7 @@ macOS checks Money for you when you open it. To check the `.dmg` yourself first,
 Terminal, with the name of the file you downloaded:
 
 ```sh
-spctl -a -vv -t open --context context:primary-signature ~/Downloads/Money-0.3.2.dmg
+spctl -a -vv -t open --context context:primary-signature ~/Downloads/Money-0.4.0.dmg
 ```
 
 It should say `accepted` and `source=Notarized Developer ID`. GitHub also shows each file's SHA-256
@@ -86,6 +88,8 @@ file's path prints yours to compare. Updates are signed too: Money refuses one t
 
 - **It stays on your Mac.** Each book is one file in `~/Library/Application Support/Money/Books/`.
   There is no server, no analytics and no sign-up.
+- **You can hide the amounts.** Press ⇧⌘H before you share your screen, and every amount and chart is
+  hidden until you show them again.
 - **You can lock it.** Give a book a password and its file is encrypted (AES-256-GCM, with the key
   made from your password by Argon2id). Touch ID can open it too. **A forgotten password can't be
   recovered.** A book without a password is a plain, readable file.
