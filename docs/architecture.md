@@ -166,6 +166,9 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        them (`step`)                                                      (updates)
   forecast.rs          Next 12 months forecast, trailing 12-full-month spending average
                        and Expected scenario comparison (with `forecast_tests.rs`)    (cash flow)
+  cashflow_calendar.rs Cash flow Calendar derivation (issue #23): monthly grid, scheduled
+                       income + bill reminder entries, separate unrecorded/recorded totals,
+                       reusing schedule and reminder rules (`cashflow_calendar_tests.rs`) (cash flow)
   csv.rs               the CSV file contract: cells, quoting, the formula guard, amounts   (csv)
   csv_import/          reading, parsing and reviewing bank CSVs (pure model): reader.rs (UTF-8,
                        BOM, multi-line line numbers, 50,000-row limit), layout.rs (Chase credit,
@@ -280,22 +283,26 @@ src/expenses/          five views under a fixed row (mod.rs: View, the switch, t
                        dialog, tags (tag_input.rs, tags.rs), actions.rs, scenes_flow.rs,
                        tests.rs, flow_tests.rs, flow_nav_tests.rs, flow_scroll_tests.rs,
                        tags_tests.rs, budget_tests.rs, recurring_tests.rs
-src/cashflow/          Cash flow (B2 + recurring income schedules & Next 12 months): mod.rs
-                       (4-tab fixed view row, Ui, period picker), months.rs (By month: figures,
-                       months table, month detail, Choose dates), income.rs (Income list with
-                       `From schedule` marks and `Just recorded` review batch), receipt_form.rs
-                       (Add / Edit income, Pay buttons, scheduled duplicate/delete confirms),
-                       source_input.rs (Source suggestions), loans.rs (loan gaps, Link a bill,
-                       months review), due.rs (due-payment triggers and quiet inline review
-                       strip), schedules_view.rs + upcoming_list.rs + upcoming_rows.rs
-                       (Schedules upper table, virtualized Upcoming payments, Undo bar, month
-                       drill), schedule_form.rs + schedule_form_view.rs +
-                       schedule_form_extras.rs + schedule_confirms.rs (New/Edit schedule,
-                       live preview, typed-first / orphan / delete / pending confirms),
-                       payment_dialog.rs (Change one payment, Choose month), ahead.rs +
-                       ahead_table.rs (Next 12 months spending trial, stats, 12-month table &
-                       bars, Projections comparison), scenes.rs, scenes_schedules.rs, tests.rs,
-                       schedules_tests.rs, ahead_tests.rs
+src/cashflow/          Cash flow (B2 + recurring income schedules, Calendar & Next 12 months):
+                       mod.rs (5-tab fixed view row, Ui, period picker), months.rs (By month:
+                       figures, months table, month detail, Choose dates), income.rs (Income
+                       list with `From schedule` marks and `Just recorded` review batch),
+                       receipt_form.rs (Add / Edit income, Pay buttons, scheduled
+                       duplicate/delete confirms), source_input.rs (Source suggestions),
+                       loans.rs (loan gaps, Link a bill, months review), due.rs (due-payment
+                       triggers and quiet inline review strip), schedules_view.rs +
+                       upcoming_list.rs + upcoming_rows.rs (Schedules upper table, virtualized
+                       Upcoming payments, Undo bar, month drill), schedule_form.rs +
+                       schedule_form_view.rs + schedule_form_extras.rs + schedule_confirms.rs
+                       (New/Edit schedule, live preview, typed-first / orphan / delete /
+                       pending confirms), payment_dialog.rs (Change one payment, Choose month),
+                       calendar.rs + calendar_grid.rs + calendar_list.rs + calendar_actions.rs
+                       (Calendar view: month picker, summary totals, Sunday-first grid,
+                       virtualized dated list, cached selector, in-place entry actions),
+                       ahead.rs + ahead_table.rs (Next 12 months spending trial, stats,
+                       12-month table & bars, Projections comparison), scenes.rs,
+                       scenes_schedules.rs, scenes_calendar.rs, tests.rs, schedules_tests.rs,
+                       calendar_tests.rs, ahead_tests.rs
 src/csv.rs             CSV export (B7, bills and snapshots): state, the filters carried in, the
                        write on the store's thread (never into Books or the history);
                        csv_dialog.rs (the dialog and its preview), csv_scenes.rs
