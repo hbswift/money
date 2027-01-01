@@ -22,6 +22,7 @@ use super::expenses::Bill;
 use super::payees;
 use super::schedules::ScheduledOrigin;
 use super::BillId;
+use super::CategoryId;
 use super::Data;
 use super::Date;
 use super::IncomeScheduleId;
@@ -435,12 +436,12 @@ impl Data {
         }
         let bills_by_id: HashMap<BillId, &Bill> = self.bills.iter().map(|b| (b.id, b)).collect();
         let resolving = self.resolving_bills();
-        let month_candidates: Vec<(&Bill, String)> = self
-            .bills
-            .iter()
-            .filter(|b| b.amount.is_positive() && b.date >= month_start && b.date <= month_end && !resolving.contains(&b.id))
-            .map(|b| (b, payees::key(&b.payee)))
-            .collect();
+        let mut month_candidates: HashMap<(CategoryId, String), Vec<&Bill>> = HashMap::new();
+        for b in &self.bills {
+            if b.amount.is_positive() && b.date >= month_start && b.date <= month_end && !resolving.contains(&b.id) {
+                month_candidates.entry((b.category, payees::key(&b.payee))).or_default().push(b);
+            }
+        }
         let mut emitted: HashSet<BillId> = HashSet::new();
         for r in &self.reminders {
             let mut last: Option<&Bill> = None;
@@ -475,11 +476,12 @@ impl Data {
                 continue;
             }
             let key = payees::key(&r.payee);
-            let match_date = month_candidates.iter()
-                .filter(|(b, bkey)| b.category == r.category && (b.debt.is_none() || b.debt == r.debt) && *bkey == key)
-                .map(|(b, _)| *b)
-                .min_by(|a, b| due.days_until(a.date).abs().cmp(&due.days_until(b.date).abs()).then(b.date.cmp(&a.date)).then(b.id.cmp(&a.id)))
-                .map(|b| b.date);
+            let match_date = month_candidates.get(&(r.category, key)).and_then(|bucket| {
+                bucket.iter().copied()
+                    .filter(|b| b.debt.is_none() || b.debt == r.debt)
+                    .min_by(|a, b| due.days_until(a.date).abs().cmp(&due.days_until(b.date).abs()).then(b.date.cmp(&a.date)).then(b.id.cmp(&a.id)))
+                    .map(|b| b.date)
+            });
             let status = if due <= today { EntryStatus::UsuallyLoggedByNow } else { EntryStatus::Estimated };
             let mut entry = bill_entry(
                 EntryId::ReminderOccurrence { reminder: r.id, occurrence: occ_idx }, due,

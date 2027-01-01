@@ -469,6 +469,7 @@ impl App {
                 self.cashflow.calendar.selected_date = None;
                 self.cashflow.calendar.selected_entry = None;
             }
+            (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
             self.run_due_schedules();
             self.recompute_import_draft();
         }

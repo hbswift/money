@@ -302,3 +302,135 @@ fn rollover_after_today_filter_empty_book_and_a11y_labels() {
     assert!(node(&etree, "cashflow/calendar/month-button").is_none());
     assert!(ert.state.back_step().is_none());
 }
+
+#[test]
+fn scrolled_list_keeps_tab_access_and_860x560_down_and_escape_keep_rows_visible() {
+    // 1. Busy scene at 1180x760: scroll list to bottom (unmounting Dec 5), Tab from grid still enters list!
+    let mut app = App::scene(busy_data(), Route::CashFlow);
+    app.cashflow.view = View::Calendar;
+    app.set_calendar_month(2026, 12, Some(on(2026, 12, 5)));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+    rt.update(|_, tx| {
+        tx.scroll_to_y("cashflow/calendar/list-scroll", 2000.0);
+        tx.focus("cashflow/calendar/day-2026-12-05", true);
+    });
+    frames(&mut rt, 3);
+    press(&mut rt, Key::Tab);
+    frames(&mut rt, 4);
+    let focused = focused_key(&rt).unwrap_or_default();
+    assert!(focused.starts_with("cashflow/calendar/entry-"), "Tab enters scrolled virtualized list: got {focused}");
+    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(focused.as_str())).expect("focused row");
+    assert!(row.visible[3] > 10.0, "focused row scrolled back into view: {row:?}");
+    // Shift+Tab leaves the list back to the grid in 1 press (no focus trap).
+    rt.key(rune::KeyEvent { key: Key::Tab, mods: rune::Mods::SHIFT });
+    frames(&mut rt, 3);
+    assert_eq!(focused_key(&rt).as_deref(), Some("cashflow/calendar/day-2026-12-05"));
+
+    // 2. At 860x560: Down in the list reveals the focused row inside cashflow/page.
+    let mut narrow = App::scene(busy_data(), Route::CashFlow);
+    narrow.cashflow.view = View::Calendar;
+    narrow.set_calendar_month(2026, 12, Some(on(2026, 12, 3)));
+    let mut nrt = sized_runtime(narrow, (860.0, 560.0));
+    nrt.update(|_, tx| tx.focus("cashflow/calendar/day-2026-12-03", true));
+    frames(&mut nrt, 2);
+    press(&mut nrt, Key::Tab);
+    frames(&mut nrt, 4);
+    press(&mut nrt, Key::Down);
+    frames(&mut nrt, 3);
+    let fk = focused_key(&nrt).expect("focused list row at 860x560");
+    assert!(fk.starts_with("cashflow/calendar/entry-"), "got {fk}");
+    let el = nrt.elements().into_iter().find(|e| e.key.as_deref() == Some(fk.as_str())).expect("mounted row");
+    assert!(el.visible[3] > 20.0, "Down row visible in page at 860x560: {el:?}");
+
+    // 3. At 860x560: Income filter -> select Dec 31 -> Escape clears filter and keeps Dec 31 visible!
+    nrt.update(|s, tx| {
+        s.set_calendar_filter_tx(CalendarFilter::Income, tx);
+        s.select_calendar_date(on(2026, 12, 31), true, 260.0, tx);
+    });
+    frames(&mut nrt, 3);
+    press(&mut nrt, Key::Escape);
+    frames(&mut nrt, 3);
+    assert_eq!(nrt.state.cashflow.calendar.filter, CalendarFilter::All);
+    let dec31_id = nrt.state.calendar_data().entries_on(on(2026, 12, 31), CalendarFilter::All)[0].id;
+    let dec31_key = format!("cashflow/calendar/entry-{}", dec31_id.key_suffix());
+    let dec31_el = nrt.elements().into_iter().find(|e| e.key.as_deref() == Some(dec31_key.as_str())).expect("Dec 31 mounted");
+    assert!(dec31_el.visible[3] > 10.0, "Dec 31 stays visible after Escape at 860x560: {dec31_el:?}");
+
+    // 4. Selecting an empty day (Dec 21) after Dec 20 does NOT jump inner list scroll back to top.
+    let mut mid = App::scene(household(), Route::CashFlow);
+    mid.cashflow.view = View::Calendar;
+    mid.set_calendar_month(2026, 12, Some(on(2026, 12, 20)));
+    let mut mrt = sized_runtime(mid, (860.0, 560.0));
+    mrt.update(|s, tx| s.select_calendar_date(on(2026, 12, 20), true, 260.0, tx));
+    frames(&mut mrt, 3);
+    let water_id = mrt.state.calendar_data().entries_on(on(2026, 12, 20), CalendarFilter::All)[0].id;
+    let water_key = format!("cashflow/calendar/entry-{}", water_id.key_suffix());
+    let rel_y = |rt: &Runtime<App>| {
+        let els = rt.elements();
+        let sc = els.iter().find(|e| e.key.as_deref() == Some("cashflow/calendar/list-scroll")).unwrap().rect[1];
+        let rw = els.iter().find(|e| e.key.as_deref() == Some(water_key.as_str())).unwrap().rect[1];
+        rw - sc
+    };
+    let y_before = rel_y(&mrt);
+    mrt.update(|s, tx| s.select_calendar_date(on(2026, 12, 21), false, 260.0, tx));
+    frames(&mut mrt, 3);
+    let y_after = rel_y(&mrt);
+    assert!((y_before - y_after).abs() < 1.0, "empty day must not jump list scroll: {y_before} -> {y_after}");
+}
+
+#[test]
+fn reminder_status_replaces_undo_show_payment_clears_bills_filter_and_opening_tab_scrolls() {
+    // 1. Open Undo strip, then log a refund -> refund status immediately replaces Undo strip!
+    let mut app = App::scene(busy_data(), Route::CashFlow);
+    app.cashflow.view = View::Calendar;
+    app.set_calendar_month(2026, 12, Some(on(2026, 12, 18)));
+    let mut rt = runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    let alex_id = rt.state.data.income_schedules.iter().find(|s| s.source == "Alex").unwrap().id;
+    let dec18_id = EntryId::UpcomingIncome { schedule: alex_id, nominal: on(2026, 12, 18) };
+    rt.update(move |s, tx| s.open_calendar_entry(dec18_id, on(2026, 12, 18), tx));
+    frames(&mut rt, 2);
+    rt.update(|s, _| { s.cashflow.change_payment.as_mut().unwrap().date = crate::ui::DateDraft::new(on(2027, 1, 5)); });
+    rt.click("cashflow/payment/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.cashflow.calendar.undo.is_some());
+
+    // Switch filter to Bills, click Show payment -> resets filter to All so Jan 5 income is shown!
+    rt.click("cashflow/calendar/filter/segment2");
+    frames(&mut rt, 2);
+    assert_eq!(rt.state.cashflow.calendar.filter, CalendarFilter::Bills);
+    rt.click("cashflow/calendar/undo-show");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.cashflow.calendar.filter, CalendarFilter::All);
+    assert_eq!(rt.state.calendar_month(), (2027, 1));
+    assert_eq!(rt.state.cashflow.calendar.selected_date, Some(on(2027, 1, 5)));
+
+    // With Undo strip STILL open, log a refund against Cedar Mortgage -> status replaces Undo!
+    let cedar_occ = rt.state.calendar_data().entries_on(on(2027, 1, 5), CalendarFilter::Bills)[0].id;
+    rt.update(move |s, tx| s.open_calendar_entry(cedar_occ, on(2027, 1, 5), tx));
+    frames(&mut rt, 2);
+    rt.update(|s, _| { s.expenses.form.as_mut().unwrap().amount.set_text("-50.00"); });
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.cashflow.calendar.undo.is_none());
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "Refund recorded. The reminder is still open."));
+
+    // 2. Opening Calendar tab late in a busy month scrolls the highlighted today row into view!
+    let mut late = App::scene(busy_data(), Route::CashFlow);
+    late.today = on(2026, 12, 28);
+    late.cashflow.view = View::Months;
+    let mut lrt = runtime(late);
+    lrt.frame(0.0);
+    frames(&mut lrt, 3);
+    lrt.click("cashflow/view/segment3");
+    frames(&mut lrt, 4);
+    let dec28_id = lrt.state.calendar_data().entries_on(on(2026, 12, 28), CalendarFilter::All)[0].id;
+    let dec28_key = format!("cashflow/calendar/entry-{}", dec28_id.key_suffix());
+    let el = lrt.elements().into_iter().find(|e| e.key.as_deref() == Some(dec28_key.as_str())).expect("Dec 28 mounted");
+    assert!(el.visible[3] > 10.0, "opening Calendar tab late in month reveals Dec 28: {el:?}");
+}

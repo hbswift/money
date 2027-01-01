@@ -134,6 +134,7 @@ impl App {
     /// Routes reminder feedback to Calendar when acting from Cash flow › Calendar, else Expenses.
     pub(super) fn set_reminder_status(&mut self, msg: String) {
         if self.route == crate::app::Route::CashFlow && self.cashflow.view == crate::cashflow::View::Calendar {
+            self.cashflow.calendar.undo = None;
             self.cashflow.calendar.status = Some(msg);
         } else {
             self.expenses.status = Some(Status::said(msg));

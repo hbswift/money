@@ -281,6 +281,7 @@ impl App {
         if next != View::Calendar {
             self.cashflow.calendar.undo = None;
             self.cashflow.calendar.status = None;
+            self.cashflow.calendar.list_focused = false;
         }
         self.cashflow.view = next;
     }
@@ -358,8 +359,12 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let tabs = SegmentedControl::new(tab_labels, Some(s.cashflow.view.index()))
         .label("Cash flow view").as_tabs().scrolls(false)
         .width(Some(crate::ui::theme::segments_width(k, tab_labels)))
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
-            s.set_cashflow_view(View::from_index(i));
+        .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
+            let next = View::from_index(i);
+            s.set_cashflow_view(next);
+            if next == View::Calendar {
+                s.scroll_calendar_list_to(None, None, true, tx);
+            }
         })
         .build(&crate::ui::theme::segments(k)).key("cashflow/view");
 

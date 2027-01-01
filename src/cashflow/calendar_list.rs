@@ -105,11 +105,6 @@ pub fn list(
             .child(empty_month_box(s, k, cal, filter));
     }
 
-    let tab_entry = selected_entry
-        .filter(|id| filtered.iter().any(|e| e.id == *id))
-        .or_else(|| selected_date.and_then(|d| filtered.iter().find(|e| e.date == d).map(|e| e.id)))
-        .or_else(|| filtered.first().map(|e| e.id));
-
     let items = Rc::new(filtered);
     let (items_k, items_r, kit) = (items.clone(), items.clone(), k.clone());
     let today = s.today;
@@ -122,6 +117,13 @@ pub fn list(
         .w_full()
         .role("listbox")
         .label(format!("{} calendar entries", first.month_long()))
+        .focusable(true)
+        .tab_index(if s.cashflow.calendar.list_focused { -1 } else { 0 })
+        .on_focus_change(|s: &mut App, focused: bool, tx: &mut Tx| {
+            if focused {
+                s.focus_calendar_list(tx);
+            }
+        })
         .growth(rune::GrowthSpec::default())
         .virtual_rows(
             total_len,
@@ -152,7 +154,6 @@ pub fn list(
                         visible,
                         total_len,
                         highlighted,
-                        Some(entry.id) == tab_entry,
                         i + 1 == total_len || next_highlighted,
                         prev_id,
                         next_id,
@@ -192,7 +193,6 @@ fn entry_row(
     visible: usize,
     total_len: usize,
     highlighted: bool,
-    is_tab_stop: bool,
     last: bool,
     prev: Option<(EntryId, Date, usize)>,
     next: Option<(EntryId, Date, usize)>,
@@ -269,7 +269,10 @@ fn entry_row(
         .label(a11y)
         .a11y_selected(highlighted)
         .focusable(true)
-        .tab_index(if is_tab_stop { 0 } else { -1 })
+        .tab_index(-1)
+        .on_focus_change(|s: &mut App, focused: bool, _: &mut Tx| {
+            s.cashflow.calendar.list_focused = focused;
+        })
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App, _: &mut Tx| s.select_calendar_entry(id, date))
         .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {

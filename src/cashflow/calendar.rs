@@ -137,6 +137,7 @@ pub fn page(s: &App, k: &Kit, layout: Layout, compact: bool) -> Vec<El> {
         (gw, ch, lh)
     };
 
+    s.cashflow.calendar.list_max_h.set(max_list_h);
     let list_el = list(s, k, &cal, filter, selected_date, selected_entry, max_list_h);
     let grid_el = grid(s, k, &cal, filter, selected_date, grid_w, cell_h, stacked, max_list_h);
     let footnote = note(
