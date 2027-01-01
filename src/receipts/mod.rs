@@ -54,6 +54,9 @@ pub struct Ui {
     pub lost: HashMap<String, Lost>,
     /// Goes up whenever `lost` changes, for what is worked out from it.
     pub revision: u64,
+    /// A readable receipt came back to a book with a password while something was open: it is
+    /// encrypted once nothing is.
+    unprotected: bool,
     /// What each request to read files is for.
     targets: HashMap<u64, Target>,
     adding: Vec<Adding>,
@@ -72,6 +75,11 @@ pub struct Ui {
 }
 
 impl Ui {
+    /// The bill form was saved: a file of it open in the viewer isn't there to show any more.
+    pub fn leave_form(&mut self) {
+        self.viewer.take_if(|v| v.from == viewer::From::Form);
+    }
+
     /// Files chosen for a bill on the Receipts tab are on their way to it: the book stays as it
     /// is until they are there.
     pub fn attaching(&self) -> bool {

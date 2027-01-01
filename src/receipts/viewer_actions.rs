@@ -84,8 +84,12 @@ impl App {
         }
     }
 
+    /// Another file. Not while this one is being renamed or removed: what is asked is about it.
     pub fn step_receipt(&mut self, by: isize) {
         self.viewer(|v| {
+            if v.doing != Doing::Looking {
+                return;
+            }
             let to = v.at.saturating_add_signed(by).min(v.files.len().saturating_sub(1));
             if to != v.at {
                 (v.at, v.page, v.zoomed, v.said) = (to, 0, false, None);

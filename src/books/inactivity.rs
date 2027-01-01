@@ -58,7 +58,10 @@ impl App {
 
     pub fn lock_now(&mut self) {
         self.books.switcher_open = false;
-        self.lock_book("Lock now");
+        // What is under way finishes first, and then it locks as when its time is up.
+        if !self.lock_book("Lock now") && self.books_busy() && self.security().is_some() && !self.is_locked() {
+            self.books.idle_due = true;
+        }
     }
 
     fn lock_book(&mut self, reason: &str) -> bool {

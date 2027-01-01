@@ -91,7 +91,8 @@ can't be removed are said at once and tried again at every save, when the book o
 ## A readable receipt in a book with a password
 
 It happens in one way: its file was away when the password was set, and comes back. The book, and
-every backup made meanwhile, lists it as a readable file. Money encrypts it as soon as it sees it,
+every backup made meanwhile, lists it as a readable file. Money encrypts it as soon as it sees it
+(or once the form on screen is done with, and in any case before the book locks or another opens),
 but a backup, an export or the history may need it before or after that. So **nothing Money writes
 for a book with a password is ever a readable receipt**: in the history, the extra folder and an
 exported copy the file goes as its **twin**, encrypted under the same random digits with a key made
@@ -112,7 +113,8 @@ readable, and then either a readable file was left or a backup lost it.)
 - **A removed file leaves the book's folder only once the history holds it**, the same file byte for
   byte: where the history has another under that name (one of the two is damaged) it goes beside it
   as `… 2`. The same is looked at as each backup is made: a receipt that isn't the history's own
-  hard link any more is compared, and made one again if it is the same. When that fails it stays where it is, unlisted. Two cases need nothing held: there is no
+  hard link any more is compared, and made one again if it is the same. (On a volume without links
+the history's copy gets the file's date, and is compared when either has another.) When that fails it stays where it is, unlisted. Two cases need nothing held: there is no
   backup at all, or the file was written in this session and no backup was kept since. Every other
   file is held, whether or not a backup is known to have missed it, because what was known can be
   lost: the file was away that day, the catalog was rebuilt, Money was started again.
@@ -177,8 +179,10 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
 - **Files wait in memory until Save.** Nothing is written for a form that is cancelled.
 - **Attaching from the Receipts tab is saved at once**, since there is no form open to save.
 - **What is being attached arrives before anything changes the book.** Opening another book waits
-  for it, and so do locking, renaming, deleting and a password; a form open on the same bill gets
-  the file too.
+  for it, and so does locking; renaming, deleting and a password can be asked again a moment later. A
+  form open on the same bill gets the file too.
+- **Renaming and removing in the viewer are about the file they were asked of**: the others can't be
+  turned to until it is done or cancelled.
 - **Eight previews at a time** are read and drawn. A long list scrolled past asks only for what is
   still on screen.
 - **The viewer takes the form's place** while it is open and gives it back, rather than stacking a

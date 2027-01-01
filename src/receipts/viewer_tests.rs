@@ -338,3 +338,21 @@ fn the_keyboard_reaches_the_forms_receipts_in_their_order() {
     }
     assert_eq!(seen, [super::form::ATTACH.to_owned(), super::form::file_key(1), super::form::file_key(2)]);
 }
+
+#[test]
+fn removing_is_about_the_file_it_was_asked_of() {
+    let (dir, mut rt, bills) = example("rw-next");
+    let second = rt.state.data.bill(bills[0]).unwrap().files[1].id;
+    rt.click(&first_file(&rt, bills[0]));
+    draw(&mut rt);
+    rt.click("receipts/viewer/remove");
+    frames(&mut rt, 20);
+    rt.click("receipts/viewer/next");
+    frames(&mut rt, 20);
+    if rt.find("receipts/viewer/remove-confirm").is_some() {
+        rt.click("receipts/viewer/remove-confirm");
+        settle(&mut rt);
+    }
+    rt.state.flush();
+    assert!(saved(&dir.0, "Home").attachment(second).is_some());
+}

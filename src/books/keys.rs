@@ -118,6 +118,10 @@ impl Keys {
         self.state().open = path.map(Path::to_path_buf);
     }
 
+    pub fn open_path(&self) -> Option<PathBuf> {
+        self.state().open.clone()
+    }
+
     /// Whether another book than the one at `path` is known to be on screen.
     pub fn is_elsewhere(&self, path: &Path) -> bool {
         self.state().open.as_deref().is_some_and(|open| open != path)

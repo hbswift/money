@@ -167,3 +167,66 @@ fn a_readable_file_that_cant_go_isnt_tried_without_end() {
     assert!(live.join(c.stored_name().unwrap()).exists());
     assert!(rt.state.notice.as_ref().is_some_and(|n| n.contains("can still be read")), "and it is said");
 }
+
+#[test]
+fn a_receipt_that_comes_back_while_a_form_is_open_is_encrypted_when_it_closes() {
+    let (dir, mut rt, bills) = home("rw-open-form");
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    save(&mut rt);
+    let live = receipts::dir(&dir.0, "Home");
+    let away = dir.0.join("away");
+    let file = live.join(rt.state.data.attachments().next().unwrap().1.stored_name().unwrap());
+    std::fs::rename(&live, &away).unwrap();
+    protect(&mut rt);
+    edit(&mut rt, bills[0]);
+    std::fs::rename(&away, &live).unwrap();
+    rt.update(|s, tx| { crate::activity::window_event(s, &rune::WindowEvent::Focused(true), tx); });
+    draw(&mut rt);
+    assert!(rt.state.receipts.lost.is_empty());
+    rt.click("expenses/bill/cancel");
+    settle(&mut rt);
+    rt.update(|s, _| s.power_changed(rune::PowerEvent::WillSleep));
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+    assert_ne!(std::fs::read(file).ok(), Some(pdf("pages=3")), "locked book still has a readable PDF");
+}
+
+#[test]
+fn lock_now_waits_for_a_file_on_its_way_and_then_locks() {
+    let (dir, mut rt, bills) = home("rw-manual-lock");
+    protect(&mut rt);
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.state.add_receipt_paths(Target::Bill(bills[0]), picked(&dir, &["a.pdf"]));
+    rt.update(|s, tx| {
+        assert!(!crate::menu::dialog_open(s));
+        let cmd = crate::menu::COMMANDS.iter().find(|c| c.id == "lock-now").unwrap();
+        crate::menu::run(s, cmd, tx);
+    });
+    go.send(()).unwrap();
+    settle(&mut rt);
+    rt.state.flush();
+    settle(&mut rt);
+    assert!(rt.state.is_locked());
+}
+
+#[test]
+fn a_receipt_looked_at_while_its_form_saves_closes_with_it() {
+    let (dir, mut rt, bills) = home("rw-viewer");
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf", "c.pdf"]);
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 3);
+    rt.click("expenses/bill/receipts/file-1");
+    frames(&mut rt, 3);
+    let viewed = rt.state.receipts.viewer.is_some();
+    go.send(()).unwrap();
+    settle(&mut rt);
+    rt.state.flush();
+    settle(&mut rt);
+    assert!(viewed);
+    assert!(rt.state.expenses.form.is_none());
+    assert_eq!(saved(&dir.0, "Home").attachments().count(), 2);
+    assert!(!crate::menu::dialog_open(&rt.state), "viewer {:?} outlived form", rt.state.receipts.viewer.is_some());
+}

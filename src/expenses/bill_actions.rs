@@ -109,6 +109,9 @@ impl App {
 
     pub(crate) fn save_bill_form(&mut self, stay: bool, tx: Option<&mut Tx>) -> Option<BillId> {
         let saved = self.save_bill_form_now(stay, tx);
+        if saved.is_some() {
+            self.receipts.leave_form();
+        }
         // A bill logged from Cash flow's review of missing loans: the review goes once nothing
         // is left in it.
         if saved.is_some() {

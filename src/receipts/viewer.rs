@@ -128,11 +128,11 @@ fn step(k: &Kit, key: &str, label: &str, glyph: &'static rune::Icon, on: bool, g
 }
 
 /// `‹ File 1 of 4 ›`.
-fn pager(k: &Kit, what: &str, at: usize, of: usize, keys: [&str; 2], go: [fn(&mut App, &mut Tx); 2]) -> El {
+fn pager(k: &Kit, on: bool, what: &str, at: usize, of: usize, keys: [&str; 2], go: [fn(&mut App, &mut Tx); 2]) -> El {
     row().gap(8.0).items_center()
-        .child(step(k, keys[0], &format!("Previous {}", what.to_lowercase()), &icons::CHEVRON_LEFT, at > 0, go[0]))
+        .child(step(k, keys[0], &format!("Previous {}", what.to_lowercase()), &icons::CHEVRON_LEFT, on && at > 0, go[0]))
         .child(text(format!("{what} {} of {of}", at + 1)).font(theme::tabular(k.ty.ui)).color(k.c.text_base).single_line().role("status"))
-        .child(step(k, keys[1], &format!("Next {}", what.to_lowercase()), &icons::CHEVRON_RIGHT, at + 1 < of, go[1]))
+        .child(step(k, keys[1], &format!("Next {}", what.to_lowercase()), &icons::CHEVRON_RIGHT, on && at + 1 < of, go[1]))
 }
 
 fn name_line(s: &App, k: &Kit, v: &Viewer, x: &Shown, pages: usize) -> El {
@@ -154,10 +154,10 @@ fn name_line(s: &App, k: &Kit, v: &Viewer, x: &Shown, pages: usize) -> El {
     };
     let mut line = row().w_full().gap(12.0).items_center().min_h(32.0).child(left);
     if pages > 1 {
-        line = line.child(pager(k, "Page", v.page, pages, ["page-back", "page-on"], [|s, _| s.turn_receipt_page(-1), |s, _| s.turn_receipt_page(1)]));
+        line = line.child(pager(k, true, "Page", v.page, pages, ["page-back", "page-on"], [|s, _| s.turn_receipt_page(-1), |s, _| s.turn_receipt_page(1)]));
     }
     if v.files.len() > 1 {
-        line = line.child(pager(k, "File", v.at, v.files.len(), ["previous", "next"], [|s, _| s.step_receipt(-1), |s, _| s.step_receipt(1)]));
+        line = line.child(pager(k, v.doing == Doing::Looking, "File", v.at, v.files.len(), ["previous", "next"], [|s, _| s.step_receipt(-1), |s, _| s.step_receipt(1)]));
     }
     line
 }

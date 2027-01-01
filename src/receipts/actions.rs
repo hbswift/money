@@ -68,8 +68,14 @@ impl App {
         ui.lost = lost;
         ui.revision += 1;
         // A book with a password keeps no readable receipt: one that came back is encrypted now,
-        // or the next time Money looks when something is being typed (the book is saved with it).
-        if readable && !self.read_only() && !crate::menu::dialog_open(self) && !self.books_busy() && self.security().is_some() {
+        // or once what is being typed is done with (the book is saved with it).
+        self.receipts.unprotected = readable;
+        self.protect_when_possible();
+    }
+
+    fn protect_when_possible(&mut self) {
+        if self.receipts.unprotected && !self.read_only() && !crate::menu::dialog_open(self) && !self.books_busy() && self.security().is_some() {
+            self.receipts.unprotected = false;
             self.protect_receipts();
         }
     }
@@ -395,6 +401,7 @@ impl App {
         if self.expenses.form.is_none() {
             self.receipts.previews.forget_forms();
         }
+        self.protect_when_possible();
         if !self.receipts.attaching() && let Some(name) = self.receipts.then_open.take() {
             self.switch_book(&name);
         }

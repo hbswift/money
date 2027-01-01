@@ -101,8 +101,8 @@ fn is_it(h: &Held, name: &str, from: &Path) -> bool {
 
 /// Whether `h` is still the book's file `name`, without reading both each day. Where the volume
 /// has hard links the two are one file, and when they aren't any more (one was put in the
-/// other's place) they are compared, and made one again if they are the same. Elsewhere a file
-/// put there since has another size, or was touched after `h` was made.
+/// other's place) they are compared, and made one again if they are the same. Elsewhere `h` was
+/// given the other's date, and either one changed since has another.
 fn unchanged(h: &Held, name: &str, from: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
     // (One that isn't there can't take its place.)
@@ -120,7 +120,15 @@ fn unchanged(h: &Held, name: &str, from: &Path) -> bool {
             return same;
         }
     }
-    size == kept.len() && (live.ctime(), live.ctime_nsec()) <= (kept.ctime(), kept.ctime_nsec()) || is_it(h, name, from)
+    let same_date = live.modified().is_ok_and(|t| kept.modified().is_ok_and(|k| k == t));
+    size == kept.len() && same_date || is_it(h, name, from) && { dated_as(&h.path, from); true }
+}
+
+/// Gives the history's copy `to` the date of the file it was made from.
+fn dated_as(to: &Path, from: &Path) {
+    if let (Ok(at), Ok(file)) = (std::fs::metadata(from).and_then(|m| m.modified()), std::fs::File::options().write(true).open(to)) {
+        file.set_modified(at).ok();
+    }
 }
 
 fn link(from: &Path, to: &Path) -> io::Result<()> {
@@ -156,13 +164,16 @@ fn put(live: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String>
     }
     let unread = |_| io::Error::other("the receipt couldn't be read");
     if let Some(twin) = receipts::twin_name(name).filter(|_| sealed) {
-        write_new(&free(book, &twin)?, &receipts::seal_twin(name, &receipts::raw(&from).map_err(unread)?)?)?;
+        let to = free(book, &twin)?;
+        write_new(&to, &receipts::seal_twin(name, &receipts::raw(&from).map_err(unread)?)?)?;
+        dated_as(&to, &from);
         write::sync_dir(book);
         return Ok(twin);
     }
     let to = free(book, name)?;
     if link(&from, &to).is_err() {
         write_new(&to, &receipts::raw(&from).map_err(unread)?)?;
+        dated_as(&to, &from);
     }
     // Before the book's own file goes, this one survives a power cut.
     write::sync_dir(&dir);
@@ -274,16 +285,20 @@ fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path
             }
         }
     }
-    // The copies in the extra folder that list these need them there too.
-    if let Some(x) = c.extra.as_mut().filter(|x| !late.is_empty() && copies.is_some_and(|(newest, _)| history::stamp_of(newest) >= x.since)) {
-        x.pending.extend(late.iter().map(|n| waiting(&folder, n)));
-        x.receipts.extend(late);
-        c.save(root).ok();
-    }
+    send_late(root, &mut c, &folder, copies.map(|(newest, _)| newest), late);
     let needed = with_twins(gone);
     held(&book).iter().filter(|h| h.removed.is_none() && needed.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
     prune(&book);
     Ok(stuck)
+}
+
+/// Receipts the history folder `folder` took only now: the copies in the extra folder that list
+/// them (the newest was made at `newest`) need them there too.
+fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDateTime>, late: Vec<String>) {
+    let Some(x) = c.extra.as_mut().filter(|x| !late.is_empty() && newest.is_some_and(|at| history::stamp_of(at) >= x.since)) else { return };
+    x.pending.extend(late.iter().map(|n| waiting(folder, n)));
+    x.receipts.extend(late);
+    c.save(root).ok();
 }
 
 /// Before the book `name` goes to the Trash: everything in its folder is held, since a book
@@ -292,16 +307,17 @@ fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path
 pub fn hold_all(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> usize {
     let files = receipts::stored_in(live);
     let held_back = || -> io::Result<usize> {
-        let c = Catalog::known(root, name, now.date())?;
-        let Some(entry) = c.live(name) else { return Ok(0) };
-        let book = backups_dir(root).join(&entry.folder);
-        if span(&book)?.is_none() {
-            return Ok(0);
-        }
+        let mut c = Catalog::known(root, name, now.date())?;
+        let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return Ok(0) };
+        let book = backups_dir(root).join(&folder);
+        let Some((newest, _)) = span(&book)? else { return Ok(0) };
         let here = held(&book);
         let new = files.iter().filter(|n| !here.iter().any(|h| is_it(h, n, &live.join(n))));
         let sealed = is_sealed(root, name);
-        Ok(new.filter(|n| put(live, n, &book, sealed).is_err()).count())
+        let put: Vec<io::Result<String>> = new.map(|n| put(live, n, &book, sealed)).collect();
+        let failed = put.iter().filter(|p| p.is_err()).count();
+        send_late(root, &mut c, &folder, Some(newest), put.into_iter().flatten().collect());
+        Ok(failed)
     };
     if files.is_empty() { 0 } else { held_back().unwrap_or(files.len()) }
 }
@@ -399,6 +415,10 @@ pub fn waiting_at(root: &Path, rel: &str) -> io::Result<Option<PathBuf>> {
 /// there under its name with other bytes (cut short by a crash) is left, and it goes beside it.
 /// Where it was written, if it had to be.
 pub fn place(to: &Path, name: &str, bytes: &[u8], same: impl Fn(&[u8]) -> bool) -> io::Result<Option<PathBuf>> {
+    // (Nothing is written through a link in its place.)
+    if !receipts::real_dir(to) && std::fs::symlink_metadata(to).is_ok() {
+        return Err(io::Error::other(format!("{} isn\u{2019}t a folder", to.display())));
+    }
     for n in 1..10 {
         let path = to.join(if n == 1 { name.to_owned() } else { format!("{name} {n}") });
         match std::fs::read(&path) {
