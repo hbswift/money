@@ -364,6 +364,22 @@ fn hand_edited_malformed_splits_normalize_safely_without_corrupting_totals() {
     assert!(b_zero.splits.is_empty());
     assert_eq!(b_zero.category, groceries);
     assert_eq!(b_zero.amount, Money::from_units(120));
+
+    // 4. Extreme i64::MIN cents on a hand-edited negative split must not panic on abs().
+    let min_id = data.add_bill(BillInput {
+        date: d(2026, 11, 4), category: groceries, amount: Money::from_units(-100),
+        payee: "MinI64".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new(),
+    });
+    data.bills.last_mut().unwrap().splits = vec![
+        SplitLine { category: groceries, amount: Money::from_cents(i64::MIN) },
+        SplitLine { category: household, amount: Money::from_units(-10) },
+    ];
+    assert_eq!(
+        check_splits(Money::from_units(-100), &data.bill(min_id).unwrap().splits),
+        Err(SplitError::Overflow)
+    );
+    data.normalize();
+    assert!(data.bill(min_id).unwrap().splits.is_empty());
 }
 
 #[test]

@@ -67,7 +67,7 @@ pub fn check_splits(bill_amount: Money, lines: &[SplitLine]) -> Result<(), Split
         if line.amount.is_negative() != want_neg {
             return Err(SplitError::WrongSign);
         }
-        if line.amount.cents().abs() > MAX_CENTS {
+        if line.amount.cents().unsigned_abs() > MAX_CENTS as u64 {
             return Err(SplitError::Overflow);
         }
         sum += i128::from(line.amount.cents());

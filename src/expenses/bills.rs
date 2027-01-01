@@ -386,7 +386,14 @@ fn table(s: &App, k: &Kit, matched: &Rc<Vec<(BillId, usize)>>, picked: Option<Bi
                 }
             }
             "detail" => {
-                let badge_cat = cat_filter.filter(|&c| b.has_category(c)).unwrap_or(b.category);
+                let badge_cat = cat_filter
+                    .filter(|&c| b.has_category(c))
+                    .or_else(|| {
+                        (scope == Scope::Utilities)
+                            .then(|| b.parts().find(|(c, _)| utilities.contains(c)).map(|(c, _)| c))
+                            .flatten()
+                    })
+                    .unwrap_or(b.category);
                 let badge_name = category_label(&s.data, badge_cat);
                 let summary = bill_category_summary(&s.data, b);
                 let payee = if b.payee.is_empty() { &summary } else { &b.payee };

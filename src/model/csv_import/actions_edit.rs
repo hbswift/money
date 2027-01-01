@@ -13,6 +13,7 @@ use super::preview::is_category_review;
 use super::review::ImportReview;
 use super::split::DraftSplitLine;
 use super::state::DebtDecision;
+use super::state::InvalidationReason;
 use super::state::ReadyKind;
 use super::state::ReviewContext;
 use super::state::ReviewRow;
@@ -84,7 +85,8 @@ impl ImportReview {
         let r = &mut self.rows[idx];
         dismiss_current_candidates(r);
         match &r.state {
-            RowState::Skipped(SkipReason::AlreadyImported { .. }) => {
+            RowState::Skipped(SkipReason::AlreadyImported { .. })
+            | RowState::ToReview { changed: Some(InvalidationReason::RowNowAlreadyImported), .. } => {
                 r.decision.allow_already_imported = true;
             }
             RowState::Skipped(SkipReason::Transfer { .. }) => {

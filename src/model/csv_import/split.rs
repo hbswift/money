@@ -101,7 +101,7 @@ pub(crate) fn evaluate_draft_split(
             if a.is_negative() != want_neg {
                 return Err((SplitIssue::WrongSign, None));
             }
-            if a.cents().abs() > MAX_CENTS {
+            if a.cents().unsigned_abs() > MAX_CENTS as u64 {
                 return Err((SplitIssue::InvalidAmount, None));
             }
             sum += i128::from(a.cents());

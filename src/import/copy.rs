@@ -76,7 +76,10 @@ pub fn row_category_text(s: &App, row: &ReviewRow) -> String {
         RowState::Ready(ReadyKind::Income | ReadyKind::ScheduledIncome { .. })
         | RowState::ToReview { reason: ReviewReason::Deposit { .. }, .. } => "Income".into(),
         RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
-            candidates.first().map(|c| category_name(&s.data, c.category)).unwrap_or_else(|| "Choose".into())
+            candidates
+                .first()
+                .map(|c| s.data.bill(c.bill).map(|b| crate::expenses::bill_category_summary(&s.data, b)).unwrap_or_else(|| category_name(&s.data, c.category)))
+                .unwrap_or_else(|| "Choose".into())
         }
         RowState::ToReview { .. } => match &row.decision.action {
             Some(UserOutcome::Split { lines }) => {
@@ -268,12 +271,12 @@ pub fn why_text(s: &App, draft: &ImportReview, r: &ReviewRow, parsed: &ParsedRow
         RowState::ToReview { reason: ReviewReason::PossibleDuplicate { candidates }, .. } => {
             if candidates.len() == 1 {
                 let c = &candidates[0];
-                format!(
-                    "Bill in {book} \u{b7} {} \u{b7} {} \u{b7} {}",
-                    c.date.short(),
-                    if c.payee.is_empty() { category_name(&s.data, c.category) } else { c.payee.clone() },
-                    c.amount.format(sym)
-                )
+                let who = if c.payee.is_empty() {
+                    s.data.bill(c.bill).map(|b| crate::expenses::bill_category_summary(&s.data, b)).unwrap_or_else(|| category_name(&s.data, c.category))
+                } else {
+                    c.payee.clone()
+                };
+                format!("Bill in {book} \u{b7} {} \u{b7} {who} \u{b7} {}", c.date.short(), c.amount.format(sym))
             } else {
                 format!("{} bills in {book} have the same amount within 5 days.", candidates.len())
             }

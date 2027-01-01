@@ -333,4 +333,56 @@ fn csv_split_dialog_balanced_missing_category_invalid_unfinished_remove_and_priv
         .expect("refund table row");
     assert!(shows_text(row_node, "Split"));
     assert!(!shows_text(row_node, "Ready"));
+
+    // 4. A 13-line split in the detail card at 1180x640 keeps its action bar above the footer.
+    let mut data13 = Data::new_file();
+    let acct13 = data13.add_source_account(
+        "Chase card",
+        SourceKind::CreditCard,
+        Some("4821".into()),
+        Some(AccountLayout::Builtin(BuiltinLayout::ChaseCredit)),
+    );
+    data13.start_or_add_import_draft(
+        vec![FileInput {
+            name: "chase.csv".into(),
+            source_account: acct13,
+            rows: vec![ParsedRow {
+                line: 2,
+                date: d(2026, 11, 16),
+                original_description: "MEGA STORE".into(),
+                payee: "Mega Store".into(),
+                amount: Money::from_units(130),
+                bank_category: None,
+                statement_kind: StatementKind::Purchase,
+            }],
+            errors: Vec::new(),
+        }],
+        d(2026, 11, 20),
+    );
+    let r13 = data13.import.draft.as_ref().unwrap().rows[0].id;
+    let lines13: Vec<crate::model::csv_import::DraftSplitLine> = data13
+        .categories
+        .iter()
+        .take(13)
+        .map(|c| crate::model::csv_import::DraftSplitLine {
+            category: Some(c.id),
+            amount: Some(Money::from_units(10)),
+        })
+        .collect();
+    data13
+        .step_import_draft(crate::model::csv_import::ReviewAction::SetSplit { row: r13, lines: lines13 }, d(2026, 11, 20))
+        .unwrap();
+    let mut app13 = App::scene(data13, Route::Expenses);
+    app13.import.open = true;
+    app13.select_import_row(r13, true);
+    let mut rt13 = boxed_runtime_at(app13, (1180.0, 640.0));
+    rt13.frame(0.0);
+    frames(&mut rt13, 10);
+    let els = rt13.elements();
+    let actions = els.iter().find(|e| e.key.as_deref() == Some("import/detail/actions")).expect("detail actions");
+    let footer = els.iter().find(|e| e.key.as_deref() == Some("import/footer/review-post")).expect("footer");
+    assert!(
+        actions.rect[1] + actions.rect[3] <= footer.rect[1],
+        "expected detail actions {actions:?} above footer {footer:?}"
+    );
 }

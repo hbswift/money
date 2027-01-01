@@ -442,4 +442,35 @@ fn add_separately_preserves_split_and_invalid_debt_protects_split_from_merchant_
         cleared.state,
         RowState::ToReview { reason: ReviewReason::NeedsCategory { .. }, .. }
     ));
+
+    // 4. A split row invalidated by RowNowAlreadyImported can be re-saved via SetSplit to
+    // override and return to Ready.
+    let parsed_split = data.import.draft.as_ref().unwrap().parsed(
+        data.import.draft.as_ref().unwrap().row(split_id).unwrap()
+    ).unwrap().clone();
+    data.step_import_draft(ReviewAction::SetDebt { row: split_id, debt: None }, today).unwrap();
+    data.import.handled.push(HandledRow {
+        source_account: checking,
+        date: parsed_split.date,
+        amount: parsed_split.amount,
+        description: parsed_split.original_description.clone(),
+        outcome: HandledOutcome::Skipped,
+        handled_on: today,
+    });
+    data.recompute_import_draft(today);
+    assert!(matches!(
+        data.import.draft.as_ref().unwrap().row(split_id).unwrap().state,
+        RowState::ToReview { changed: Some(InvalidationReason::RowNowAlreadyImported), .. }
+    ));
+    data.step_import_draft(
+        ReviewAction::SetSplit {
+            row: split_id,
+            lines: vec![
+                DraftSplitLine { category: Some(groceries), amount: Some(Money::from_units(85)) },
+                DraftSplitLine { category: Some(household), amount: Some(Money::from_units(35)) },
+            ],
+        },
+        today,
+    ).unwrap();
+    assert_eq!(data.import.draft.as_ref().unwrap().row(split_id).unwrap().state.bucket(), RowBucket::Ready);
 }
