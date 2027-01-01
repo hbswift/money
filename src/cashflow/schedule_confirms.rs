@@ -158,7 +158,7 @@ impl App {
         self.cashflow.schedule_delete = None;
         self.edit(|d| d.delete_income_schedule(id));
         self.cashflow.schedule_form = None;
-        self.cashflow.schedules_undo = None;
+        (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
         self.prune_schedules_source_filter();
     }
 

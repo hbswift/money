@@ -329,7 +329,7 @@ impl App {
                 self.prune_trends_state();
                 if let Some((rid, date)) = reopened.first() {
                     let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
-                    self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
+                    self.set_reminder_status(format!("The {} reminder for {payee} is open again.", date.short()));
                 }
                 Some(id)
             }
@@ -403,7 +403,7 @@ impl App {
             self.prune_trends_state();
             if let Some((rid, date)) = reopened.first() {
                 let payee = self.data.reminder(*rid).map(|r| r.payee.clone()).unwrap_or_default();
-                self.expenses.status = Some(super::recurring::Status::said(format!("The {} reminder for {payee} is open again.", date.short())));
+                self.set_reminder_status(format!("The {} reminder for {payee} is open again.", date.short()));
             }
             self.expenses.bills.clear_selection();
         }

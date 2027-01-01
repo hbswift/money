@@ -153,7 +153,7 @@ impl App {
         if self.read_only() {
             return;
         }
-        self.cashflow.schedules_undo = None;
+        (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
         self.cashflow.pay_return = None;
         self.cashflow.ahead_return = false;
         self.cashflow.schedule_orphans = None;
@@ -173,7 +173,7 @@ impl App {
         if self.read_only() {
             return;
         }
-        self.cashflow.schedules_undo = None;
+        (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
         self.cashflow.ahead_return = false;
         self.cashflow.schedule_orphans = None;
         self.cashflow.schedule_today_dup = None;
@@ -186,7 +186,7 @@ impl App {
             return;
         }
         let Some(sc) = self.data.income_schedule(id).cloned() else { return };
-        self.cashflow.schedules_undo = None;
+        (self.cashflow.schedules_undo, self.cashflow.calendar.undo) = (None, None);
         self.cashflow.pay_return = None;
         self.cashflow.ahead_return = false;
         self.cashflow.schedule_orphans = None;

@@ -25,14 +25,18 @@ recreating a deleted receipt).
 starting on the current month with a month picker (the same toolbar context trigger as By month
 and Income) plus previous/next month and `Today` controls. A summary strip totals scheduled
 income and estimated bills separately—never mixing unrecorded and recorded amounts, keeping
-already-recorded totals on a line beneath each when a month has both, counting reminders with
-no prior amount in words (`1 bill has no amount yet`), and switching to `Recorded income` /
-`Recorded bills` in wholly recorded or past months—beside an `All` / `Income` / `Bills` filter.
+already-recorded totals on a line beneath each when a current or future month has both, counting
+reminders with no prior amount in words (`1 bill has no amount yet`), reporting totals that
+exceed the currency range as `Too large to total`, and headlining `Recorded income` / `Recorded
+bills` in wholly recorded or past months (with any remaining unrecorded or unlogged items on
+the supporting line)—beside an `All` / `Income` / `Bills` filter.
 A Sunday-first monthly grid sits beside a virtualized dated list (or above it on narrow
-windows): selecting a date highlights its entries, choosing an entry highlights its date, arrow
-keys move across days and months, and opening an entry launches the existing receipt, schedule,
-payment-change, bill-log, bill-edit or match-review dialog in place without losing the month,
-filter or selection. Skipped, moved, recorded and matched occurrences come straight from the
+windows): selecting a date highlights its entries and scrolls them into view, choosing an entry
+highlights its date, arrow keys move across days, months, and list rows with roving tab stops,
+and opening an entry launches the existing receipt, schedule, payment-change, bill-log,
+bill-edit or match-review dialog in place without losing the month, filter or selection (showing
+any payment-change undo or reminder-status strip right on Calendar rather than leaking it to
+another tab). Skipped, moved, recorded and matched occurrences come straight from the
 existing schedule and reminder rules so a recorded item replaces its estimate once (shown in
 the grid as a quiet outlined pill with a check mark so part-recorded months read at a glance);
 unlogged reminders on or before today stay on their date marked `Usually logged by now`

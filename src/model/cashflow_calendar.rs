@@ -15,8 +15,10 @@
 //! - A reminder with no prior positive bill has `amount: None`, is excluded from
 //!   `estimated_bills`, and increments `unknown_bills_count`.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 
+use super::expenses::Bill;
 use super::payees;
 use super::schedules::ScheduledOrigin;
 use super::BillId;
@@ -151,20 +153,21 @@ pub struct CalendarMonth {
     pub weeks: Vec<[Option<Date>; 7]>,
     /// All entries in this month, sorted chronologically then by kind/title/id.
     pub entries: Vec<CalendarEntry>,
-    /// Sum and count of unrecorded income entries (scheduled, pending review, due unrecorded).
-    pub scheduled_income: Money,
+    /// Sum and count of unrecorded income entries (`None` if total exceeds `±MAX_CENTS`).
+    pub scheduled_income: Option<Money>,
     pub scheduled_income_count: usize,
     pub pending_income_count: usize,
-    /// Sum and count of recorded receipts from schedules in this month.
-    pub recorded_income: Money,
+    pub due_unrecorded_income_count: usize,
+    /// Sum and count of recorded receipts from schedules in this month (`None` on overflow).
+    pub recorded_income: Option<Money>,
     pub recorded_income_count: usize,
-    /// Sum and count of unrecorded bill reminders with a known last-logged estimate.
-    pub estimated_bills: Money,
+    /// Sum and count of unrecorded bill reminders with a known estimate (`None` on overflow).
+    pub estimated_bills: Option<Money>,
     pub estimated_bills_count: usize,
     /// Count of unrecorded bill reminders with no prior bill (excluded from `estimated_bills`).
     pub unknown_bills_count: usize,
-    /// Sum and count of recorded reminder bills in this month.
-    pub recorded_bills: Money,
+    /// Sum and count of recorded reminder bills in this month (`None` on overflow).
+    pub recorded_bills: Option<Money>,
     pub recorded_bills_count: usize,
     /// True if the book has any income schedule, reminder, scheduled receipt, or reminder bill.
     pub has_any_sources: bool,
@@ -228,72 +231,52 @@ pub fn month_grid(year: i32, month: u32) -> Vec<[Option<Date>; 7]> {
 
 #[allow(clippy::too_many_arguments)]
 fn income_entry(
-    id: EntryId,
-    date: Date,
-    title: String,
-    amount: Money,
-    status: EntryStatus,
-    moved_from: Option<Date>,
-    changed: bool,
-    note: String,
-    schedule: Option<IncomeScheduleId>,
+    id: EntryId, date: Date, title: String, amount: Money, status: EntryStatus,
+    moved_from: Option<Date>, changed: bool, note: String, schedule: Option<IncomeScheduleId>,
 ) -> CalendarEntry {
     CalendarEntry {
-        id,
-        date,
-        kind: EntryKind::Income,
-        title,
-        amount: Some(amount),
-        status,
-        moved_from,
-        changed,
-        note,
-        possible_match_date: None,
-        schedule,
-        reminder: None,
+        id, date, kind: EntryKind::Income, title, amount: Some(amount), status,
+        moved_from, changed, note, possible_match_date: None, schedule, reminder: None,
     }
 }
 
 fn bill_entry(
-    id: EntryId,
-    date: Date,
-    title: String,
-    amount: Option<Money>,
-    status: EntryStatus,
-    note: String,
-    reminder: ReminderId,
+    id: EntryId, date: Date, title: String, amount: Option<Money>,
+    status: EntryStatus, note: String, reminder: ReminderId,
 ) -> CalendarEntry {
     CalendarEntry {
-        id,
-        date,
-        kind: EntryKind::Bill,
-        title,
-        amount,
-        status,
-        moved_from: None,
-        changed: false,
-        note,
-        possible_match_date: None,
-        schedule: None,
-        reminder: Some(reminder),
+        id, date, kind: EntryKind::Bill, title, amount, status,
+        moved_from: None, changed: false, note, possible_match_date: None,
+        schedule: None, reminder: Some(reminder),
     }
 }
 
+fn checked_money(c: i128) -> Option<Money> {
+    let max = i128::from(super::MAX_CENTS);
+    (c >= -max && c <= max).then(|| Money::from_cents(c as i64))
+}
+
 impl Data {
+    /// Whether the book has any income schedule, reminder, or scheduled receipt for Calendar.
+    pub fn calendar_has_sources(&self) -> bool {
+        !self.income_schedules.is_empty()
+            || !self.reminders.is_empty()
+            || self.receipts.iter().any(|r| r.scheduled_origin.is_some())
+    }
+
     /// Derives the Cash flow calendar for `(year, month)` relative to `today`.
     /// Pure and read-only: never modifies schedules, receipts, reminders, or bills.
     pub fn cashflow_calendar(&self, year: i32, month: u32, today: Date) -> CalendarMonth {
         let weeks = month_grid(year, month);
-        let has_any_sources = !self.income_schedules.is_empty()
-            || !self.reminders.is_empty()
-            || self.receipts.iter().any(|r| r.scheduled_origin.is_some());
+        let has_any_sources = self.calendar_has_sources();
         let Some(month_start) = Date::new(year, month, 1) else {
             return CalendarMonth {
                 year, month, today, weeks, entries: Vec::new(),
-                scheduled_income: Money::ZERO, scheduled_income_count: 0, pending_income_count: 0,
-                recorded_income: Money::ZERO, recorded_income_count: 0,
-                estimated_bills: Money::ZERO, estimated_bills_count: 0, unknown_bills_count: 0,
-                recorded_bills: Money::ZERO, recorded_bills_count: 0, has_any_sources,
+                scheduled_income: Some(Money::ZERO), scheduled_income_count: 0,
+                pending_income_count: 0, due_unrecorded_income_count: 0,
+                recorded_income: Some(Money::ZERO), recorded_income_count: 0,
+                estimated_bills: Some(Money::ZERO), estimated_bills_count: 0, unknown_bills_count: 0,
+                recorded_bills: Some(Money::ZERO), recorded_bills_count: 0, has_any_sources,
             };
         };
         let month_end = month_start.last_of_month();
@@ -310,7 +293,7 @@ impl Data {
         });
 
         let (mut sched_inc, mut rec_inc, mut est_bills, mut rec_bills) = (0i128, 0i128, 0i128, 0i128);
-        let (mut sched_inc_n, mut pending_inc_n, mut rec_inc_n) = (0usize, 0usize, 0usize);
+        let (mut sched_inc_n, mut pending_inc_n, mut due_inc_n, mut rec_inc_n) = (0usize, 0usize, 0usize, 0usize);
         let (mut est_bills_n, mut unk_bills_n, mut rec_bills_n) = (0usize, 0usize, 0usize);
         for e in &entries {
             match (e.kind, e.status) {
@@ -322,6 +305,11 @@ impl Data {
                     if let Some(m) = e.amount { sched_inc += i128::from(m.cents()); }
                     sched_inc_n += 1;
                     pending_inc_n += 1;
+                }
+                (EntryKind::Income, EntryStatus::DueNotRecorded) => {
+                    if let Some(m) = e.amount { sched_inc += i128::from(m.cents()); }
+                    sched_inc_n += 1;
+                    due_inc_n += 1;
                 }
                 (EntryKind::Income, _) => {
                     if let Some(m) = e.amount { sched_inc += i128::from(m.cents()); }
@@ -337,18 +325,18 @@ impl Data {
                 },
             }
         }
-        let clamp_money = |c: i128| Money::from_cents(c.clamp(-i128::from(super::MAX_CENTS), i128::from(super::MAX_CENTS)) as i64);
         CalendarMonth {
             year, month, today, weeks, entries,
-            scheduled_income: clamp_money(sched_inc),
+            scheduled_income: checked_money(sched_inc),
             scheduled_income_count: sched_inc_n,
             pending_income_count: pending_inc_n,
-            recorded_income: clamp_money(rec_inc),
+            due_unrecorded_income_count: due_inc_n,
+            recorded_income: checked_money(rec_inc),
             recorded_income_count: rec_inc_n,
-            estimated_bills: clamp_money(est_bills),
+            estimated_bills: checked_money(est_bills),
             estimated_bills_count: est_bills_n,
             unknown_bills_count: unk_bills_n,
-            recorded_bills: clamp_money(rec_bills),
+            recorded_bills: checked_money(rec_bills),
             recorded_bills_count: rec_bills_n,
             has_any_sources,
         }
@@ -442,17 +430,29 @@ impl Data {
     }
 
     fn collect_calendar_bills(&self, year: i32, month: u32, month_start: Date, month_end: Date, today: Date, entries: &mut Vec<CalendarEntry>) {
+        if self.reminders.is_empty() {
+            return;
+        }
+        let bills_by_id: HashMap<BillId, &Bill> = self.bills.iter().map(|b| (b.id, b)).collect();
+        let resolving = self.resolving_bills();
+        let month_candidates: Vec<(&Bill, String)> = self
+            .bills
+            .iter()
+            .filter(|b| b.amount.is_positive() && b.date >= month_start && b.date <= month_end && !resolving.contains(&b.id))
+            .map(|b| (b, payees::key(&b.payee)))
+            .collect();
         let mut emitted: HashSet<BillId> = HashSet::new();
         for r in &self.reminders {
+            let mut last: Option<&Bill> = None;
             let linked = r.resolved.iter().filter_map(|x| x.bill)
                 .chain(r.earlier.iter().filter_map(|x| x.bill))
                 .chain(r.seed);
             for bill_id in linked {
-                if !emitted.insert(bill_id) {
-                    continue;
+                let Some(&b) = bills_by_id.get(&bill_id) else { continue };
+                if b.amount.is_positive() && last.is_none_or(|cur| (b.date, b.id) > (cur.date, cur.id)) {
+                    last = Some(b);
                 }
-                let Some(b) = self.bill(bill_id) else { continue };
-                if !b.amount.is_positive() || b.date < month_start || b.date > month_end {
+                if !emitted.insert(bill_id) || !b.amount.is_positive() || b.date < month_start || b.date > month_end {
                     continue;
                 }
                 let title = if b.payee.trim().is_empty() { r.payee.clone() } else { b.payee.clone() };
@@ -474,12 +474,16 @@ impl Data {
             if due.year() != year || due.month() != month || r.resolution(occ_idx).is_some() {
                 continue;
             }
-            let estimate = self.last_logged(r).map(|b| b.amount);
-            let match_date = self.reminder_matches(r, occ_idx).first().map(|b| b.date);
+            let key = payees::key(&r.payee);
+            let match_date = month_candidates.iter()
+                .filter(|(b, bkey)| b.category == r.category && (b.debt.is_none() || b.debt == r.debt) && *bkey == key)
+                .map(|(b, _)| *b)
+                .min_by(|a, b| due.days_until(a.date).abs().cmp(&due.days_until(b.date).abs()).then(b.date.cmp(&a.date)).then(b.id.cmp(&a.id)))
+                .map(|b| b.date);
             let status = if due <= today { EntryStatus::UsuallyLoggedByNow } else { EntryStatus::Estimated };
             let mut entry = bill_entry(
                 EntryId::ReminderOccurrence { reminder: r.id, occurrence: occ_idx }, due,
-                r.payee.clone(), estimate, status, String::new(), r.id,
+                r.payee.clone(), last.map(|b| b.amount), status, String::new(), r.id,
             );
             entry.possible_match_date = match_date;
             entries.push(entry);

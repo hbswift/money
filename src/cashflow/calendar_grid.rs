@@ -28,8 +28,7 @@ pub fn grid(
     grid_w: f32,
     cell_h: f32,
     stacked: bool,
-    list_row_h: f32,
-    list_visible: usize,
+    max_list_h: f32,
 ) -> El {
     let first = cal.first_of_month();
     let tab_date = selected_date
@@ -81,8 +80,7 @@ pub fn grid(
                     max_pills,
                     cell_h,
                     stacked,
-                    list_row_h,
-                    list_visible,
+                    max_list_h,
                     last_col,
                     last_row,
                 ),
@@ -125,8 +123,7 @@ fn day_cell(
     max_pills: usize,
     cell_h: f32,
     stacked: bool,
-    list_row_h: f32,
-    list_visible: usize,
+    max_list_h: f32,
     last_col: bool,
     last_row: bool,
 ) -> El {
@@ -193,7 +190,7 @@ fn day_cell(
         }
     }
 
-    let a11y = day_a11y_label(d, is_today, &day_entries, sym);
+    let a11y = day_a11y_label(d, in_month, is_today, &day_entries, sym);
     let bg = if selected && in_month {
         theme::selected(k)
     } else if !in_month {
@@ -214,7 +211,7 @@ fn day_cell(
         .a11y_selected(selected && in_month)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut App, tx: &mut Tx| {
-            s.select_calendar_date(d, stacked, list_row_h, list_visible, tx);
+            s.select_calendar_date(d, stacked, max_list_h, tx);
             if !in_month {
                 tx.instant();
             }
@@ -222,7 +219,7 @@ fn day_cell(
         .child(content);
 
     if selected && in_month {
-        cell = cell.border(1.5, k.c.border_focus);
+        cell = cell.border(2.0, k.c.border_focus);
     } else {
         cell = cell_rules(k, cell.hover_fill(k.c.hover).press_fill(k.c.pressed), last_col, last_row);
     }
@@ -232,7 +229,7 @@ fn day_cell(
             .focusable(true)
             .tab_index(if is_tab_stop { 0 } else { -1 })
             .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
-                handle_day_key(s, d, ev, stacked, list_row_h, list_visible, tx)
+                handle_day_key(s, d, ev, stacked, max_list_h, tx)
             });
         k.focus_ring(cell, 2.0, -2.0)
     } else {
@@ -245,8 +242,7 @@ fn handle_day_key(
     d: Date,
     ev: &KeyEvent,
     stacked: bool,
-    list_row_h: f32,
-    list_visible: usize,
+    max_list_h: f32,
     tx: &mut Tx,
 ) -> bool {
     if ev.mods != Mods::default() {
@@ -262,17 +258,17 @@ fn handle_day_key(
         Key::PageUp => d.checked_shift_months(-1, d.day(), false),
         Key::PageDown => d.checked_shift_months(1, d.day(), false),
         Key::Enter => {
-            s.select_calendar_date(d, stacked, list_row_h, list_visible, tx);
+            s.select_calendar_date(d, stacked, max_list_h, tx);
             return true;
         }
         Key::Text(ref t) if t == " " => {
-            s.select_calendar_date(d, stacked, list_row_h, list_visible, tx);
+            s.select_calendar_date(d, stacked, max_list_h, tx);
             return true;
         }
         _ => return false,
     };
     if let Some(target) = next {
-        s.arrow_calendar_date(target, list_row_h, list_visible, tx);
+        s.arrow_calendar_date(target, max_list_h, tx);
     }
     true
 }
@@ -280,8 +276,8 @@ fn handle_day_key(
 fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, day: Date) -> El {
     let recorded = entry.status.is_recorded();
     let base_style = theme::tabular(TextStyle { size: 11.0, line_height: 14.0, ..k.ty.small_medium });
-    let icon_w = if recorded { 10.0 } else { 0.0 };
-    let text_room = (max_w - 8.0 - icon_w).max(16.0);
+    let extra_w = if recorded { 12.0 } else { 0.0 };
+    let text_room = (max_w - 8.0 - extra_w).max(16.0);
     let (label, style) = match (entry.kind, entry.amount) {
         (EntryKind::Income, Some(m)) => fit_pill_amount(m, sym, true, base_style, text_room),
         (EntryKind::Bill, Some(m)) => fit_pill_amount(m, sym, false, base_style, text_room),
@@ -372,8 +368,11 @@ fn fit_pill_amount(m: Money, sym: &str, plus: bool, base: TextStyle, room: f32) 
     (compact, style)
 }
 
-fn day_a11y_label(d: Date, is_today: bool, entries: &[&CalendarEntry], sym: &str) -> String {
+fn day_a11y_label(d: Date, in_month: bool, is_today: bool, entries: &[&CalendarEntry], sym: &str) -> String {
     let wd = WEEKDAYS_FULL[d.weekday_sun0() as usize];
+    if !in_month {
+        return format!("{wd}, {}, switch to {} {}", d.short(), d.month_long(), d.year());
+    }
     let today_tag = if is_today { ", today" } else { "" };
     if entries.is_empty() {
         return format!("{wd}, {}{today_tag}, no entries", d.short());
