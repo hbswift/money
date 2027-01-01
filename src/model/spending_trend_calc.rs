@@ -17,7 +17,6 @@ use super::super::Date;
 use super::super::Money;
 use super::IncompleteKind;
 use super::MonthStatus;
-use super::RollingPoint;
 use super::SpendingTrend;
 use super::TrendBill;
 use super::TrendBreakdownRow;
@@ -55,6 +54,25 @@ fn matches_subject(b: &Bill, subject: &TrendSubject, utilities: &HashSet<Categor
         TrendSubject::Category(TrendCategory::Utilities) => utilities.contains(&b.category),
         TrendSubject::Payee(pk) => payees::key(&b.payee) == *pk,
     }
+}
+
+fn prev_ym((y, m): (i32, u32)) -> (i32, u32) {
+    if m == 1 { (y - 1, 12) } else { (y, m - 1) }
+}
+
+fn is_complete_recorded_month(
+    ym: (i32, u32),
+    today: Date,
+    first_book_month: Option<Date>,
+    cal_book_counts: &HashMap<(i32, u32), usize>,
+) -> bool {
+    let Some(start) = Date::new(ym.0, ym.1, 1) else {
+        return false;
+    };
+    let end = start.last_of_month();
+    end <= today
+        && first_book_month.is_some_and(|first| start >= first)
+        && cal_book_counts.get(&ym).copied().unwrap_or(0) > 0
 }
 
 fn classify_bucket(
@@ -104,6 +122,15 @@ impl Data {
         for (i, b) in buckets.iter().enumerate() {
             bucket_index.insert((b.from.year(), b.from.month()), i);
         }
+        // Full calendar-month range including 2 months before the first plotted bucket so the
+        // 3-month rolling average can use earlier recorded calendar months when available.
+        let lookback_range: Option<((i32, u32), (i32, u32))> = buckets.first().zip(buckets.last()).map(|(first, last)| {
+            let start = prev_ym(prev_ym((first.from.year(), first.from.month())));
+            let end = (last.from.year(), last.from.month());
+            (start, end)
+        });
+        let mut cal_book_counts: HashMap<(i32, u32), usize> = HashMap::with_capacity(bucket_n + 2);
+        let mut cal_subject_totals: HashMap<(i32, u32), Money> = HashMap::with_capacity(bucket_n + 2);
 
         let mut book_counts = vec![0usize; bucket_n];
         let mut month_totals = vec![Money::ZERO; bucket_n];
@@ -140,8 +167,13 @@ impl Data {
         let mut prior_month_sums = vec![Money::ZERO; bucket_n];
 
         for b in &self.bills {
+            let b_ym = (b.date.year(), b.date.month());
+            let in_lookback = lookback_range.is_some_and(|(start, end)| b_ym >= start && b_ym <= end);
+            if in_lookback {
+                *cal_book_counts.entry(b_ym).or_insert(0) += 1;
+            }
             if window.full.contains(b.date)
-                && let Some(&idx) = bucket_index.get(&(b.date.year(), b.date.month()))
+                && let Some(&idx) = bucket_index.get(&b_ym)
             {
                 book_counts[idx] += 1;
             }
@@ -157,7 +189,13 @@ impl Data {
             if (in_full || in_last) && b.payee.trim().is_empty() {
                 has_unnamed_in_selection = true;
             }
-            if !matches_subject(b, &subject, &utilities) || (!in_full && !in_this && !in_last) {
+            if !matches_subject(b, &subject, &utilities) {
+                continue;
+            }
+            if in_lookback {
+                *cal_subject_totals.entry(b_ym).or_insert(Money::ZERO) += b.amount;
+            }
+            if !in_full && !in_this && !in_last {
                 continue;
             }
             let pk = payees::key(&b.payee);
@@ -234,14 +272,14 @@ impl Data {
 
         let first_book_month = first_book_bill.map(Date::first_of_month);
         let mut months: Vec<TrendMonth> = Vec::with_capacity(keep_len);
-        let mut complete_totals: Vec<Money> = Vec::new();
+        let mut complete_months = 0usize;
         let (mut has_incomplete, mut has_record_gaps, mut has_before_records) = (false, false, false);
 
         for i in 0..keep_len {
             let b = buckets[i];
             let status = classify_bucket(b.from, b.to, today, first_book_month, book_counts[i]);
             match status {
-                MonthStatus::Complete => complete_totals.push(month_totals[i]),
+                MonthStatus::Complete => complete_months += 1,
                 MonthStatus::Incomplete(_) => has_incomplete = true,
                 MonthStatus::RecordGap => has_record_gaps = true,
                 MonthStatus::BeforeRecords => has_before_records = true,
@@ -268,30 +306,29 @@ impl Data {
             });
         }
 
-        let complete_months = complete_totals.len();
-        let rolling_window = if complete_months >= 2 { complete_months.min(3) } else { 0 };
-        let complete_monthly_avg = (complete_months > 0)
-            .then(|| periods::average(complete_totals.iter().copied().sum(), complete_months as i64));
-        if rolling_window >= 2 {
-            let mut seen_complete: Vec<Money> = Vec::with_capacity(complete_months);
-            for pt in &mut months {
-                if pt.status == MonthStatus::Complete {
-                    seen_complete.push(pt.total);
-                    let w = seen_complete.len().min(rolling_window);
-                    let sum: Money = seen_complete[seen_complete.len() - w..].iter().copied().sum();
-                    pt.rolling_avg = Some(RollingPoint { amount: periods::average(sum, w as i64), months: w });
+        let mut rolling_points = 0usize;
+        let mut rolling_uses_earlier = false;
+        for pt in &mut months {
+            if pt.status != MonthStatus::Complete {
+                continue;
+            }
+            let m0 = pt.ym();
+            let m1 = prev_ym(m0);
+            let m2 = prev_ym(m1);
+            if is_complete_recorded_month(m2, today, first_book_month, &cal_book_counts)
+                && is_complete_recorded_month(m1, today, first_book_month, &cal_book_counts)
+                && is_complete_recorded_month(m0, today, first_book_month, &cal_book_counts)
+            {
+                let t2 = cal_subject_totals.get(&m2).copied().unwrap_or(Money::ZERO);
+                let t1 = cal_subject_totals.get(&m1).copied().unwrap_or(Money::ZERO);
+                let t0 = pt.total;
+                pt.rolling_avg = Some(periods::average(t2 + t1 + t0, 3));
+                rolling_points += 1;
+                if Date::new(m2.0, m2.1, 1).is_some_and(|d| d < window.full.from) {
+                    rolling_uses_earlier = true;
                 }
             }
         }
-
-        let peak_complete_month = (complete_months >= 2).then(|| {
-            months
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| m.status == MonthStatus::Complete && m.total.is_positive())
-                .max_by(|(ia, a), (ib, b)| a.total.cmp(&b.total).then(ib.cmp(ia)))
-                .map(|(i, _)| i)
-        }).flatten();
 
         let effective_prior = if has_prior { prior_total } else { Money::ZERO };
         let effective_prior_bills = if has_prior { prior_bills } else { 0 };
@@ -333,12 +370,11 @@ impl Data {
             diff,
             percent,
             complete_months,
-            complete_monthly_avg,
-            rolling_window,
+            rolling_points,
+            rolling_uses_earlier,
             has_incomplete,
             has_record_gaps,
             has_before_records,
-            peak_complete_month,
             months,
             breakdown,
         }

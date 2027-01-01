@@ -1,7 +1,7 @@
 //! Monthly spending chart, live readout, legend, and honest summary caption for
 //! Expenses › Trends (issue #37). Reuses `ui::month_bars::MonthBars`.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 use rune_kit::Kit;
 
 use super::summary::{day, small};
@@ -91,7 +91,7 @@ fn spoken_month(m: &TrendMonth, today: Date, sym: &str) -> String {
         }
     }
     if let Some(r) = m.rolling_avg {
-        parts.push(format!("{}-month rolling average {}", r.months, r.amount.format(sym)));
+        parts.push(format!("3-month rolling average {}", r.format(sym)));
     }
     if let Some(p) = m.prior {
         parts.push(format!("prior year {}", p.format(sym)));
@@ -114,7 +114,6 @@ pub(super) fn monthly_section(
     let bar_ink = theme::pair(k, "#8ab8fa", "#4a6f9e");
     let avg_ink = theme::amber(k);
     let active_idx = s.expenses.trends.hover.or(s.expenses.trends.focused_month).filter(|&i| i < trend.months.len());
-    let readout_idx = active_idx.or(selected_idx);
 
     let months: Vec<Month> = trend
         .months
@@ -175,8 +174,8 @@ pub(super) fn monthly_section(
             }
         });
 
-    if trend.rolling_window >= 2 {
-        let overlay: Vec<Option<Money>> = trend.months.iter().map(|m| m.rolling_avg.map(|r| r.amount)).collect();
+    if trend.rolling_points > 0 {
+        let overlay: Vec<Option<Money>> = trend.months.iter().map(|m| m.rolling_avg).collect();
         chart = chart.overlay_line(overlay, avg_ink);
     }
 
@@ -190,8 +189,8 @@ pub(super) fn monthly_section(
         .items_center()
         .flex_wrap()
         .child(legend_item(k, theme::blue(k), &current_lbl, false));
-    if trend.rolling_window >= 2 {
-        legend = legend.child(legend_line(k, avg_ink, &format!("{}-month avg", trend.rolling_window)));
+    if trend.rolling_points > 0 {
+        legend = legend.child(legend_line(k, avg_ink, "3-month avg"));
     }
     if trend.has_prior {
         let prior_lbl = match trend.window.year() {
@@ -216,7 +215,7 @@ pub(super) fn monthly_section(
         .child(text("Monthly spending").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").grow(1.0))
         .child(legend);
 
-    let caption = chart_caption(trend, s.today, sym);
+    let caption = chart_caption(trend, s.today);
 
     col()
         .key("expenses/trends/chart")
@@ -224,7 +223,7 @@ pub(super) fn monthly_section(
         .min_w(0.0)
         .gap(8.0)
         .child(head)
-        .children(readout_idx.and_then(|i| trend.months.get(i)).map(|m| readout(s, k, m, trend.has_prior)))
+        .child(hover_strip(s, k, active_idx.and_then(|i| trend.months.get(i))))
         .child(chart.build(k))
         .child(
             text(caption)
@@ -235,189 +234,116 @@ pub(super) fn monthly_section(
         )
 }
 
-fn readout(s: &App, k: &Kit, m: &TrendMonth, has_prior: bool) -> El {
-    let sym = s.symbol();
-    let title = month_heading(m, s.today);
-    let status = status_words(m, s.today);
-    let mut head = row()
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .flex_wrap()
-        .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).single_line())
-        .child(el().grow(1.0));
-    if let Some(st) = status {
-        let ink = match m.status {
-            MonthStatus::RecordGap => theme::amber(k),
-            _ => k.c.text_muted,
-        };
-        head = head.child(text(st).font(k.ty.small_medium).color(ink).single_line());
-    } else if m.bill_count == 0 {
-        head = head.child(text("No bills").font(k.ty.small).color(k.c.text_muted).single_line());
-    } else {
-        let avg_part = m.average_bill.map(|a| format!(" \u{b7} {} avg", a.format(sym))).unwrap_or_default();
-        head = head.child(
-            text(format!("{}{avg_part}", plural(m.bill_count, "bill")))
-                .font(theme::tabular(k.ty.small))
-                .color(k.c.text_muted)
-                .single_line(),
-        );
-    }
-
-    let spent_val = match m.status {
-        MonthStatus::BeforeRecords | MonthStatus::RecordGap => {
-            text("\u{2014}").font(k.ty.ui_medium).color(k.c.text_muted)
-        }
-        _ => MoneyText::new(m.total, sym).compact_if_huge().align_start().style(k.ty.ui_medium).build(k),
-    };
-    let (avg_title, avg_val) = match m.rolling_avg {
-        Some(r) => (
-            format!("{}-month avg", r.months),
-            MoneyText::new(r.amount, sym).compact_if_huge().align_start().style(k.ty.ui_medium).build(k),
-        ),
-        None => {
-            let reason = match m.status {
-                MonthStatus::Incomplete(_) => "Excluded (incomplete)",
-                MonthStatus::RecordGap => "Excluded (gap)",
-                MonthStatus::BeforeRecords => "Before records",
-                MonthStatus::Complete => "\u{2014}",
-            };
-            (
-                "Rolling avg".to_owned(),
-                text(reason).font(k.ty.small).color(k.c.text_muted).single_line(),
-            )
-        }
-    };
-
-    let cell = |label: String, value: El| {
-        col()
-            .grow(1.0)
-            .w(0.0)
-            .min_w(0.0)
-            .items_start()
-            .child(text(label).font(k.ty.small).color(k.c.text_muted).single_line())
-            .child(value)
-    };
-
-    let mut values = row()
-        .w_full()
-        .gap(12.0)
-        .child(cell("Total".into(), spent_val))
-        .child(cell(avg_title, avg_val));
-
-    if has_prior {
-        let prior_val = match m.prior {
-            Some(p) => {
-                let diff_txt = if matches!(m.status, MonthStatus::BeforeRecords | MonthStatus::RecordGap) {
-                    String::new()
-                } else {
-                    format!(" ({})", (m.total - p).format_signed(sym))
-                };
-                text(format!("{}{diff_txt}", p.format(sym)))
-                    .font(theme::tabular(k.ty.ui_medium))
-                    .color(k.c.text_muted)
-                    .single_line()
-                    .truncate()
-                    .min_w(0.0)
-            }
-            None => text("\u{2014}").font(k.ty.ui).color(k.c.text_muted),
-        };
-        values = values.child(cell("Prior year".into(), prior_val));
-    }
-
-    col()
+/// Fixed-height single-line hover/focus preview above the chart so the bars never jump when
+/// scrubbing across months, and resting views never repeat the selected month card's figures.
+fn hover_strip(s: &App, k: &Kit, hovered: Option<&TrendMonth>) -> El {
+    let strip = row()
         .key("expenses/trends/readout")
         .w_full()
-        .gap(4.0)
-        .px(12.0)
-        .py(8.0)
-        .radius(8.0)
-        .fill(theme::tint(k))
-        .child(head)
-        .child(values)
+        .h(20.0)
+        .gap(8.0)
+        .items_center();
+    let Some(m) = hovered else {
+        return strip.child(
+            text("Select a month to inspect its bills")
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .single_line()
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        );
+    };
+
+    let sym = s.symbol();
+    let title = month_heading(m, s.today);
+    let mut parts: Vec<String> = Vec::new();
+    let detail_ink = match m.status {
+        MonthStatus::RecordGap => {
+            parts.push("Gap in records \u{b7} no bills logged in book".to_owned());
+            theme::amber(k)
+        }
+        MonthStatus::BeforeRecords => {
+            parts.push("Before records began".to_owned());
+            k.c.text_muted
+        }
+        _ => {
+            parts.push(m.total.format(sym));
+            parts.push(plural(m.bill_count, "bill"));
+            if let Some(r) = m.rolling_avg {
+                parts.push(format!("3-month avg {}", r.format(sym)));
+            }
+            if let Some(p) = m.prior {
+                parts.push(format!("prior year {} ({})", p.format(sym), (m.total - p).format_signed(sym)));
+            }
+            k.c.text_muted
+        }
+    };
+    let details = parts.join("  \u{b7}  ");
+    strip
+        .child(text(title).font(k.ty.small_medium).color(k.c.text_base).single_line())
+        .child(
+            text(details)
+                .font(theme::tabular(k.ty.small))
+                .color(detail_ink)
+                .single_line()
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
 }
 
-/// Factual summary below the chart stating rolling-average coverage, excluded incomplete/gap/
-/// before-records months, and the highest complete month when established by the records.
-pub(super) fn chart_caption(trend: &SpendingTrend, today: Date, sym: &str) -> String {
-    let mut sentences: Vec<String> = Vec::new();
-
-    if let Some(i) = trend.peak_complete_month {
-        let peak = &trend.months[i];
-        let name = format!("{} {}", peak.from.month_long(), peak.year);
-        let vs = match peak.prior {
-            Some(p) => {
-                let d = peak.total - p;
-                if d.is_zero() {
-                    ", unchanged from prior year".to_owned()
-                } else if d.is_positive() {
-                    format!(", up {} vs. prior year", d.format(sym))
+/// Short, honest summary below the chart explaining the 3-month average and any skipped months.
+pub(super) fn chart_caption(trend: &SpendingTrend, today: Date) -> String {
+    let mut skipped: Vec<String> = Vec::new();
+    if trend.has_incomplete {
+        let multi_year = trend.window.full.from.year() != trend.window.full.to.year();
+        let inc_names: Vec<String> = trend
+            .months
+            .iter()
+            .filter(|m| m.status.is_incomplete())
+            .map(|m| {
+                let mon = if multi_year {
+                    format!("{} {}", m.from.month_short(), m.year)
                 } else {
-                    format!(", down {} vs. prior year", d.abs().format(sym))
-                }
-            }
-            None => String::new(),
-        };
-        sentences.push(format!("{name} was the highest complete month ({}{vs}).", peak.total.format(sym)));
-    }
-
-    if trend.rolling_window >= 2 {
-        let avg_mo = trend
-            .complete_monthly_avg
-            .map(|a| format!(" ({} overall monthly avg)", a.format(sym)))
-            .unwrap_or_default();
-        let mut excluded: Vec<String> = Vec::new();
-        if trend.has_incomplete {
-            let multi_year = trend.window.full.from.year() != trend.window.full.to.year();
-            let inc_names: Vec<String> = trend
-                .months
-                .iter()
-                .filter(|m| m.status.is_incomplete())
-                .map(|m| {
-                    let mon = if multi_year {
-                        format!("{} {}", m.from.month_short(), m.year)
-                    } else {
-                        m.from.month_short().to_owned()
-                    };
-                    match m.status {
-                        MonthStatus::Incomplete(IncompleteKind::InProgress) => {
-                            format!("{mon} (through {})", day(m.to.min(today)))
-                        }
-                        MonthStatus::Incomplete(IncompleteKind::PartialRange) => {
-                            format!("{mon} ({})", range_words(Period { from: m.from, to: m.to }))
-                        }
-                        _ => format!("{} {} (future)", m.from.month_short(), m.year),
+                    m.from.month_short().to_owned()
+                };
+                match m.status {
+                    MonthStatus::Incomplete(IncompleteKind::InProgress) => {
+                        format!("{mon} (through {})", day(m.to.min(today)))
                     }
-                })
-                .collect();
-            excluded.push(format!("incomplete {}", inc_names.join(" and ")));
-        }
-        if trend.has_record_gaps {
-            let n = trend.months.iter().filter(|m| m.status == MonthStatus::RecordGap).count();
-            excluded.push(format!("{} with no bills recorded in book", plural(n, "month")));
-        }
-        if trend.has_before_records {
-            if let Some(first) = trend.first_book_bill {
-                excluded.push(format!("months before {}", first.month_year()));
-            } else {
-                excluded.push("months before records began".to_owned());
-            }
-        }
-        let excl_clause = if excluded.is_empty() {
-            String::new()
+                    MonthStatus::Incomplete(IncompleteKind::PartialRange) => {
+                        format!("{mon} ({})", range_words(Period { from: m.from, to: m.to }))
+                    }
+                    _ => format!("{} {} (future)", m.from.month_short(), m.year),
+                }
+            })
+            .collect();
+        skipped.push(format!("incomplete {}", inc_names.join(" and ")));
+    }
+    if trend.has_record_gaps {
+        let n = trend.months.iter().filter(|m| m.status == MonthStatus::RecordGap).count();
+        skipped.push(plural(n, "gap month"));
+    }
+    if trend.has_before_records {
+        if let Some(first) = trend.first_book_bill {
+            skipped.push(format!("months before {}", first.month_year()));
         } else {
-            format!("; excludes {}", excluded.join(", "))
-        };
-        sentences.push(format!(
-            "{}-month rolling average covers {}{avg_mo}{excl_clause}.",
-            trend.rolling_window,
-            plural(trend.complete_months, "complete month"),
-        ));
-    } else if trend.complete_months == 1 {
-        sentences.push("Rolling average appears with 2 or more complete months with records.".to_owned());
-    } else {
-        sentences.push("No complete months with records in this period for a rolling average.".to_owned());
+            skipped.push("months before records began".to_owned());
+        }
     }
 
-    sentences.join(" ")
+    if trend.rolling_points == 0 {
+        return "3-month avg appears once 3 consecutive complete months are recorded.".to_owned();
+    }
+    let base = if trend.rolling_uses_earlier {
+        "3-month avg uses 3 consecutive complete months, including earlier recorded months"
+    } else {
+        "3-month avg uses 3 consecutive complete months"
+    };
+    if skipped.is_empty() {
+        format!("{base}.")
+    } else {
+        format!("{base}; skips {}.", skipped.join(", "))
+    }
 }

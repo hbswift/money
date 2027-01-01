@@ -54,8 +54,28 @@ fn household_groceries_month_selection_and_breakdown_navigation() {
 
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Groceries through Nov 20"));
-    assert!(shows_text(&tree, "3-month rolling average covers 10 complete months"));
+    assert!(shows_text(&tree, "3-month avg uses 3 consecutive complete months"));
     assert!(shows_text(&tree, "October 2026"));
+
+    // Hovering another month updates the live hover strip without shifting the chart vertically.
+    let chart_y_before = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("expenses/trends/monthly"))
+        .expect("chart")
+        .rect[1];
+    rt.update(|s, _| s.expenses.trends.hover = Some(6)); // July 2026
+    frames(&mut rt, 2);
+    let chart_y_after = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("expenses/trends/monthly"))
+        .expect("chart after hover")
+        .rect[1];
+    assert!((chart_y_before - chart_y_after).abs() < 0.5, "chart moved on hover: {chart_y_before} -> {chart_y_after}");
+    assert!(shows_text(&rt.accessibility_json(), "July 2026"));
+    rt.update(|s, _| s.expenses.trends.hover = None);
+    frames(&mut rt, 2);
 
     // Click November (index 10, incomplete month) -> shows incomplete status & Nov bills.
     rt.click("expenses/trends/monthly-band-10");
@@ -63,7 +83,7 @@ fn household_groceries_month_selection_and_breakdown_navigation() {
     assert_eq!(rt.state.expenses.trends.selected_month, Some((2026, 11)));
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "November 2026 (through Nov 20)"));
-    assert!(shows_text(&tree, "Excluded (incomplete)"));
+    assert!(shows_text(&tree, "Incomplete · through Nov 20"));
 
     // Click Costco in the breakdown table -> switches to By payee mode for Costco.
     rt.update(|_, tx| tx.scroll_center_in_instant("expenses/page", "expenses/trends/row-payee-costco"));

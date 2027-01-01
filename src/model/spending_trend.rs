@@ -131,14 +131,6 @@ impl MonthStatus {
     }
 }
 
-/// Rolling average value at a complete month, recording the exact number of complete months it covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RollingPoint {
-    pub amount: Money,
-    /// Exact count of complete months averaged (`1..=3`).
-    pub months: usize,
-}
-
 /// One individual bill in a selected month.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrendBill {
@@ -162,7 +154,9 @@ pub struct TrendMonth {
     pub status: MonthStatus,
     pub total: Money,
     pub prior: Option<Money>,
-    pub rolling_avg: Option<RollingPoint>,
+    /// True 3-month rolling average over the 3 consecutive complete calendar months ending at
+    /// this month (including earlier recorded months before the chosen period when available).
+    pub rolling_avg: Option<Money>,
     pub bill_count: usize,
     pub refund_count: usize,
     pub average_bill: Option<Money>,
@@ -219,16 +213,15 @@ pub struct SpendingTrend {
     pub prior_average_bill: Option<Money>,
     pub diff: Money,
     pub percent: PercentChange,
-    /// Complete-month summary for the rolling average & legend.
+    /// Complete-month summary for the 3-month rolling average & legend.
     pub complete_months: usize,
-    pub complete_monthly_avg: Option<Money>,
-    /// Rolling window size shown in the legend (`0` when `< 2` complete months, else `2` or `3`).
-    pub rolling_window: usize,
+    /// Count of plotted months that have a 3-month rolling average point.
+    pub rolling_points: usize,
+    /// True when at least one plotted 3-month average drew on recorded months before `window.full.from`.
+    pub rolling_uses_earlier: bool,
     pub has_incomplete: bool,
     pub has_record_gaps: bool,
     pub has_before_records: bool,
-    /// Index of the highest complete positive month (only when `>= 2` complete months exist).
-    pub peak_complete_month: Option<usize>,
     /// Plotted monthly points in chronological order.
     pub months: Vec<TrendMonth>,
     /// Breakdown rows (payees in category, or categories for payee).

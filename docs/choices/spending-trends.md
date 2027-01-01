@@ -29,19 +29,22 @@ Choices made while building Expenses › Trends without changing the book format
     book.
   - `Complete`: complete month with book records (including genuine `$0.00` months for a
     category or payee when other bills exist in the book).
-  The rolling average (up to 3 complete months, drawn only when at least 2 complete months
-  exist) averages strictly over `Complete` months within the period—so every point is directly
-  verifiable from the visible bars—never includes `Incomplete`, `RecordGap`, or `BeforeRecords`
-  months, records the exact month count (`1..=3`) per point for readouts, and states in plain
-  language beneath the chart how many complete months it covers and which months were excluded.
+  The 3-month rolling average averages strictly the 3 consecutive complete calendar months
+  ending at each complete month (drawing on earlier recorded calendar months from before the
+  chosen period when available, and drawing no point wherever fewer than 3 consecutive complete
+  months with records exist—such as at the start of records or immediately after a record gap).
+  A short caption beneath the chart states this rule and notes any skipped incomplete, gap, or
+  before-records months. A fixed-height single-line strip above the chart previews hovered or
+  keyboard-focused months without shifting the chart or repeating the selected month card's
+  figures at rest.
 - **Extended `MonthBars` with last-year ticks and rolling average together.** Rather than
   creating a parallel chart widget, `ui::month_bars::MonthBars` gains optional `BarKind`,
   clickable/keyboard-navigable month selection (`selected` / `on_select`), and an amber
-  `overlay_line` that breaks cleanly across excluded months. Blue bars, neutral-ink horizontal
-  prior-year ticks, and the amber rolling-average line remain visually distinct in both light
-  and dark modes, with the selected bar's value label positioned above both the bar top and any
-  prior-year tick or rolling-average dot, and last year's exact figure also shown in the
-  readout and selected month card.
+  `overlay_line` that breaks cleanly across missing points while keeping Spending's own chart
+  unchanged. Blue bars, neutral-ink horizontal prior-year ticks, and the amber rolling-average
+  line remain visually distinct in both light and dark modes, with the selected bar's value
+  label positioned above both the bar top and any prior-year tick or rolling-average dot, and
+  last year's exact figure also shown in the hover preview and selected month card.
 - **Navigation, return preservation, and responsive layout.** **See trend** links in What
   changed? (category detail and payee header) and Spending (Bills category filter and Payee
   drill) open Trends with the current period, scope, and tags and show a blue back link (also

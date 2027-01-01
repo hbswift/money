@@ -234,16 +234,8 @@ impl MonthBars {
     pub fn build(self, k: &Kit) -> El {
         let c = &k.c;
         let n = self.months.len().max(1);
-        let overlay_vals = self
-            .overlay
-            .iter()
-            .flat_map(|(vals, _)| vals.iter().copied().flatten());
-        let tops = self
-            .months
-            .iter()
-            .flat_map(|m| [m.low + m.high, m.last_year.unwrap_or_default()])
-            .chain(overlay_vals)
-            .chain([Money::ZERO]);
+        let overlay_vals = self.overlay.iter().flat_map(|(vals, _)| vals.iter().copied().flatten());
+        let tops = self.months.iter().flat_map(|m| [m.low + m.high, m.last_year.unwrap_or_default()]).chain(overlay_vals).chain([Money::ZERO]);
         let (lo, hi) = nice_range(tops);
         let h = self.height;
         let y = |v: f32| (1.0 - (v - lo) / (hi - lo)).clamp(0.0, 1.0) * h;
@@ -276,24 +268,19 @@ impl MonthBars {
         }
 
         let active_any = self.hovered.or(self.selected);
+        let trend_mode = self.selected.is_some() || self.overlay.is_some();
         let mut bars = row().key("bars").absolute(0.0, 0.0).w_full().h_full().a11y_hidden();
         for (i, m) in self.months.iter().enumerate() {
             let is_selected = self.selected == Some(i);
             let is_hovered = self.hovered == Some(i);
             let emphasized = if self.selected.is_some() { is_selected } else { is_hovered };
-            let fade = |col: Color| {
-                if !emphasized && !is_hovered && active_any.is_some() {
-                    col.alpha(col.a * 0.78)
-                } else {
-                    col
-                }
-            };
+            let fade = |col: Color| if !emphasized && !is_hovered && active_any.is_some() { col.alpha(col.a * 0.78) } else { col };
             let high_ink = if emphasized { theme::blue(k) } else { fade(self.colors.1) };
             let total = (m.low + m.high).to_units_f64() as f32;
             let utilities = (m.low.to_units_f64() as f32).clamp(total.min(0.0), total.max(0.0));
             let (zero, split, mut end) = (y(0.0), y(utilities), y(total));
-            // Keep tiny non-zero bars visibly drawn (at least 2pt) without misplacing zero.
-            if total != 0.0 && (end - zero).abs() < 2.0 {
+            // Keep tiny non-zero trend bars visibly drawn (at least 2pt) without altering Spending.
+            if trend_mode && total != 0.0 && (end - zero).abs() < 2.0 {
                 end = if total > 0.0 { (zero - 2.0).max(0.0) } else { (zero + 2.0).min(h) };
             }
             let mut bar = col().w_frac(0.56).h_full();
@@ -322,7 +309,7 @@ impl MonthBars {
                     if split != end {
                         let gap = if utilities != 0.0 { 1.0_f32.min((end - split).abs() / 2.0) } else { 0.0 };
                         let top = if total < 0.0 { split + gap } else { end };
-                        let seg_h = ((end - split).abs() - gap).max(2.0);
+                        let seg_h = if trend_mode { ((end - split).abs() - gap).max(2.0) } else { (end - split).abs() - gap };
                         let seg = el().absolute(0.0, top).w_full().h(seg_h).corners(outer);
                         let seg = if m.kind == BarKind::Incomplete {
                             seg.fill(high_ink.alpha(if k.dark { 0.34 } else { 0.28 })).border(1.5, high_ink)
@@ -344,7 +331,7 @@ impl MonthBars {
             }
             let mut slot = row().w_frac(1.0 / n as f32).h_full().justify_center();
             if is_hovered || is_selected {
-                let alpha = if is_selected { 0.11 } else { 0.07 };
+                let alpha = if self.selected.is_none() { 0.09 } else if is_selected { 0.11 } else { 0.07 };
                 slot = slot.child(el().absolute(2.0, -8.0).w_frac(0.9).h(h + 8.0).radius(7.0).fill(theme::blue(k).alpha(alpha)));
             }
             slot = slot.child(bar);
@@ -406,8 +393,10 @@ impl MonthBars {
 
         let mut plot = el().key(format!("{}-plot", self.key)).w_full().h(h)
             .child(canvas(grid.view_box(VIEW, VIEW)).key("grid").absolute(0.0, 0.0).w_full().h_full().a11y_hidden())
-            .child(bars)
-            .child(canvas(overlay_shape.view_box(VIEW, VIEW)).key("overlay").absolute(0.0, 0.0).w_full().h_full().a11y_hidden());
+            .child(bars);
+        if self.overlay.is_some() {
+            plot = plot.child(canvas(overlay_shape.view_box(VIEW, VIEW)).key("overlay").absolute(0.0, 0.0).w_full().h_full().a11y_hidden());
+        }
 
         let mut hits = row().key("bands").focus_group().role("group").label("Months").absolute(0.0, 0.0).w_full().h_full();
         for (i, m) in self.months.iter().enumerate() {
@@ -442,52 +431,54 @@ impl MonthBars {
                 Some(labels) => labels.get(i).cloned().unwrap_or_default(),
                 None => month_short(i as u32 + 1).to_owned(),
             };
-            let style = if active { k.ty.small_medium } else { font };
+            let style = if self.selected == Some(i) { k.ty.small_medium } else { font };
             xs = xs.child(row().w_frac(1.0 / n as f32).justify_center()
                 .child(text(words).font(style).color(ink).single_line().min_w(0.0).mx(-12.0)));
         }
-        let top_pad = if self.selected_label.is_some() { 16.0 } else { 8.0 };
-        let body = col().grow(1.0).w(0.0).min_w(0.0).pt(top_pad).child(plot).child(xs);
+        let has_sel_label = self.selected_label.is_some();
         let wide = self.room.map(|room| n as f32 * 35.0 - (room - axis_w - 12.0)).is_some_and(|over| over > 0.0);
-        let body = if wide {
-            k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0 + top_pad).scroll_x()
-                .child(body.grow(0.0).w(n as f32 * 35.0).min_w(n as f32 * 35.0)))
+        let top_pad = if has_sel_label { 16.0 } else { 0.0 };
+        let mut body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
+        if has_sel_label { body = body.pt(top_pad); }
+        if wide {
+            body = k.scroll_bar(col().key(format!("{}-scroll", self.key)).grow(1.0).w(0.0).min_w(0.0).h(h + 34.0 + top_pad).scroll_x()
+                .child(body.grow(0.0).w(n as f32 * 35.0).min_w(n as f32 * 35.0)));
+        }
+        let inner = if has_sel_label {
+            row().w_full().items_start().child(axis.mt(top_pad)).child(body)
         } else {
-            body
+            row().w_full().items_start().pt(8.0).child(axis).child(body)
         };
-        col().key(self.key.clone()).role("group").label(self.label).w_full().child(row().w_full().items_start().child(axis.mt(top_pad)).child(body))
+        col().key(self.key.clone()).role("group").label(self.label).w_full().child(inner)
     }
+}
+
+fn legend_row(k: &Kit, mark: El, words: &str) -> El {
+    row().gap(8.0).items_center().child(mark.a11y_hidden()).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
 }
 
 /// A legend entry: a swatch (or a tick when `tick`) and its words.
 pub fn legend_item(k: &Kit, color: Color, words: &str, tick: bool) -> El {
     let mark = if tick { el().size(14.0, 2.0).fill(color) } else { el().size(8.0, 8.0).radius(4.0).fill(color) };
-    row().gap(8.0).items_center().child(mark.a11y_hidden()).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+    legend_row(k, mark, words)
 }
 
 /// A legend entry for an overlay line (e.g., rolling average): line with centered dot.
 pub fn legend_line(k: &Kit, color: Color, words: &str) -> El {
     let mark = el().size(16.0, 8.0)
         .child(el().absolute(0.0, 3.0).size(16.0, 2.0).radius(1.0).fill(color))
-        .child(el().absolute(5.0, 1.0).size(6.0, 6.0).radius(3.0).fill(color))
-        .a11y_hidden();
-    row().gap(8.0).items_center().child(mark).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+        .child(el().absolute(5.0, 1.0).size(6.0, 6.0).radius(3.0).fill(color));
+    legend_row(k, mark, words)
 }
 
 /// A legend entry for an incomplete month: translucent swatch with a solid border.
 pub fn legend_incomplete(k: &Kit, color: Color, words: &str) -> El {
-    let mark = el().size(8.0, 8.0).radius(2.0)
-        .fill(color.alpha(if k.dark { 0.34 } else { 0.28 }))
-        .border(1.5, color)
-        .a11y_hidden();
-    row().gap(8.0).items_center().child(mark).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+    let mark = el().size(8.0, 8.0).radius(2.0).fill(color.alpha(if k.dark { 0.34 } else { 0.28 })).border(1.5, color);
+    legend_row(k, mark, words)
 }
 
 /// A legend entry for a record gap: outlined amber pill.
 pub fn legend_gap(k: &Kit, color: Color, words: &str) -> El {
-    let mark = el().size(12.0, 6.0).radius(3.0)
-        .fill(color.alpha(if k.dark { 0.22 } else { 0.16 }))
-        .border(1.5, color)
-        .a11y_hidden();
-    row().gap(8.0).items_center().child(mark).child(text(words.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
+    let mark = el().size(12.0, 6.0).radius(3.0).fill(color.alpha(if k.dark { 0.22 } else { 0.16 })).border(1.5, color);
+    legend_row(k, mark, words)
 }

@@ -3,7 +3,7 @@
 //! count and typical bill amount, month selection with exact bills, and payee/category breakdown.
 
 use rune::{Cx, El, Tx, col, el, row, text};
-use rune_kit::{Kit, SegmentedControl, Select, SelectOption};
+use rune_kit::{Kit, SegmentedControl, Select, SelectAppearance, SelectOption};
 
 use super::summary::day;
 use super::trend_actions::{
@@ -195,7 +195,9 @@ fn subject_bar(
         TrendMode::Payee => "Payee",
     };
     let picker = Select::options("expenses/trends/subject", &select_opts)
+        .appearance(SelectAppearance::Field)
         .label(picker_label)
+        .width(240.0)
         .current(Some(&current_id))
         .open_state(&ui.subject_menu, |s: &mut App| &mut s.expenses.trends.subject_menu)
         .on_toggle_tx(move |s: &mut App, tx: &mut Tx| {
@@ -211,9 +213,7 @@ fn subject_bar(
                 s.select_trend_subject(subj, false, tx);
             }
         })
-        .build(k, layer)
-        .w(240.0)
-        .max_w(280.0);
+        .build(k, layer);
 
     row()
         .key("expenses/trends/controls")
