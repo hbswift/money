@@ -164,6 +164,7 @@ impl App {
         self.expenses.trends.return_to = None;
         self.expenses.trends.hover = None;
         self.expenses.trends.focused_month = None;
+        self.expenses.trends.revealed_chart = None;
         self.expenses.trends.subject_menu.close();
         // A shortcut works over an open Tags menu, and what it shows may have no Tags control.
         self.expenses.tags_menu = false;

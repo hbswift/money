@@ -32,6 +32,10 @@ pub struct TrendReturn {
     pub tags: TagFilter,
     pub category: Option<CategoryId>,
     pub payee: Option<String>,
+    pub search: String,
+    pub payee_search: String,
+    pub linked_only: bool,
+    pub flow_utilities_drill: Option<super::flow::RowSource>,
     pub grid_tab: bool,
     pub payees_tab: bool,
     pub drill: Option<super::Drill>,
@@ -170,6 +174,10 @@ impl App {
             tags: e.tags.clone(),
             category: e.category,
             payee: e.payee.clone(),
+            search: e.search.text.clone(),
+            payee_search: e.payee_search.text.clone(),
+            linked_only: e.linked_only,
+            flow_utilities_drill: e.flow.utilities_drill,
             grid_tab: e.grid_tab,
             payees_tab: e.payees_tab,
             drill: e.drill.clone(),
@@ -231,8 +239,14 @@ impl App {
             }
             TrendOrigin::Spending => {
                 self.expenses.view = super::View::Spending;
-                self.expenses.category = ret.category.filter(|c| self.data.category(*c).is_some());
+                self.expenses.category = ret
+                    .category
+                    .filter(|c| self.data.category(*c).is_some_and(|cat| ret.scope == Scope::All || cat.utility));
                 self.expenses.payee = ret.payee;
+                self.expenses.search = rune::TextEdit::new(ret.search);
+                self.expenses.payee_search = rune::TextEdit::new(ret.payee_search);
+                self.expenses.linked_only = ret.linked_only;
+                self.expenses.flow.utilities_drill = (ret.scope == Scope::Utilities).then_some(ret.flow_utilities_drill).flatten();
                 self.expenses.grid_tab = ret.grid_tab;
                 self.expenses.payees_tab = ret.payees_tab;
             }
@@ -285,6 +299,7 @@ impl App {
             || self.expenses.view != super::View::Trends
             || self.data.bills.is_empty()
         {
+            self.expenses.trends.revealed_chart = None;
             return false;
         }
         let choice = self.expenses.choice(self.today);
@@ -327,6 +342,12 @@ impl App {
     pub(crate) fn prune_trends_state(&mut self) {
         self.expenses.trends.hover = None;
         self.expenses.trends.focused_month = None;
+        if self.expenses.trends.selected_category.is_none()
+            && self.expenses.trends.selected_payee.is_none()
+            && self.expenses.trends.selected_month.is_none()
+        {
+            return;
+        }
 
         // Evaluate against Trends' own period, scope, and tags even while Spending is
         // temporarily showing a budget or Cash flow drill (unless Trends itself is showing it).
@@ -339,8 +360,11 @@ impl App {
             _ => (self.expenses.choice(self.today), self.expenses.scope, self.expenses.tags.clone()),
         };
 
-        let sel = BillSelection::new(scope, tags);
-        let catalog = self.data.trend_catalog(choice, self.today, &sel);
+        let sel = BillSelection::new(scope, tags.clone());
+        let catalog = self.expenses.caches.trend_catalog.get_or_compute(
+            (self.data_revision, self.today, choice, scope, tags.clone()),
+            || self.data.trend_catalog(choice, self.today, &sel),
+        );
 
         if let Some(cat) = self.expenses.trends.selected_category
             && !catalog.has_subject(&TrendSubject::Category(cat))
@@ -354,7 +378,11 @@ impl App {
         }
         if let Some(ym) = self.expenses.trends.selected_month {
             let valid = resolve_subject(&catalog, &self.expenses.trends).is_some_and(|subj| {
-                self.data.spending_trend(choice, self.today, &sel, subj).has_month(ym)
+                let trend = self.expenses.caches.trend.get_or_compute(
+                    (self.data_revision, self.today, choice, scope, tags.clone(), subj.clone()),
+                    || self.data.spending_trend(choice, self.today, &sel, subj.clone()),
+                );
+                trend.has_month(ym)
             });
             if !valid {
                 self.expenses.trends.selected_month = None;

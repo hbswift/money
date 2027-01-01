@@ -49,7 +49,10 @@ pub(super) fn breakdown_section(
     let name_col = if is_cat { "Payee" } else { "Category" };
     let compact = width < 682.0;
     let has_prior = trend.has_prior;
-    let matched_differs = has_prior && trend.window.this != trend.window.full;
+    let matched_differs = has_prior
+        && (trend.current_total != trend.full_total
+            || trend.current_bills != trend.full_bills
+            || trend.breakdown.iter().any(|r| r.current != r.full_total));
     let show_prior_col = has_prior && !compact && !matched_differs;
 
     let (cur_hdr, pri_hdr) = match trend.window.year() {
