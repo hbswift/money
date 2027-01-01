@@ -242,16 +242,33 @@ fn virtualized_payee_end_key_stays_onscreen_and_literal_none_key_is_unique() {
         let mut rt = boxed_runtime_at(app, size);
         rt.frame(0.0);
         frames(&mut rt, 3);
+        // Only reveal the first payee (not the whole payees-scroll viewport) so the bottom of
+        // the list starts offscreen before pressing End.
         rt.update(|_, tx| {
-            tx.scroll_into_view_in("expenses/page", "expenses/change/payees-scroll");
+            tx.scroll_into_view_in("expenses/page", "expenses/change/payee-vendor 099");
             tx.focus("expenses/change/payee-vendor 099", true);
         });
         frames(&mut rt, 3);
+        let scroll_bottom = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("expenses/change/payees-scroll"))
+            .map(|e| e.rect[1] + e.rect[3])
+            .unwrap_or(0.0);
+        assert!(scroll_bottom > size.1, "{size:?}: precondition failed, payees-scroll bottom {scroll_bottom} already onscreen");
         press(&mut rt, Key::End);
         frames(&mut rt, 5);
         assert_eq!(focused_key(&rt).as_deref(), Some("expenses/change/payee-vendor 000"));
-        let y = rt.find("expenses/change/payee-vendor 000").map(|p| p.1).unwrap_or(999.0);
-        assert!(y > 0.0 && y < size.1, "{size:?}: End-focused virtual payee must be onscreen, got y={y}");
+        let vis = rt
+            .elements()
+            .iter()
+            .find(|e| e.key.as_deref() == Some("expenses/change/payee-vendor 000"))
+            .map(|e| e.visible)
+            .expect("last payee mounted");
+        assert!(
+            vis[3] > 20.0 && vis[1] >= 0.0 && vis[1] + vis[3] <= size.1,
+            "{size:?}: End-focused virtual payee must be visible inside both scroll viewports, visible={vis:?}",
+        );
     }
 
     // 2. Unnamed bill ("") and literal "_none" payee in the same category get distinct keys under strict_keys.
@@ -272,12 +289,14 @@ fn virtualized_payee_end_key_stays_onscreen_and_literal_none_key_is_unique() {
 
 #[test]
 fn budget_drill_bill_save_preserves_what_changed_selection_and_tagged_utility_empty_is_honest() {
-    // 1. Saving a bill while in a budget drill must not prune What changed?'s Utilities-only selection.
+    // 1. Saving a bill, toggling scope, or renaming a category during a budget drill must not
+    //    drop What changed?'s valid selection under its restored scope.
     let mut app = App::scene(household::household(), Route::Expenses);
     app.set_expenses_view(View::WhatChanged);
     app.set_expense_scope(Scope::Utilities);
     let phone = cat_id(&app.data, "Phone");
     let housing = cat_id(&app.data, "Housing");
+    let other = cat_id(&app.data, "Other");
     app.expenses.what_changed.selected_group = Some(ChangeGroup::Category(phone));
     app.start_drill(Some(housing), Period { from: on(2026, 2, 1), to: on(2026, 2, 28) });
     let housing_bill = app
@@ -289,10 +308,26 @@ fn budget_drill_bill_save_preserves_what_changed_selection_and_tagged_utility_em
         .expect("Feb housing bill");
     app.open_edit_bill(housing_bill);
     app.submit_bill_form();
+    // Renaming Phone (still utility) during the drill must keep Category(phone), not remap to Utilities.
+    app.open_edit_category(phone);
+    app.submit_category_form();
+    // Toggling scope during the drill must not clear What changed?'s selection.
+    app.set_expense_scope(Scope::Utilities);
+    app.set_expense_scope(Scope::All);
     app.end_drill();
     app.set_expenses_view(View::WhatChanged);
     assert_eq!(app.expenses.scope, Scope::Utilities);
     assert_eq!(app.expenses.what_changed.selected_group, Some(ChangeGroup::Category(phone)));
+
+    // Also verify All spending selection survives switching to Utilities only during a drill.
+    app.set_expense_scope(Scope::All);
+    app.expenses.what_changed.selected_group = Some(ChangeGroup::Category(other));
+    app.start_drill(Some(housing), Period { from: on(2026, 2, 1), to: on(2026, 2, 28) });
+    app.set_expense_scope(Scope::Utilities);
+    app.end_drill();
+    app.set_expenses_view(View::WhatChanged);
+    assert_eq!(app.expenses.scope, Scope::All);
+    assert_eq!(app.expenses.what_changed.selected_group, Some(ChangeGroup::Category(other)));
 
     // 2. Tagged utility empty state qualifies "utility bill" when Utilities only is active.
     let mut d = Data::new_file();
