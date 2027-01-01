@@ -15,10 +15,12 @@ use crate::testutil::{frames, node, press, runtime, shows_text};
 const TAGS_TRIGGER: &str = "expenses/tags-menu-trigger";
 
 /// Household book (has 2026 budgets, 2026 bills, and Cash flow receipts) with deterministic
-/// tags on 2026 bills:
-/// - "trip" on 2 bills (1 also carries "reimbursable", 1 also carries "work")
-/// - "reimbursable" on 2 bills (1 also carries "trip" + "work")
-/// - "work" on 2 bills (1 also carries "trip" + "reimbursable", 1 carries only "work")
+/// tags on four pre-November 2026 bills (November is left untagged because the Cash flow
+/// tests open November's month drill):
+/// - bill 0: ["trip", "reimbursable", "work"]
+/// - bill 1: ["trip"]
+/// - bill 2: ["reimbursable"]
+/// - bill 3: ["work"]
 fn tagged_household() -> Data {
     let mut d = household();
     let mut tagged = 0usize;
