@@ -467,3 +467,32 @@ fn expenses_grid_widths_do_not_leak_amount_magnitude_while_hidden() {
         assert!((a - b).abs() < 0.5, "column widths differed while hidden: {hdr_small:?} vs {hdr_big:?}");
     }
 }
+
+#[test]
+fn flow_overflow_cap_stays_fixed_when_net_refunds_are_folded() {
+    let run = |with_refund: bool| {
+        let mut d = Data::new_file();
+        let mut cats: Vec<_> = d.categories.iter().filter(|c| !c.utility).map(|c| c.id).collect();
+        while cats.len() < 11 {
+            cats.push(d.add_category(&format!("Extra {}", cats.len()), false));
+        }
+        for (i, &cat) in cats.iter().take(11).enumerate() {
+            let amt = if with_refund && i == 10 { -500 } else { ((11 - i) as i64) * 1000 };
+            d.add_bill(crate::model::expenses::BillInput {
+                date: demo::today(), category: cat, amount: Money::from_cents(amt),
+                payee: "Shop".into(), note: String::new(), tags: Vec::new(), debt: None,
+            });
+        }
+        let mut app = App::scene(d, Route::Expenses);
+        app.hide_amounts = true;
+        app.set_expenses_flow(true);
+        let mut rt = boxed_runtime(app);
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        let rows = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("expenses/flow/cat-") || k == "expenses/flow/more")).count();
+        let has_more_3 = collect_frame_strings(&rt).iter().any(|(_, t)| t.contains("3 more"));
+        (rows, has_more_3)
+    };
+    assert_eq!(run(false), (9, true));
+    assert_eq!(run(true), (9, true));
+}

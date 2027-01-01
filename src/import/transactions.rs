@@ -216,13 +216,13 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                     .single_line(),
             ),
             "payee" => {
-                let name = draft.display_payee(r);
+                let name = super::mapping_view::mask_if_amount(draft.display_payee(r), s.money_fmt());
                 let badge = row_badge(s, k, draft, r).disc(24.0);
                 let mut lead = col()
                     .w(0.0)
                     .min_w(0.0)
                     .grow(1.0)
-                    .child(text(name.to_owned()).font(k.ty.ui_medium).color(ink).single_line().truncate());
+                    .child(text(name).font(k.ty.ui_medium).color(ink).single_line().truncate());
                 if !show_account {
                     lead = lead.child(
                         text(account_label(s, r.source_account))

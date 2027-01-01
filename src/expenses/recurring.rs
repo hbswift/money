@@ -150,7 +150,8 @@ impl App {
     pub(super) fn answer_reminder(&mut self, rid: ReminderId, i: u32, bill: BillId, amount: Money, debt: Option<AccountId>, tx: Option<&mut Tx>) {
         let Some(r) = self.data.reminder(rid).cloned() else { return };
         if !amount.is_positive() {
-            self.set_reminder_status("Refund recorded. The reminder is still open.".to_owned(), tx);
+            let msg = if self.hide_amounts { "Entry recorded. The reminder is still open." } else { "Refund recorded. The reminder is still open." };
+            self.set_reminder_status(msg.to_owned(), tx);
             return;
         }
         if r.debt.is_some() && r.debt != debt {

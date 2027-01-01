@@ -293,7 +293,7 @@ impl App {
             return;
         }
         let Some(p) = self.data.pay.people.iter().find(|p| p.id == person) else { return };
-        if self.data.payday_take_home(p, self.today).filter(|m| m.is_positive()).is_none() {
+        if !self.hide_amounts && self.data.payday_take_home(p, self.today).filter(|m| m.is_positive()).is_none() {
             return;
         }
         self.route = Route::CashFlow;

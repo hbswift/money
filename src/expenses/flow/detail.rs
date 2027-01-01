@@ -16,16 +16,15 @@ use crate::model::flow::{FlowData, FlowKind, RefundItem};
 use crate::ui::layout::{text_width, widest_figure};
 use crate::ui::{MoneyText, badges, buttons, chip, headline_label, icons, loss, theme};
 
-/// While privacy mode is on, folds net-refund categories into `flow.items` so refund signs
-/// never split into a separate section or "Before net refunds" wording.
-pub(super) fn fold_refunds_for_privacy(flow: &mut FlowData) {
+/// While privacy mode is on, folds net-refund categories into `flow.items` and re-applies
+/// `max_rows` so refund signs never split into a separate section or exceed the row cap.
+pub(super) fn fold_refunds_for_privacy(flow: &mut FlowData, max_rows: usize) {
     if flow.refunds.is_empty() {
         return;
     }
-    let more_pos = flow.items.iter().position(|i| i.kind == FlowKind::More).unwrap_or(flow.items.len());
-    let mut insert_at = more_pos;
+    let existing_more = flow.items.iter().position(|i| i.kind == FlowKind::More).map(|p| flow.items.remove(p));
     for r in flow.refunds.drain(..) {
-        flow.items.insert(insert_at, crate::model::flow::FlowItem {
+        flow.items.push(crate::model::flow::FlowItem {
             kind: r.kind,
             label: r.label,
             match_name: r.match_name,
@@ -33,7 +32,27 @@ pub(super) fn fold_refunds_for_privacy(flow: &mut FlowData) {
             share_tenths: 0,
             bills: r.bills,
         });
-        insert_at += 1;
+    }
+    let cap = max_rows.max(2);
+    let needs_more = existing_more.is_some() || flow.items.len() > cap;
+    if needs_more {
+        let keep = cap - 1;
+        if flow.items.len() > keep {
+            let excess: Vec<_> = flow.items.drain(keep..).collect();
+            let mut combined = excess;
+            combined.append(&mut flow.overflow);
+            flow.overflow = combined;
+        }
+        let bills: usize = flow.overflow.iter().map(|i| i.bills).sum();
+        let amount: Money = flow.overflow.iter().map(|i| i.amount).sum();
+        flow.items.push(crate::model::flow::FlowItem {
+            kind: FlowKind::More,
+            label: format!("{} more categories", flow.overflow.len()),
+            match_name: String::new(),
+            amount,
+            share_tenths: 0,
+            bills,
+        });
     }
 }
 

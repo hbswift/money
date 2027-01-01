@@ -118,7 +118,9 @@ pub fn file_preview(
             let is_income = matches!(file_source_kind(s, picker, f), SourceKind::Checking | SourceKind::Savings)
                 && sample.amount.is_negative();
             let is_transfer = matches!(sample.statement_kind, StatementKind::CardPayment | StatementKind::Transfer);
-            let kind_word = if is_transfer {
+            let kind_word = if sym.is_hidden() {
+                "Transaction"
+            } else if is_transfer {
                 "Transfer"
             } else if is_income {
                 "Income"
@@ -146,7 +148,7 @@ pub fn file_preview(
                     .items_center()
                     .flex_wrap()
                     .child(
-                        text(sample.display_description())
+                        text(super::mapping_view::mask_if_amount(&sample.display_description(), sym))
                             .font(k.ty.small)
                             .color(k.c.text_base)
                             .single_line()

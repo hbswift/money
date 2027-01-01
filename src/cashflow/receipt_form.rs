@@ -86,14 +86,15 @@ impl App {
     pub fn fill_receipt_from_pay(&mut self, person: crate::model::PersonId, tx: &mut Tx) {
         let today = self.today;
         let Some(p) = self.data.pay.people.iter().find(|p| p.id == person) else { return };
-        let Some(amount) = self.data.payday_take_home(p, today).filter(|m| m.is_positive()) else { return };
+        let amount = self.data.payday_take_home(p, today).filter(|m| m.is_positive());
+        if amount.is_none() && !self.hide_amounts { return; }
         let name = p.name.clone();
         let f = form(self);
-        f.amount = AmountDraft::grouped(Some(amount));
+        f.amount = AmountDraft::grouped(amount);
         let n = f.amount.edit.text.len();
         f.amount.edit.set_selection(0, n);
         f.source = TextDraft::new(&name);
-        f.hint = FROM_PAY.into();
+        f.hint = if amount.is_some() { FROM_PAY } else { HELP }.into();
         tx.focus("cashflow/receipt/amount", true);
     }
 
@@ -297,11 +298,11 @@ fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
                 None if sym.is_hidden() => format!("{}  \u{b7}  {}", p.name, crate::model::MASK),
                 None => p.name.clone(),
             };
-            let mut b = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).disabled(amount.is_none() || crate::ui::edits::locked())
+            let mut b = Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Small).disabled((amount.is_none() && !sym.is_hidden()) || crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.fill_receipt_from_pay(id, tx)).build(k).key(format!("cashflow/receipt/pay-{id}"));
             b = match amount {
                 Some(m) => b.label(format!("Fill income from {}, {} take-home per payday", p.name, m.format(sym))),
-                None if sym.is_hidden() => b.label(format!("Fill income from {}", p.name)),
+                None if sym.is_hidden() => b.label(format!("Fill income from {}, {} take-home per payday", p.name, crate::model::MASK)),
                 None => b.append_control_description("No positive take-home amount is available. Enter what arrived."),
             };
             pay = pay.child(b);

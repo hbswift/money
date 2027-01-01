@@ -19,7 +19,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
     let title = format!("{}’s take-home pay", p.name);
     let n = p.frequency.per_year();
     let pid = p.id;
-    let can_schedule = pay.is_positive() && !crate::ui::edits::locked();
+    let can_schedule = (pay.is_positive() || sym.is_hidden()) && !crate::ui::edits::locked();
     let mut accent = k.clone();
     accent.c.text_base = if can_schedule { k.c.text_accent } else { k.c.text_muted };
     let mut schedule_btn = rune_kit::Button::new("Schedule in Cash flow")

@@ -147,7 +147,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
     s.expenses.flow.max_rows.set(max_rows);
     let mut flow = d.spending_flow(w.full, s.expenses.scope, max_rows);
     let sym = s.money_fmt();
-    if sym.is_hidden() { detail::fold_refunds_for_privacy(&mut flow); }
+    if sym.is_hidden() { detail::fold_refunds_for_privacy(&mut flow, max_rows); }
 
     if s.expenses.flow.overflow && !flow.overflow.is_empty() {
         return overflow_view(s, k, &flow, tiny, roomy);
@@ -408,7 +408,7 @@ impl App {
                     let period = d.window(self.expenses.choice(self.today), self.today).full;
                     let split = d.spending_flow(period, Scope::Utilities, self.expenses.flow.max_rows.get());
                     split.items.first().map(|i| row_key(i.kind))
-                        .or_else(|| split.refunds.first().map(|r| refund_key(r.kind)))
+                        .or_else(|| split.refunds.first().map(|r| if self.hide_amounts { row_key(r.kind) } else { refund_key(r.kind) }))
                 };
                 self.set_expense_scope(Scope::Utilities);
                 self.expenses.flow.utilities_drill = Some(source);

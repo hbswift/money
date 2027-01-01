@@ -45,7 +45,7 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
             let mut b = Button::new(label)
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .disabled(amt.is_none() || crate::ui::edits::locked())
+                .disabled((amt.is_none() && !sym.is_hidden()) || crate::ui::edits::locked())
                 .on_press(move |s: &mut App, tx: &mut Tx| s.fill_schedule_from_pay(pid, tx))
                 .build(k)
                 .key(format!("cashflow/schedule/pay-{pid}"));
@@ -85,6 +85,13 @@ fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
                         Some(_) => format!(
                             "{person_name}\u{2019}s pay frequency is now {} (was {}).",
                             current_frequency.label(),
+                            copied_frequency.label(),
+                        ),
+                        None if sym.is_hidden() && current_frequency != copied_frequency => format!(
+                            "{person_name}\u{2019}s pay is now {} \u{b7} {} (was {} \u{b7} {}).",
+                            crate::model::MASK,
+                            current_frequency.label(),
+                            copied_amount.format(sym),
                             copied_frequency.label(),
                         ),
                         None if sym.is_hidden() => format!(

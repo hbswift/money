@@ -58,7 +58,7 @@ fn part_summary(b: &ChangeBreakdown, part: &ChangePart, sym: crate::model::Money
     let n = part.items.len();
     match part.kind {
         ChangePartKind::Deposits => {
-            let zeros = part.items.iter().filter(|c| c.recorded_zero).count();
+            let zeros = if sym.is_hidden() { 0 } else { part.items.iter().filter(|c| c.recorded_zero).count() };
             if zeros > 0 {
                 format!(
                     "{n} {} ({zeros} recorded as {})",
