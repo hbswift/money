@@ -462,8 +462,8 @@ fn page_up_across_week_counts_narrow_feedback_and_keyboard_log_bill_focus() {
     let bar = nrt.elements().into_iter().find(|e| e.key.as_deref() == Some("cashflow/calendar/status-bar")).expect("status bar");
     assert!(bar.visible[3] > 20.0, "status bar scrolled into view at 860x560: {bar:?}");
 
-    // 3. Logging a bill from the list by keyboard Enter keeps focus on the new RecordedBill row!
-    let mut kapp = App::scene(household(), Route::CashFlow);
+    // 3. Logging a bill (changing date to Dec 29) scrolls to & focuses new RecordedBill without mouse ring!
+    let mut kapp = App::scene(busy_data(), Route::CashFlow);
     kapp.cashflow.view = View::Calendar;
     kapp.set_calendar_month(2026, 12, Some(on(2026, 12, 5)));
     let mut krt = runtime(kapp);
@@ -475,9 +475,12 @@ fn page_up_across_week_counts_narrow_feedback_and_keyboard_log_bill_focus() {
     frames(&mut krt, 2);
     press(&mut krt, Key::Enter);
     frames(&mut krt, 3);
+    krt.update(|s, _| { s.expenses.form.as_mut().unwrap().date = crate::ui::DateDraft::new(on(2026, 12, 29)); });
     krt.click("expenses/bill/submit");
     frames(&mut krt, 4);
-    let rec = krt.state.calendar_data().entries_on(on(2026, 12, 5), CalendarFilter::Bills)[0].id;
+    let rec = krt.state.calendar_data().entries_on(on(2026, 12, 29), CalendarFilter::Bills)[0].id;
     let rec_key = format!("cashflow/calendar/entry-{}", rec.key_suffix());
-    assert_eq!(focused_key(&krt).as_deref(), Some(rec_key.as_str()), "focus lands on new RecordedBill row");
+    assert_eq!(focused_key(&krt).as_deref(), Some(rec_key.as_str()));
+    let rec_el = krt.elements().into_iter().find(|e| e.key.as_deref() == Some(rec_key.as_str())).expect("Dec 29 mounted");
+    assert!(rec_el.visible[3] > 10.0 && !rec_el.focus_visible, "scrolled into view without mouse ring: {rec_el:?}");
 }

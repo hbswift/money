@@ -130,6 +130,33 @@ impl App {
         self.scroll_calendar_list_to(sel_date, true, tx);
     }
 
+    /// Selects, scrolls to, and focuses a newly recorded reminder bill when acting from Calendar
+    /// (`Log bill` or `Use this bill`), preserving keyboard ring state via `tx.by_keys()`.
+    pub fn focus_recorded_calendar_bill(&mut self, bill: crate::model::BillId, tx: Option<&mut Tx>) {
+        if self.route != crate::app::Route::CashFlow || self.cashflow.view != super::View::Calendar {
+            return;
+        }
+        let Some(date) = self.data.bill(bill).map(|b| b.date) else { return };
+        if (date.year(), date.month()) == self.calendar_month() {
+            let entry = EntryId::RecordedBill(bill);
+            self.cashflow.calendar.selected_date = Some(date);
+            self.cashflow.calendar.selected_entry = Some(entry);
+            if let Some(tx) = tx {
+                self.scroll_calendar_list_to(Some(date), true, tx);
+                let ring = tx.by_keys();
+                tx.focus_when_shown(format!("cashflow/calendar/entry-{}", entry.key_suffix()), ring);
+            }
+        } else {
+            self.cashflow.calendar.selected_entry = None;
+            if let Some(tx) = tx
+                && tx.by_keys()
+                && let Some(d) = self.cashflow.calendar.selected_date
+            {
+                tx.focus_when_shown(format!("cashflow/calendar/day-{}", d.iso()), true);
+            }
+        }
+    }
+
     /// Navigates Calendar to `(year, month)`, optionally selecting `date`. Never mutates data.
     pub fn set_calendar_month(&mut self, year: i32, month: u32, date: Option<Date>) {
         if Date::new(year, month, 1).is_none() {

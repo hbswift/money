@@ -282,6 +282,7 @@ impl App {
             self.cashflow.calendar.undo = None;
             self.cashflow.calendar.status = None;
             self.cashflow.calendar.list_focused = false;
+            self.cashflow.calendar.list_cell_h.set(None);
         }
         self.cashflow.view = next;
     }

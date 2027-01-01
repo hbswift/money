@@ -160,18 +160,16 @@ impl App {
         }
         self.edit(|d| d.resolve_reminder(rid, i, Some(bill)));
         self.expenses.pending_pick = None;
-        if self.route == crate::app::Route::CashFlow && self.cashflow.view == crate::cashflow::View::Calendar {
-            let entry = crate::model::cashflow_calendar::EntryId::RecordedBill(bill);
-            self.cashflow.calendar.selected_entry = Some(entry);
-            if let Some(tx) = tx {
-                tx.focus_when_shown(format!("cashflow/calendar/entry-{}", entry.key_suffix()), true);
-            }
-        }
+        self.focus_recorded_calendar_bill(bill, tx);
     }
 
     /// Use this bill: occurrence `i` answered by a bill already logged (and linked to the
     /// reminder's debt when it pays none).
     pub fn use_bill_for_reminder(&mut self, rid: ReminderId, i: u32, bill: BillId) {
+        self.use_bill_for_reminder_tx(rid, i, bill, None);
+    }
+
+    pub fn use_bill_for_reminder_tx(&mut self, rid: ReminderId, i: u32, bill: BillId, tx: Option<&mut Tx>) {
         let Some(r) = self.data.reminder(rid).cloned() else { return };
         let Some(b) = self.data.bill(bill).cloned() else {
             if let Some(m) = &mut self.expenses.matching {
@@ -208,6 +206,7 @@ impl App {
         self.expenses.pending_pick = None;
         // Used from Cash flow's review of missing loans: the review goes once nothing is left.
         self.settle_loan_reviews();
+        self.focus_recorded_calendar_bill(bill, tx);
     }
 }
 
