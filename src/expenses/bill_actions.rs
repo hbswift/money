@@ -132,10 +132,23 @@ impl App {
             f.category_error = category.is_none().then(|| "Choose a category.".to_owned());
             (category, Vec::new())
         };
-        let (Some(date), Some(category), Some(amount)) = (date, category, amount) else { return None };
-        if f.amount.error.is_some() {
+        let failed = date.is_none() || category.is_none() || amount.is_none() || f.amount.error.is_some();
+        if failed {
+            if let Some(tx) = tx {
+                if f.amount.error.is_some() {
+                    crate::ui::reveal_invalid_in_dialog(tx, "expenses/bill", None, "expenses/bill/amount-wrap", "expenses/bill/amount");
+                } else if let Some(sp) = &f.splits
+                    && super::split_editor::reveal_invalid(sp, "expenses/bill", "expenses/bill/split", tx)
+                {
+                } else if f.category_error.is_some() {
+                    crate::ui::reveal_invalid_in_dialog(tx, "expenses/bill", None, "expenses/bill/row-category", FIRST_FIELD);
+                } else if f.date.error.is_some() {
+                    crate::ui::reveal_invalid_in_dialog(tx, "expenses/bill", None, "expenses/bill/row-date", "expenses/bill/date");
+                }
+            }
             return None;
         }
+        let (Some(date), Some(category), Some(amount)) = (date, category, amount) else { return None };
         // The chips, and whatever is typed and not yet one, as it stands.
         let tags = f.tags.for_saving(&self.data)?;
         let debt = f.debt;

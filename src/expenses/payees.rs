@@ -41,7 +41,7 @@ pub fn ranking(s: &App, d: &Data, w: &Window) -> Payees {
     let utilities = d.utility_id_set();
     let current = chosen(s, d, w.full);
     let prior: Option<Vec<&Bill>> = w.last.map(|p| chosen(s, d, p)).filter(|b| !b.is_empty());
-    let mut r = payees::rank_with(
+    let mut r = payees::rank(
         current.iter().copied(),
         prior.as_ref().map(|p| (w.this, p.as_slice())),
         |b| b.visible_amount(ui.scope, ui.category, &utilities).unwrap_or(b.amount),

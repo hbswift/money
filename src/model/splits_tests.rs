@@ -57,7 +57,7 @@ fn issue_35_worked_example_120_split_85_and_35() {
     let flow = data.flow(y2026);
     assert_eq!(flow.bills, 1);
     assert_eq!(flow.spent, Money::from_units(120));
-    let pr = payees::rank(data.bills.iter(), None);
+    let pr = payees::rank(data.bills.iter(), None, |b| b.amount);
     assert_eq!(pr.bills, 1);
     assert_eq!(pr.total, Money::from_units(120));
     assert_eq!(pr.rows[0].spent, Money::from_units(120));
@@ -275,9 +275,9 @@ fn reminders_and_calendar_match_split_bill_by_any_line() {
 }
 
 #[test]
-fn category_delete_refuses_split_line_and_merge_combines_and_unsplits() {
+fn category_delete_refuses_split_line() {
     let (mut data, groceries, household, _, _, health) = make_book();
-    let two_way = data.add_bill(BillInput {
+    data.add_bill(BillInput {
         date: d(2026, 11, 16),
         category: groceries,
         amount: Money::from_units(120),
@@ -290,7 +290,7 @@ fn category_delete_refuses_split_line_and_merge_combines_and_unsplits() {
             SplitLine { category: household, amount: Money::from_units(35) },
         ],
     });
-    let three_way = data.add_bill(BillInput {
+    data.add_bill(BillInput {
         date: d(2026, 11, 17),
         category: groceries,
         amount: Money::from_units(120),
@@ -304,25 +304,11 @@ fn category_delete_refuses_split_line_and_merge_combines_and_unsplits() {
             SplitLine { category: health, amount: Money::from_units(15) },
         ],
     });
-    // Household is used only in split lines: cannot be deleted.
+    // Categories used only in non-first split lines cannot be deleted.
     assert!(data.category_in_use(household));
     assert!(!data.delete_category(household));
-
-    // Merge Household into Groceries:
-    // - two_way collapses into an ordinary Groceries bill ($120, splits empty).
-    // - three_way combines Groceries ($80 + $25 = $105) and keeps Health ($15).
-    assert!(data.merge_category(household, groceries));
-    assert!(data.category(household).is_none());
-    let b1 = data.bill(two_way).unwrap();
-    assert!(!b1.is_split());
-    assert_eq!(b1.category, groceries);
-    assert!(b1.splits.is_empty());
-    let b2 = data.bill(three_way).unwrap();
-    assert!(b2.is_split());
-    assert_eq!(b2.splits, vec![
-        SplitLine { category: groceries, amount: Money::from_units(105) },
-        SplitLine { category: health, amount: Money::from_units(15) },
-    ]);
+    assert!(data.category_in_use(health));
+    assert!(!data.delete_category(health));
 }
 
 #[test]

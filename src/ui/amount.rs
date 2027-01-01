@@ -260,6 +260,17 @@ impl<'a> AmountField<'a> {
 
     /// `draft` reaches the same draft this field was built from.
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static) -> El {
+        self.build_with_change(k, draft, |_| {})
+    }
+
+    /// Like [`AmountField::build`], also running `changed` whenever the typed text changes (never
+    /// on mere focus or blur).
+    pub fn build_with_change<S: 'static>(
+        self,
+        k: &Kit,
+        draft: impl for<'s> Fn(&'s mut S) -> &'s mut AmountDraft + Clone + 'static,
+        changed: impl Fn(&mut S) + Clone + 'static,
+    ) -> El {
         let hidden = self.fmt.is_hidden();
         let typed = &self.draft.edit.text;
         let contents = || if typed.is_empty() { self.placeholder.clone() } else { numeric_drawn(typed, hidden) };
@@ -274,6 +285,7 @@ impl<'a> AmountField<'a> {
             let d = draft(s);
             draw_masked(&mut d.edit, &mut d.prior, hidden, true);
             d.error = None;
+            changed(s);
         };
         let mut input = apply_numeric_mask(
             TextInput::new(edit)

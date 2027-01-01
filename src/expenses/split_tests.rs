@@ -6,7 +6,7 @@ use crate::app::{App, Route};
 use crate::model::expenses::{BillInput, Scope};
 use crate::model::splits::SplitLine;
 use crate::model::{CategoryId, Data, Date, Money};
-use crate::testutil::{focused_key, frames, press, runtime, shows_text, type_text};
+use crate::testutil::{boxed_runtime_at, focused_key, frames, node, press, runtime, shows_text, type_text};
 
 fn cat(data: &Data, name: &str) -> CategoryId {
     data.categories.iter().find(|c| c.name == name).unwrap().id
@@ -128,12 +128,19 @@ fn invalid_split_refused_and_editing_amount_keeps_lines_and_removing_unsplits() 
     type_text(&mut rt, "20");
     frames(&mut rt, 5);
 
-    // Clicking Add bill when lines sum to $105 instead of $120 refuses with inline message.
+    // Clicking Add bill when lines sum to $105 instead of $120 refuses with inline message
+    // (without repeating "$15.00 left to split" inside the alert itself).
     rt.click("expenses/bill/submit");
     frames(&mut rt, 10);
     assert!(rt.state.expenses.form.is_some());
     assert!(rt.state.data.bills.is_empty());
-    assert!(shows_text(&rt.accessibility_json(), "$15.00 left to split"));
+    let tree = rt.accessibility_json();
+    assert!(shows_text(&tree, "$15.00 left to split"));
+    let err_name = node(&tree, "expenses/bill/split/error")
+        .and_then(|n| n.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    assert_eq!(err_name, "Split lines must add up to $120.00.");
 
     // Fix line 2 to 35 and save.
     rt.update(|s, _| {
@@ -343,4 +350,46 @@ fn read_only_book_export_note_and_privacy_mask_for_splits() {
     assert!(shows_text(&csv_tree, "one row per category"));
     assert!(shows_text(&csv_tree, "2 rows"));
     let _ = household;
+}
+
+#[test]
+fn six_line_invalid_split_at_min_size_scrolls_error_into_view_and_focuses_line() {
+    let (data, groceries, household, water) = book_with_household();
+    let elec = cat(&data, "Electricity");
+    let health = cat(&data, "Health");
+    let other = cat(&data, "Other");
+    let mut app = App::scene(data, Route::Expenses);
+    let mut form = crate::expenses::BillForm::new(Date::new(2026, 11, 19).unwrap(), Some(groceries));
+    form.amount = crate::ui::AmountDraft::new(Some(Money::from_units(320)));
+    form.payee = crate::ui::TextDraft::new("Department Store");
+    form.splits = Some(crate::expenses::split_editor::SplitDraft::from_splits(&[
+        SplitLine { category: groceries, amount: Money::from_units(80) },
+        SplitLine { category: household, amount: Money::from_units(65) },
+        SplitLine { category: health, amount: Money::from_units(55) },
+        SplitLine { category: water, amount: Money::from_units(45) },
+        SplitLine { category: elec, amount: Money::from_units(40) },
+        SplitLine { category: other, amount: Money::from_units(20) },
+    ]));
+    app.expenses.form = Some(form);
+    let mut rt = boxed_runtime_at(app, (860.0, 560.0));
+    rt.frame(0.0);
+    frames(&mut rt, 10);
+
+    // At 860x560 with 6 lines, controls/status start below the dialog viewport fold.
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 15);
+    assert!(rt.state.expenses.form.is_some());
+
+    // Focus moves to the last split line's amount field so the user can adjust it immediately.
+    let f = rt.state.expenses.form.as_ref().unwrap();
+    assert!(f.splits.as_ref().unwrap().lines[5].amount.edit.focused, "expected last split line amount focused");
+
+    // Both the remaining status and the inline error must now sit within the dialog's visible body.
+    let els = rt.elements();
+    let dlg = els.iter().find(|e| e.key.as_deref() == Some("expenses/bill-dialog")).expect("dialog");
+    let err = els.iter().find(|e| e.key.as_deref() == Some("expenses/bill/split/error")).expect("error");
+    let status = els.iter().find(|e| e.key.as_deref() == Some("expenses/bill/split/controls")).expect("controls");
+    let submit = els.iter().find(|e| e.key.as_deref() == Some("expenses/bill/submit")).expect("submit");
+    assert!(status.rect[1] >= dlg.rect[1] && err.rect[1] + err.rect[3] <= submit.rect[1],
+        "expected status {status:?} and error {err:?} visible inside dialog {dlg:?} above footer {submit:?}");
 }

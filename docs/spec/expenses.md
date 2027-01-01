@@ -182,9 +182,9 @@ are disabled in a read-only newer-format book and refused while a book is locked
   short windows like 860×560). Posting, discarding, or opening another book resets all review
   state (keeping only the post-summary banner after posting).
 - **Reviewing rows & bulk actions:** purchases and refunds start `Ready` when matched by a
-  saved merchant rule, consistent past payee (excluding checks and payment services: Venmo,
-  PayPal, Zelle, Cash App, including punctuated forms like `VENMO*NAME`), or bank category, or
-  `To review` (`Confirm`, `Compare`, `Income?`). With no suggestion, Category shows "Choose
+  saved merchant rule, consistent past payee (leaving out split bills, checks, and payment
+  services: Venmo, PayPal, Zelle, Cash App, including punctuated forms like `VENMO*NAME`), or
+  bank category, or `To review` (`Confirm`, `Compare`, `Income?`). With no suggestion, Category shows "Choose
   category" and Apply is disabled (Money never invents a fallback category; Add as bill on a
   transfer asks for a category too). Selecting a row opens its detail card with original bank
   description, explanation, and aligned label/value rows: `Category` (with `Split` on one

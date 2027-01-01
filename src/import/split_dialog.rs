@@ -98,8 +98,8 @@ impl App {
     }
 
     /// Validates and commits a completed split on the CSV row; leaves dialog open with inline
-    /// errors if unfinished or invalid.
-    pub fn save_import_split(&mut self) {
+    /// errors scrolled into view if unfinished or invalid.
+    pub fn save_import_split(&mut self, tx: &mut Tx) {
         let symbol = self.currency_symbol().to_owned();
         let active_known: Vec<CategoryId> = self
             .data
@@ -122,6 +122,7 @@ impl App {
         };
         let Some(dlg) = &mut self.import.split_dialog else { return };
         let Some(valid) = dlg.draft.validate(total, &active_known, &symbol) else {
+            split_editor::reveal_invalid(&dlg.draft, "import/split", "import/split", tx);
             return;
         };
         let lines: Vec<DraftSplitLine> = valid
@@ -188,6 +189,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         k,
         layer,
         "import/split",
+        "import/split",
         &dlg.draft,
         Some(parsed.amount),
         false,
@@ -209,7 +211,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .privacy(crate::ui::privacy::dialog_notice(s, k, "import/split"))
         .field(header)
         .field(editor)
-        .submit("Save split", |s: &mut App, _: &mut Tx| s.save_import_split())
+        .submit("Save split", |s: &mut App, tx: &mut Tx| s.save_import_split(tx))
         .on_cancel(|s: &mut App, _: &mut Tx| s.cancel_import_split());
     if !balanced {
         form = form.footer_leading(

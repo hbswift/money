@@ -204,14 +204,9 @@ pub fn text_cell(s: &str) -> (String, bool) {
     (v, guard)
 }
 
-/// The selected bills in preview order as a file (one row per category part for split bills).
-#[cfg(test)]
-pub fn bills(d: &Data, bills: &[&Bill], tags: bool, notes: bool) -> Csv {
-    bills_filtered(d, bills, super::expenses::Scope::All, None, tags, notes)
-}
-
-/// Like [`bills`], emitting only the category parts that match `scope` and `category`.
-pub fn bills_filtered(
+/// The selected bills in preview order as a file, emitting one row per category part matching
+/// `scope` and `category` (an ordinary bill writes one row).
+pub fn bills(
     d: &Data,
     bills: &[&Bill],
     scope: super::expenses::Scope,

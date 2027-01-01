@@ -356,9 +356,10 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
     credit-card inflows are always refunds, never income, and checking/savings inflows
     can also be added as a refund (negative bill). Category suggestions try an active saved
     `MerchantRule` (pending rules apply only to future imports, never to other rows in the
-    current draft), then a consistent past payee category (checks and payment services — Venmo,
-    PayPal, Zelle, Cash App followed by nothing or any non-alphanumeric character such as `*` —
-    never inherit history; conflicts stop in To review), then mapped active bank categories
+    current draft), then a consistent past payee category (split bills are left out so one split
+    trip never creates a conflict, and checks and payment services — Venmo, PayPal, Zelle, Cash
+    App followed by nothing or any non-alphanumeric character such as `*` — never inherit
+    history; conflicts among ordinary bills stop in To review), then mapped active bank categories
     (Chase's `Gas` maps to `Transport`, never the `Gas` utility; vague categories stay in review;
     `Food & Drink` maps only with an active Dining-like category). If every past bill of a payee
     pays the same still-payable debt, that debt is suggested alongside the category and can be

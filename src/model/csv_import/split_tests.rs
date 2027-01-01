@@ -237,12 +237,86 @@ fn refund_split_and_category_lifecycle_and_bulk_protection_in_csv_review() {
         }
     );
 
-    // Restoring and merging Household into Groceries collapses the draft split back to a single-category Bill!
+    // Restoring Household returns the draft split back to Ready with both lines intact.
     data.set_category_archived(household, false);
-    assert!(data.merge_category(household, groceries));
     data.recompute_import_draft(today);
     let row = data.import.draft.as_ref().unwrap().row(refund_id).unwrap();
-    assert_eq!(row.decision.action, Some(UserOutcome::Bill { category: groceries }));
-    assert!(row.state.splits().is_empty());
-    assert_eq!(row.state.category(), Some(groceries));
+    assert_eq!(row.state.bucket(), RowBucket::Ready);
+    assert_eq!(row.state.splits().len(), 2);
+}
+
+#[test]
+fn split_bills_are_excluded_from_past_payee_category_suggestions() {
+    let (mut data, acct, groceries, household) = setup_book();
+    let today = d(2026, 11, 20);
+
+    // Costco has two ordinary Groceries bills and one split bill (Groceries + Household).
+    // The split bill must NOT turn later Costco rows into a ConflictingHistory review item.
+    for day in [2, 9] {
+        data.add_bill(BillInput {
+            date: d(2026, 11, day),
+            category: groceries,
+            amount: Money::from_units(60),
+            payee: "Costco".into(),
+            note: String::new(),
+            tags: Vec::new(),
+            debt: None,
+            splits: Vec::new(),
+        });
+    }
+    data.add_bill(BillInput {
+        date: d(2026, 11, 14),
+        category: groceries,
+        amount: Money::from_units(120),
+        payee: "Costco".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+        splits: vec![
+            SplitLine { category: groceries, amount: Money::from_units(85) },
+            SplitLine { category: household, amount: Money::from_units(35) },
+        ],
+    });
+
+    // Target has ONLY split bills: later Target rows get no past-payee suggestion (and no conflict).
+    data.add_bill(BillInput {
+        date: d(2026, 11, 12),
+        category: groceries,
+        amount: Money::from_units(90),
+        payee: "Target".into(),
+        note: String::new(),
+        tags: Vec::new(),
+        debt: None,
+        splits: vec![
+            SplitLine { category: groceries, amount: Money::from_units(50) },
+            SplitLine { category: household, amount: Money::from_units(40) },
+        ],
+    });
+
+    data.start_or_add_import_draft(
+        vec![FileInput {
+            name: "chase.csv".into(),
+            source_account: acct,
+            rows: vec![
+                sample_parsed(d(2026, 11, 19), "Costco", 7_500, 2),
+                sample_parsed(d(2026, 11, 19), "Target", 4_500, 3),
+            ],
+            errors: Vec::new(),
+        }],
+        today,
+    );
+    let draft = data.import.draft.as_ref().unwrap();
+    assert_eq!(
+        draft.rows[0].state,
+        RowState::Ready(ReadyKind::Bill {
+            category: groceries,
+            splits: Vec::new(),
+            suggestion: Some(SuggestionSource::PastPayee),
+            is_refund: false,
+        })
+    );
+    assert_eq!(
+        draft.rows[1].state,
+        RowState::ToReview { reason: ReviewReason::NeedsCategory { hint: None }, changed: None }
+    );
 }
