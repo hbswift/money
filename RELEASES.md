@@ -8,6 +8,15 @@ One heading per version, newest first, and one line per bullet:
     ## 0.2.0
     - Compare two balance dates side by side.
 
+## 0.4.0
+- See why your net worth changed. Click the change under your balance on Net worth to see how much came from deposits and withdrawals, debt payments, and growth and costs.
+- What changed? on Expenses shows which categories and payees pushed your spending up or down, compared with an earlier period.
+- Trends on Expenses follows one category or payee month by month. It shows the number of bills and the average bill, so you can tell higher prices from more visits.
+- Calendar on Cash flow puts your scheduled income and the bills you have reminders for together, one month at a time.
+- Hide amounts while you share your screen. Click the eye button or press ⇧⌘H to hide every amount and chart, and again to show them. Names, dates and notes still show.
+- Balance dates, under Accounts on Net worth, shows when each balance was last updated. Balances more than 30 days old are listed for review.
+- If you rename or delete a tag while looking at a budget's bills, Spending no longer goes back to the old tag.
+
 ## 0.3.2
 - Money is quicker when you have years of records. Moving between screens takes about a third less time.
 - Changes to a book save in about half the time, and going through a large CSV import responds much faster.
