@@ -1,9 +1,16 @@
-//! Privacy-mode controls and placeholders shared across screens and dialogs.
+//! Privacy-mode controls, masked numeric inputs, and placeholders shared across screens
+//! and dialogs.
 
-use rune::{El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use std::ops::Range;
 
-use super::{icons, theme};
+use rune::{ClipboardContent, El, Key, KeyEvent, PopupItem, PopupMenu, TextEdit, TextSubstitutions, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, TextInput};
+
+use super::{grouping, icons, theme};
+use crate::model::MASK;
+
+/// Body text for the privacy-mode status banner (kept short so it fits one line at 860×560).
+pub const BANNER_BODY: &str = "Amounts and charts are hidden. Names, dates and notes show.";
 
 /// The toolbar's hide / reveal button. Uses one stable key (`privacy/toggle`) across both
 /// states so keyboard activation never loses or jumps focus and pointer clicks never leave a
@@ -52,7 +59,7 @@ pub fn banner(k: &Kit, width: f32) -> El {
                 .items_center()
                 .child(text("Privacy mode is on").font(k.ty.ui_medium).color(k.c.text_accent).single_line())
                 .child(
-                    text("Amounts and charts are hidden. Names and dates remain visible.")
+                    text(BANNER_BODY)
                         .font(k.ty.ui)
                         .color(k.c.text_base)
                         .wrap()
@@ -163,7 +170,7 @@ pub fn banner_with_toggle<S: 'static>(k: &Kit, width: f32, on_show: impl Fn(&mut
                 .items_center()
                 .child(text("Privacy mode is on").font(k.ty.ui_medium).color(k.c.text_accent).single_line())
                 .child(
-                    text("Amounts and charts are hidden. Names and dates remain visible.")
+                    text(BANNER_BODY)
                         .font(k.ty.ui)
                         .color(k.c.text_base)
                         .wrap()
@@ -182,5 +189,165 @@ pub fn confirm_body(s: &crate::app::App, k: &Kit, key_prefix: &str, body: Option
         (Some(bar), Some(inner)) => Some(col().w_full().gap(12.0).child(bar).child(inner)),
         (Some(bar), None) => Some(bar),
         (None, inner) => inner,
+    }
+}
+
+/// Drawn replacement for a masked numeric input: empty shows the placeholder, any non-empty
+/// text draws the exact same six dots (`MASK`) regardless of character count.
+pub fn mask_ranges(text: &str) -> Vec<(Range<usize>, String)> {
+    if text.is_empty() { Vec::new() } else { vec![(0..text.len(), MASK.to_owned())] }
+}
+
+fn is_privacy_masked(edit: &TextEdit) -> bool {
+    edit.replacements().iter().any(|(_, rep)| rep == MASK)
+}
+
+/// Returns `edit` with replacements matching `hidden` (fixed six dots when hidden and non-empty,
+/// grouped commas when visible and `grouped`), cloning into `scratch` only when they differ.
+/// Never switches `TextEdit` to single-line `.secure()`, which would leak character count as N
+/// dots and wipe undo history.
+pub fn masked_edit<'a>(edit: &'a TextEdit, hidden: bool, grouped: bool, scratch: &'a mut Option<TextEdit>) -> &'a TextEdit {
+    if hidden {
+        let want = mask_ranges(&edit.text);
+        if !edit.is_secure() && edit.replacements() == want.as_slice() {
+            return edit;
+        }
+        let mut copy = edit.clone();
+        copy.set_secure(false);
+        copy.set_replacements(want);
+        return scratch.insert(copy);
+    }
+    if !edit.is_secure() && !is_privacy_masked(edit) {
+        return edit;
+    }
+    let mut copy = edit.clone();
+    copy.set_secure(false);
+    if grouped {
+        copy.set_replacements(grouping::commas(&copy.text));
+    } else {
+        copy.set_replacements(std::iter::empty::<(Range<usize>, &str)>());
+    }
+    scratch.insert(copy)
+}
+
+/// Syncs `edit`'s replacements inside an `on_edit` lens so focus sync (`sync_input_focus`)
+/// always carries the fixed six-dot mask while hidden and immediately restores drawn thousands
+/// grouping when privacy mode is turned off.
+pub fn sync_mask(edit: &mut TextEdit, hidden: bool, grouped: bool) -> &mut TextEdit {
+    if edit.is_secure() {
+        edit.set_secure(false);
+    }
+    if hidden {
+        let want = mask_ranges(&edit.text);
+        if edit.replacements() != want.as_slice() {
+            edit.set_replacements(want);
+        }
+    } else if is_privacy_masked(edit) {
+        if grouped {
+            edit.set_replacements(grouping::commas(&edit.text));
+        } else {
+            edit.set_replacements(std::iter::empty::<(Range<usize>, &str)>());
+        }
+    }
+    edit
+}
+
+/// Updates grouping/paste normalization (`grouping::draw`) and keeps the fixed six-dot mask
+/// active when `hidden` is true.
+pub fn draw_masked(edit: &mut TextEdit, prior: &mut grouping::Prior, hidden: bool, grouped: bool) {
+    if grouped {
+        grouping::draw(edit, prior);
+    }
+    if hidden {
+        edit.set_replacements(mask_ranges(&edit.text));
+    }
+}
+
+/// Applies fixed six-dot masking (or drawn thousands grouping when visible) to a numeric
+/// `TextInput`. While hidden:
+/// - Any non-empty value draws `MASK` (six dots), never revealing length at rest, focused,
+///   selected, or while typing.
+/// - Copy, Cut, Ctrl+K kill-buffer, drag-out, spellcheck, and context-menu Copy/Cut are blocked.
+/// - Typing or pasting into an untouched prefilled field with a collapsed caret replaces the
+///   unseen value instead of appending to it; Backspace on a prefilled/selected value clears it
+///   to the placeholder, while Backspace while typing deletes one character at a time with full
+///   undo support.
+pub fn apply_numeric_mask<S: 'static>(
+    input: TextInput,
+    text: &str,
+    hidden: bool,
+    grouped: bool,
+    edit_lens: impl for<'s> Fn(&'s mut S) -> &'s mut TextEdit + Clone + 'static,
+    after_edit: impl Fn(&mut S, &mut Tx) + 'static,
+) -> TextInput {
+    if !hidden {
+        return if grouped { input.replace_ranges(grouping::commas(text)) } else { input };
+    }
+    input
+        .replace_ranges(mask_ranges(text))
+        .drag_selection(false)
+        .spellcheck(false)
+        .autocorrect(false)
+        .text_substitutions(TextSubstitutions::NONE)
+        .on_input_copy(|_: &mut S, _, _| Some(ClipboardContent::new("")))
+        .field_menu(
+            |_: &mut S, _, _| {
+                let mut m = PopupMenu::new().item(PopupItem::new("paste", "Paste"));
+                if !cfg!(target_os = "macos") {
+                    m = m.item(PopupItem::new("select-all", "Select All"));
+                }
+                m
+            },
+            |_: &mut S, _, _, _| {},
+        )
+        .on_key_preview(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
+            let cmd_mod = ev.mods.cmd || ev.mods.ctrl;
+            let is_copy_or_cut = cmd_mod && !ev.mods.alt && match &ev.key {
+                Key::Command('c' | 'C' | 'x' | 'X') => true,
+                Key::Text(t) => matches!(t.as_str(), "c" | "C" | "x" | "X"),
+                _ => false,
+            };
+            let is_kill = ev.mods.ctrl && !ev.mods.cmd && !ev.mods.alt
+                && matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("k"));
+            if is_copy_or_cut || is_kill {
+                return true;
+            }
+            let is_paste = cmd_mod && !ev.mods.alt && match &ev.key {
+                Key::Command('v' | 'V') => true,
+                Key::Text(t) => matches!(t.as_str(), "v" | "V"),
+                _ => false,
+            };
+            let is_plain_text = !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt
+                && matches!(&ev.key, Key::Text(t) if t.chars().any(|c| !c.is_control()));
+            if is_plain_text || is_paste {
+                let edit = edit_lens(s);
+                let (a, b) = edit.range();
+                if edit.is_pristine() && a == b && !edit.text.is_empty() {
+                    edit.set_selection(0, edit.text.len());
+                }
+                return false;
+            }
+            if ev.key == Key::Backspace && !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt {
+                let edit = edit_lens(s);
+                let (a, b) = edit.range();
+                if a == b && !edit.is_pristine() && a > 0 {
+                    edit.set_replacements(std::iter::empty::<(Range<usize>, &str)>());
+                    edit.key(ev, None);
+                    edit.set_replacements(mask_ranges(&edit.text));
+                    after_edit(s, tx);
+                    return true;
+                }
+            }
+            false
+        })
+}
+
+/// What a numeric field visually draws for width measurement (`MASK` when hidden and non-empty,
+/// else grouped). Never varies with character count while hidden.
+pub fn numeric_drawn(typed: &str, hidden: bool) -> String {
+    if hidden {
+        if typed.is_empty() { String::new() } else { MASK.to_owned() }
+    } else {
+        crate::model::grouping::drawn(typed)
     }
 }

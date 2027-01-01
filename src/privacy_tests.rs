@@ -188,14 +188,25 @@ fn masked_amount_field_hides_digits_blocks_copy_and_saves_real_value() {
 
     type_text(&mut rt, "4321.50");
     frames(&mut rt, 2);
-    // Stored text has real digits, but neither drawn text nor a11y leaks them, and Cmd+C copies nothing.
+    // Stored text has real digits, but neither drawn text nor a11y leaks them, and Cmd+C/X copy nothing.
     assert_eq!(rt.state.expenses.form.as_ref().unwrap().amount.edit.text, "4321.50");
     assert_no_leaks("masked-bill-input", &rt, &["4321", "4,321"]);
+    // Single-char Backspace while typing deletes one character and keeps undo working.
+    press(&mut rt, Key::Backspace);
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().amount.edit.text, "4321.5");
+    rt.key(cmd('z'));
+    frames(&mut rt, 1);
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().amount.edit.text, "4321.50");
     rt.key(cmd('a'));
     rt.frame(DT);
     rt.key(cmd('c'));
     rt.frame(DT);
     assert!(rt.take_copy_request().is_none(), "copying from a masked amount field must copy nothing");
+    rt.key(cmd('x'));
+    rt.frame(DT);
+    assert!(rt.take_copy_request().is_none(), "cutting from a masked amount field must copy nothing");
+    assert_eq!(rt.state.expenses.form.as_ref().unwrap().amount.edit.text, "4321.50", "cut must not remove masked digits");
 
     // Unmasking immediately reveals the grouped amount without stuck secure mode.
     rt.key(shift_cmd_h());
@@ -313,7 +324,11 @@ fn narrow_window_fits_controls_and_keeps_view_row_stable() {
                 "{route:?} (sidebar={sidebar_open}): toggle out of bounds {:?}", toggle.rect);
             assert!(banner.rect[0] >= 0.0 && banner.rect[0] + banner.rect[2] <= 860.5 && banner.rect[3] > 20.0,
                 "{route:?} (sidebar={sidebar_open}): banner out of bounds {:?}", banner.rect);
+            assert!(banner.rect[3] <= 50.0,
+                "{route:?} (sidebar={sidebar_open}): banner wrapped to two lines: h={}", banner.rect[3]);
         }
+        let tree = rt.accessibility_json();
+        assert!(shows_text(&tree, "notes"), "banner must state that notes stay visible");
 
         // View row y-position stays fixed across tabs on Expenses and Net worth.
         rt.update(|s, tx| { s.navigate(Route::Expenses); s.land_switch(tx); });
@@ -327,5 +342,128 @@ fn narrow_window_fits_controls_and_keeps_view_row_stable() {
             frames(&mut rt, 2);
             assert!((y_of(&rt) - base_y).abs() < 0.5, "sidebar={sidebar_open}, view={view:?}: view-row shifted from {base_y} to {}", y_of(&rt));
         }
+    }
+}
+
+#[test]
+fn masked_fields_of_different_lengths_draw_identical_six_dots_at_rest_and_focused() {
+    let mut app = App::scene(demo::data(), Route::NetWorth);
+    app.hide_amounts = true;
+    app.open_update_balances(None);
+    let mut rt = boxed_runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 3);
+
+    // Pick two prefilled accounts in Update balances with different text lengths
+    // (e.g. Everyday Checking "8420.50" (7 chars) vs Home "485000.00" (9 chars)).
+    let (short_acc, short_key, long_key) = {
+        let lines = &rt.state.networth.update.as_ref().unwrap().lines;
+        let short_line = lines.iter().filter(|l| !l.amount.edit.text.is_empty()).min_by_key(|l| l.amount.edit.text.len()).unwrap();
+        let long_line = lines.iter().filter(|l| !l.amount.edit.text.is_empty()).max_by_key(|l| l.amount.edit.text.len()).unwrap();
+        assert_ne!(short_line.amount.edit.text.len(), long_line.amount.edit.text.len(), "expected different prefilled lengths");
+        (short_line.account, format!("networth/update/amount-{}", short_line.account), format!("networth/update/amount-{}", long_line.account))
+    };
+
+    let field_info = |rt: &Runtime<App>, key: &str| {
+        let tree = rt.accessibility_json();
+        let val = node(&tree, key)
+            .and_then(|n| node(n, "input"))
+            .and_then(|n| n.get("value"))
+            .and_then(rune::rune_json::Value::as_str)
+            .map(str::to_owned);
+        let encoded = key.replace('/', "%2F");
+        let els = rt.elements();
+        let leading_w = els.iter()
+            .find(|e| e.path.contains(&encoded) && e.key.as_deref() == Some("leading"))
+            .map(|e| e.rect[2]);
+        let drawn = els.iter()
+            .find(|e| e.path.contains(&encoded) && e.key.as_deref() == Some("input"))
+            .and_then(|e| e.text.clone());
+        (val, leading_w, drawn)
+    };
+
+    // At rest (and with first field autofocused & selected): both show exact MASK and identical leading width.
+    let (sv, sw, sd) = field_info(&rt, &short_key);
+    let (lv, lw, ld) = field_info(&rt, &long_key);
+    assert_eq!(sv.as_deref(), Some(MASK), "short field a11y value must be MASK");
+    assert_eq!(lv.as_deref(), Some(MASK), "long field a11y value must be MASK");
+    assert_eq!(sd.as_deref(), Some(MASK), "short field drawn text must be MASK");
+    assert_eq!(ld.as_deref(), Some(MASK), "long field drawn text must be MASK");
+    assert!((sw.unwrap() - lw.unwrap()).abs() < 0.5, "leading spacer widths must match: short={sw:?} long={lw:?}");
+
+    // Focus the long field (select_all_on_focus): still exact MASK and identical width.
+    rt.update(|_, tx| tx.focus(long_key.clone(), true));
+    frames(&mut rt, 2);
+    let (lv2, lw2, ld2) = field_info(&rt, &long_key);
+    assert_eq!(lv2.as_deref(), Some(MASK));
+    assert_eq!(ld2.as_deref(), Some(MASK));
+    assert!((sw.unwrap() - lw2.unwrap()).abs() < 0.5, "focused leading width must match: {sw:?} vs {lw2:?}");
+
+    // Focus short field with collapsed caret (simulating a click on pristine prefilled value):
+    // typing replaces the unseen prefilled value rather than appending to it.
+    let short_focus = short_key.clone();
+    rt.update(move |s, tx| {
+        if let Some(u) = &mut s.networth.update
+            && let Some(l) = u.lines.iter_mut().find(|l| l.account == short_acc)
+        {
+            let end = l.amount.edit.text.len();
+            l.amount.edit.set_caret(end);
+        }
+        tx.focus(short_focus.clone(), false);
+    });
+    frames(&mut rt, 2);
+    type_text(&mut rt, "99");
+    frames(&mut rt, 2);
+    let text_now = &rt.state.networth.update.as_ref().unwrap().lines.iter().find(|l| l.account == short_acc).unwrap().amount.edit.text;
+    assert_eq!(text_now, "99", "typing into untouched prefilled masked field must replace it");
+    let (sv3, sw3, sd3) = field_info(&rt, &short_key);
+    assert_eq!(sv3.as_deref(), Some(MASK));
+    assert_eq!(sd3.as_deref(), Some(MASK));
+    // Typing many more digits keeps the exact same six dots and leading width as two digits.
+    type_text(&mut rt, "123456.78");
+    frames(&mut rt, 2);
+    let text_long = &rt.state.networth.update.as_ref().unwrap().lines.iter().find(|l| l.account == short_acc).unwrap().amount.edit.text;
+    assert_eq!(text_long, "99123456.78");
+    let (sv4, sw4, sd4) = field_info(&rt, &short_key);
+    assert_eq!(sv4.as_deref(), Some(MASK));
+    assert_eq!(sd4.as_deref(), Some(MASK));
+    assert!((sw3.unwrap() - sw4.unwrap()).abs() < 0.5, "edited leading width must not grow with length: 2 chars={sw3:?} vs 11 chars={sw4:?}");
+}
+
+#[test]
+fn expenses_grid_widths_do_not_leak_amount_magnitude_while_hidden() {
+    let build = |big: bool| {
+        let mut d = Data::new_file();
+        let cat = d.categories[0].id;
+        let amt = if big { Money::from_cents(98_765_432_100) } else { Money::from_cents(500) };
+        d.add_bill(crate::model::expenses::BillInput {
+            date: demo::today(),
+            category: cat,
+            amount: amt,
+            payee: "Shop".into(),
+            note: String::new(),
+            tags: Vec::new(),
+            debt: None,
+        });
+        let mut app = App::scene(d, Route::Expenses);
+        app.hide_amounts = true;
+        app.set_spending_period(crate::model::periods::Choice::Last12);
+        app.expenses.grid_tab = true;
+        let mut rt = boxed_runtime_at(app, (1440.0, 800.0));
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        let scrolls = rt.elements().iter().any(|e| e.key.as_deref() == Some("expenses/grid/scrolls") && !e.exiting);
+        let headers: Vec<f32> = rt.elements().into_iter()
+            .filter(|e| e.path.contains("expenses/grid") && e.text.as_deref().is_some_and(|t| t == "Total" || t.contains('\u{2019}')))
+            .map(|e| e.rect[2])
+            .collect();
+        (scrolls, headers)
+    };
+    let (scrolls_small, hdr_small) = build(false);
+    let (scrolls_big, hdr_big) = build(true);
+    assert_eq!(scrolls_small, scrolls_big, "grid scrolling must not depend on real amount width while hidden");
+    assert_eq!(hdr_small.len(), hdr_big.len());
+    for (a, b) in hdr_small.iter().zip(&hdr_big) {
+        assert!((a - b).abs() < 0.5, "column widths differed while hidden: {hdr_small:?} vs {hdr_big:?}");
     }
 }

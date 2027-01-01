@@ -98,7 +98,7 @@ fn fitted(k: &Kit, sym: crate::model::MoneyFmt<'_>, r: &Payees, versus: &str, mu
     let change = |m| MoneyText::new(m, sym).change().compact_if_huge().shown();
     let last = MONTHS.iter().map(|m| text_width(&format!("{m} 30{}", if multi_year { ", 2026" } else { "" }), theme::tabular(k.ty.ui))).fold(0.0, f32::max);
     // A refund can make a share far below zero, or put the others far over 100%.
-    let share = widest_figure(r.rows.iter().map(|p| share_words(r, p.spent)).chain(["100%".to_owned()]), k.ty.ui);
+    let share = widest_figure(r.rows.iter().map(|p| sym.mask_text(share_words(r, p.spent))).chain([sym.mask_text("100%")]), k.ty.ui);
     let changes = match r.change {
         Some(c) => GAP + widest_figure(r.rows.iter().filter_map(|p| p.change).chain([c]).map(change), k.ty.ui_medium).max(head(versus)),
         None => 0.0,

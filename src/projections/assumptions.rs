@@ -228,12 +228,14 @@ fn account_row(s: &App, k: &Kit, sc: &Scenario, a: &Account, p: Option<&Projecti
 
 /// The lens from the app to a field's draft, created from the current value on first use.
 fn cell_lens(account: AccountId, field: Field, hidden: bool) -> impl for<'a> Fn(&'a mut App) -> &'a mut TextEdit + Clone + 'static {
-    move |s: &mut App| crate::ui::sync_secure(&mut s.assumption_cell_mut(account, field).edit, hidden)
+    let grouped = field == Field::Monthly;
+    move |s: &mut App| crate::ui::sync_mask(&mut s.assumption_cell_mut(account, field).edit, hidden, grouped)
 }
 
 fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> El {
     let id = a.id;
-    let hidden = field == Field::Monthly && s.hide_amounts;
+    let grouped = field == Field::Monthly;
+    let hidden = grouped && s.hide_amounts;
     let draft = s.assumption_cell(id, field);
     let shown;
     let raw_edit = match draft {
@@ -244,7 +246,7 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         }
     };
     let mut view_edit = None;
-    let edit = crate::ui::masked_edit(raw_edit, hidden, &mut view_edit);
+    let edit = crate::ui::masked_edit(raw_edit, hidden, grouped, &mut view_edit);
     let (what, width, key) = match (field, a.is_liability()) {
         (Field::Rate, false) => ("yearly growth, percent", RATE_W, "rate"),
         (Field::Rate, true) => ("yearly interest, percent", RATE_W, "rate"),
@@ -257,11 +259,19 @@ fn input(s: &App, k: &Kit, a: &Account, field: Field, current: &Assumption) -> E
         .width(Some(width)).height(32.0).caret_color(theme::blue(k))
         .text_style(tabular(k.ty.ui_compact))
         .invalid(draft.is_some_and(|d| d.error.is_some()));
-    if field == Field::Monthly {
-        input = crate::ui::apply_numeric_mask(input, &raw_edit.text, hidden);
+    let edit_lens = cell_lens(id, field, hidden);
+    if grouped {
+        input = crate::ui::apply_numeric_mask(
+            input,
+            &raw_edit.text,
+            hidden,
+            true,
+            edit_lens.clone(),
+            move |s: &mut App, _: &mut Tx| s.assumption_typed(id, field),
+        );
     }
     input = input
-        .on_edit(cell_lens(id, field, hidden))
+        .on_edit(edit_lens)
         .on_change(move |s: &mut App, _: &mut Tx| s.assumption_typed(id, field))
         .on_submit(move |s: &mut App, _: &mut Tx| {
             s.commit_assumption(id, field);

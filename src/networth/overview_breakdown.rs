@@ -86,7 +86,7 @@ pub(super) fn asset_breakdown(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Ov
         .fold(0.0f32, f32::max);
     let wide_table_w = (width - 432.0).max(0.0);
     let wide_amt_col = ((wide_table_w - 52.0) / 3.45).max(0.0);
-    let stacked = compact || all_pos.abs() >= Money::from_units(100_000_000) || widest_amt + 12.0 > wide_amt_col;
+    let stacked = compact || (!sym.is_hidden() && all_pos.abs() >= Money::from_units(100_000_000)) || widest_amt + 12.0 > wide_amt_col;
 
     let body = if stacked {
         if !has_split_or_overdraft {

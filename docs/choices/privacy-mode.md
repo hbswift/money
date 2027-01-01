@@ -39,18 +39,26 @@ formatter (`Money::format`, `format_whole`, `format_signed`, `format_compact`, `
   toggle, survives quitting, and is applied before the first frame is drawn.
 - **Controls:** every book screen shows an eye button (`privacy/toggle`) in the toolbar when
   off; when on, it becomes `"Show amounts"` (same stable key, so keyboard focus stays put and
-  mouse clicks never leave a focus ring) and a blue `"Privacy mode is on"` banner sits directly
-  under the toolbar. `View › Hide Amounts` / `Show Amounts` (`⇧⌘H`) works everywhere, including
-  while a dialog is open. First launch shows a banner with an inline `"Show amounts"` button
-  when privacy mode is on.
+  mouse clicks never leave a focus ring) and a blue `"Privacy mode is on"` banner (`"Amounts and
+  charts are hidden. Names, dates and notes show."`) sits directly under the toolbar.
+  `View › Hide Amounts` / `Show Amounts` (`⇧⌘H`) works everywhere, including while a dialog is
+  open. First launch shows a banner with an inline `"Show amounts"` button when privacy mode is
+  on.
 - **Instant:** `hide_amounts` is part of `instant::Shown`. Turning privacy mode on clears the
   plot cache (`ui::plot::clear_cache`) and transient chart hover state, and lands immediately
   via `App::land_switch(tx)` with nothing fading out under it.
 - **Amount & quantity inputs:** `AmountField`, `LabeledInput::masked`, and custom numeric inputs
-  (`ui::amount::{masked_edit, sync_secure, apply_numeric_mask}`) switch Rune's `TextEdit` to
-  secure mode while hidden. Typing, pasting, validation, drafts, and saving work unchanged;
-  copying copies nothing; validation errors never repeat typed text; toggling privacy mode off
-  immediately restores visible digits and drawn thousands grouping.
+  (`ui::privacy::{masked_edit, sync_mask, draw_masked, apply_numeric_mask, numeric_drawn}`) keep
+  `TextEdit` non-secure and apply Rune's `replace_ranges([(0..text.len(), MASK)])` whenever the
+  field is non-empty, so every non-empty field draws the exact same six dots (`••••••`) at the
+  same measured width—at rest, focused, selected, and while typing—never revealing character count
+  (unlike single-line `TextEdit::secure()`, which draws one dot per character and discards undo).
+  Copy, Cut, `Ctrl+K` kill-buffer, drag-out, spellcheck, and context-menu Copy/Cut are blocked;
+  typing or pasting into a clicked untouched prefilled field replaces the unseen value instead of
+  appending to it; Backspace clears a prefilled/selected value back to the placeholder and deletes
+  one character at a time while typing with full undo/redo support; validation errors never repeat
+  typed text; toggling privacy mode off immediately restores visible digits and drawn thousands
+  grouping.
 - **Dialogs & exports:** dialogs that display or edit amounts include an inline `"Amounts are
   hidden"` / `"Show amounts"` bar (`ui::privacy::dialog_notice` / `FormDialog::privacy`).
   Export CSV masks its preview and warns that the exported CSV contains full figures; Settings'
@@ -74,3 +82,12 @@ Documented allowlist exceptions are limited to:
 4. Non-financial update download progress (`"42% of 60 MB"`, `"Downloading update (42%)"`).
 5. Widget gallery scenes (`widgets*`), which hold static component examples rather than book
    data.
+
+## Known limits
+
+- **Lists sorted by amount:** a list ordered by amount (such as By category, Payees, Holdings,
+  or a bills table sorted by amount) keeps its sort order while privacy mode is on. The relative
+  ranking remains visible by design; re-sorting or hiding rows would make the screen harder to
+  navigate while sharing.
+- **Notes may hold typed figures:** notes are kept visible (and the privacy banner says so), so
+  any amount a person typed inside a note stays visible.

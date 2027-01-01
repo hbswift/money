@@ -8,6 +8,7 @@ use rune::{El, TextEdit, Tx, text};
 use rune_kit::{Field, Kit, TextInput};
 
 use super::grouping;
+use super::privacy::{apply_numeric_mask, draw_masked, masked_edit, numeric_drawn, sync_mask};
 use super::theme::{self, tabular};
 use crate::model::{Money, MoneyFmt, ParseMoneyError, has_symbol};
 
@@ -116,48 +117,15 @@ impl TextDraft {
     }
 }
 
-/// Returns `edit` with `secure` matching `hidden`, cloning into `scratch` only when they differ.
-/// Keeps `TextEdit::identity` intact for focus routing while ensuring the first frame after
-/// toggling privacy mode draws masked or unmasked immediately.
-pub fn masked_edit<'a>(edit: &'a TextEdit, hidden: bool, scratch: &'a mut Option<TextEdit>) -> &'a TextEdit {
-    if edit.is_secure() == hidden && (!hidden || !edit.has_replacements()) {
-        return edit;
-    }
-    let mut copy = edit.clone();
-    copy.set_secure(hidden);
-    if hidden {
-        copy.clear_replacements();
-    }
-    scratch.insert(copy)
-}
-
-/// Syncs `edit.set_secure(hidden)` inside an `on_edit` lens so toggling privacy mode off never
-/// leaves a focused numeric `TextEdit` stuck in secure mode.
-pub fn sync_secure(edit: &mut TextEdit, hidden: bool) -> &mut TextEdit {
-    if edit.is_secure() != hidden {
-        edit.set_secure(hidden);
-    }
-    edit
-}
-
-/// Applies privacy masking (`secure` vs grouped commas) to a numeric `TextInput`.
-pub fn apply_numeric_mask(input: TextInput, text: &str, hidden: bool) -> TextInput {
-    if hidden { input.secure() } else { input.replace_ranges(grouping::commas(text)) }
-}
-
-/// What a numeric field visually draws for width measurement (`••••` while hidden, else grouped).
-pub fn numeric_drawn(typed: &str, hidden: bool) -> String {
-    if hidden { "\u{2022}".repeat(typed.chars().count()) } else { crate::model::grouping::drawn(typed) }
-}
-
 /// A lens to a draft's `TextEdit`, from a lens to the draft (higher-ranked closures don't
 /// compose inline).
 fn edit_of<S: 'static, D: 'static>(
     draft: impl for<'s> Fn(&'s mut S) -> &'s mut D + Clone + 'static,
     edit: fn(&mut D) -> &mut TextEdit,
     hidden: bool,
+    grouped: bool,
 ) -> impl for<'s> Fn(&'s mut S) -> &'s mut TextEdit + Clone + 'static {
-    move |s| sync_secure(edit(draft(s)), hidden)
+    move |s| sync_mask(edit(draft(s)), hidden, grouped)
 }
 
 /// The book's symbol as a field draws it before the amount `typed` in it, unless `typed` has
@@ -296,7 +264,13 @@ impl<'a> AmountField<'a> {
         let style = tabular(k.ty.ui_compact);
         let prefix = |font| symbol_before(k, self.fmt, typed, font);
         let mut view_edit = None;
-        let edit = masked_edit(&self.draft.edit, hidden, &mut view_edit);
+        let edit = masked_edit(&self.draft.edit, hidden, true, &mut view_edit);
+        let edit_lens = edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit, hidden, true);
+        let on_changed = move |s: &mut S, _: &mut Tx| {
+            let d = draft(s);
+            draw_masked(&mut d.edit, &mut d.prior, hidden, true);
+            d.error = None;
+        };
         let mut input = apply_numeric_mask(
             TextInput::new(edit)
                 .label(self.label.clone())
@@ -305,15 +279,12 @@ impl<'a> AmountField<'a> {
                 .invalid(self.draft.error.is_some()),
             typed,
             hidden,
+            true,
+            edit_lens.clone(),
+            on_changed.clone(),
         )
-        .on_edit(edit_of(draft.clone(), |d: &mut AmountDraft| &mut d.edit, hidden))
-        .on_change(move |s: &mut S, _: &mut Tx| {
-            let d = draft(s);
-            if !hidden {
-                grouping::draw(&mut d.edit, &mut d.prior);
-            }
-            d.error = None;
-        })
+        .on_edit(edit_lens)
+        .on_change(on_changed)
         .select_all_on_focus(self.select_all)
         .disabled(super::edits::locked());
         input = match self.layout {
@@ -408,31 +379,33 @@ impl<'a> LabeledInput<'a> {
 
     pub fn build<S: 'static>(self, k: &Kit, draft: impl for<'s> Fn(&'s mut S) -> &'s mut TextDraft + Clone + 'static) -> El {
         let hidden = self.masked;
-        let mut view_edit = None;
-        let edit = masked_edit(&self.draft.edit, hidden, &mut view_edit);
-        let mut input = TextInput::new(edit)
-            .label(self.label.clone())
-            .placeholder(self.placeholder)
-            .width(None)
-            .invalid(self.draft.error.is_some());
-        if hidden {
-            input = input.secure();
-        } else if self.number {
-            input = input.replace_ranges(grouping::commas(&self.draft.edit.text));
-        }
         let number = self.number;
+        let mut view_edit = None;
+        let edit = masked_edit(&self.draft.edit, hidden, number, &mut view_edit);
+        let edit_lens = edit_of(draft.clone(), |d: &mut TextDraft| &mut d.edit, hidden, number);
+        let on_changed = move |s: &mut S, _: &mut Tx| {
+            let d = draft(s);
+            if number {
+                d.number = true;
+            }
+            draw_masked(&mut d.edit, &mut d.prior, hidden, number);
+            d.error = None;
+        };
+        let input = apply_numeric_mask(
+            TextInput::new(edit)
+                .label(self.label.clone())
+                .placeholder(self.placeholder)
+                .width(None)
+                .invalid(self.draft.error.is_some()),
+            &self.draft.edit.text,
+            hidden,
+            number,
+            edit_lens.clone(),
+            on_changed.clone(),
+        );
         let mut input = input
-            .on_edit(edit_of(draft.clone(), |d: &mut TextDraft| &mut d.edit, hidden))
-            .on_change(move |s: &mut S, _: &mut Tx| {
-                let d = draft(s);
-                if number {
-                    d.number = true;
-                    if !hidden {
-                        grouping::draw(&mut d.edit, &mut d.prior);
-                    }
-                }
-                d.error = None;
-            })
+            .on_edit(edit_lens)
+            .on_change(on_changed)
             .select_all_on_focus(self.select_all)
             .disabled(super::edits::locked())
             .build(k);
