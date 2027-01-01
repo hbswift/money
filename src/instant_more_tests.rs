@@ -304,4 +304,20 @@ fn expenses_what_changed_and_unit_switches_land_at_once() {
     click_then_release(&mut rt, "expenses/view/segment0");
     assert_eq!(rt.state.expenses.view, crate::expenses::View::Spending);
     assert_lands(&mut rt, "What changed? back to Spending");
+
+    click_then_release(&mut rt, "expenses/view/segment4");
+    assert_eq!(rt.state.expenses.view, crate::expenses::View::Trends);
+    assert_lands(&mut rt, "Spending to Trends");
+
+    click_then_release(&mut rt, "expenses/trends/mode/segment1");
+    assert_eq!(rt.state.expenses.trends.mode, crate::model::spending_trend::TrendMode::Payee);
+    assert_lands(&mut rt, "Trends By category to By payee");
+
+    click_then_release(&mut rt, "expenses/trends/mode/segment0");
+    assert_eq!(rt.state.expenses.trends.mode, crate::model::spending_trend::TrendMode::Category);
+    assert_lands(&mut rt, "Trends By payee to By category");
+
+    click_then_release(&mut rt, "expenses/view/segment0");
+    assert_eq!(rt.state.expenses.view, crate::expenses::View::Spending);
+    assert_lands(&mut rt, "Trends back to Spending");
 }
