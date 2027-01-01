@@ -4,9 +4,27 @@
 use super::{How, Job, Reply, Worker};
 use crate::books::crypt::{Lock, Secret};
 use crate::books::folder;
+use crate::books::receipts;
 use crate::books::vault::Security;
 
 impl Worker {
+    /// Moves a book to the Trash: its receipts folder first, so that a failure either leaves
+    /// everything as it was or can be put back, then its file.
+    fn trash_with_receipts(&mut self, name: &str, path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        let dir = receipts::dir_of(path);
+        // Without the book's file there is nothing to delete, and its receipts aren't touched.
+        let folder = receipts::real_dir(&dir) && path.is_file();
+        let mut went = None;
+        if folder {
+            crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
+            went = Some(self.trash.put(&dir, self.vault.log()).map_err(|e| format!("its receipts couldn't be moved: {e}"))?);
+        }
+        self.trash.put(path, self.vault.log()).map_err(|e| {
+            let back = went.as_ref().is_none_or(|w| !w.as_os_str().is_empty() && folder::move_no_clobber(w, &dir).is_ok());
+            if back { e } else { format!("{e}. Its receipts folder is in the Trash: put it back from there") }
+        })
+    }
+
     /// A book just made or imported at `path` is the one on screen: its key (if it has a
     /// password) is kept for this session and for the unlock window.
     fn keep(&mut self, path: &std::path::Path, lock: Option<Lock>) -> Option<Security> {
@@ -64,9 +82,9 @@ impl Worker {
                 // On failure nothing changed, so nothing more is said: the book's lock (its
                 // unlock window, Touch ID) is as the app has it.
                 match self.set_password(&name, &data, current.as_ref(), new.as_ref()) {
-                    Ok(security) => {
+                    Ok((security, refile)) => {
                         let encrypted = security.is_some();
-                        let mut replies = vec![Reply::PasswordSet { name: name.clone(), result: Ok(encrypted) }, self.secured(&name, security), self.listed()];
+                        let mut replies = vec![Reply::PasswordSet { name: name.clone(), result: Ok((encrypted, refile)) }, self.secured(&name, security), self.listed()];
                         // Readable copies of it are left in the history: the app asks, each
                         // time a password is set, whether to remove them.
                         if encrypted {
@@ -83,6 +101,9 @@ impl Worker {
                     Some(Err(e)) => return vec![Reply::Created { name, result: Err(format!("Money couldn't make the book's key ({e}).")) }],
                     None => None,
                 };
+                if receipts::occupied(&receipts::dir(&root, &name)) {
+                    return vec![Reply::Created { result: Err(receipts::taken(&name)), name }];
+                }
                 let mut security = None;
                 let made = folder::create_with(&root, &name, &data, lock.as_ref()).map(|(path, revision)| {
                     self.revisions.insert(path.clone(), revision);
@@ -100,7 +121,7 @@ impl Worker {
                 replies
             }
             Job::Inspect { source, password } => {
-                let result = folder::inspect_with(&source, password.as_ref().map(Secret::as_str));
+                let result = folder::inspect_with(&root, &source, password.as_ref().map(Secret::as_str));
                 vec![Reply::Inspected { source, result }]
             }
             Job::Import { name, source, password, expect } => {
@@ -140,6 +161,9 @@ impl Worker {
                         if let Some(revision) = self.revisions.remove(&old) {
                             self.revisions.insert(new.clone(), revision);
                         }
+                        if let Some(files) = self.listed.remove(&old) {
+                            self.listed.insert(new.clone(), files);
+                        }
                         self.keys.rename(&old, &new);
                         self.moved.insert(old, new);
                         self.history_renamed(&from, &to);
@@ -156,7 +180,7 @@ impl Worker {
                 // items are named by the salt in its file.
                 let salt = Self::envelope(&path).map(|e| e.salt_id());
                 let key = self.keys.get(&path).map(|lock| lock.salt_id());
-                let result = self.trash.put(&path, self.vault.log());
+                let result = self.trash_with_receipts(&name, &path);
                 if result.is_ok() {
                     if self.unsaved.as_ref().is_some_and(|(p, _)| *p == path) {
                         self.unsaved = None;
@@ -166,6 +190,7 @@ impl Worker {
                     }
                     self.keys.trashed(&path);
                     self.revisions.remove(&path);
+                    self.listed.remove(&path);
                     self.gone.push(path);
                     // Its copies on this Mac stay, as they are, for 60 days.
                     self.history_deleted(&name);
@@ -176,6 +201,7 @@ impl Worker {
                 vec![listed, Reply::Trashed { name, result }]
             }
             job @ (Job::ExportRaw { .. } | Job::Backups | Job::CheckFolder { .. } | Job::SetFolder { .. } | Job::RetryFolder | Job::CheckReadable { .. } | Job::RemoveReadable { .. }) => self.backup_job(job),
+            job @ (Job::ReadFiles { .. } | Job::AddReceipts { .. } | Job::DropReceipts { .. } | Job::LookReceipts { .. } | Job::ReadReceipt { .. } | Job::SaveReceipt { .. } | Job::ProtectReceipts { .. } | Job::ExportReceipts { .. }) => self.receipt_job(job),
             Job::WriteCsv { book: _, dest, text, rows } => {
                 let result = crate::csv::write(&root, &dest, text.as_bytes());
                 vec![Reply::CsvWritten { dest, rows, result }]
@@ -193,7 +219,10 @@ impl Worker {
                     // An encrypted book's copy is encrypted, or isn't made.
                     Err("The book is locked, so no copy was written.".into())
                 } else {
-                    folder::export(&dest, &data, lock.as_ref()).map_err(|e| format!("Money couldn't write the copy ({e})."))
+                    // The receipts first: a copy of the book always finds what could be copied.
+                    receipts::copy_out(&receipts::dir_of(&path), &receipts::dir_of(&dest), &data.stored_files())
+                        .and_then(|there| folder::export(&dest, &data, lock.as_ref()).map(|()| data.attachments().count() - there))
+                        .map_err(|e| format!("Money couldn't write the copy ({e})."))
                 };
                 vec![Reply::Exported { dest, result }]
             }

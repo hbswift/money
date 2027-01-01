@@ -9,6 +9,8 @@
 //! - A folder that isn't there (a disk unplugged) or can't be written never holds a save up:
 //!   the copy waits, and is tried again at the next backup or on Try again, while the copy
 //!   on this Mac is still there. Stopping (or choosing another folder) forgets what waits.
+//! - A book's receipts go once each to `<folder>/<Book>/Receipts/`, before the copy that first
+//!   lists them (`receipts.rs`).
 //! - Files already in a folder are never removed or changed, whatever happens later.
 
 use std::path::{Path, PathBuf};
@@ -16,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::NaiveDateTime;
 
+use super::receipts;
 use super::history::{Catalog, Extra, backups_dir};
 use crate::books::{folder, write};
 
@@ -67,7 +70,7 @@ pub fn check(root: &Path, path: &Path) -> Result<(), Problem> {
 /// Makes `path` the extra folder from `now` on (nothing earlier is copied there).
 pub fn choose(root: &Path, path: &Path, now: NaiveDateTime) -> std::io::Result<()> {
     let mut c = Catalog::load(root, now.date())?;
-    c.extra = Some(Extra { path: path.to_path_buf(), since: now.and_utc().timestamp(), last_ok: None, failure: None, pending: Vec::new() });
+    c.extra = Some(Extra { path: path.to_path_buf(), since: now.and_utc().timestamp(), last_ok: None, failure: None, pending: Vec::new(), receipts: Vec::new() });
     if !c.used.iter().any(|p| p == path) {
         c.used.push(path.to_path_buf());
     }
@@ -93,6 +96,19 @@ fn target(dest: &Path, rel: &str) -> Option<PathBuf> {
     Some(free)
 }
 
+/// A copy or a receipt to write: its path under Backups, the name of its book (a receipt's
+/// path has only the book's folder here) and its bytes, read on the store's thread.
+#[derive(Debug)]
+pub struct Item {
+    pub rel: String,
+    pub book: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The most handed to the folder thread at once (but for one larger file): a book's first
+/// backup after a folder is chosen can have years of receipts to copy.
+const BATCH: usize = 32_000_000;
+
 /// What the folder thread is asked: everything that touches the extra folder (or a folder
 /// once used) happens there, never on the store's thread, so a disk that hangs holds no save
 /// up. Its answers go back to the store's thread, the only one that writes the catalog.
@@ -102,9 +118,8 @@ fn target(dest: &Path, rel: &str) -> Option<PathBuf> {
 /// and its answer changes nothing ([`Generation`]).
 #[derive(Debug)]
 pub enum Ask {
-    /// Copy these copies (their path under Backups and their bytes, read on the store's
-    /// thread) to `dest`, oldest first.
-    Copy { dest: PathBuf, items: Vec<(String, Vec<u8>)>, now: NaiveDateTime, era: u64 },
+    /// Copy these to `dest`, oldest first.
+    Copy { dest: PathBuf, items: Vec<Item>, now: NaiveDateTime, era: u64 },
     /// Whether these folders are there.
     Probe { folders: Vec<PathBuf>, era: u64 },
     /// Whether `path` can be the extra folder of `root` ([`check`]); `choose`: and if so,
@@ -173,7 +188,7 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
             if dest.file_name().is_some_and(|n| n == "hangs") {
                 std::thread::sleep(std::time::Duration::from_secs(3));
             }
-            let tried: Vec<String> = items.iter().map(|(r, _)| r.clone()).collect();
+            let tried: Vec<String> = items.iter().map(|i| i.rel.clone()).collect();
             if current.now() != era {
                 return Answer::Copied { dest, tried, done: Vec::new(), failure: None, now, era };
             }
@@ -182,19 +197,20 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
             }
             let mut done = Vec::new();
             let mut failure = None;
-            for (rel, bytes) in items {
+            for Item { rel, book, bytes } in items {
                 // The folder was stopped (or another chosen) meanwhile: nothing more goes there.
                 if current.now() != era {
                     break;
                 }
-                let written = target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| {
+                let receipt = receipts::parts(&rel).map(|(_, name)| receipts::place(&dest.join(&book).join(receipts::DIR), name, &bytes));
+                let written = receipt.unwrap_or_else(|| target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| {
                     write::create_external_checked(&to, &bytes, |copy| {
                         if std::fs::read(copy)? != bytes {
                             return Err(std::io::Error::other("the backup copy did not read back correctly"));
                         }
                         Ok(())
                     }).map_err(std::io::Error::other)
-                });
+                }));
                 match written {
                     Ok(()) => done.push(rel),
                     // The folder went: nothing more can go there now.
@@ -217,17 +233,25 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
 /// is dropped; one that can't be read for another reason stays waiting.
 pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> std::io::Result<Option<Ask>> {
     let mut c = Catalog::load(root, now.date())?;
+    let folders: Vec<(String, String)> = c.books.iter().map(|b| (b.folder.clone(), b.name.clone())).collect();
     let Some(extra) = &mut c.extra else { return Ok(None) };
-    let mut items = Vec::new();
+    let mut items: Vec<Item> = Vec::new();
     let mut gone = Vec::new();
     for rel in extra.pending.iter().filter(|r| !busy.contains(r)) {
+        // The rest goes once this has been answered.
+        if items.iter().map(|i| i.bytes.len()).sum::<usize>() > BATCH {
+            break;
+        }
+        let receipt = receipts::parts(rel).map(|(folder, _)| folder);
+        let path = if receipt.is_some() { receipts::waiting_at(root, rel) } else { Some(backups_dir(root).join(rel)) };
         // A copy is read only where it is a file under Backups, never through a link.
-        if super::history::linked(root, rel) {
+        let Some(path) = path.filter(|_| receipt.is_some() || !super::history::linked(root, rel)) else {
             gone.push(rel.clone());
             continue;
-        }
-        match std::fs::read(backups_dir(root).join(rel)) {
-            Ok(bytes) => items.push((rel.clone(), bytes)),
+        };
+        let book = receipt.and_then(|r| folders.iter().find(|(f, _)| f == r)).map(|(_, name)| name.clone()).unwrap_or_default();
+        match std::fs::read(path) {
+            Ok(bytes) => items.push(Item { rel: rel.clone(), book, bytes }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone.push(rel.clone()),
             Err(_) => {}
         }

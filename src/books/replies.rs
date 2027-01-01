@@ -75,7 +75,10 @@ impl App {
             Reply::PasswordSet { name, result } => {
                 self.books.busy = None;
                 match (result, &mut self.books.password_form) {
-                    (Ok(_), _) => self.books.password_form = None,
+                    (Ok((encrypted, refile)), _) => {
+                        self.books.password_form = None;
+                        self.receipts_refiled(&name, encrypted, refile);
+                    }
                     (Err(None), Some(f)) => f.current.error = Some("That isn't this book's password.".into()),
                     (Err(Some(why)), Some(f)) => f.error = Some(format!("The password of \u{201c}{name}\u{201d} wasn't changed: {why}.")),
                     (Err(_), None) => {}
@@ -192,8 +195,12 @@ impl App {
                 if self.books.busy == Some(Busy::Exporting) {
                     self.books.busy = None;
                 }
-                self.books.exported = Some(result.map(|()| dest.display().to_string()));
+                self.books.exported = Some(result.map(|missing| match missing {
+                    0 => dest.display().to_string(),
+                    n => format!("{}, without {} that couldn\u{2019}t be found", dest.display(), crate::model::book::plural(n, "receipt")),
+                }));
             }
+            reply => self.receipt_reply(reply),
         }
     }
 

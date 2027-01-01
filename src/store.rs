@@ -15,7 +15,7 @@
 //!   the meantime, the save follows it to its new name; if it went to the Trash, the save is
 //!   refused (and reported) rather than bringing the file back.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -51,7 +51,7 @@ pub fn data_dir_with(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option
     rune::dirs::AppDirs::from_env("Money", var).map(|d| d.data().to_path_buf())
 }
 
-pub use messages::{Job, Reply};
+pub use messages::{Exported, Job, Picked, PickedFile, ReceiptSource, Refile, Reply};
 
 enum Msg {
     Activity { id: String, at: u64 },
@@ -163,7 +163,7 @@ impl Store {
         let thread = std::thread::Builder::new()
             .name("money-store".into())
             .spawn(move || {
-                Worker { revisions, owns_folder, root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new() }
+                Worker { revisions, owns_folder, root: r, trash, keys, vault, shared: s, moved: HashMap::new(), gone: Vec::new(), unsaved: None, quitting: false, folder, folder_gen, folder_busy: Vec::new(), choosing: None, reads: std::cell::Cell::new(0), there: HashMap::new(), listed: HashMap::new() }
                     .run(&rx, debounce, max_delay)
             })
             .ok();
@@ -331,6 +331,8 @@ mod jobs;
 mod words;
 #[path = "store_backups.rs"]
 mod backups;
+#[path = "store_receipts.rs"]
+mod receipts;
 
 /// How a book is being opened.
 enum How {
@@ -373,6 +375,8 @@ struct Worker {
     reads: std::cell::Cell<u64>,
     /// What the folder thread last found about folders once chosen (unknown: there).
     there: HashMap<PathBuf, bool>,
+    /// The receipts each book's file lists, once this session has read or written it.
+    listed: HashMap<PathBuf, BTreeSet<String>>,
 }
 
 /// Whether a save has just recovered: the failing state changed, and to "no error".
@@ -431,7 +435,10 @@ impl Worker {
                     };
                     // Every job and what it came to.
                     let said: Vec<String> = replies.iter().map(Reply::words).collect();
-                    self.log().line("store", format!("{asked}: {}", if said.is_empty() { "done".to_owned() } else { said.join("; ") }));
+                    let said = if said.is_empty() { "done".to_owned() } else { said.join("; ") };
+                    if !(asked.is_empty() && said.is_empty()) {
+                        self.log().line("store", format!("{asked}: {said}"));
+                    }
                     {
                         let mut s = self.lock();
                         s.in_flight = s.in_flight.saturating_sub(1);
@@ -480,26 +487,6 @@ impl Worker {
         for dir in crate::books::write::take_unsynced() {
             self.log().line("store", format!("couldn't sync the folder after writing: {dir}"));
         }
-    }
-
-    /// Where a save for `path` goes now (following renames), or `None` if its book is gone.
-    fn target(&self, path: &Path) -> Option<PathBuf> {
-        let mut p = path.to_path_buf();
-        let mut hops = 0;
-        while let Some(next) = self.moved.get(&p) {
-            p = next.clone();
-            hops += 1;
-            if hops > 64 {
-                break;
-            }
-        }
-        (!self.gone.contains(&p)).then_some(p)
-    }
-
-    /// A book now lives at `path` (made or renamed there): saves for it go there again.
-    fn revive(&mut self, path: &Path) {
-        self.gone.retain(|g| g != path);
-        self.moved.remove(path);
     }
 
     /// The folder's books. A book left unlocked in the background whose time is up is locked

@@ -110,7 +110,7 @@ fn home_preview(encrypted: bool, kb: u64) -> Preview {
     let mut d = demo::data();
     d.settings.icon = BookIcon::House;
     let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(1_795_000_000);
-    Preview { summary: BookSummary::of(&d), size: kb * 1_000, modified: Some(modified), encrypted }
+    Preview { summary: BookSummary::of(&d), size: kb * 1_000, modified: Some(modified), encrypted, receipts_found: 0 }
 }
 
 fn locked_home() -> ReadError {
@@ -164,12 +164,12 @@ pub const SCENES: &[Scene] = &[
         // A password just set on Home again: four readable copies left on this Mac.
         *s = backed_up(Route::Settings);
         secured(s);
-        s.backups.readable = Some(Readable { book: "Home".into(), count: Some(4), busy: false, failed: 0 });
+        s.backups.readable = Some(Readable { book: "Home".into(), count: Some(4), receipts: 0, busy: false, failed: 0 });
     }),
     ("settings-backups-unreadable", |s| {
         *s = backed_up(Route::Settings);
         secured(s);
-        s.backups.readable = Some(Readable { book: "Home".into(), count: None, busy: false, failed: 0 });
+        s.backups.readable = Some(Readable { book: "Home".into(), count: None, receipts: 0, busy: false, failed: 0 });
     }),
     ("settings-backups-delete", |s| {
         // Delete on the open Home: Nora opens next; its eight copies stay until Jan 19, 2027.
@@ -242,7 +242,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-backups-remove-failed", |s| {
         *s = backed_up(Route::Settings);
         secured(s);
-        s.backups.readable = Some(Readable { book: "Home".into(), count: Some(1), busy: false, failed: 1 });
+        s.backups.readable = Some(Readable { book: "Home".into(), count: Some(1), receipts: 0, busy: false, failed: 1 });
     }),
     ("settings-backups-no-readable", |s| {
         // Nothing readable was left: the normal encrypted state, no question.

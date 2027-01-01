@@ -17,6 +17,8 @@
 
 pub mod extra;
 pub mod history;
+pub mod readable;
+pub mod receipts;
 pub mod state;
 mod actions;
 pub mod restore;
@@ -88,6 +90,8 @@ pub struct Readable {
     pub book: String,
     /// None if Money hasn't been able to inspect every copy.
     pub count: Option<usize>,
+    /// The readable receipts kept with them.
+    pub receipts: usize,
     /// Checking again or removing copies.
     pub busy: bool,
     /// How many couldn't be removed at the last try.

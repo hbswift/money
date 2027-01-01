@@ -1,0 +1,375 @@
+//! A book's receipts on disk: the folder beside its file, one stored file at a time.
+//! Synchronous, on the store's thread. The design, and why it can't lose a file or leave a
+//! readable one behind, is in `docs/choices/receipts.md`; setting and removing a password is
+//! `receipt_change.rs`, the history `backups::receipts`.
+//!
+//! - `Books/<Book> Receipts/<32 hex digits>.<ending>`, each written once, read back before its
+//!   name appears, and never changed.
+//! - Nothing is read, written or removed through a link, and only names Money makes are used.
+
+use std::collections::HashMap;
+use std::io;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::{Path, PathBuf};
+
+use rustix::fs::OFlags;
+use sha2::{Digest, Sha256};
+
+use super::{crypt, folder, write};
+use crate::model::attachments::{Attachment, FileKey, FileKind, MAX_BYTES, Refiled, SEALED_EXTRA, is_stored_name};
+use crate::model::Data;
+
+/// What follows the book's name in its folder's.
+const SUFFIX: &str = " Receipts";
+/// Written in Books while a book and its folder are renamed ([`finish_rename`]).
+const RENAMING: &str = ".renaming.json";
+
+/// Why a listed file can't be shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Lost {
+    Missing,
+    /// It is there, and isn't what was added.
+    Damaged,
+    /// It is there, and Money can't read it.
+    Denied,
+}
+
+/// The folder of the book called `name`.
+pub fn dir(root: &Path, name: &str) -> PathBuf {
+    folder::books_dir(root).join(format!("{name}{SUFFIX}"))
+}
+
+/// The folder that goes with the book file at `path`, wherever it is.
+pub fn dir_of(path: &Path) -> PathBuf {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{stem}{SUFFIX}"))
+}
+
+/// Whether `p` is a folder itself, not a link to one.
+pub fn real_dir(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+/// Whether something already stands where a new book's folder would: anything but an empty
+/// folder.
+pub fn occupied(dir: &Path) -> bool {
+    match std::fs::symlink_metadata(dir) {
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+        Ok(m) => !m.is_dir() || std::fs::read_dir(dir).map_or(true, |mut d| d.next().is_some()),
+    }
+}
+
+/// What is said of a name whose receipts folder is there without its book.
+pub fn taken(name: &str) -> String {
+    format!("Books already has a folder called \u{201c}{name}{SUFFIX}\u{201d}. Choose another name, or move that folder first.")
+}
+
+/// The stored files in `dir`, by name.
+pub fn stored_in(dir: &Path) -> Vec<String> {
+    if !real_dir(dir) {
+        return Vec::new();
+    }
+    let entries = std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
+    entries.filter(|e| e.file_type().is_ok_and(|t| t.is_file())).filter_map(|e| e.file_name().into_string().ok()).filter(|n| is_stored_name(n)).collect()
+}
+
+/// SHA-256 in hex, as the book keeps it.
+pub fn checksum(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn lost(e: &io::Error) -> Lost {
+    match e.kind() {
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Lost::Missing,
+        _ => Lost::Denied,
+    }
+}
+
+/// Whether the file at `path` could be `a`, from its size alone.
+pub fn look_at(path: &Path, size: u64) -> Result<(), Lost> {
+    if !path.parent().is_some_and(real_dir) {
+        return Err(Lost::Missing);
+    }
+    let m = std::fs::symlink_metadata(path).map_err(|e| lost(&e))?;
+    if !m.is_file() {
+        return Err(Lost::Denied);
+    }
+    // A folder Money may not look inside answers for its names and not for its files.
+    open(path).map_err(|e| lost(&e))?;
+    if m.len() == size { Ok(()) } else { Err(Lost::Damaged) }
+}
+
+fn open(path: &Path) -> io::Result<std::fs::File> {
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    std::fs::File::options().read(true).custom_flags(flags.bits() as i32).open(path)
+}
+
+/// The bytes of the stored file at `path` as they are, never more than a receipt can have.
+pub fn raw(path: &Path) -> Result<Vec<u8>, Lost> {
+    use std::io::Read as _;
+    if !path.parent().is_some_and(real_dir) {
+        return Err(Lost::Missing);
+    }
+    let file = open(path).map_err(|e| lost(&e))?;
+    let most = MAX_BYTES + SEALED_EXTRA;
+    let mut bytes = Vec::new();
+    file.take(most + 1).read_to_end(&mut bytes).map_err(|e| lost(&e))?;
+    if bytes.len() as u64 > most { Err(Lost::Damaged) } else { Ok(bytes) }
+}
+
+/// The receipt `a` from the stored file at `path`: decrypted, and the same as was added.
+pub fn read_at(path: &Path, a: &Attachment) -> Result<Vec<u8>, Lost> {
+    look_at(path, a.stored_size())?;
+    let bytes = raw(path)?;
+    let plain = match &a.key {
+        Some(key) => crypt::open_file(&bytes, key, &a.file).ok_or(Lost::Damaged)?,
+        None => bytes,
+    };
+    if checksum(&plain) == a.sha256 { Ok(plain) } else { Err(Lost::Damaged) }
+}
+
+/// The receipt `a` from the book's folder.
+pub fn read(dir: &Path, a: &Attachment) -> Result<Vec<u8>, Lost> {
+    let name = a.stored_name().ok_or(Lost::Missing)?;
+    read_at(&dir.join(name), a)
+}
+
+/// A file just stored: its random digits, and its key when it is encrypted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stored {
+    pub file: String,
+    pub key: Option<FileKey>,
+    /// Its whole name in the folder.
+    pub name: String,
+}
+
+/// Stores `plain` in `dir` as a new file, encrypted when `sealed`: synced, read back and
+/// checked before its name appears.
+pub fn store(dir: &Path, plain: &[u8], kind: FileKind, sealed: bool) -> io::Result<Stored> {
+    if !real_dir(dir) {
+        if std::fs::symlink_metadata(dir).is_ok() {
+            return Err(io::Error::other(format!("{} isn\u{2019}t a folder", dir.display())));
+        }
+        std::fs::create_dir_all(dir)?;
+        write::sync_dir_of(dir);
+    }
+    #[cfg(test)]
+    tests::room(dir)?;
+    let digits = crypt::file_digits().map_err(io::Error::other)?;
+    let key = if sealed { Some(crypt::file_key().map_err(io::Error::other)?) } else { None };
+    let name = format!("{digits}.{}", if sealed { "enc" } else { kind.ending() });
+    let sealed = key.as_ref().map(|k| crypt::seal_file(plain, k, &digits)).transpose().map_err(io::Error::other)?;
+    let bytes = sealed.as_deref().unwrap_or(plain);
+    write::create_checked(&dir.join(&name), bytes, |tmp| {
+        let back = std::fs::read(tmp)?;
+        let same = match &key {
+            Some(k) => crypt::open_file(&back, k, &digits).as_deref() == Some(plain),
+            None => back == plain,
+        };
+        if same { Ok(()) } else { Err(io::Error::other("the file Money wrote didn't read back the same")) }
+    })
+    .map_err(|e| match e {
+        write::PlaceError::Io(e) => e,
+        e => io::Error::other(e),
+    })?;
+    Ok(Stored { file: digits, key, name })
+}
+
+/// Takes `names` out of `dir`: how many are still there. Then the folder, if it is empty.
+pub fn remove<'a>(dir: &Path, names: impl IntoIterator<Item = &'a String>) -> usize {
+    if !real_dir(dir) {
+        return 0;
+    }
+    let mut left = 0;
+    for name in names.into_iter().filter(|n| is_stored_name(n)) {
+        let path = dir.join(name);
+        std::fs::remove_file(&path).ok();
+        left += usize::from(std::fs::symlink_metadata(&path).is_ok());
+    }
+    write::sync_dir(dir);
+    if std::fs::remove_dir(dir).is_ok() {
+        write::sync_dir_of(dir);
+    }
+    left
+}
+
+// ---- Finding files for an import, a restore or an export ----
+
+/// Where the stored files an import may need are, by name.
+#[derive(Debug, Default)]
+pub struct Found(HashMap<String, Vec<PathBuf>>);
+
+/// The stored name a file in one of Money's folders holds: as it is, kept in a history after
+/// its removal (`….removed-<when>`), or numbered in an extra folder (`… 2`).
+fn holds(file: &str) -> Option<&str> {
+    let end = file.find(".removed-").or_else(|| file.find(' ')).unwrap_or(file.len());
+    is_stored_name(&file[..end]).then_some(&file[..end])
+}
+
+impl Found {
+    /// Looks beside `source`, then in the history or extra folder it came from, then in every
+    /// receipts folder of this Mac.
+    pub fn near(root: &Path, source: &Path) -> Found {
+        let subdirs = |d: &Path| -> Vec<PathBuf> { std::fs::read_dir(d).into_iter().flatten().filter_map(Result::ok).map(|e| e.path()).collect() };
+        let kept = |d: &Path| -> Vec<PathBuf> { subdirs(d).into_iter().map(|b| b.join(crate::backups::receipts::DIR)).collect() };
+        let mut places = vec![dir_of(source)];
+        // A copy in an extra folder: its book's files, and those of the name it had earlier.
+        if crate::backups::receipts::is_copy(source) {
+            places.extend(source.ancestors().nth(3).map(kept).unwrap_or_default());
+        }
+        places.extend(subdirs(&folder::books_dir(root)).into_iter().filter(|d| d.to_string_lossy().ends_with(SUFFIX)));
+        places.extend(kept(&crate::backups::history::backups_dir(root)));
+        let mut found = Found::default();
+        for dir in places.iter().filter(|d| real_dir(d)) {
+            for path in subdirs(dir) {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()).and_then(holds) {
+                    found.0.entry(name.to_owned()).or_default().push(path.clone());
+                }
+            }
+        }
+        found
+    }
+
+    fn paths(&self, a: &Attachment) -> impl Iterator<Item = &PathBuf> {
+        a.stored_name().and_then(|n| self.0.get(&n)).into_iter().flatten()
+    }
+
+    /// How many of `data`'s receipts have a file of the right size somewhere.
+    pub fn count(&self, data: &Data) -> usize {
+        data.attachments().filter(|(_, a)| self.paths(a).any(|p| look_at(p, a.stored_size()).is_ok())).count()
+    }
+
+    pub fn read(&self, a: &Attachment) -> Option<Vec<u8>> {
+        self.paths(a).find_map(|p| read_at(p, a).ok())
+    }
+}
+
+/// Gives `data` files of its own in `dir`, from wherever they were found. An entry whose file
+/// wasn't is left as it is. On an error nothing of it stays.
+pub fn copy_in(dir: &Path, found: &Found, data: &mut Data, sealed: bool) -> io::Result<Vec<String>> {
+    let (mut changes, mut names) = (Vec::new(), Vec::new());
+    for (_, a) in data.attachments() {
+        let Some(plain) = found.read(a) else { continue };
+        match store(dir, &plain, a.kind, sealed) {
+            Ok(s) => {
+                names.push(s.name);
+                changes.push(Refiled { id: a.id, file: s.file, key: s.key });
+            }
+            Err(e) => {
+                remove(dir, &names);
+                return Err(e);
+            }
+        }
+    }
+    data.refile(&changes);
+    Ok(names)
+}
+
+/// Copies stored files as they are from one folder to another, replacing nothing (an export):
+/// how many of `names` are there afterwards.
+pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a String>) -> io::Result<usize> {
+    let mut made: Vec<String> = Vec::new();
+    let mut there = 0;
+    for name in names.into_iter().filter(|n| is_stored_name(n)) {
+        let Ok(bytes) = raw(&from.join(name)) else { continue };
+        let dest = to.join(name);
+        let written = match std::fs::create_dir_all(to) {
+            Ok(()) => write::create_external_checked(&dest, &bytes, |tmp| {
+                if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the copy didn't read back the same")) }
+            }),
+            Err(e) => Err(write::PlaceError::Io(e)),
+        };
+        match written {
+            Ok(()) => made.push(name.clone()),
+            // Left by an earlier export.
+            Err(write::PlaceError::Exists) if std::fs::read(&dest).is_ok_and(|b| b == bytes) => {}
+            Err(e) => {
+                remove(to, &made);
+                return Err(io::Error::other(e));
+            }
+        }
+        there += 1;
+    }
+    Ok(there)
+}
+
+// ---- Renaming ----
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Renaming {
+    from: String,
+    to: String,
+}
+
+/// Runs `rename` (the book's file) with the folder following it. A note in Books lets the next
+/// start finish what a crash cut short; a folder that can't follow puts the file back.
+pub fn rename_with(root: &Path, from: &str, to: &str, rename: impl FnOnce() -> Result<(), write::PlaceError>, back: impl FnOnce()) -> Result<(), write::PlaceError> {
+    let (old, new) = (dir(root, from), dir(root, to));
+    if !real_dir(&old) {
+        return rename();
+    }
+    let note = folder::books_dir(root).join(RENAMING);
+    let text = serde_json::to_vec(&Renaming { from: from.to_owned(), to: to.to_owned() }).map_err(|e| write::PlaceError::Io(e.into()))?;
+    write::export_bytes(&note, &text).map_err(write::PlaceError::Io)?;
+    let done = rename().and_then(|()| {
+        follow(&old, &new).inspect_err(|_| back())
+    });
+    std::fs::remove_file(&note).ok();
+    done
+}
+
+fn follow(old: &Path, new: &Path) -> Result<(), write::PlaceError> {
+    // Only the case changed, on a disk that ignores it: one folder, two spellings.
+    let same = matches!((std::fs::canonicalize(old), std::fs::canonicalize(new)), (Ok(a), Ok(b)) if a == b);
+    if same {
+        std::fs::rename(old, new).map_err(write::PlaceError::Io)?;
+        write::sync_dir_of(new);
+        return Ok(());
+    }
+    // An empty folder there is in nobody's way.
+    std::fs::remove_dir(new).ok();
+    write::move_no_clobber(old, new)
+}
+
+/// At start: a folder whose book was renamed just before a crash follows it.
+pub fn finish_rename(root: &Path) {
+    let note = folder::books_dir(root).join(RENAMING);
+    let Ok(bytes) = std::fs::read(&note) else { return };
+    let named = |s: &str| !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\']);
+    if let Ok(r) = serde_json::from_slice::<Renaming>(&bytes)
+        && named(&r.from)
+        && named(&r.to)
+        && folder::book_path(root, &r.to).is_file()
+        && !folder::book_path(root, &r.from).exists()
+        && real_dir(&dir(root, &r.from))
+        && follow(&dir(root, &r.from), &dir(root, &r.to)).is_err()
+    {
+        // Tried again at the next start.
+        return;
+    }
+    std::fs::remove_file(&note).ok();
+}
+
+/// At start: temp files a crash left in the receipts folders (never a stored file).
+pub fn sweep_temps(dir: &Path) -> usize {
+    if !real_dir(dir) {
+        return 0;
+    }
+    let entries = std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
+    // `.<stored name>.<process>-<n>.tmp` (`write::write_tmp`).
+    let ours = |n: &str| n.ends_with(".tmp") && n.strip_prefix('.').and_then(|n| Some(&n[..n.match_indices('.').nth(1)?.0])).is_some_and(is_stored_name);
+    entries
+        .filter(|e| e.file_name().to_str().is_some_and(ours))
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
+/// The receipts folders in Books.
+pub fn folders(root: &Path) -> Vec<(String, PathBuf)> {
+    let entries = std::fs::read_dir(folder::books_dir(root)).into_iter().flatten().filter_map(Result::ok);
+    entries.filter_map(|e| Some((e.file_name().to_str()?.strip_suffix(SUFFIX)?.to_owned(), e.path()))).filter(|(_, p)| real_dir(p)).collect()
+}
+
+#[cfg(test)]
+#[path = "receipts_tests.rs"]
+pub(crate) mod tests;

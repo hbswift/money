@@ -14,6 +14,7 @@ use super::crypt::{self, Envelope, EnvelopeError, Lock, json_fault, value_fault}
 use super::revision::{Revision, Revisions};
 use super::sniff::{self, Top};
 use super::vault::Keys;
+use super::receipts;
 use crate::model::{BookColor, BookIcon, BookSummary, Data, LEVEL, VERSION};
 
 /// The folder of books inside the data folder.
@@ -319,15 +320,19 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<PathBuf, PlaceError> 
     }
     // On a case-insensitive disk the two spellings can already name the same entry.
     // A missing destination or a symlink (even to the old name) never qualifies.
-    if from.to_lowercase() == to.to_lowercase()
+    let case_only = from.to_lowercase() == to.to_lowercase();
+    if !case_only && receipts::occupied(&receipts::dir(root, to)) {
+        return Err(PlaceError::Io(std::io::Error::other(receipts::taken(to))));
+    }
+    if case_only
         && std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_file())
         && std::fs::symlink_metadata(&new).is_ok_and(|m| m.is_file())
         && matches!((std::fs::canonicalize(&old), std::fs::canonicalize(&new)), (Ok(a), Ok(b)) if a == b)
     {
-        rename_case(&old, &new).map_err(PlaceError::Io)?;
+        receipts::rename_with(root, from, to, || rename_case(&old, &new).map_err(PlaceError::Io), || { rename_case(&new, &old).ok(); })?;
         return Ok(new);
     }
-    move_no_clobber(&old, &new)?;
+    receipts::rename_with(root, from, to, || move_no_clobber(&old, &new), || { move_no_clobber(&new, &old).ok(); })?;
     Ok(new)
 }
 
@@ -455,7 +460,8 @@ pub use super::import::{Preview, import_name, import_with, inspect_with};
 pub fn in_books(root: &Path, path: &Path) -> bool {
     let dir = books_dir(root);
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    path.parent().is_some_and(|p| canon(p) == canon(&dir))
+    // A receipts folder is as much Books as the folder itself.
+    path.parent().is_some_and(|p| canon(p).starts_with(canon(&dir)))
 }
 
 /// Whether `path` would be written inside the backup history (compared as the disk resolves

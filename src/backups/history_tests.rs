@@ -484,7 +484,7 @@ fn a_conflict_during_the_first_backup_does_not_spend_today_or_prune_the_previous
         let before = std::fs::read(&catalog).unwrap();
         let local = edited(2);
         let outside = folder::file_bytes(&edited(3), lock).unwrap();
-        let stage_copy = |bytes: &[u8]| stage(root, "Home", bytes, &local, Some(lock), now);
+        let stage_copy = |bytes: &[u8]| stage(root, "Home", bytes, &NONE, &local, Some(lock), now);
         let error = revision::replace(&path, &opened, &local, lock, |bytes| {
             let copy = stage_copy(bytes)?;
             assert!(copy.is_some());
@@ -515,7 +515,7 @@ fn a_catalog_publication_error_restores_the_book_and_leaves_no_daily_copy() {
     let (original, opened) = Revision::read(&path).unwrap();
     let local = edited(2);
     let error = revision::replace(&path, &opened, &local, None, |bytes| {
-        let pending = stage(root, "Home", bytes, &local, Some(None), at(2026, 11, 20, 9, 0))?;
+        let pending = stage(root, "Home", bytes, &NONE, &local, Some(None), at(2026, 11, 20, 9, 0))?;
         std::fs::create_dir(backups_dir(root).join(CATALOG))?;
         Ok(pending)
     }).unwrap_err();
@@ -535,7 +535,7 @@ fn a_failure_after_publishing_the_copy_restores_the_prior_catalog_and_queue() {
         if existing { crate::backups::extra::choose(root, &out.0, now).unwrap(); }
         let catalog = backups_dir(root).join(CATALOG);
         let before = std::fs::read(&catalog).ok();
-        let copy = stage(root, "Home", &folder::to_bytes(&edited(1)).unwrap(), &edited(2), Some(None), now).unwrap();
+        let copy = stage(root, "Home", &folder::to_bytes(&edited(1)).unwrap(), &NONE, &edited(2), Some(None), now).unwrap();
         let error = commit(copy, || {
             assert!(catalog.is_file());
             assert_eq!(copies_in(&backups_dir(root).join("Home")).len(), 1);
@@ -557,7 +557,7 @@ fn a_catalog_put_back_after_a_failed_save_has_its_folder_synced() {
     assert!(matches!(save(&dir.0, "Home", &edited(1), at(2026, 11, 20, 9, 0)), Keep::Copy(_)));
     let catalog = std::fs::read(backups_dir(&dir.0).join(CATALOG)).unwrap();
     let old = std::fs::read(&path).unwrap();
-    let pending = stage(&dir.0, "Home", &old, &edited(2), Some(None), at(2026, 11, 21, 9, 0)).unwrap_or_else(|e| panic!("{e}"));
+    let pending = stage(&dir.0, "Home", &old, &NONE, &edited(2), Some(None), at(2026, 11, 21, 9, 0)).unwrap_or_else(|e| panic!("{e}"));
     crate::books::write::take_synced_under(&dir.0);
     assert!(commit(pending, || Err(io::Error::other("the book changed"))).is_err());
     assert_eq!(std::fs::read(backups_dir(&dir.0).join(CATALOG)).unwrap(), catalog, "the old catalog is back");

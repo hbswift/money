@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use rune::{FileDialogOptions, Tx};
 
 use super::{Readable, Review};
+use super::readable::Left;
 use crate::app::{App, Route};
 use crate::store::{Job, Reply};
 
@@ -127,7 +128,7 @@ impl App {
             && self.security().is_some_and(|s| self.books.pending_readable.get(name) == Some(&s.id))
             && self.backup_job(Job::CheckReadable { name: name.into() })
         {
-            self.backups.readable = Some(Readable { book: name.into(), count: None, busy: true, failed: 0 });
+            self.backups.readable = Some(Readable { book: name.into(), count: None, receipts: 0, busy: true, failed: 0 });
         }
     }
 
@@ -198,12 +199,12 @@ impl App {
                 if self.book.as_ref() != Some(&name) || self.is_locked() {
                     return;
                 }
-                if count == Some(0) {
+                if count.is_some_and(Left::is_none) {
                     self.finish_readable_choice(&name);
                 } else if let Some(id) = self.security().map(|s| s.id.clone()) {
                     self.books.pending_readable.insert(name.clone(), id);
                     self.remember_view_now();
-                    self.backups.readable = Some(Readable { book: name, count, busy: false, failed: 0 });
+                    self.backups.readable = Some(Readable { book: name, count: count.map(|c| c.copies), receipts: count.map_or(0, |c| c.receipts), busy: false, failed: 0 });
                 }
             }
             Reply::ReadableRemoved { name, removed, failed } => {
@@ -211,15 +212,16 @@ impl App {
                 if self.book.as_deref() != Some(name.as_str()) {
                     return;
                 }
-                if failed == 0 {
+                if failed.is_none() {
                     self.finish_readable_choice(&name);
                 } else if let Some(r) = self.backups.readable.as_mut().filter(|r| r.book == name) {
                     r.busy = false;
-                    r.failed = failed;
-                    r.count = Some(failed);
+                    r.failed = failed.copies + failed.receipts;
+                    r.count = Some(failed.copies);
+                    r.receipts = failed.receipts;
                 }
-                if removed > 0 {
-                    self.backups.said = Some(if removed == 1 { "Removed 1 readable backup.".to_owned() } else { format!("Removed {removed} readable backups.") });
+                if !removed.is_none() {
+                    self.backups.said = Some(format!("Removed {}.", super::dialogs::readable_words(removed.copies, removed.receipts)));
                 }
             }
             _ => {}

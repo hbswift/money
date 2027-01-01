@@ -8,7 +8,7 @@ use chrono::{NaiveDate, NaiveDateTime, TimeZone};
 
 use super::{Job, Reply, Worker};
 use crate::backups::history::{self, Keep};
-use crate::backups::extra;
+use crate::backups::{extra, readable};
 use crate::books::crypt::Lock;
 use crate::books::folder;
 use crate::model::Data;
@@ -54,7 +54,7 @@ impl Worker {
         match extra::prepare(&self.root, self.local_now(), &self.folder_busy, self.folder_gen.now()) {
             Ok(Some(ask)) => {
                 if let extra::Ask::Copy { items, .. } = &ask {
-                    self.folder_busy.extend(items.iter().map(|(r, _)| r.clone()));
+                    self.folder_busy.extend(items.iter().map(|i| i.rel.clone()));
                 }
                 if tx.send(ask).is_ok() {
                     self.lock().in_flight += 1;
@@ -163,6 +163,7 @@ impl Worker {
     pub(super) fn replace_book(&mut self, target: &Path, data: &Data, lock: Option<&Lock>, always: bool) -> std::io::Result<bool> {
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let now = self.local_now();
+        let files = self.files_listed(target);
         let Some(previous) = self.revisions.get(target) else {
             if always {
                 return Err(std::io::Error::other(crate::books::revision::CONFLICT));
@@ -172,12 +173,14 @@ impl Worker {
             let next = crate::books::write::create_checked(target, &bytes, |tmp| crate::books::revision::verify(tmp, data, lock, &bytes))
                 .map_err(std::io::Error::other)?;
             self.revisions.insert(target.to_owned(), next);
+            self.files_saved(target, data);
             return Ok(false);
         };
         let (next, kept) = crate::books::revision::replace(target, previous, data, lock, |old| {
-            history::stage(&self.root, &name, old, data, (!always).then_some(lock), now)
+            history::stage(&self.root, &name, old, &files, data, (!always).then_some(lock), now)
         })?;
         self.revisions.insert(target.to_owned(), next);
+        self.files_saved(target, data);
         Ok(matches!(kept, Keep::Copy(_)))
     }
 
@@ -192,6 +195,7 @@ impl Worker {
         let Some(previous) = self.revisions.get(target) else { return Err(e) };
         let (next, _) = crate::books::revision::replace(target, previous, data, self.keys.get(target).as_ref(), |_| Ok(None))?;
         self.revisions.insert(target.to_owned(), next);
+        self.files_saved(target, data);
         let name = target.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.log().line("save", format!("saved \u{201c}{name}\u{201d} at quit without a backup of the version it replaced ({e})"));
         self.lock().unkept.push(name);
@@ -260,7 +264,7 @@ impl Worker {
             }
             Job::CheckReadable { name } => vec![self.readable_left(name), self.backups()],
             Job::RemoveReadable { name } => {
-                let reply = match history::remove_readable(&self.root, &name, now.date()) {
+                let reply = match readable::remove(&self.root, &name, now.date()) {
                     Ok((removed, failed)) => Reply::ReadableRemoved { name, removed, failed },
                     Err(_) => Reply::ReadableBackups { name, count: None },
                 };
@@ -271,7 +275,18 @@ impl Worker {
                 let result = if folder::in_books(&self.root, &dest) || folder::in_history(&self.root, &dest) {
                     Err(folder::MANAGED_EXPORT.into())
                 } else {
-                    std::fs::read(&path).and_then(|bytes| folder::export_bytes(&dest, &bytes)).map_err(|e| format!("Money couldn't write the copy ({e})."))
+                    // Its receipts are copied by what is in the folder: this build may not know
+                    // how a newer Money lists them.
+                    let receipts = crate::books::receipts::dir_of(&path);
+                    let names = crate::books::receipts::stored_in(&receipts);
+                    std::fs::read(&path)
+                        .and_then(|bytes| {
+                            let there = crate::books::receipts::copy_out(&receipts, &crate::books::receipts::dir_of(&dest), &names)?;
+                            folder::export_bytes(&dest, &bytes)?;
+                            Ok(there)
+                        })
+                        .map(|there| names.len() - there)
+                        .map_err(|e| format!("Money couldn't write the copy ({e})."))
                 };
                 vec![Reply::Exported { dest, result }]
             }
@@ -281,7 +296,7 @@ impl Worker {
 
     /// A failed inspection must never be mistaken for an empty history.
     pub(super) fn readable_left(&self, name: String) -> Reply {
-        let count = history::readable(&self.root, &name, self.local_today()).ok().map(|paths| paths.len());
+        let count = readable::count(&self.root, &name, self.local_today()).ok();
         Reply::ReadableBackups { name, count }
     }
 

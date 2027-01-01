@@ -178,7 +178,7 @@ fn trash_moves_the_file_and_export_writes_a_copy_outside_books() {
 
     let dest = dir.0.join("backup.json");
     let replies = ask(&store, Job::Export { book: "Home".into(), data: Box::new(demo::data()), dest: dest.clone() });
-    assert!(matches!(replies.first(), Some(Reply::Exported { result: Ok(()), .. })), "{replies:?}");
+    assert!(matches!(replies.first(), Some(Reply::Exported { result: Ok(0), .. })), "{replies:?}");
     assert_eq!(folder::read(&dest).ok(), Some(demo::data()));
     let inside = folder::books_dir(&dir.0).join(file_name("Sneaky"));
     std::fs::create_dir_all(folder::books_dir(&dir.0)).ok();

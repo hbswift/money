@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::crypt::Lock;
+use super::receipts::{self, Found};
 use super::folder::{Access, PlaceError, ReadError, create_with, read_with};
 use crate::model::book::{name_from_file, numbered_name};
 use crate::model::{BookSummary, Data};
@@ -17,16 +18,19 @@ pub struct Preview {
     pub modified: Option<SystemTime>,
     /// The file is encrypted (and the password given opened it).
     pub encrypted: bool,
+    /// How many of the receipts it lists (`summary.receipts`) have files to go with it.
+    pub receipts_found: usize,
 }
 
 #[cfg(test)]
 /// Reads `source` for the import preview. Changes nothing anywhere.
 pub fn inspect(source: &Path) -> Result<Preview, ReadError> {
-    inspect_with(source, None)
+    inspect_with(source, source, None)
 }
 
 /// [`inspect`], with the password of an encrypted file: asked for before the preview.
-pub fn inspect_with(source: &Path, password: Option<&str>) -> Result<Preview, ReadError> {
+/// `root`: the data folder, where its receipts are looked for too.
+pub fn inspect_with(root: &Path, source: &Path, password: Option<&str>) -> Result<Preview, ReadError> {
     let meta = std::fs::metadata(source).map_err(|e| ReadError::Io(e.to_string()))?;
     if !meta.is_file() {
         return Err(ReadError::Io("it's a folder, not a file".into()));
@@ -38,7 +42,9 @@ pub fn inspect_with(source: &Path, password: Option<&str>) -> Result<Preview, Re
     if data.is_newer() {
         return Err(ReadError::Newer(u64::from(data.level)));
     }
-    Ok(Preview { summary: BookSummary::of(&data), size: meta.len(), modified: meta.modified().ok(), encrypted: lock.is_some() })
+    let summary = BookSummary::of(&data);
+    let receipts_found = if summary.receipts == 0 { 0 } else { Found::near(root, source).count(&data) };
+    Ok(Preview { summary, size: meta.len(), modified: meta.modified().ok(), encrypted: lock.is_some(), receipts_found })
 }
 
 /// The name a book imported from the file at `source` gets: the file's own name
@@ -77,17 +83,28 @@ pub fn import_with(root: &Path, name: &str, source: &Path, password: Option<&str
     // A new book in this app (the file may be someone else's export): what its owner allowed
     // to be sent to price services isn't allowed here. Refresh prices starts switched off.
     data.withdraw_price_consent();
+    let found = if data.attachments().next().is_some() { Found::near(root, source) } else { Found::default() };
     let mut name = name.to_owned();
     // A name taken in the moment since it was chosen: count on, a few times at most.
     for _ in 0..20 {
-        match create_with(root, &name, &data, lock.as_ref()) {
-            Ok((path, revision)) => return Ok((name, path, data, lock, revision)),
-            Err(PlaceError::Exists) => {
-                let taken: Vec<String> = super::folder::list(root, &Default::default()).into_iter().map(|b| b.name).chain([name.clone()]).collect();
-                name = numbered_name(&name, &taken);
+        let dir = receipts::dir(root, &name);
+        let free = !receipts::occupied(&dir);
+        if free {
+            // Files of its own, in place before the book that lists them.
+            let mut book = data.clone();
+            let files = receipts::copy_in(&dir, &found, &mut book, lock.is_some()).map_err(|e| format!("Money couldn\u{2019}t copy its receipts ({e})"))?;
+            match create_with(root, &name, &book, lock.as_ref()) {
+                Ok((path, revision)) => return Ok((name, path, book, lock, revision)),
+                Err(e) => {
+                    receipts::remove(&dir, &files);
+                    if !matches!(e, PlaceError::Exists) {
+                        return Err(e.to_string());
+                    }
+                }
             }
-            Err(e) => return Err(e.to_string()),
         }
+        let taken: Vec<String> = super::folder::list(root, &Default::default()).into_iter().map(|b| b.name).chain([name.clone()]).collect();
+        name = numbered_name(&name, &taken);
     }
     Err(format!("there's already a book called \u{201c}{name}\u{201d}"))
 }

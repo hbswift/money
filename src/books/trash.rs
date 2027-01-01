@@ -42,7 +42,7 @@ impl Trash {
     /// didn't say). On error `path` is untouched. What the call answered, and whether the
     /// file is still at its place, go in `log`.
     pub fn put(&self, path: &Path, log: &Log) -> Result<PathBuf, String> {
-        if !path.is_file() {
+        if !path.is_file() && !super::receipts::real_dir(path) {
             log.line("trash", format!("{}: not there to move", path.display()));
             return Err(format!("{} isn't there any more", path.display()));
         }

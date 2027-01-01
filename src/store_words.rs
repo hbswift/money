@@ -43,8 +43,25 @@ impl Job {
             Job::SetFolder { path: None } => "stop copying backups to another folder".to_owned(),
             Job::RetryFolder => "try the extra backup folder again".to_owned(),
             Job::CheckReadable { name } => format!("check for readable backups of “{name}”"),
+            Job::ReadFiles { paths, .. } => format!("read {} file(s) chosen for a bill", paths.len()),
+            Job::AddReceipts { book, files, .. } => format!("write {} receipt(s) of \u{201c}{book}\u{201d}", files.len()),
+            Job::DropReceipts { book, files } => format!("take back {} receipt(s) of \u{201c}{book}\u{201d} that weren't saved", files.len()),
+            Job::LookReceipts { book, files } => format!("look for the {} receipt(s) of \u{201c}{book}\u{201d}", files.len()),
+            // One for every preview: only one that fails is worth a line.
+            Job::ReadReceipt { .. } => String::new(),
+            Job::SaveReceipt { book, .. } => format!("save a copy of a receipt of \u{201c}{book}\u{201d}"),
+            Job::ProtectReceipts { name, .. } => format!("encrypt the readable receipts of \u{201c}{name}\u{201d}"),
+            Job::ExportReceipts { book, rows, .. } => format!("export the receipts of {} bill(s) of \u{201c}{book}\u{201d}", rows.len()),
             Job::RemoveReadable { name } => format!("remove the readable backups of \u{201c}{name}\u{201d}"),
         }
+    }
+}
+
+/// What a book's receipts came to when it was saved in another form.
+fn refiled(r: &super::Refile) -> String {
+    match (r.changes.len(), r.missing, r.left) {
+        (0, 0, 0) => String::new(),
+        (n, missing, left) => format!("; {n} receipt(s) written again, {missing} missing, {left} old file(s) still in the folder"),
     }
 }
 
@@ -96,8 +113,8 @@ impl Reply {
             Reply::KeyKept { name, why } => format!("the unlock-window key of \u{201c}{name}\u{201d} is still in the Keychain: {why}"),
             Reply::WrongPassword { name } => format!("wrong password for \u{201c}{name}\u{201d}"),
             Reply::PasswordSet { name, result } => match result {
-                Ok(true) => format!("\u{201c}{name}\u{201d} is encrypted with the new password"),
-                Ok(false) => format!("\u{201c}{name}\u{201d} has no password any more"),
+                Ok((true, r)) => format!("\u{201c}{name}\u{201d} is encrypted with the new password{}", refiled(r)),
+                Ok((false, r)) => format!("\u{201c}{name}\u{201d} has no password any more{}", refiled(r)),
                 Err(None) => format!("the password of \u{201c}{name}\u{201d} wasn't changed: the current password given was wrong"),
                 Err(Some(why)) => format!("the password of \u{201c}{name}\u{201d} wasn't changed: {why}"),
             },
@@ -145,8 +162,19 @@ impl Reply {
             Reply::FolderDone { path: Some(path), failed: None } => format!("{} was looked at for the extra backup folder", path.display()),
             Reply::FolderDone { path: None, .. } => "the extra backup folder was looked at again".to_owned(),
             Reply::ReadableBackups { name, count: None } => format!("couldn't check the readable backups of “{name}”"),
-            Reply::ReadableBackups { name, count: Some(count) } => format!("\u{201c}{name}\u{201d} has {count} readable backup(s) left on this Mac"),
-            Reply::ReadableRemoved { name, removed, failed } => format!("removed {removed} readable backup(s) of \u{201c}{name}\u{201d}; {failed} couldn't be removed"),
+            Reply::ReadableBackups { name, count: Some(c) } => format!("\u{201c}{name}\u{201d} has {} readable backup(s) and {} receipt(s) left on this Mac", c.copies, c.receipts),
+            Reply::ReadableRemoved { name, removed, failed } => format!("removed {} readable backup(s) and {} receipt(s) of \u{201c}{name}\u{201d}; {} and {} couldn't be removed", removed.copies, removed.receipts, failed.copies, failed.receipts),
+            Reply::FilesRead { files, .. } => format!("{} can be attached", files.iter().filter(|f| f.result.is_ok()).count()),
+            Reply::ReceiptsAdded { result, .. } => outcome(result),
+            Reply::ReceiptsLooked { lost, .. } if lost.is_empty() => "all there".to_owned(),
+            Reply::ReceiptsLooked { lost, .. } => format!("{} can't be shown", lost.len()),
+            Reply::ReceiptRead { result: Ok(_), .. } => String::new(),
+            Reply::ReceiptRead { result: Err(why), .. } => format!("a receipt couldn't be read: {why:?}"),
+            Reply::ReceiptSaved { result, .. } => outcome(result),
+            Reply::ReceiptsProtected { result: Ok(r), .. } => format!("done{}", refiled(r)),
+            Reply::ReceiptsProtected { result: Err(e), .. } => format!("failed: {e}"),
+            Reply::ReceiptsExported { result: Ok(x), .. } => format!("{} file(s) and a list, {} missing", x.files, x.missing),
+            Reply::ReceiptsExported { result: Err(e), .. } => format!("failed: {e}"),
         }
     }
 }
