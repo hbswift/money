@@ -32,7 +32,8 @@ bank logins. Your data stays in a file on your Mac.
   down debt or growth.
 - **Expenses.** Log bills one by one, then see them by month, category and payee, against last year
   and against your budgets. See what pushed spending up or down, and follow one category or payee
-  over time. Money can remind you of the bills that come round.
+  over time. Money can remind you of the bills that come round. Attach receipts to a bill, then pull
+  up every one for a tag and export them together.
 - **Cash flow.** Record income by hand or on a schedule, see paydays and bills on a calendar, and see
   what you kept each month and what the next twelve could look like.
 - **Projections.** Compare scenarios up to 40 years out, set goals, and switch to today's money to
@@ -86,8 +87,8 @@ file's path prints yours to compare. Updates are signed too: Money refuses one t
 
 ## Your data is yours
 
-- **It stays on your Mac.** Each book is one file in `~/Library/Application Support/Money/Books/`.
-  There is no server, no analytics and no sign-up.
+- **It stays on your Mac.** Each book is one file in `~/Library/Application Support/Money/Books/`,
+  with a folder beside it for its receipts. There is no server, no analytics and no sign-up.
 - **You can hide the amounts.** Press ⇧⌘H before you share your screen, and every amount and chart is
   hidden until you show them again.
 - **You can lock it.** Give a book a password and its file is encrypted (AES-256-GCM, with the key

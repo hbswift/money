@@ -96,7 +96,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .child(line(&icons::FILE, format!("{} named by date, payee and amount.", plural(files, "file"))))
         .child(line(&icons::EXPENSES, format!("A CSV list of {}, with those that have no receipt marked.", plural(bills, "bill"))));
     if list.files_lost > 0 {
-        what = what.child(line(&icons::WARNING, format!("{} can\u{2019}t be found or opened. The list marks them.", plural(list.files_lost, "file"))));
+        what = what.child(line(&icons::WARNING, format!("{} can\u{2019}t be found or opened. The list says which bills.", plural(list.files_lost, "file"))));
     }
     let mut warning = "Exported files aren\u{2019}t encrypted. Anyone who can open the folder can read them.".to_owned();
     if s.hide_amounts {

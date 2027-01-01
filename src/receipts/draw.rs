@@ -193,7 +193,7 @@ impl Previews {
     }
 
     /// Starts on what was asked for. Returns the book's files the store has to read.
-    pub fn start(&mut self, system: &Arc<dyn System>, wake: Option<rune::Waker>) -> Vec<Box<Attachment>> {
+    pub fn start(&mut self, system: &Arc<dyn System>, wake: Option<rune::Waker>) -> Vec<Attachment> {
         self.frame += 1;
         let mut read = Vec::new();
         for (key, source) in self.wanted.take() {
@@ -207,7 +207,7 @@ impl Previews {
                     let waiting = self.reading.entry(key.file.clone()).or_default();
                     waiting.push((key, a.kind));
                     if waiting.len() == 1 {
-                        read.push(a);
+                        read.push(*a);
                     }
                 }
             }

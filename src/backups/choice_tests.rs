@@ -172,3 +172,11 @@ fn backup_review_cloud_note_uses_the_compact_info_banner() {
     assert!((words[0] - (icon[0] + icon[2]) - 8.0).abs() < 0.5, "compact gap(8): icon={icon:?} words={words:?}");
     assert!(icon[1] < words[1] + 6.0, "icon aligned to top line: icon={icon:?} words={words:?}");
 }
+
+#[test]
+fn readable_backups_and_the_receipts_kept_with_them_are_counted_in_words() {
+    use super::dialogs::readable_words as words;
+    assert_eq!(words(1, 0), "1 readable backup");
+    assert_eq!(words(4, 6), "4 readable backups and 6 receipts");
+    assert_eq!(words(0, 1), "1 readable receipt");
+}

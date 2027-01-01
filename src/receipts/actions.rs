@@ -369,7 +369,7 @@ impl App {
         let book = self.book_name().to_owned();
         for file in read {
             let name = file.stored_name().unwrap_or_default();
-            if !self.receipt_store(Job::ReadReceipt { book: book.clone(), file }) {
+            if !self.receipt_store(Job::ReadReceipt { book: book.clone(), file: Box::new(file) }) {
                 self.receipts.previews.read(&name, &Err(Lost::Missing), &self.receipt_system, None);
             }
         }

@@ -382,7 +382,7 @@ fn all_books(s: &App, k: &Kit, layer: &mut Vec<El>, roomy: bool, pad: f32) -> El
             layer,
             "settings/folder-info",
             "About the Books folder",
-            "One file per book, and this folder is the whole list. Copy a file to back that book up. To move a book to another Mac, copy its file there and choose Import a Money file\u{2026} from the File menu.",
+            "One file per book, and this folder is the whole list. A book with receipts has a folder beside its file, such as \u{201c}Home Receipts\u{201d}. Copy both to back that book up. To move a book to another Mac, copy both there, side by side, and choose Import a Money file\u{2026} from the File menu.",
         ));
     if let Some(f) = folder {
         foot = foot.child(
