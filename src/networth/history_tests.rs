@@ -17,7 +17,7 @@ fn selected_snapshot_inks_stay_legible_on_blue() {
         rt.frame(0.0);
         frames(&mut rt, 3);
         let row = rt.state.data.history().pop().unwrap();
-        let change = row.change.unwrap().net_worth.format_signed("$");
+        let change = row.change.unwrap().net_worth.format_signed(crate::model::MoneyFmt::visible("$"));
         let ink = |words: &str| rt.elements().into_iter().find(|e| e.text.as_deref() == Some(words)).unwrap().text_color.unwrap();
         let luminance = |c: rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
         let bg = luminance(if dark { theme::selected(&k) } else { rune::color::hex("#cce0f9").unwrap() });
@@ -50,8 +50,8 @@ fn snapshots_fit_or_scroll_with_the_date_pinned() {
         rt.settle_all();
         let row = rt.state.data.history().pop().unwrap();
         let date = row.date.short();
-        let net = row.totals.net_worth.format("$");
-        let change = row.change.unwrap().net_worth.format_signed("$");
+        let net = row.totals.net_worth.format(crate::model::MoneyFmt::visible("$"));
+        let change = row.change.unwrap().net_worth.format_signed(crate::model::MoneyFmt::visible("$"));
         let cell = |rt: &rune::Runtime<App>, t: &str| rt.elements().into_iter()
             .find(|e| e.text.as_deref() == Some(t) && e.path.contains("networth%2Fsnapshots")).unwrap_or_else(|| panic!("{t}"));
         let before = cell(&rt, &date).rect;

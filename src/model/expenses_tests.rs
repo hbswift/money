@@ -350,7 +350,7 @@ fn bill_search_accepts_a_displayed_amount_with_a_letter_currency_symbol() {
     let mut f = fixture();
     f.data.set_currency(crate::model::currency::Currency::by_code("CHF").unwrap());
     let id = f.bill(d(2026, 1, 4), f.elec, 1234);
-    let amount = usd(1234).format(f.data.symbol());
+    let amount = usd(1234).format(crate::model::MoneyFmt::visible(f.data.symbol()));
     for query in [amount.clone(), amount.to_lowercase()] {
         assert_eq!(f.data.matching_bills(2026, Scope::All, None, &query), [id]);
     }

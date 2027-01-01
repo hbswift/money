@@ -46,7 +46,7 @@ pub fn point_label(month: u32) -> String {
 pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[Projection], &[Projection]), snapshot: Date, width: f32, layout: crate::ui::Layout) -> El {
     let units = if s.todays_money() { "Today\u{2019}s money" } else { "Future amounts" };
     let years = s.projections.horizon;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let selected = s.edited_scenario();
     let primary = projections.iter().position(|p| Some(p.scenario) == selected.map(|sc| sc.id)).unwrap_or(0);
     let Some(p) = projections.get(primary) else { return rune::el() };

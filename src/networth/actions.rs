@@ -119,7 +119,7 @@ impl App {
     }
 
     fn save_add_account(&mut self, stay: bool) -> Option<AccountId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let data = &self.data;
         let form = self.networth.add.as_mut()?;
         if form.conflict {
@@ -188,7 +188,7 @@ impl App {
     /// Saves the name, category, limit, place and breakdown if they're valid, and closes the dialog.
     /// Returns whether it saved.
     pub fn submit_edit_account(&mut self) -> bool {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let data = &self.data;
         let Some(form) = self.networth.edit.as_mut() else { return false };
         if form.conflict {
@@ -304,7 +304,7 @@ impl App {
     /// Validates the balances form; if it's good, saves the snapshot (replacing one on the same
     /// date), shows it and closes the form. Returns the snapshot's id.
     pub fn submit_update_balances(&mut self) -> Option<SnapshotId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let form = self.networth.update.as_mut()?;
         form.follow_date(&self.data);
         let date = form.date.validate();

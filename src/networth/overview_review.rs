@@ -30,7 +30,7 @@ struct ReviewLayout {
     gap: f32,
 }
 
-fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
+fn review_row(k: &Kit, sym: crate::model::MoneyFmt<'_>, r: &ReviewAccount, lay: ReviewLayout) -> El {
     let aid = r.account;
     let is_debt = r.is_liability;
     let cls_label = r.class_label();
@@ -112,7 +112,7 @@ fn review_row(k: &Kit, sym: &str, r: &ReviewAccount, lay: ReviewLayout) -> El {
 }
 
 pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut Vec<El>, width: f32, layout: crate::ui::Layout) -> Screen {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let ro = s.read_only();
     let compact = width < 720.0;
     let show_class = width >= 520.0;
@@ -208,7 +208,7 @@ pub(super) fn review_page(s: &App, k: &Kit, report: &OverviewReport, layer: &mut
                             .into()
                     },
                     move |_: &App, i| match items.get(i) {
-                        Some(r) => review_row(&kit, &sym_rc, r, lay),
+                        Some(r) => review_row(&kit, sym_rc.as_fmt(), r, lay),
                         None => el().h(lay.row_h),
                     },
                 );

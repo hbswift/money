@@ -27,7 +27,7 @@ pub enum TagsDialog {
 
 /// "9 bills · $1,392".
 fn facts(s: &App, t: &TagInfo) -> String {
-    format!("{} \u{b7} {}", plural(t.bills, "bill"), t.total.format_whole(s.symbol()))
+    format!("{} \u{b7} {}", plural(t.bills, "bill"), t.total.format_whole(s.money_fmt()))
 }
 
 /// How wide the closed control is with no tag chosen.

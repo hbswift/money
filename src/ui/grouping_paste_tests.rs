@@ -28,7 +28,7 @@ fn redo(rt: &mut Runtime<App>) {
 }
 
 fn value(rt: &mut Runtime<App>) -> Option<Money> {
-    let sym = rt.state.symbol().to_owned();
+    let sym = rt.state.currency_symbol().to_owned();
     rt.state.networth.add.as_mut().and_then(|f| f.balance.validate(&sym, true))
 }
 

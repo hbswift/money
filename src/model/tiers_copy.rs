@@ -7,7 +7,7 @@ use crate::model::accounts::AccountCategory;
 impl OverviewReport {
     /// Generates the one-line debt rule from actual recorded liabilities (and overdrafts)
     /// and their resolved tiers.
-    pub fn debt_summary(&self, sym: &str) -> String {
+    pub fn debt_summary(&self, sym: crate::model::MoneyFmt<'_>) -> String {
         let debts = &self.tier(Tier::Total).debt_entries;
         let overdrafts = &self.overdrawn_assets;
         if debts.is_empty() && overdrafts.is_empty() {
@@ -60,7 +60,7 @@ impl OverviewReport {
         self.liabilities_summary(debts, sym)
     }
 
-    fn liabilities_summary(&self, debts: &[TierEntry], sym: &str) -> String {
+    fn liabilities_summary(&self, debts: &[TierEntry], sym: crate::model::MoneyFmt<'_>) -> String {
         if debts.len() == 1 {
             let d = &debts[0];
             let scope = match d.starts_at {
@@ -121,8 +121,11 @@ impl OverviewReport {
         format!("{}.", parts.join(", "))
     }
 
-    fn fallback_debt_summary(&self, sym: &str) -> String {
+    fn fallback_debt_summary(&self, sym: crate::model::MoneyFmt<'_>) -> String {
         let fmt = |t: Tier| {
+            if sym.is_hidden() {
+                return crate::model::MASK.to_owned();
+            }
             let d = self.tier(t).debts;
             if d.is_negative() {
                 format!("{} credit", d.abs().format(sym))

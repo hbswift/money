@@ -57,7 +57,7 @@ pub fn month_words(p: Period, years: bool) -> String {
 
 /// The page.
 pub fn page(s: &App, k: &Kit, layout: crate::ui::Layout, compact: bool) -> Vec<El> {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let span = s.cashflow_span();
     if span.from > s.today {
         return vec![future(k)];
@@ -122,7 +122,7 @@ pub fn note(k: &Kit, words: &str) -> El {
 
 /// The four figures: income received, spent, kept, savings rate.
 fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, layout: crate::ui::Layout, compact: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let through = s.cashflow_span().to;
     let kept = total.kept();
     let rate = total.rate_tenths();
@@ -165,7 +165,7 @@ fn strip(s: &App, k: &Kit, total: &Flow, gap: bool, unlinked: bool, layout: crat
 
 /// The months table with its total.
 fn table(s: &App, k: &Kit, months: &[MonthRow], total: &Flow, gap: bool, layout: crate::ui::Layout, compact: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let span = s.cashflow_span();
     let years = span.from.year() != span.to.year();
     let teal = theme::teal(k);
@@ -294,7 +294,7 @@ pub fn detail_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let p = Period { from: first.max(span.from), to: first.last_of_month().min(span.to) };
     let f = s.data.flow(p);
     let gaps: Vec<Gap> = s.data.loan_gaps(p, s.today);
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let line = |name: &str, value: String, strong: bool, indent: bool| {
         let ink = if value.starts_with('\u{2212}') { crate::ui::loss(k) } else { k.c.text_base };
         row().w_full().h(37.0).items_center().px(12.0).radius(8.0)

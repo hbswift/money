@@ -39,7 +39,7 @@ impl App {
 
     /// Save goal / Save changes.
     pub fn save_goal_form(&mut self) {
-        let sym = self.symbol().to_owned();
+        let sym = self.currency_symbol().to_owned();
         let Some(f) = &mut self.projections.goals.form else { return };
         let target = if f.target.edit.text.trim().is_empty() { None } else { f.target.parse(&sym, true).ok() };
         let input = GoalInput { name: f.name.edit.text.clone(), target, by: f.by, accounts: f.accounts.clone() };
@@ -147,7 +147,7 @@ fn month_field(s: &App, k: &Kit, layer: &mut Vec<El>, f: &GoalForm) -> El {
 
 /// Count these accounts: the checkbox list, how many and their total.
 fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let snapshot = s.data.latest_snapshot();
     let mut ids: Vec<AccountId> = s.data.goal_accounts().map(|a| a.id).collect();
     for id in &f.accounts {
@@ -224,7 +224,7 @@ fn accounts(s: &App, k: &Kit, f: &GoalForm) -> El {
 
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if let Some(f) = &s.projections.goals.form {
-        let sym = s.symbol();
+        let sym = s.money_fmt();
         let title = if f.editing.is_some() { "Edit goal" } else { "Add goal" };
         let name = LabeledInput::new(&f.name, "Name").placeholder("Goal name").key("projections/goal/name")
             .build(k, |s: &mut App| &mut form(s).name);

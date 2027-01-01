@@ -138,7 +138,7 @@ fn detail_fields(
     matching: &[ImportRowId],
     in_merchant_group: bool,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut explanation = why_text(s, draft, r, parsed);
     if matching.len() > 1 {
         if in_merchant_group {

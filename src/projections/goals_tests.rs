@@ -133,9 +133,9 @@ fn the_goal_forms_total_leaves_out_an_account_now_a_debt() {
     let mut rt = runtime(app);
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, &only_401k.format("$")), "{tree}");
+    assert!(shows_text(&tree, &only_401k.format(crate::model::MoneyFmt::visible("$"))), "{tree}");
     let both = only_401k + latest.balance(roth).unwrap_or_default();
-    assert!(!shows_text(&tree, &both.format("$")), "the debt's balance isn't in the total: {tree}");
+    assert!(!shows_text(&tree, &both.format(crate::model::MoneyFmt::visible("$"))), "the debt's balance isn't in the total: {tree}");
 }
 
 /// Round 4's follow-up: Update balances on a goal's page opens the form on Net worth and,
@@ -199,11 +199,12 @@ fn a_target_month_beyond_forty_years_is_said_never_shown_as_another_months_figur
 #[test]
 fn a_gap_under_half_a_unit_reads_to_the_cent() {
     use crate::projections::goals::gap_amount;
-    use crate::model::Money;
-    assert_eq!(gap_amount(Money::from_cents(30), "$"), "$0.30");
-    assert_eq!(gap_amount(Money::from_cents(-49), "$"), "$0.49");
-    assert_eq!(gap_amount(Money::from_cents(50), "$"), "$1");
-    assert_eq!(gap_amount(Money::from_cents(266_777), "$"), "$2,668");
+    use crate::model::{Money, MoneyFmt};
+    let usd = MoneyFmt::visible("$");
+    assert_eq!(gap_amount(Money::from_cents(30), usd), "$0.30");
+    assert_eq!(gap_amount(Money::from_cents(-49), usd), "$0.49");
+    assert_eq!(gap_amount(Money::from_cents(50), usd), "$1");
+    assert_eq!(gap_amount(Money::from_cents(266_777), usd), "$2,668");
 }
 
 #[test]

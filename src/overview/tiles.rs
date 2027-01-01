@@ -65,7 +65,7 @@ fn day(d: Date) -> String {
 /// Spending (or utilities) this year so far, against last year to the same date.
 fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool, tile_w: f32) -> El {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let year = s.today.year();
     let (title, key) = match scope {
         Scope::All => (format!("Spent in {year}"), "overview/spending"),
@@ -124,7 +124,7 @@ fn spending(s: &App, k: &Kit, scope: Scope, style: rune::TextStyle, narrow: bool
 /// average month of this year, or before anything is logged this year, last year's total.
 fn context(s: &App, scope: Scope) -> Option<(String, String)> {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let year = s.today.year();
     if d.has_bills(Period::year_to_date(year, s.today), scope) {
         let (average, months) = d.monthly_average(year, s.today, scope);
@@ -153,7 +153,7 @@ fn no_bills(k: &Kit) -> El {
 /// Net worth in ten years under the Expected scenario, and the range across scenarios.
 fn outlook(s: &App, k: &Kit, style: rune::TextStyle, tile_w: f32) -> El {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let title = format!("In {OUTLOOK_YEARS} years");
     let key = "overview/outlook";
     let Some(o) = d.outlook(OUTLOOK_YEARS) else {

@@ -147,7 +147,7 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
 
     let kit = k.clone();
     let chosen = theme::selected_inks(k);
-    let symbol = s.symbol().to_owned();
+    let symbol = s.money_fmt().to_owned();
     let (cells, ids_of) = (rows.clone(), rows);
 
     let mut tbl = Table::new(
@@ -249,24 +249,26 @@ fn table(s: &App, k: &Kit, draft: &ImportReview, ids: &[ImportRowId], width: f32
                     .truncate(),
             ),
             "amount" => {
+                let fmt = symbol.as_fmt();
                 let el = if r.is_income_row() {
                     let pos = -parsed.amount;
-                    text(format!("+{}", pos.format(&symbol)))
+                    let ink = if fmt.is_hidden() { k.c.text_base } else { theme::gain(k) };
+                    text(fmt.format_prefixed("+", pos))
                         .font(theme::tabular(k.ty.ui_medium))
-                        .color(theme::gain(k))
+                        .color(ink)
                         .w(cell_w)
                         .align(Align::End)
                         .single_line()
                 } else if matches!(r.state, RowState::Skipped(SkipReason::Transfer { .. }))
                     || (skipped && parsed.statement_kind == StatementKind::CardPayment)
                 {
-                    MoneyText::new(parsed.amount.abs(), &symbol)
+                    MoneyText::new(parsed.amount.abs(), fmt)
                         .muted()
                         .compact_if_huge()
                         .style(k.ty.ui_medium)
                         .column(k, cell_w)
                 } else {
-                    let mt = MoneyText::new(parsed.amount, &symbol)
+                    let mt = MoneyText::new(parsed.amount, fmt)
                         .compact_if_huge()
                         .style(k.ty.ui_medium);
                     let mt = if skipped { mt.muted() } else { mt };

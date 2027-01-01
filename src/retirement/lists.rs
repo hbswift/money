@@ -57,7 +57,7 @@ impl App {
 
     /// Validates the income form; if it's good, saves the line and closes the dialog.
     pub fn submit_income(&mut self) -> bool {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let Some(f) = self.retirement.income_form.as_mut() else { return false };
         let name = f.name.require("Enter a name, like Social Security.");
         let monthly = f.monthly.validate(&symbol, false);
@@ -126,7 +126,7 @@ impl App {
 /// The tick-list: every asset, whether it counts toward retirement, how it is taxed when
 /// money is taken out (a guess until it's set), and what it holds now.
 pub fn accounts(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
-    let (d, sym) = (&s.data, s.symbol());
+    let (d, sym) = (&s.data, s.money_fmt());
     let latest = d.latest_snapshot();
     const LABEL_INSET: f32 = 24.0;
     const TAX: f32 = 320.0;
@@ -229,7 +229,7 @@ fn income_words(s: &App, i: &Income) -> String {
 
 /// `width`: the list's own, which in a large window is a column beside another list.
 pub fn incomes(s: &App, k: &Kit, width: f32, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let add = buttons::section_add("Add income").on_press(|s: &mut App, _: &mut Tx| s.open_add_income()).build(k).key("retirement/incomes/add");
     let lines = &s.data.retire.incomes;
     if lines.is_empty() {
@@ -278,7 +278,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.retirement.income_form else { return };
     let editing = f.editing.is_some();
     let name = LabeledInput::new(&f.name, "Name").placeholder("Social Security").key("retirement/income-form/name").build(k, |s: &mut App| &mut form(s).name);
-    let monthly = AmountField::new(&f.monthly, s.symbol())
+    let monthly = AmountField::new(&f.monthly, s.money_fmt())
         .label("A month")
         .help("In today's money, before any tax. It rises with inflation.")
         .key("retirement/income-form/monthly")
@@ -322,7 +322,7 @@ pub fn income_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 /// Every year of the test at the ages asked for, in today's money.
 pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     const W: f32 = 100.0;
     let (wide, mid) = (width >= 760.0, width >= 600.0);
     let h = |t: &str| text(t.to_owned()).font(k.ty.small).color(k.c.text_muted).w(W).grow(1.0).align(Align::End).single_line();
@@ -378,7 +378,7 @@ pub fn years(s: &App, k: &Kit, a: &Answer, width: f32) -> El {
 /// How money taxed on gains is taxed: only its gain, with how much of today's balance has a
 /// known cost (`model::retire`, Cost basis).
 fn gains_words(s: &App) -> String {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let (balance, cost) = s.data.retirement_gains_cost();
     let known = if balance.is_zero() {
         "No counted account holds money taxed on gains now.".to_owned()
@@ -423,7 +423,7 @@ pub fn assumptions(s: &App, k: &Kit, answer: Option<&Answer>) -> El {
         };
         lines.insert(0, format!(
             "The 4% rule, as a cross-check: 25 times a year's spending is {}. Your projected savings at retirement are {}. {check} The rule leaves out taxes, other income and how long the money must last.",
-            fp.needs.format_whole(s.symbol()), fp.has.format_whole(s.symbol())
+            fp.needs.format_whole(s.money_fmt()), fp.has.format_whole(s.money_fmt())
         ));
     }
     let items = lines.into_iter().map(|l| {

@@ -242,8 +242,8 @@ fn the_accounts_table_compares_two_snapshots_with_totals() {
     }
     let sym = d.symbol();
     let (from, to) = (c.totals_from(), c.totals_to());
-    assert!(shows_text(&tree, &format!("Net worth: {} to {}", from.net_worth.format(sym), to.net_worth.format(sym))));
-    assert!(shows_text(&tree, &format!("Liabilities: {} to {}", from.liabilities.format(sym), to.liabilities.format(sym))));
+    assert!(shows_text(&tree, &format!("Net worth: {} to {}", from.net_worth.format(crate::model::MoneyFmt::visible(sym)), to.net_worth.format(crate::model::MoneyFmt::visible(sym)))));
+    assert!(shows_text(&tree, &format!("Liabilities: {} to {}", from.liabilities.format(crate::model::MoneyFmt::visible(sym)), to.liabilities.format(crate::model::MoneyFmt::visible(sym)))));
     assert!(shows_text(&tree, "Compare"), "the two pickers");
     assert!(shows_text(&tree, "Oct 1, 2026") && shows_text(&tree, "Nov 1, 2026"));
     // The closed account isn't in either of the last two snapshots.
@@ -385,7 +385,7 @@ fn thin_states() {
     assert!(shows_text(&tree, "The chart starts with your second snapshot."));
     assert!(node(&tree, "networth/compare/from-trigger").is_none());
     let d = one_snapshot();
-    assert!(shows_text(&tree, &format!("Net worth: {}", d.current_totals().net_worth.format(d.symbol()))));
+    assert!(shows_text(&tree, &format!("Net worth: {}", d.current_totals().net_worth.format(crate::model::MoneyFmt::visible(d.symbol())))));
     rt.click_by_role("tab", "Snapshots");
     frames(&mut rt, 2);
     assert!(node(&rt.accessibility_json(), "networth/snapshots").is_some());
@@ -469,7 +469,7 @@ fn the_preview_only_counts_recorded_amounts_and_never_shows_a_partial_sum_for_a_
         }
     });
     frames(&mut rt, 2);
-    assert!(shows_text(&rt.accessibility_json(), &format!("New net worth {}", (prev - balance).format("$"))));
+    assert!(shows_text(&rt.accessibility_json(), &format!("New net worth {}", (prev - balance).format(crate::model::MoneyFmt::visible("$")))));
     press(&mut rt, Key::Escape);
     frames(&mut rt, 3);
     assert_eq!(rt.state.data.current_totals().net_worth, prev);

@@ -66,7 +66,7 @@ const NAME_MIN_W: f32 = 96.0;
 /// The tab's body.
 pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool, layout: crate::ui::Layout) -> El {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let st = &s.networth.portfolio;
     let by = if st.kind.is_some() { By::Holding } else { st.by };
     if !d.has_portfolio() {
@@ -128,7 +128,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool, layout: crate:
 }
 
 fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let shares = by == By::Holding && !compact && p.groups.iter().any(|g| g.quantity.is_some());
     let tracks: Vec<f32> = if shares { vec![1.94, 0.58, 0.55, 0.59, 0.92] } else { vec![1.62, 0.63, 0.64, 1.0] };
     let label_q = if p.groups.iter().all(|g| g.kind == Some(KindKey::Ticker) || g.quantity.is_none()) { "Shares" } else { "Quantity" };
@@ -213,7 +213,7 @@ fn groups_table(s: &App, k: &Kit, p: &Portfolio, by: By, compact: bool, layout: 
 /// The accounts whose holdings and balances differ: an amber line when one is over.
 fn review_note(s: &App, k: &Kit, compact: bool) -> Option<El> {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let r = d.holdings_review();
     let over: Vec<_> = r.iter().filter(|x| x.over().is_some_and(|m| m.is_positive())).collect();
     let unalloc: Vec<_> = r.iter().filter(|x| x.unallocated().is_some_and(|m| m.is_positive())).collect();
@@ -254,7 +254,7 @@ fn review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         return;
     }
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let r = d.holdings_review();
     // One date heads the column only when every balance shown was recorded on it; otherwise
     // "Last balance", with each one's date under it (B8 point 7).
@@ -351,7 +351,7 @@ pub fn choose_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// A holding across accounts (53): the group's page.
 pub fn group_page(s: &App, k: &Kit, g: &Group, p: &Portfolio, layout: crate::ui::Layout) -> crate::ui::Screen {
     let d = &s.data;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let members = d.group_members(&g.members);
     let back = crate::ui::buttons::back(k, "Holdings", crate::instant::switching(|s: &mut App, _: &mut Tx| s.close_holding_group()))
         .key("networth/portfolio/back");

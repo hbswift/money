@@ -59,7 +59,7 @@ fn extreme_documents_render_on_every_screen_without_panicking() {
 #[test]
 fn a_trillion_dollar_balance_is_abbreviated_and_keeps_its_full_label() {
     let d = demo::extreme();
-    let full = d.current_totals().net_worth.format_whole(d.symbol());
+    let full = d.current_totals().net_worth.format_whole(crate::model::MoneyFmt::visible(d.symbol()));
     for dark in [false, true] {
         let mut rt = runtime_with(App::scene(d.clone(), Route::NetWorth), dark);
         rt.frame(0.0);
@@ -254,7 +254,7 @@ fn a_resized_bill_column_keeps_the_exact_amount_on_hover() {
     };
     drag(&mut rt, -70.0);
     assert_eq!(rt.state.expenses.bills.column_width("amount"), Some(84.0));
-    let full = amount.format("CHF");
+    let full = amount.format(crate::model::MoneyFmt::visible("CHF"));
     assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("CHF123M")
         && e.help.as_deref() == Some(&full) && !e.text_cut));
     drag(&mut rt, 110.0);

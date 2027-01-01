@@ -89,7 +89,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
     let w = &b.window;
     let scope = s.expenses.scope;
     let (cats, has_last) = (&b.categories, b.categories_has_last);
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let full = compared_over(w);
     let (now_words, then_words) = match w.year() {
         Some(year) => (format!("in {year}"), format!("in {}", year - 1)),
@@ -115,7 +115,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
     let expanded = s.expenses.utilities_expanded;
     // Leave more room for the amounts when the book uses a wider symbol such as CHF.
     let symbol_width = |sym: &str| rune::text::measure(sym, &[], theme::tabular(k.ty.ui_medium), None).0;
-    let extra = (symbol_width(sym) - symbol_width("$")).max(0.0).ceil();
+    let extra = (symbol_width(sym.currency_symbol()) - symbol_width("$")).max(0.0).ceil();
     let rounded = |m| {
         let figure = MoneyText::new(m, sym).compact_if_huge();
         if small(m) { figure } else { figure.whole() }
@@ -130,7 +130,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
         if r.full.is_negative() { color = crate::ui::gain(k); }
         let bar = row().grow(0.75).w(0.0).min_w(0.0).items_center().a11y_hidden()
             .child(el().w_frac(ratio).h(layout.size(6.0, 10.0)).radius(layout.size(3.0, 5.0)).fill(color));
-        let pct = r.ratio().map(|ratio| format!(" ({})", percent(ratio))).unwrap_or_default();
+        let pct = r.ratio().map(|ratio| format!(" ({})", percent(ratio, sym))).unwrap_or_default();
         let mut words = format!("{name}: {} {now_words}", r.full.format(sym));
         if has_last { words += &format!(", {} {then_words}, change {}{pct}", r.last.format(sym), r.diff().format_signed(sym)); }
         let mut lead = row().grow(1.0).w(0.0).min_w(0.0).gap(4.0).items_center()
@@ -152,7 +152,7 @@ pub fn year_over_year(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &Spend
                 Column::Difference => rounded(r.diff()).change().good_when_down().column(k, 55.0 + extra).help(r.diff().format_signed(sym)),
                 Column::Previous => rounded(r.last).muted().column(k, 65.0 + extra).help(r.last.format(sym)),
                 Column::Percent => {
-                    let words = r.ratio().map_or_else(|| "—".to_owned(), percent);
+                    let words = r.ratio().map_or_else(|| "—".to_owned(), |ratio| percent(ratio, sym));
                     let ink = if r.last.is_zero() || r.diff().is_zero() { k.c.text_muted }
                         else if r.diff().is_negative() { crate::ui::gain(k) } else { crate::ui::loss(k) };
                     text(words.clone()).align(Align::End).font(theme::tabular(k.ty.ui)).color(ink)
@@ -220,9 +220,10 @@ impl GridFit {
         if calendar && !layout.roomy() {
             return GridFit { category: least[0], months: vec![least[1]; grid.buckets.len()], total: least[2], pad };
         }
+        let bare = crate::model::MoneyFmt::visible("");
         let figure = |m: &Money| match small(*m) {
-            true => MoneyText::new(*m, "").compact_if_huge(),
-            false => MoneyText::new(*m, "").compact_if_huge().whole(),
+            true => MoneyText::new(*m, bare).compact_if_huge(),
+            false => MoneyText::new(*m, bare).compact_if_huge().whole(),
         }.shown();
         let widest = |all: &mut dyn Iterator<Item = &Money>, font| crate::ui::layout::widest_figure(all.map(figure), font);
         let head = |t: &str| crate::ui::layout::text_width(t, style.header_font) + 1.0;
@@ -304,16 +305,16 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
             let value = if amount.is_zero() {
                 text("–").font(font).color(k.c.text_faint).align(Align::End)
             } else {
-                let figure = MoneyText::new(amount, "").compact_if_huge().style(font);
+                let figure = MoneyText::new(amount, s.money_fmt().without_symbol()).compact_if_huge().style(font);
                 if small(amount) { figure } else { figure.whole() }.build(k)
             };
-            let exact = amount.format(s.symbol());
+            let exact = amount.format(s.money_fmt());
             Cell::el(value.w_full().help(exact.clone()).label(exact))
         });
     let table = table.style(style).build(s, &on_card).h(height);
-    let mut rounded = format!("Rounded to whole {}", s.symbol());
+    let mut rounded = format!("Rounded to whole {}", s.currency_symbol());
     if selected != Some(grid.rows.len()) {
-        rounded.push_str(&format!(" · Total {}", grid.total.format(s.symbol())));
+        rounded.push_str(&format!(" · Total {}", grid.total.format(s.money_fmt())));
     }
     let note = if fit.scrolls(width) {
         row()
@@ -332,10 +333,10 @@ pub fn grid(s: &App, d: &Data, k: &Kit, w: &Window, width: f32, layout: crate::u
             Some(r) => (names.get(i).map_or("", String::as_str), &r.months, r.total),
             None => ("Total", &grid.months, grid.total),
         };
-        let mut values = vec![format!("{name} {}", total.format(s.symbol()))];
+        let mut values = vec![format!("{name} {}", total.format(s.money_fmt()))];
         for (bucket, m) in grid.buckets.iter().zip(amounts).filter(|(_, m)| !m.is_zero()) {
             let when = if calendar { bucket.from.month_short().to_owned() } else { bucket.from.month_year() };
-            values.push(format!("{when} {}", m.format(s.symbol())));
+            values.push(format!("{when} {}", m.format(s.money_fmt())));
         }
         text(values.join(" · ")).font(k.ty.small).color(k.c.text_base).wrap().w_full()
             .key("expenses/grid/detail").role("status")

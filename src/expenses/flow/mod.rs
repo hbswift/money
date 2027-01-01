@@ -128,7 +128,7 @@ fn period_caption(d: &Data, w: &Window, scope: Scope, today: Date) -> String {
     range_words(w.full)
 }
 
-pub(super) fn item_spoken(item: &FlowItem, sym: &str, has_refunds: bool) -> String {
+pub(super) fn item_spoken(item: &FlowItem, sym: crate::model::MoneyFmt<'_>, has_refunds: bool) -> String {
     let action = match item.kind {
         FlowKind::Utilities => "Show utility categories",
         FlowKind::More => "Show categories",
@@ -151,7 +151,7 @@ pub fn section(s: &App, d: &Data, k: &Kit, w: &Window, layout: crate::ui::Layout
         return overflow_view(s, k, &flow, tiny, roomy);
     }
 
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let caption = period_caption(d, w, s.expenses.scope, s.today);
     let has_refunds = !flow.refunds.is_empty();
     let region_label = region_summary(s, &flow, &caption, sym);
@@ -237,7 +237,7 @@ fn category_row(
     has_refunds: bool, tiny: bool, roomy: bool, row_h: f32, name_font: rune::TextStyle, avail_name_w: f32,
     amount_font: rune::TextStyle, amount_w: f32, share_font: rune::TextStyle, share_w: f32, chev_w: f32,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let kind = item.kind;
     let active = s.expenses.flow.hover.or(s.expenses.flow.focus);
     let hot = active == Some(kind);

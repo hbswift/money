@@ -210,7 +210,7 @@ pub fn notice_strip(s: &App, k: &Kit, compact: bool, width: f32) -> Option<El> {
         let title = if n == 1 {
             match s.data.receipt(surviving[0]) {
                 Some(r) if r.source_label().chars().count() <= 28 => {
-                    format!("Recorded {}\u{2019}s {} payment", r.source_label(), r.amount.format(s.symbol()))
+                    format!("Recorded {}\u{2019}s {} payment", r.source_label(), r.amount.format(s.money_fmt()))
                 }
                 _ => "Recorded 1 payment from a schedule".to_owned(),
             }

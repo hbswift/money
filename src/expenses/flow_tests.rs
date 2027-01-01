@@ -248,7 +248,7 @@ fn tag_filter_names_tags_in_flow_total_and_counts_multi_tagged_bill_once() {
     let tree = rt.accessibility_json();
     let flow = node(&tree, "expenses/flow").expect("flow region");
     let label = flow["name"].as_str().unwrap_or("");
-    let any_fmt = any_total.format("$");
+    let any_fmt = any_total.format(crate::model::MoneyFmt::visible("$"));
     assert!(label.contains("conference") && label.contains("reimbursable"), "{label}");
     assert!(label.contains(&any_fmt), "region total should be {any_fmt}: {label}");
     assert!(shows_text(&tree, "Tagged"));
@@ -261,7 +261,7 @@ fn tag_filter_names_tags_in_flow_total_and_counts_multi_tagged_bill_once() {
     let tree = rt.accessibility_json();
     let flow = node(&tree, "expenses/flow").expect("flow region");
     let label = flow["name"].as_str().unwrap_or("");
-    let all_fmt = all_total.format("$");
+    let all_fmt = all_total.format(crate::model::MoneyFmt::visible("$"));
     assert!(label.contains(&all_fmt), "all-tags region total should be {all_fmt}: {label}");
     assert!(shows_text(&tree, &all_fmt));
     let expected_bills = crate::model::book::plural(all_count, "bill");

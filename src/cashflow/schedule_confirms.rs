@@ -232,7 +232,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// Window 96: Manual receipt entered first on today; Keep one vs Record both, Escape returns to draft.
 fn today_duplicate_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(dup) = &s.cashflow.schedule_today_dup else { return };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     if dup.gone_confirm {
         ConfirmDialog::new(
             "cashflow/schedule/today-gone",
@@ -305,7 +305,7 @@ fn today_duplicate_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 /// Window 107: Confirm removing orphaned exceptions when changing schedule dates/cadence/end.
 fn orphan_confirm_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(c) = &s.cashflow.schedule_orphans else { return };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let source = &c.updated.source;
     if c.orphaned.len() == 1 && c.orphaned[0].skipped {
         let o = &c.orphaned[0];
@@ -488,7 +488,7 @@ fn pending_review_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     else {
         return;
     };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let future_blocked = item.date > s.today;
     let existing = s.data.matching_receipts_on(item.date, &item.source);
     if (pr.gone_confirm || existing.is_empty()) && !future_blocked {

@@ -160,7 +160,7 @@ pub(super) struct Vals {
 /// The amount cells after the name: trend, from, to, change, percent.
 pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> Vec<El> {
     let Vals { from, to, liability, strong, carried } = v;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let style = tabular(if strong { k.ty.ui_medium } else { k.ty.ui });
     let amount = |m: Option<Money>, muted: bool| match m {
         Some(m) => {
@@ -199,7 +199,7 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
                 (None, Some(_), _) => "New".to_owned(),
                 (Some(_), None, _) => "Not recorded".to_owned(),
                 _ if carried && change.is_zero() => String::new(),
-                (_, _, Some(r)) => signed_percent(r),
+                (_, _, Some(r)) => signed_percent(r, sym),
                 _ => String::new(),
             };
             let ink = if ratio.is_some() { tone(k, change, liability) } else { k.c.text_muted };
@@ -212,7 +212,7 @@ pub(super) fn cells(s: &App, k: &Kit, c: &Cols, trend: Option<El>, v: Vals) -> V
 }
 
 fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option<&str>), v: Vals, last: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let (from, to) = (v.from, v.to.unwrap_or_default());
     let folded = s.networth.folded[usize::from(v.liability)];
     let mut name = row().grow(1.0).w(0.0).min_w(0.0).gap(8.0).items_center();
@@ -251,7 +251,7 @@ fn total_row(s: &App, k: &Kit, c: &Cols, (key, title, note): (&str, &str, Option
 }
 
 fn account_row(s: &App, k: &Kit, c: &Cols, a: &Account, (from, to, carried): (Option<Money>, Option<Money>, bool), indent: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut kind = a.category.label().to_owned();
     if a.archived {
         kind.push_str(" \u{b7} archived");

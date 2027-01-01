@@ -20,7 +20,7 @@ fn source_title(has_refunds: bool, scope: Scope) -> &'static str {
     if has_refunds { "Before net refunds" } else if scope == Scope::Utilities { "Total utilities" } else { "Total spent" }
 }
 
-pub(super) fn region_summary(s: &App, flow: &FlowData, caption: &str, sym: &str) -> String {
+pub(super) fn region_summary(s: &App, flow: &FlowData, caption: &str, sym: crate::model::MoneyFmt<'_>) -> String {
     let scope_words = if s.expenses.scope == Scope::Utilities { "utilities only, " } else { "" };
     let tags_words = if s.expenses.tags.is_active() { format!("tagged {}, ", s.expenses.tags.words()) } else { String::new() };
     if !flow.refunds.is_empty() && !flow.items.is_empty() {
@@ -77,7 +77,7 @@ pub(super) fn source_column(
     s: &App, k: &Kit, flow: &FlowData, caption: &str,
     width: f32, height: f32, total_size: f32,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let title = source_title(!flow.refunds.is_empty(), s.expenses.scope);
     let exact = flow.positive_total.format(sym);
     let compact = flow.positive_total.format_compact(sym);
@@ -124,7 +124,7 @@ pub(super) fn overflow_key(kind: FlowKind) -> String {
     }
 }
 
-fn refund_spoken(item: &RefundItem, sym: &str) -> String {
+fn refund_spoken(item: &RefundItem, sym: crate::model::MoneyFmt<'_>) -> String {
     let action = match item.kind {
         FlowKind::Utilities => "Show utility categories",
         _ => "Show bills",
@@ -135,7 +135,7 @@ fn refund_spoken(item: &RefundItem, sym: &str) -> String {
 pub(super) fn refund_section(
     s: &App, k: &Kit, flow: &FlowData, nav_keys: Rc<Vec<String>>, nav_offset: usize, tiny: bool,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let single = flow.refunds.len() == 1 && !tiny;
     let total_el = row().key("expenses/flow/net-total").gap(12.0).items_center()
         .child(text("Total spent").font(k.ty.ui_medium).color(k.c.text_muted).single_line())
@@ -187,7 +187,7 @@ pub(super) fn refund_section(
 
 /// Flow view when there are bills in the period, yet no category has spending left after refunds.
 pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str, region_label: &str, page_w: f32, tiny: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let total_color = if flow.net_total.is_negative() { loss(k) } else { k.c.text_base };
     let note = if flow.refunds.is_empty() {
         format!("Bills and refunds balance to {}, so no category has spending left after refunds.", Money::ZERO.format(sym))
@@ -217,7 +217,7 @@ pub(super) fn no_positive_view(s: &App, k: &Kit, flow: &FlowData, caption: &str,
 
 /// The "More categories" view opened from the overflow row.
 pub(super) fn overflow_view(s: &App, k: &Kit, flow: &FlowData, tiny: bool, roomy: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let more_total: Money = flow.overflow.iter().map(|i| i.amount).sum();
     let has_refunds = !flow.refunds.is_empty();
     let back = buttons::back(k, "By category", switching(|s: &mut App, tx: &mut Tx| s.close_flow_overflow(tx)))

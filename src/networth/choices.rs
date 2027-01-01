@@ -193,7 +193,7 @@ pub fn summary_line(category: AccountCategory, breakdown: Option<Breakdown>, com
     format!("{cls} \u{b7} {scope}")
 }
 
-pub(super) fn debt_impact(ed: &ChoicesEditor, sym: &str) -> Option<String> {
+pub(super) fn debt_impact(ed: &ChoicesEditor, sym: crate::model::MoneyFmt<'_>) -> Option<String> {
     let orig_tier = ed.original.and_then(|b| b.starts_at).unwrap_or_else(|| Tier::default_for(ed.category));
     if ed.starts_at == orig_tier {
         return None;
@@ -270,7 +270,7 @@ impl App {
         if self.read_only() {
             return;
         }
-        let sym = self.symbol().to_owned();
+        let sym = self.currency_symbol().to_owned();
         let Some(f) = &self.networth.add else { return };
         let bal = f.balance.parse(&sym, true).ok();
         self.networth.overview_tip = None;

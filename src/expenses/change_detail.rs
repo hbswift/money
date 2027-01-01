@@ -28,7 +28,7 @@ pub(super) fn payee_row_key(key: &str) -> String {
     }
 }
 
-fn widest_payee_val(payees: &[PayeeChange], unit: ChangeUnit, sym: &str, style: rune::TextStyle) -> f32 {
+fn widest_payee_val(payees: &[PayeeChange], unit: ChangeUnit, sym: crate::model::MoneyFmt<'_>, style: rune::TextStyle) -> f32 {
     match unit {
         ChangeUnit::Amount => widest_money_width(payees.iter().map(|p| p.diff), sym, style, true),
         ChangeUnit::Percent => {
@@ -82,7 +82,7 @@ pub(super) fn detail_card(
 ) -> El {
     let cat = &report.categories[cat_idx];
     let unit = s.expenses.what_changed.unit;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let ordered_payees = Rc::new(cat.payee_order(unit));
     let selected_payee_idx = (!fell_back)
         .then_some(s.expenses.what_changed.selected_payee.as_deref())
@@ -221,7 +221,7 @@ fn payee_row_el(
     pos: usize,
     is_selected: bool,
     unit: ChangeUnit,
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     val_w: f32,
     row_h: f32,
     virtualized: bool,
@@ -322,7 +322,7 @@ fn payee_list_el(
     row_h: f32,
 ) -> El {
     let cat = &report.categories[cat_idx];
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let selected_kit = theme::selected_inks(k);
 
     if ordered_payees.len() <= PAYEE_VIRTUAL_THRESHOLD {
@@ -380,7 +380,7 @@ fn payee_list_el(
                 }
                 let pk = &r_row.categories[cat_idx].payees[o_row[i]].key;
                 let is_sel = sel_owned.as_deref() == Some(pk.as_str());
-                payee_row_el(&kit, &sel_kit, &r_row, cat_idx, &o_row, i, is_sel, unit, &sym_rc, val_w, row_h, true)
+                payee_row_el(&kit, &sel_kit, &r_row, cat_idx, &o_row, i, is_sel, unit, sym_rc.as_fmt(), val_w, row_h, true)
             },
         )
         .virtual_rows_version(version);

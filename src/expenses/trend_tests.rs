@@ -293,7 +293,7 @@ fn edit_bill_pins_implicit_selection_and_updates_totals() {
         )
         .full_total;
     assert_ne!(new_total, old_total, "saving edited bill must update trend total");
-    assert!(shows_text(&rt.accessibility_json(), &new_total.format("$")));
+    assert!(shows_text(&rt.accessibility_json(), &new_total.format(crate::model::MoneyFmt::visible("$"))));
 }
 
 #[test]

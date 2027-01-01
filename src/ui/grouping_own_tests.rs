@@ -232,7 +232,7 @@ fn signs_symbols_and_parentheses_are_drawn_around_the_grouping() {
         type_text(&mut rt, typed);
         reads(&rt, typed, drawn);
         if let Some(c) = cents {
-            let sym = rt.state.symbol().to_owned();
+            let sym = rt.state.currency_symbol().to_owned();
             let parsed = rt.state.networth.add.as_mut().and_then(|f| f.balance.validate(&sym, true));
             assert_eq!(parsed, Some(Money::from_cents(c)), "{typed}");
         }

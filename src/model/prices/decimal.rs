@@ -5,7 +5,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
-use crate::model::{MAX_CENTS, Money};
+use crate::model::{MASK, MAX_CENTS, Money, MoneyFmt};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(transparent)]
@@ -58,10 +58,14 @@ impl Price {
 
     /// Show cents, or four significant digits at up to eight places for a coin
     /// worth less than one unit. Use the same half-up rule as the holding value.
-    pub fn words(&self, symbol: &str) -> String {
+    pub fn words(&self, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() {
+            return MASK.to_owned();
+        }
+        let symbol = fmt.currency_symbol();
         let scaled = self.billionths();
         if scaled >= 1_000_000_000 || self.is_zero() {
-            return round_cents(scaled, 10_000_000).format(symbol);
+            return round_cents(scaled, 10_000_000).format(fmt);
         }
         if scaled < 5 {
             return format!("under {symbol}0.00000001");

@@ -10,7 +10,7 @@ use crate::ui::{MoneyText, card, headline, headline_label, icons, percent, serie
 
 pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate::ui::Layout) -> El {
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let compact = width < 797.0;
     let left_w = if layout.wide() { width * 0.32 } else if compact { width } else { (width * 0.332).clamp(250.0, 402.0) };
     let pay = p.per_period(b.take_home);
@@ -59,7 +59,7 @@ pub(super) fn payday(s: &App, k: &Kit, p: &Person, b: &Breakdown, layout: crate:
     main.key("pay/person").w_full().pb(layout.gap()).border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_weak)
 }
 
-fn shares(k: &Kit, sym: &str, b: &Breakdown, layout: crate::ui::Layout) -> El {
+fn shares(k: &Kit, sym: crate::model::MoneyFmt<'_>, b: &Breakdown, layout: crate::ui::Layout) -> El {
     let parts = [
         ("pay/take-home", "Take-home pay", b.take_home, series_color(k, 0)),
         ("pay/taxes", "Taxes", b.taxes, series_color(k, 2)),
@@ -73,7 +73,7 @@ fn shares(k: &Kit, sym: &str, b: &Breakdown, layout: crate::ui::Layout) -> El {
         if amount.is_positive() {
             bar = bar.child(el().grow((ratio * 100.0) as f32).w(0.0).h_full().fill(ink));
         }
-        let share = if b.gross.is_positive() { format!("{title} · {}", percent(ratio)) } else { title.to_owned() };
+        let share = if b.gross.is_positive() { format!("{title} · {}", percent(ratio, sym)) } else { title.to_owned() };
         let label = if i == 0 { "Take-home a year" } else { title };
         let amount_line = MoneyText::new(amount, sym).whole().compact_if_huge().align_start()
             .style(theme::display(layout.size(16.0, 24.0))).build(k).help(amount.format(sym));
@@ -97,7 +97,7 @@ fn shares(k: &Kit, sym: &str, b: &Breakdown, layout: crate::ui::Layout) -> El {
 /// The total includes bonuses. Each person's row shows only their net
 /// salary, so the components below always add up to the household figure.
 pub(super) fn household(s: &App, k: &Kit, width: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let h = s.data.household(s.today);
     let total = h.total();
     let m = total.cents();

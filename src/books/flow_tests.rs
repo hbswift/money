@@ -292,7 +292,7 @@ fn a_failed_save_stops_a_switch_and_the_edit_survives() {
     rt.update(|s, _| s.switch_book("Nora"));
     settle(&mut rt);
     assert_eq!(rt.state.book.as_deref(), Some("Home"), "still in Home");
-    assert_eq!(rt.state.symbol(), "€", "with the edit");
+    assert_eq!(rt.state.currency_symbol(), "€", "with the edit");
     assert!(
         rt.state.notice.as_deref().is_some_and(|n| n.starts_with("Couldn't save") && n.contains("stayed in this book")),
         "the notice says what happened, not just that a save failed: {:?}",

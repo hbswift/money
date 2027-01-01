@@ -72,7 +72,7 @@ pub fn entries(s: &App) -> Vec<Entry> {
                     color: s.book_color(),
                     icon: s.book_icon(),
                     net_worth: s.books.newer.is_none().then(|| s.data.current_totals().net_worth),
-                    symbol: s.symbol().to_owned(),
+                    symbol: s.currency_symbol().to_owned(),
                     code: s.data.currency_code(),
                     open,
                     protection: None,
@@ -92,7 +92,7 @@ pub fn entries(s: &App) -> Vec<Entry> {
     {
         let locked = s.is_locked();
         let net_worth = (!locked && s.books.newer.is_none()).then(|| s.data.current_totals().net_worth);
-        out.push(Entry { name: name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth, symbol: s.symbol().to_owned(), code: s.data.currency_code(), open: true, protection: locked.then_some(Protection::Locked) });
+        out.push(Entry { name: name.clone(), color: s.book_color(), icon: s.book_icon(), net_worth, symbol: s.currency_symbol().to_owned(), code: s.data.currency_code(), open: true, protection: locked.then_some(Protection::Locked) });
         out.sort_by_key(|e| e.name.to_lowercase());
     }
     out
@@ -159,7 +159,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
     let list = entries(s);
     for e in &list {
         let worth = match (e.net_worth, e.protection) {
-            (Some(m), _) => m.format_whole(&e.symbol),
+            (Some(m), _) => m.format_whole(s.money_fmt_for(&e.symbol)),
             (_, Some(protection)) => protection.label().to_owned(),
             _ => "Unavailable".to_owned(),
         };
@@ -175,10 +175,11 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
         menu = menu.item(item);
     }
     if let Some((words, total, symbol)) = together(&list) {
+        let total_words = total.format_whole(s.money_fmt_for(&symbol));
         menu = menu.separator().custom(
             row()
                 .key("books/menu/together")
-                .label(format!("{words} {}", total.format_whole(&symbol)))
+                .label(format!("{words} {total_words}"))
                 .w_full()
                 .px(12.0)
                 .py(8.0)
@@ -195,7 +196,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
                     }
                     c
                 })
-                .child(text(total.format_whole(&symbol)).font(theme::tabular(theme::CARD_LABEL)).color(k.c.text_base).single_line().truncate().shrink()),
+                .child(text(total_words).font(theme::tabular(theme::CARD_LABEL)).color(k.c.text_base).single_line().truncate().shrink()),
         );
     }
     // MenuItem uses icon_base for both the checkmark and stock icons.

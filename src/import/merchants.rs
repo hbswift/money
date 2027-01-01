@@ -292,7 +292,7 @@ fn group_header(
         (&icons::OK_CIRCLE, theme::gain(k), cat_label)
     };
 
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let display_total = g.total;
     let total_el = if is_income {
         text(format!("+{}", display_total.format(sym)))
@@ -383,7 +383,7 @@ fn expanded_body(
         .or_else(|| rows.first().copied());
     let Some(active) = active else { return rune::el() };
     let Some(active_parsed) = draft.parsed(active) else { return rune::el() };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let multi = rows.len() > 1;
     let show_acct = width >= 620.0;
 

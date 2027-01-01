@@ -13,6 +13,7 @@ mod instant;
 mod log;
 mod menu;
 mod model;
+mod privacy;
 mod settings;
 mod shell;
 mod store;

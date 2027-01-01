@@ -53,7 +53,7 @@ pub(super) fn shown(rt: &Runtime<App>, key: &str) -> Option<String> {
 }
 
 pub(super) fn refused(rt: &mut Runtime<App>) -> bool {
-    let sym = rt.state.symbol().to_owned();
+    let sym = rt.state.currency_symbol().to_owned();
     rt.state.networth.add.as_mut().is_some_and(|f| f.balance.validate(&sym, true).is_none())
 }
 

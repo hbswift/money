@@ -127,7 +127,7 @@ fn earliest(s: &App, k: &Kit, a: &Answer) -> El {
 }
 
 fn figures(s: &App, k: &Kit, a: &Answer, width: f32, layout: crate::ui::Layout) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let plan = &a.asked;
     let retire_year = s.today.year() + plan.years_to_retire as i32;
     let end = s.retirement_preview().end_age;
@@ -148,7 +148,7 @@ fn figures(s: &App, k: &Kit, a: &Answer, width: f32, layout: crate::ui::Layout) 
 }
 
 fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let w = (width - theme::TILE_GAP) * 0.5;
     let tile = |key: &'static str, title: &'static str, amount: Option<Money>, value: String, compact: String, note: String, target: &'static str| {
         let top = row().w_full().gap(4.0).items_center()
@@ -187,7 +187,7 @@ fn shortcuts(s: &App, k: &Kit, width: f32) -> El {
 
 fn rule(s: &App, k: &Kit, a: &Answer) -> El {
     let fp = a.four_percent;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let gap = fp.has - fp.needs;
     let message = if gap.is_zero() { "Your projected savings match that amount.".to_owned() } else {
         let at = if s.retirement_preview().people.len() == 1 {

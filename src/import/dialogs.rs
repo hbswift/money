@@ -173,7 +173,7 @@ fn pair_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     if let Some(other) = counterpart {
         sides.push(other);
     }
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let last = sides.len().saturating_sub(1);
     let side_rows = sides.iter().enumerate().map(|(i, side)| {
         let sp = draft.parsed(side);

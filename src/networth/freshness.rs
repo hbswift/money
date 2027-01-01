@@ -284,7 +284,7 @@ fn table(s: &App, k: &Kit, rows: &[AccountFreshness], filter: FreshnessFilter, c
 }
 
 fn account_row(s: &App, k: &Kit, r: &AccountFreshness, c: Cols, last: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let id = r.account;
     let status_words = if r.status == BalanceOrigin::Typed && r.confirmed_unchanged {
         "Typed \u{b7} unchanged"

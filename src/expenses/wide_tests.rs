@@ -290,7 +290,7 @@ fn selected_bills_and_payees_use_the_same_readable_inks_as_snapshots() {
     rt.click(&key);
     frames(&mut rt, 24);
     let k = crate::ui::theme::selected_inks(&crate::ui::theme::kit(false));
-    assert_eq!(ink(&rt, &key, &refund.format("$")), Some(k.c.danger.fg));
+    assert_eq!(ink(&rt, &key, &refund.format(crate::model::MoneyFmt::visible("$"))), Some(k.c.danger.fg));
     rt.click("expenses/lower-tabs/segment2");
     frames(&mut rt, 3);
     let payee = "payee-cedar mortgage";

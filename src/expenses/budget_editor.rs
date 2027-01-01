@@ -70,7 +70,7 @@ impl App {
 
     /// Save budgets: every row at once, or the errors under their fields.
     pub fn save_budgets(&mut self, tx: &mut Tx) {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let Some(e) = &mut self.expenses.budget_editor else { return };
         let mut choices = Vec::new();
         for r in &mut e.rows {
@@ -100,7 +100,7 @@ impl App {
 
 pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(e) = &s.expenses.budget_editor else { return };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let tracks = [1.32, 0.92, 0.62];
     let amount_w = 122.0;
     let gap = 16.0;

@@ -57,7 +57,7 @@ fn a_trash_that_reports_failure_after_moving_the_file_still_deleted_the_book() {
     assert!(dir.0.join("Trash").join("Home.json").exists(), "moved, not deleted");
     assert_eq!(s.books.first.name.value(), "Home", "the form is a new install's");
     assert!(s.books.locked.is_none() && s.books.security.is_none() && s.books.delete.is_none() && !s.is_dirty() && !s.saves());
-    assert_eq!((s.route, s.data.accounts.len(), s.symbol()), (Route::Overview, 0, "$"), "nothing of the deleted book is left");
+    assert_eq!((s.route, s.data.accounts.len(), s.currency_symbol()), (Route::Overview, 0, "$"), "nothing of the deleted book is left");
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "Welcome to Money") && node(&tree, "first/create").is_some());
     assert!(!shows_text(&tree, "couldn't move"));

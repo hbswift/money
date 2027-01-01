@@ -264,7 +264,7 @@ impl App {
         if self.read_only() {
             return false;
         }
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let today = self.today;
         let editing = self.cashflow.schedule_form.as_ref().and_then(|f| f.editing);
         let existing_sc = editing.and_then(|id| self.data.income_schedule(id)).cloned();

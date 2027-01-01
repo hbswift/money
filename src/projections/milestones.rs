@@ -89,10 +89,10 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
             .children(years.iter().map(|y| {
                 let m = p.at_year(*y).net_worth;
                 let style = tabular(k.ty.ui_medium);
-                let full = m.format_whole(s.symbol());
-                let value = MoneyText::new(m, s.symbol()).whole().style(style);
+                let full = m.format_whole(s.money_fmt());
+                let value = MoneyText::new(m, s.money_fmt()).whole().style(style);
                 let value = if rune::text::measure(&full, &[], style, None).0 > 94.0 { value.compact() } else { value };
-                value.build(k).w(96.0).help(m.format(s.symbol()))
+                value.build(k).w(96.0).help(m.format(s.money_fmt()))
             }));
         let row = if active { row.fill(theme::selected(k)) } else { row };
         let row = theme::row_rule(k, row, i + 1 == projections.len());
@@ -100,7 +100,14 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
     }
     if let Some(amount) = target(s) {
         let hit = selected.points.iter().position(|t| t.net_worth >= amount);
-        let target = if amount == Money::from_units(1_000_000) { format!("{}1 million", s.symbol()) } else { amount.format_whole(s.symbol()) };
+        let fmt = s.money_fmt();
+        let target = if fmt.is_hidden() {
+            crate::model::MASK.to_owned()
+        } else if amount == Money::from_units(1_000_000) {
+            format!("{}1 million", s.currency_symbol())
+        } else {
+            amount.format_whole(fmt)
+        };
         let label = match hit {
             Some(0) => format!("{target} reached"),
             Some(m) => {
@@ -110,7 +117,7 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
             None => format!("{target} not reached in {}", super::years_word(selected.years())),
         };
         // B5: "Future dollars" in a dollar book, "Future amounts" in any other.
-        let units = if s.todays_money() { "Today\u{2019}s money" } else if s.symbol().contains('$') { "Future dollars" } else { "Future amounts" };
+        let units = if s.todays_money() { "Today\u{2019}s money" } else if s.currency_symbol().contains('$') { "Future dollars" } else { "Future amounts" };
         let time = format!("{}  \u{b7}  {units}", sc.name);
         let named = match hit {
             Some(_) => format!("{} first reaches {}, {units}", sc.name, label),
@@ -140,9 +147,9 @@ fn annual(s: &App, k: &Kit, p: &Projection, start: Date, name: &str) -> El {
     for y in 1..=p.years() {
         let t = p.at_year(y);
         let value = |m: Money, debt| {
-            let v = MoneyText::new(m, s.symbol()).compact().style(k.ty.small_medium);
+            let v = MoneyText::new(m, s.money_fmt()).compact().style(k.ty.small_medium);
             if debt { v.owed() } else { v }.build(k).w(0.0).grow(1.0).truncate()
-                .help(if debt { crate::ui::owed_words_whole(m, s.symbol()) } else { m.format(s.symbol()) })
+                .help(if debt { crate::ui::owed_words_whole(m, s.money_fmt()) } else { m.format(s.money_fmt()) })
         };
         let year = start.add_months(y as i32 * 12).year();
         table = table.child(line().key(format!("projections/annual-{y}"))
@@ -154,10 +161,10 @@ fn annual(s: &App, k: &Kit, p: &Projection, start: Date, name: &str) -> El {
 
 pub fn build(s: &App, k: &Kit, projections: &[Projection], snapshot: Date, width: f32) -> El {
     let Some(first) = projections.first() else { return el() };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let years = milestone_years(s.projections.horizon);
     let current = snapshot.months_until(s.today) == 0;
-    let name_width = if fits(years.len(), width, sym) { NAME_W } else { 103.0 };
+    let name_width = if fits(years.len(), width, s.currency_symbol()) { NAME_W } else { 103.0 };
     let start = first.start().net_worth.format_whole(sym);
     let (shown, said) = if current { (format!("Now {start}"), format!("Now: net worth {start}")) }
         else { (format!("{} · {start}", snapshot.month_year()), format!("{}: net worth {start}", snapshot.short())) };

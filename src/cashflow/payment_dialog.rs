@@ -114,7 +114,7 @@ impl App {
         if self.read_only() {
             return false;
         }
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let today = self.today;
         let Some((sid, nominal)) = self.cashflow.change_payment.as_ref().map(|f| (f.schedule, f.nominal)) else {
             return false;
@@ -245,7 +245,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 fn change_payment_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let Some(f) = &s.cashflow.change_payment else { return };
     let Some(sc) = s.data.income_schedule(f.schedule) else { return };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let order = source_order(s);
     let ink = source_ink(&order, k, &sc.source);
 

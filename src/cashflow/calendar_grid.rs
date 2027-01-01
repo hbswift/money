@@ -47,7 +47,7 @@ pub fn grid(
 
     let pill_max_w = ((grid_w / 7.0) - 8.0).max(28.0);
     let max_pills = if cell_h >= 100.0 { 3 } else { 2 };
-    let sym = s.symbol();
+    let sym = s.money_fmt();
 
     let mut body = col()
         .key("cashflow/calendar/grid")
@@ -116,7 +116,7 @@ fn day_cell(
     filter: CalendarFilter,
     selected: bool,
     is_tab_stop: bool,
-    sym: &str,
+    sym: crate::model::MoneyFmt<'_>,
     pill_max_w: f32,
     max_pills: usize,
     cell_h: f32,
@@ -270,7 +270,7 @@ fn handle_day_key(
     true
 }
 
-fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, pill_h: f32, day: Date) -> El {
+fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: crate::model::MoneyFmt<'_>, max_w: f32, pill_h: f32, day: Date) -> El {
     let recorded = entry.status.is_recorded();
     let base_style = theme::tabular(TextStyle { size: 11.0, line_height: 14.0, ..k.ty.small_medium });
     let extra_w = if recorded { 12.0 } else { 0.0 };
@@ -347,7 +347,7 @@ fn entry_pill(k: &Kit, entry: &CalendarEntry, sym: &str, max_w: f32, pill_h: f32
 
 /// Formats a whole-unit pill amount, switching to compact form and scaling down slightly if
 /// needed so long currencies and large figures never wrap, clip, or overflow a cell.
-fn fit_pill_amount(m: Money, sym: &str, plus: bool, base: TextStyle, room: f32) -> (String, TextStyle) {
+fn fit_pill_amount(m: Money, sym: crate::model::MoneyFmt<'_>, plus: bool, base: TextStyle, room: f32) -> (String, TextStyle) {
     let prefix = if plus { "+" } else { "" };
     let whole = format!("{prefix}{}", m.format_whole(sym));
     if rune::text::measure(&whole, &[], base, None).0 <= room {
@@ -365,7 +365,7 @@ fn fit_pill_amount(m: Money, sym: &str, plus: bool, base: TextStyle, room: f32) 
     (compact, style)
 }
 
-fn day_a11y_label(d: Date, in_month: bool, is_today: bool, entries: &[&CalendarEntry], sym: &str) -> String {
+fn day_a11y_label(d: Date, in_month: bool, is_today: bool, entries: &[&CalendarEntry], sym: crate::model::MoneyFmt<'_>) -> String {
     let wd = WEEKDAYS_FULL[d.weekday_sun0() as usize];
     if !in_month {
         return format!("{wd}, {}, switch to {} {}", d.short(), d.month_long(), d.year());

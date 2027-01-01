@@ -91,7 +91,7 @@ impl App {
 
     /// Validates the person form; if it's good, saves and closes it. Returns the person's id.
     pub fn submit_person(&mut self) -> Option<PersonId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let today = self.today;
         let f = self.pay.person_form.as_mut()?;
         let name = f.name.require("Enter a name.");
@@ -156,7 +156,7 @@ impl App {
 
     /// Only replace the entry whose date and amount the dialog showed.
     fn submit_salary(&mut self, warned: Option<Salary>) -> bool {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let Some(f) = self.pay.salary_form.as_mut() else { return false };
         let amount = f.amount.validate(&symbol, false);
         let from = f.from.validate();
@@ -239,7 +239,7 @@ impl App {
 
 /// Mounts whichever of these dialogs is open.
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     if let Some(f) = &s.pay.person_form {
         let editing = f.editing.is_some();
         let name = LabeledInput::new(&f.name, "Name").placeholder("Alex").key("pay/person-form/name").build(k, |s: &mut App| &mut person_form(s).name);

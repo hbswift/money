@@ -178,7 +178,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
 /// The strip and the two tables of the month and year views.
 fn tables(s: &App, k: &Kit, layer: &mut Vec<El>, place: Place, view: BudgetView, width: f32) -> Vec<El> {
     let compact = width < 682.0;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let year = place.year;
     // This year's comparison runs to the current month (December for a past year), whatever
     // month was last chosen under This month (Astra 13); that choice is This month's.
@@ -326,7 +326,7 @@ pub fn meter(k: &Kit, s: &App, spent: Money, target: Money, height: f32) -> El {
 
 #[allow(clippy::too_many_arguments)]
 fn table(s: &App, k: &Kit, key: &str, title: &str, trailing: El, target_head: &str, result_head: &str, lines: &[Line], span: Period, closed: bool, compact: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let tracks: [f32; 5] = if compact { [1.11, 0.77, 0.63, 0.76, 0.98] } else { [1.03, 0.66, 1.20, 0.70, 0.84] };
     let gap = if compact { 8.0 } else { 24.0 };
     let (head_h, row_h) = if compact { (24.0, 32.0) } else { (32.0, 44.0) };

@@ -100,7 +100,7 @@ impl App {
     /// Add income / Save changes (and Add another when `stay`): validated; a duplicate or
     /// same-day differing amount against a scheduled receipt asks first unless `again`.
     pub fn save_receipt(&mut self, stay: bool, again: bool) -> Option<ReceiptId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let today = self.today;
         let f = self.cashflow.form.as_mut()?;
         f.stay = stay;
@@ -204,7 +204,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
     {
         let source = if f.source.value().trim().is_empty() { "Income" } else { f.source.value().trim() };
         let date_str = f.date.date().map(|d| d.short()).unwrap_or_default();
-        let amount_str = f.amount.parse(s.symbol(), false).map(|m| m.format(s.symbol())).unwrap_or_default();
+        let amount_str = f.amount.parse(s.currency_symbol(), false).map(|m| m.format(s.money_fmt())).unwrap_or_default();
         let stay = f.stay;
         match dup {
             DuplicateMatch::ManualExact(_) => {
@@ -224,7 +224,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .build(k, layer);
             }
             DuplicateMatch::ScheduledDifferent { existing_amount, existing_is_scheduled, .. } => {
-                let existing = existing_amount.format(s.symbol());
+                let existing = existing_amount.format(s.money_fmt());
                 let words = if existing_is_scheduled {
                     format!("The schedule added {existing} on {date_str}. You entered {amount_str} for the same day. To correct the first amount, edit the scheduled entry in Income.")
                 } else {
@@ -239,7 +239,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         }
     }
     if let Some(r) = s.cashflow.delete.and_then(|id| s.data.receipt(id)) {
-        let head = format!("{} \u{b7} {} \u{b7} {} will be removed from Cash flow.", r.source_label(), r.date.short(), r.amount.format(s.symbol()));
+        let head = format!("{} \u{b7} {} \u{b7} {} will be removed from Cash flow.", r.source_label(), r.date.short(), r.amount.format(s.money_fmt()));
         let words = if let Some(origin) = r.scheduled_origin {
             match s.data.next_payment_for_schedule(origin.schedule, s.today) {
                 Some(next) => format!("{head} Money won\u{2019}t add it again. The next payment is {}.", date_short(next, s.today)),
@@ -272,7 +272,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 fn receipt_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ReceiptForm) {
     let editing = f.editing.is_some();
     let from_schedule = f.editing.and_then(|id| s.data.receipt(id)).is_some_and(|r| r.scheduled_origin.is_some());
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let a = &f.amount;
     let input = AmountField::new(a, sym).centered().label("Income amount").help(&f.hint)
         .key("cashflow/receipt/amount").build(k, |s: &mut App| &mut form(s).amount);

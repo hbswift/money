@@ -81,6 +81,8 @@ pub struct App {
     pub appearance: crate::ui::theme::Appearance,
     /// How large everything is drawn: this Mac's choice too.
     pub text_size: crate::ui::theme::TextSize,
+    /// Privacy mode: hides financial figures across screens, charts and dialogs (`view_prefs`).
+    pub hide_amounts: bool,
     /// The log (`crate::log`): off in scenes, in memory in tests, the file in the real app.
     pub log: crate::log::Log,
 
@@ -148,6 +150,7 @@ impl App {
             remember_view: false,
             appearance: Default::default(),
             text_size: Default::default(),
+            hide_amounts: false,
             // The store's log, so the app and its thread write to one place.
             log: store.as_ref().map(|s| s.vault().log().clone()).unwrap_or_default(),
             books,
@@ -248,11 +251,6 @@ impl App {
         app.books.list = crate::books::scenes::listed(&app);
         app.text_size = scene_text_size(|k| std::env::var_os(k));
         app
-    }
-
-    /// The configured currency symbol.
-    pub fn symbol(&self) -> &str {
-        self.data.symbol()
     }
 
     /// Changes the document and schedules a save. The only way views and handlers modify

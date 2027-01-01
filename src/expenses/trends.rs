@@ -243,7 +243,7 @@ fn subject_bar(
 /// Three-column headline strip: Total spent (with matched comparison), Bills, and Average bill.
 fn headline_strip(s: &App, k: &Kit, trend: &SpendingTrend, layout: crate::ui::Layout) -> El {
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let compact = width < 785.0;
     let padding = if compact { 12.0 } else { 24.0 };
     let weights = if compact { [1.0, 1.0, 1.0] } else { [1.28, 0.82, 1.0] };
@@ -330,7 +330,7 @@ fn headline_strip(s: &App, k: &Kit, trend: &SpendingTrend, layout: crate::ui::La
         ))
 }
 
-fn delta_caption(k: &Kit, trend: &SpendingTrend, sym: &str) -> El {
+fn delta_caption(k: &Kit, trend: &SpendingTrend, sym: crate::model::MoneyFmt<'_>) -> El {
     let muted = |s: String| text(s).font(k.ty.small).color(k.c.text_muted).wrap().shrink().min_w(0.0);
     if !trend.has_prior {
         return muted("No earlier period to compare".into());
@@ -393,7 +393,7 @@ fn bills_subline(trend: &SpendingTrend) -> String {
     parts.join(" \u{b7} ")
 }
 
-fn typical_subline(trend: &SpendingTrend, sym: &str) -> String {
+fn typical_subline(trend: &SpendingTrend, sym: crate::model::MoneyFmt<'_>) -> String {
     if trend.full_bills == 0 {
         return "No bills in this period".to_owned();
     }
@@ -438,7 +438,7 @@ fn empty_period_state(s: &App, k: &Kit, w: &crate::model::spending::Window) -> E
                     message = format!(
                         "{message} Across all years it has {} \u{b7} {}.",
                         super::plural(all.bills, "utility bill"),
-                        all.total.format_whole(s.symbol()),
+                        all.total.format_whole(s.money_fmt()),
                     );
                 }
             }

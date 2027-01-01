@@ -74,7 +74,7 @@ fn editing_a_rate_moves_the_projection_and_saves() {
     let scenario = edited(&rt);
     let before = end_of(&rt.state, brokerage);
     let before_net = rt.state.data.project_all(10)[0].end().net_worth;
-    assert!(shows_text(&rt.accessibility_json(), &before.format_whole("$")));
+    assert!(shows_text(&rt.accessibility_json(), &before.format_whole(crate::model::MoneyFmt::visible("$"))));
 
     let key = format!("projections/rate-{brokerage}");
     clear_field(&mut rt, &key);
@@ -85,11 +85,11 @@ fn editing_a_rate_moves_the_projection_and_saves() {
     let after = end_of(&rt.state, brokerage);
     assert!(after > before, "{after:?} > {before:?}");
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, &after.format_whole("$")), "the table shows the new end balance");
+    assert!(shows_text(&tree, &after.format_whole(crate::model::MoneyFmt::visible("$"))), "the table shows the new end balance");
     let net = rt.state.preview_projections()[0].end().net_worth;
     assert_eq!(before_net, rt.state.data.project_all(10)[0].end().net_worth, "only a preview before Enter");
     assert!(net > before_net);
-    assert!(shows_text(&tree, &net.format_whole("$")), "the milestone table follows");
+    assert!(shows_text(&tree, &net.format_whole(crate::model::MoneyFmt::visible("$"))), "the milestone table follows");
 
     press(&mut rt, Key::Enter);
     frames(&mut rt, 1);
@@ -323,7 +323,7 @@ fn milestones_show_assets_and_liabilities_under_each_scenario() {
     let tree = rt.accessibility_json();
     for (sc, proj) in rt.state.data.scenarios.iter().zip(&p) {
         assert!(node(&tree, &format!("projections/milestone-scenario-{}", sc.id)).is_some(), "{}", sc.name);
-        assert!(shows_text(&tree, &proj.at_year(5).liabilities.format_compact("$")));
+        assert!(shows_text(&tree, &proj.at_year(5).liabilities.format_compact(crate::model::MoneyFmt::visible("$"))));
     }
 }
 

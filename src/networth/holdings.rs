@@ -77,7 +77,7 @@ fn section_title(n: usize) -> String {
 }
 
 pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> El {
-    let (d, sym) = (&s.data, s.symbol());
+    let (d, sym) = (&s.data, s.money_fmt());
     let id = a.id;
     let mut holdings: Vec<&Holding> = d.holdings_of(id).collect();
     if holdings.is_empty() {
@@ -178,7 +178,7 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
             "Unallocated",
             "Remaining balance",
             MoneyText::new(al.unallocated, sym).compact_if_huge().style(tabular(k.ty.ui_medium)).build(k),
-            percent(al.share(al.unallocated)),
+            percent(al.share(al.unallocated), sym),
             format!("Unallocated: {}", al.unallocated.format(sym)),
         ));
     }
@@ -189,7 +189,7 @@ pub fn view(s: &App, k: &Kit, a: &Account, width: f32, layer: &mut Vec<El>) -> E
     } else if al.whole().is_zero() {
         ("—".to_owned(), count)
     } else {
-        (percent(al.share(al.allocated)), format!("in {count}"))
+        (percent(al.share(al.allocated), sym), format!("in {count}"))
     };
     let chart = col().w(graphic_w).center().pb(if side_by_side { 0.0 } else { 4.0 })
         .key("networth/holdings/total").label(format!("{}: {}", a.name, al.balance.format(sym)))
@@ -252,7 +252,7 @@ fn head(k: &Kit, fit: Fit) -> El {
 }
 
 fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch: Color) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let id = h.id;
     // A price in another currency than the book's isn't converted: the holding says so.
     let foreign = h.quote.as_ref().filter(|q| q.currency != s.data.currency_code()).map(|q| format!("priced in {}, not converted", q.currency));
@@ -289,7 +289,7 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
         .on_press(move |s: &mut App, tx: &mut Tx| s.open_edit_holding(id, tx))
         .child(lead(k, swatch, h.label(), note));
     if fit.shares {
-        r = r.child(if h.quantity.is_zero() { dash(SHARES_W) } else { cell(h.quantity_words(), SHARES_W) });
+        r = r.child(if h.quantity.is_zero() { dash(SHARES_W) } else { cell(h.quantity_words(sym), SHARES_W) });
     }
     if fit.price {
         r = r.child(match h.price(&s.data.currency_code()) {
@@ -302,13 +302,13 @@ fn holding_row(s: &App, k: &Kit, fit: Fit, h: &Holding, al: &Allocation, swatch:
     } else {
         MoneyText::new(h.value, sym).compact_if_huge().style(tabular(k.ty.ui_medium)).column(k, VALUE_W)
     };
-    let r = r.child(text(percent(al.share(h.value))).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value);
+    let r = r.child(text(percent(al.share(h.value), sym)).font(tabular(k.ty.ui)).color(k.c.text_muted).align(Align::End).w(SHARE_W)).child(value);
     k.focus_ring(crate::ui::describe_row(r), 2.0, 1.0)
 }
 
 /// What the over-allocated note says. `recorded`: the date of the account's latest balance;
 /// with none recorded yet there is no balance to be "more than".
-pub fn over_words(al: &Allocation, sym: &str, recorded: Option<String>) -> String {
+pub fn over_words(al: &Allocation, sym: crate::model::MoneyFmt<'_>, recorded: Option<String>) -> String {
     match recorded {
         Some(on) => format!(
             "The holdings come to {}, {} more than the balance of {} recorded on {on}. If the holdings are right, the balance is out of date. Net worth keeps using the balance until you change it.",
@@ -326,7 +326,7 @@ pub fn over_words(al: &Allocation, sym: &str, recorded: Option<String>) -> Strin
 /// Amber: the holdings come to more than the balance, why that usually is, and the one-button
 /// fix.
 fn over_note(s: &App, k: &Kit, a: &Account, al: &Allocation) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let id = a.id;
     let words = over_words(al, sym, s.data.balance_history(id).last().map(|(d, _)| d.short()));
     let fix = rune_kit::Button::new(format!("Record {} as today's balance", al.allocated.format(sym))).disabled(crate::ui::edits::locked())

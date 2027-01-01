@@ -418,15 +418,15 @@ fn footnotes_compact_disclosures_empty_overdrafts_and_keyboard_actions() {
         Balance { account: visa, amount: Money::from_units(-120), by: Default::default() },
     ]);
     let rep = d.net_worth_overview().unwrap();
-    let inv_fn = super::overview_pages::tier_footnote(&rep, Tier::Investable, "$", false);
+    let inv_fn = super::overview_pages::tier_footnote(&rep, Tier::Investable, crate::model::MoneyFmt::visible("$"), false);
     assert!(inv_fn.contains("Visa adds to investable and total."), "got: {inv_fn}");
     assert!(!inv_fn.contains("reduces investable"), "credit must not say reduces: {inv_fn}");
     // Compact Total keeps substantive credit disclosure, while plain Home omits sidebar-Overview fallback.
-    let tot_compact = super::overview_pages::tier_footnote(&rep, Tier::Total, "$", true);
+    let tot_compact = super::overview_pages::tier_footnote(&rep, Tier::Total, crate::model::MoneyFmt::visible("$"), true);
     assert!(tot_compact.contains("Visa is in credit."), "compact Total keeps credit disclosure: {tot_compact}");
     let home_rep = household::household().net_worth_overview().unwrap();
-    assert!(super::overview_pages::tier_footnote(&home_rep, Tier::Total, "$", true).is_empty());
-    assert!(!super::overview_pages::tier_footnote(&home_rep, Tier::Total, "$", false).is_empty());
+    assert!(super::overview_pages::tier_footnote(&home_rep, Tier::Total, crate::model::MoneyFmt::visible("$"), true).is_empty());
+    assert!(!super::overview_pages::tier_footnote(&home_rep, Tier::Total, crate::model::MoneyFmt::visible("$"), false).is_empty());
 
     // 3 customized loans included in Investable never say "excluded debts".
     let mut d3 = Data::new_file();
@@ -438,7 +438,7 @@ fn footnotes_compact_disclosures_empty_overdrafts_and_keyboard_actions() {
         b3.push(Balance { account: id, amount: Money::from_units(500), by: Default::default() });
     }
     d3.upsert_snapshot(on(2026, 11, 1), "", b3);
-    let inv3 = super::overview_pages::tier_footnote(&d3.net_worth_overview().unwrap(), Tier::Investable, "$", false);
+    let inv3 = super::overview_pages::tier_footnote(&d3.net_worth_overview().unwrap(), Tier::Investable, crate::model::MoneyFmt::visible("$"), false);
     assert!(inv3.contains("3 customized debts reduce investable and total."), "got: {inv3}");
     assert!(!inv3.contains("excluded debts"), "included loans must not say excluded: {inv3}");
 
@@ -446,7 +446,7 @@ fn footnotes_compact_disclosures_empty_overdrafts_and_keyboard_actions() {
     let mut dr = household::household();
     let k401 = acc_id(&dr, "401(k)");
     dr.set_breakdown(k401, Some(Breakdown { starts_at: Some(Tier::Liquid), asset_class: None, split: None }));
-    let liq_fn = super::overview_pages::tier_footnote(&dr.net_worth_overview().unwrap(), Tier::Liquid, "$", false);
+    let liq_fn = super::overview_pages::tier_footnote(&dr.net_worth_overview().unwrap(), Tier::Liquid, crate::model::MoneyFmt::visible("$"), false);
     assert!(liq_fn.contains("Roth IRA is outside liquid net worth."), "got: {liq_fn}");
     assert!(!liq_fn.contains("Retirement accounts are outside liquid net worth."), "got: {liq_fn}");
 

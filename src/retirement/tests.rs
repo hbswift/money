@@ -53,7 +53,7 @@ fn three_things_typed_give_an_answer_from_the_books_accounts_and_are_saved() {
     // It starts from this book's accounts: the counted ones' latest balances.
     let counted: Money = d.retirement_pots().iter().map(|p| Money::from_units_f64(p.start.balance)).sum();
     assert_eq!(a.asked.rows[0].start, counted);
-    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", counted.format("$")));
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", counted.format(crate::model::MoneyFmt::visible("$"))));
     let verdict = name_of(&rt, "retirement/verdict");
     match a.asked.runs_out_at {
         None => assert_eq!(verdict, "On track to retire at 65"),
@@ -62,7 +62,7 @@ fn three_things_typed_give_an_answer_from_the_books_accounts_and_are_saved() {
             assert_eq!(name_of(&rt, "retirement/outcome"), format!("Your savings run out at age {age}"));
         }
     }
-    assert_eq!(name_of(&rt, "retirement/at-retirement"), format!("saved by 2049, in today's money: {}", a.asked.at_retirement.format("$")));
+    assert_eq!(name_of(&rt, "retirement/at-retirement"), format!("saved by 2049, in today's money: {}", a.asked.at_retirement.format(crate::model::MoneyFmt::visible("$"))));
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "The 4% rule, as a cross-check: 25 times a year's spending is $1,650,000"));
     assert!(shows_text(&tree, "Money is spent in a fixed order"));
@@ -83,9 +83,9 @@ fn the_answer_follows_the_model_and_says_the_earliest_age() {
     assert_eq!(name_of(&rt, "retirement/verdict"), "On track to retire at 65");
     assert_eq!(name_of(&rt, "retirement/outcome"), "Your savings last to age 95");
     assert_eq!(name_of(&rt, "retirement/earliest"), format!("With these assumptions, you could retire as early as {earliest}."));
-    assert_eq!(name_of(&rt, "retirement/left"), format!("left at 95: {}", a.asked.left().format("$")));
+    assert_eq!(name_of(&rt, "retirement/left"), format!("left at 95: {}", a.asked.left().format(crate::model::MoneyFmt::visible("$"))));
     for y in &a.asked.rows {
-        assert_eq!(name_of(&rt, &format!("retirement/year-{}", y.year)), format!("{}, age {}: {} at the end", y.year, y.ages[0], y.end.format("$")));
+        assert_eq!(name_of(&rt, &format!("retirement/year-{}", y.year)), format!("{}, age {}: {} at the end", y.year, y.ages[0], y.end.format(crate::model::MoneyFmt::visible("$"))));
     }
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 
@@ -255,13 +255,13 @@ fn an_archived_account_with_a_balance_is_in_the_tick_list_and_nothing_tested_isn
     let tree = rt.accessibility_json();
     assert!(node(&tree, &format!("retirement/account-{old}")).is_some());
     assert!(shows_text(&tree, "archived, still has a balance"));
-    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", starts.format("$")));
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", starts.format(crate::model::MoneyFmt::visible("$"))));
     // And it can be unticked: the total and the plan drop by its half a million.
     rt.update(move |s, _| s.set_counts_toward_retirement(old, false));
     frames(&mut rt, 2);
     let after = Money::from_units_f64(rt.state.data.retirement_pots().iter().map(|p| p.start.balance).sum());
     assert_eq!(after, starts - Money::from_cents(50_000_000));
-    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", after.format("$")));
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", after.format(crate::model::MoneyFmt::visible("$"))));
     assert!(shows_text(&rt.accessibility_json(), "Debts never count; the house and the car count only if you tick them."));
     // Retiring at the age the money has to last to: nothing is tested, and it doesn't say yes.
     rt.update(|s, _| {
@@ -286,7 +286,7 @@ fn the_total_is_what_the_plan_starts_from_and_nothing_tested_shows_no_left_at() 
     data.record_balance(on, overdrawn, Money::from_cents(-100_000));
     let starts = data.retirement_answer(demo::today()).map(|a| a.asked.rows[0].start).unwrap_or_default();
     let mut rt = tall(data);
-    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", before.format("$")));
+    assert_eq!(name_of(&rt, "retirement/counted-total"), format!("Counted toward retirement: {}", before.format(crate::model::MoneyFmt::visible("$"))));
     assert_eq!(starts, before, "the plan's first year starts from the same figure");
     assert!(shows_text(&rt.accessibility_json(), "An overdrawn account counts as nothing"));
     // "left at 95" is there for a plan that was tested…
@@ -364,7 +364,7 @@ fn the_last_chart_point_matches_the_final_year_and_try_age_recalculates_the_plan
     let a = rt.state.data.retirement_answer(demo::today()).unwrap_or_else(|| panic!("plan"));
     assert_eq!(a.earliest, Some(vec![63]));
     let end = name_of(&rt, &format!("retirement/chart-band-{}", a.asked.rows.len()));
-    assert!(end.contains("2079, age 95") && end.ends_with(&a.asked.left().format_compact("$")), "{end}");
+    assert!(end.contains("2079, age 95") && end.ends_with(&a.asked.left().format_compact(crate::model::MoneyFmt::visible("$"))), "{end}");
     assert!(shows_text(&rt.accessibility_json(), "Your projected savings at 65 are $13,208 above that amount."));
     rt.click("retirement/try-age");
     frames(&mut rt, 3);
@@ -591,14 +591,14 @@ fn the_page_says_the_gains_rate_is_on_the_gain_and_how_much_has_a_known_cost() {
     let tree = rt.accessibility_json();
     assert!(!shows_text(&tree, "applied to the whole withdrawal"));
     assert!(shows_text(&tree, "The rate on gains is taken only on the gain in what comes out"));
-    assert!(shows_text(&tree, &format!("None of the {} in accounts taxed on gains has a known cost, so all of it is treated as gain.", balance.format_whole("$"))));
+    assert!(shows_text(&tree, &format!("None of the {} in accounts taxed on gains has a known cost, so all of it is treated as gain.", balance.format_whole(crate::model::MoneyFmt::visible("$")))));
     // With a cost on a brokerage holding, the page says how much.
     let mut d = d;
     let brokerage = d.accounts.iter().find(|a| d.counts_toward_retirement(a) && a.tax_treatment() == crate::model::retire::TaxTreatment::Taxable).map(|a| a.id).unwrap_or_else(|| panic!("a brokerage account"));
     d.add_holding(brokerage, crate::model::holdings::HoldingInput { name: "Fund".into(), value: Money::from_units(10_000), cost: Some(Money::from_units(4_000)), ..Default::default() });
     let rt = tall(d);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, &format!("Of the {} in accounts taxed on gains, $4,000 has a known cost from its holdings; the rest is treated as gain.", balance.format_whole("$"))));
+    assert!(shows_text(&tree, &format!("Of the {} in accounts taxed on gains, $4,000 has a known cost from its holdings; the rest is treated as gain.", balance.format_whole(crate::model::MoneyFmt::visible("$")))));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use crate::ui::{MoneyText, badges, icons, owed_words};
 
 const PAD: f32 = 12.0;
 
-fn debt_balance_words(c: &Contributor, sym: &str, noun: &str) -> String {
+fn debt_balance_words(c: &Contributor, sym: crate::model::MoneyFmt<'_>, noun: &str) -> String {
     if let (Some(e), Some(l)) = (c.earlier, c.later)
         && (e.is_negative() || l.is_negative())
     {
@@ -27,7 +27,7 @@ fn debt_balance_words(c: &Contributor, sym: &str, noun: &str) -> String {
     }
 }
 
-fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor, sym: &str) -> String {
+fn contributor_detail(b: &ChangeBreakdown, kind: ChangePartKind, c: &Contributor, sym: crate::model::MoneyFmt<'_>) -> String {
     match kind {
         ChangePartKind::Deposits => {
             if c.recorded_zero {
@@ -111,7 +111,7 @@ pub(super) fn contributor_block(
     narrow: bool,
     amt_w: f32,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let acc_id = c.account;
     let detail = contributor_detail(b, kind, c, sym);
 
@@ -280,7 +280,7 @@ pub(super) fn contributor_block(
     out
 }
 
-fn debt_sub_note(k: &Kit, sym: &str, label: &str, amount: Money, amt_w: f32) -> El {
+fn debt_sub_note(k: &Kit, sym: crate::model::MoneyFmt<'_>, label: &str, amount: Money, amt_w: f32) -> El {
     row()
         .w_full()
         .px(PAD)

@@ -194,7 +194,7 @@ fn bills_body(s: &App, k: &Kit, d: &Dialog, mut form: FormDialog<App>, code: &st
             .before_action("csv/use-all", "Use all dates", |s: &mut App, _: &mut Tx| if let Some(d) = &mut s.csv.dialog { d.period = None; d.filters = Filters::default(); })
             .build(k)), 0);
     }
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let total = summary.total;
     form = form.field(row().w_full().gap(24.0)
         .child(Checkbox::new(d.tags).label("Include tags").on_toggle(|s: &mut App| if let Some(d) = &mut s.csv.dialog { d.tags = !d.tags; }).build(k).key("csv/tags"))
@@ -280,7 +280,7 @@ fn dates_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, d: &Dialog, form: &crate:
             } else {
                 let bills = s.csv_bills_in(p);
                 let total: Money = bills.iter().map(|b| b.amount).sum();
-                format!("{}  \u{b7}  {}", plural(bills.len(), "bill"), total.format(s.symbol()))
+                format!("{}  \u{b7}  {}", plural(bills.len(), "bill"), total.format(s.money_fmt()))
             };
             text(words).font(theme::tabular(k.ty.ui)).color(k.c.text_base).role("status")
         }

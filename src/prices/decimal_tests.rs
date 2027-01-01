@@ -51,7 +51,7 @@ fn half_a_share_at_two_oh_one_rounds_once_and_still_shows_the_quote() {
         assert_eq!(snap.by(account), Some(By::Priced));
         assert_eq!(snap.totals(&data.accounts).net_worth, h.value);
         assert_eq!(serde_json::to_string(&h.quote.as_ref().unwrap().price).unwrap(), raw);
-        assert_eq!(h.price("USD").unwrap().words("$"), "$2.01");
+        assert_eq!(h.price("USD").unwrap().words(crate::model::MoneyFmt::visible("$")), "$2.01");
         let mut reopened = runtime(App::scene(data, Route::NetWorth));
         reopened.frame(0.0);
         reopened.update(|s, tx| s.open_edit_holding(id, tx));
@@ -88,9 +88,9 @@ fn the_reopened_quote_rounds_directly_at_the_display_precision() {
         let data = saved(&dir.0, "Home");
         let holding = data.holding(id).unwrap();
         assert_eq!(holding.value, Money::from_cents(cents), "{raw}");
-        assert_eq!(holding.price("USD").unwrap().words("$"), expected, "{raw}");
+        assert_eq!(holding.price("USD").unwrap().words(crate::model::MoneyFmt::visible("$")), expected, "{raw}");
         let Prices::Same(p) = prices_of([holding], "USD") else { panic!("missing price for {raw}") };
-        assert_eq!(p.words("$"), expected, "{raw}");
+        assert_eq!(p.words(crate::model::MoneyFmt::visible("$")), expected, "{raw}");
         let mut rt = runtime(App::scene(data, Route::NetWorth));
         rt.frame(0.0);
         rt.update(|s, tx| s.open_edit_holding(id, tx));

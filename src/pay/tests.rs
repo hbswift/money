@@ -112,8 +112,8 @@ fn a_first_person_and_their_payslip_are_entered_by_keyboard_and_saved() {
     let b = p.breakdown(usd(104_000), 2026);
     assert_eq!(b.taxable, usd(101_790));
     assert_eq!(b.take_home, usd(101_790) - Money::from_cents(1_425_060 + 458_055 + 631_098));
-    assert_eq!(name_of(&rt, "pay/net"), format!("Take-home pay: {} a year", b.take_home.format("$")));
-    assert_eq!(name_of(&rt, "pay/paycheck"), format!("Each payday: {}", p.per_period(b.take_home).format("$")));
+    assert_eq!(name_of(&rt, "pay/net"), format!("Take-home pay: {} a year", b.take_home.format(crate::model::MoneyFmt::visible("$"))));
+    assert_eq!(name_of(&rt, "pay/paycheck"), format!("Each payday: {}", p.per_period(b.take_home).format(crate::model::MoneyFmt::visible("$"))));
     assert_eq!(name_of(&rt, "pay/taxable"), "Taxable pay: $101,790.00 a year");
 
     rt.state.flush();
@@ -130,14 +130,14 @@ fn a_couples_page_has_a_household_total_and_a_switch() {
     rt.click("pay/household-toggle");
     frames(&mut rt, 2);
     assert!(rt.state.pay.household_details);
-    assert_eq!(name_of(&rt, "pay/household-salary"), format!("Household salaries: {}", h.salary.format("$")));
-    assert_eq!(name_of(&rt, "pay/household-take-home"), format!("Household take-home: {}", h.total().format("$")));
+    assert_eq!(name_of(&rt, "pay/household-salary"), format!("Household salaries: {}", h.salary.format(crate::model::MoneyFmt::visible("$"))));
+    assert_eq!(name_of(&rt, "pay/household-take-home"), format!("Household take-home: {}", h.total().format(crate::model::MoneyFmt::visible("$"))));
     assert_eq!(name_of(&rt, "pay/take-home"), "Take-home a year: $70,043.67", "the payslip worked by hand in the model's tests");
     assert_eq!(name_of(&rt, "pay/paycheck"), "Each payday: $2,693.99");
     // The coming years: the 2028 promotion and the bonuses on top.
     let alex = shown(&rt.state).cloned().unwrap_or_else(|| panic!("alex"));
     for y in alex.outlook(demo::today(), super::YEARS_AHEAD) {
-        assert_eq!(name_of(&rt, &format!("pay/year-{}", y.year)), format!("{}: salary {}, take-home {}", y.year, y.salary.format("$"), y.total().format("$")));
+        assert_eq!(name_of(&rt, &format!("pay/year-{}", y.year)), format!("{}: salary {}, take-home {}", y.year, y.salary.format(crate::model::MoneyFmt::visible("$")), y.total().format(crate::model::MoneyFmt::visible("$"))));
     }
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "with 1 year set on its own"));
@@ -149,8 +149,8 @@ fn a_couples_page_has_a_household_total_and_a_switch() {
     let sam = shown(&rt.state).cloned().unwrap_or_else(|| panic!("sam"));
     assert_eq!(sam.name, "Sam");
     let take_home = sam.breakdown(usd(68_400), 2026).take_home;
-    assert_eq!(name_of(&rt, "pay/take-home"), format!("Take-home a year: {}", take_home.format("$")));
-    assert_eq!(name_of(&rt, "pay/paycheck"), format!("Each payday: {}", sam.per_period(take_home).format("$")));
+    assert_eq!(name_of(&rt, "pay/take-home"), format!("Take-home a year: {}", take_home.format(crate::model::MoneyFmt::visible("$"))));
+    assert_eq!(name_of(&rt, "pay/paycheck"), format!("Each payday: {}", sam.per_period(take_home).format(crate::model::MoneyFmt::visible("$"))));
     assert!(shows_text(&rt.accessibility_json(), "paid monthly"));
     assert!(rt.duplicate_keys().is_empty(), "{:?}", rt.duplicate_keys());
 }
@@ -165,7 +165,7 @@ fn what_if_runs_the_same_lines_over_another_salary() {
     let b = alex.breakdown(usd(120_000), 2026);
     assert_eq!(b.after_tax, usd(520), "the fixed amounts stay");
     let more = b.take_home - Money::from_cents(7_004_367);
-    assert_eq!(name_of(&rt, "pay/what-if-result"), format!("What if: take-home {} a year, {} more than now", b.take_home.format("$"), more.format_whole("$")));
+    assert_eq!(name_of(&rt, "pay/what-if-result"), format!("What if: take-home {} a year, {} more than now", b.take_home.format(crate::model::MoneyFmt::visible("$")), more.format_whole(crate::model::MoneyFmt::visible("$"))));
     type_text(&mut rt, "x");
     assert!(shows_text(&rt.accessibility_json(), "Enter a number, like 1,234.50."), "what can't be a salary is said, not computed");
     assert_eq!(rt.state.data.person(alex.id).and_then(|p| p.salary_on(demo::today())).map(|s| s.annual), Some(usd(104_000)), "nothing is saved by trying");
@@ -410,7 +410,7 @@ fn only_a_matching_effective_date_warns_and_replaces_one_salary() {
     assert_eq!(shown(&rt.state).unwrap().salaries, original);
     assert!(shows_text(&tree, "Check the date and salary"));
     assert!(shows_text(&tree, "Replace salary"));
-    assert!(shows_text(&tree, &format!("replace the salary of {} a year from {}", old.annual.format("$"), old.from.short())));
+    assert!(shows_text(&tree, &format!("replace the salary of {} a year from {}", old.annual.format(crate::model::MoneyFmt::visible("$")), old.from.short())));
     rt.click("pay/salary-form/from-day");
     frames(&mut rt, 2);
     press(&mut rt, Key::Up);

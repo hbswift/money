@@ -156,7 +156,7 @@ impl App {
             file,
             table,
             signature,
-            self.symbol(),
+            self.currency_symbol(),
             kind,
             existing,
             from_change_columns,

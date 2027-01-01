@@ -306,14 +306,14 @@ fn the_tag_filter_applies_to_every_figure_the_chart_and_the_list() {
     let year = Period::year(2026);
     let total = shown.total(year, Scope::All);
     assert!(!total.is_zero() && total != d.total(year, Scope::All));
-    assert_eq!(name_of(&rt, "expenses/total"), format!("Spent in 2026: {}", total.format("$")));
+    assert_eq!(name_of(&rt, "expenses/total"), format!("Spent in 2026: {}", total.format(crate::model::MoneyFmt::visible("$"))));
     assert_ne!(name_of(&rt, "expenses/total"), all_total);
     // The toolbar says how many of the year's bills show, and one tag shows its all-years total.
     let (n, of) = (shown.bills_in(year, Scope::All).count(), d.bills_in(year, Scope::All).count());
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, &format!("{n} of {of} bills in 2026")), "{n} of {of}");
     let all_years = d.tag_total("reimbursable", Scope::All);
-    assert_eq!(name_of(&rt, "expenses/tag-total"), format!("“reimbursable” in all years: {}", all_years.total.format("$")));
+    assert_eq!(name_of(&rt, "expenses/tag-total"), format!("“reimbursable” in all years: {}", all_years.total.format(crate::model::MoneyFmt::visible("$"))));
     assert!(shows_text(&tree, &format!("{n} bills in 2026 · newest first")));
     assert!(node(&tree, "expenses/average").is_none());
 
@@ -332,7 +332,7 @@ fn the_tag_filter_applies_to_every_figure_the_chart_and_the_list() {
     frames(&mut rt, 30);
     let both = rt.state.data.tagged(&rt.state.expenses.tags).total(year, Scope::All);
     assert!(both < total && !both.is_zero());
-    assert_eq!(name_of(&rt, "expenses/total"), format!("Spent in 2026: {}", both.format("$")));
+    assert_eq!(name_of(&rt, "expenses/total"), format!("Spent in 2026: {}", both.format(crate::model::MoneyFmt::visible("$"))));
     // "Show all bills" puts everything back.
     rt.click("expenses/tags-menu-trigger");
     frames(&mut rt, 3);

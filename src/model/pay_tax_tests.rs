@@ -75,8 +75,8 @@ fn the_headers_worked_example_a_joint_filer_in_oregon() {
     // A payday's share is the year's over 26.
     assert_eq!(p.per_period(b.take_home), cents(284_281));
     assert_eq!((p.per_period(federal.tax), p.per_period(oregon.tax)), (cents(27_331), cents(25_775)));
-    assert_eq!(federal.allowances("$"), "$32,200 deducted");
-    assert_eq!(oregon.allowances("$"), "$5,820 deducted, $512 credit");
+    assert_eq!(federal.allowances(crate::model::MoneyFmt::visible("$")), "$32,200 deducted");
+    assert_eq!(oregon.allowances(crate::model::MoneyFmt::visible("$")), "$5,820 deducted, $512 credit");
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn flat_rate_states_and_what_they_take_off() {
     // Pennsylvania takes nothing off: 3.07% of all of it.
     let pa = person(60_000, Some(Filing::Single), "PA").income_tax(usd(60_000), 2026);
     assert_eq!((state_tax(&pa).taxable, state_tax(&pa).tax), (usd(60_000), usd(1_842)));
-    assert_eq!(state_tax(&pa).allowances("$"), "nothing deducted");
+    assert_eq!(state_tax(&pa).allowances(crate::model::MoneyFmt::visible("$")), "nothing deducted");
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn an_exemption_or_a_deduction_given_as_a_credit_comes_off_the_tax() {
     let ut = person(60_000, Some(Filing::Single), "UT").income_tax(usd(60_000), 2026);
     let w = state_tax(&ut);
     assert_eq!((w.deduction, w.taxable, w.credit, w.tax), (Money::ZERO, usd(60_000), usd(966), usd(1_734)));
-    assert_eq!(w.allowances("$"), "$966 credit");
+    assert_eq!(w.allowances(crate::model::MoneyFmt::visible("$")), "$966 credit");
     // A credit larger than the tax leaves nothing, not a refund: 4.5% of 20,000 is 900.
     let low = person(20_000, Some(Filing::Single), "UT").income_tax(usd(20_000), 2026);
     assert_eq!(state_tax(&low).tax, Money::ZERO);

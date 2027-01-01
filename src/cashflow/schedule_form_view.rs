@@ -24,7 +24,7 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 fn schedule_dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ScheduleForm) {
     let editing = f.editing.is_some();
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut d = FormDialog::new("cashflow/schedule", if editing { "Edit schedule" } else { "New income schedule" })
         .in_book(s, k)
         .width(486.0)

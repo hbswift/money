@@ -36,7 +36,7 @@ fn the_table_groups_accounts_by_place_with_subtotals_and_folds() {
     let latest = d.latest_snapshot().cloned().unwrap_or_else(|| panic!("a snapshot"));
     let fidelity: Vec<&Account> = d.accounts.iter().filter(|a| a.place() == Some("Fidelity")).collect();
     let sum = group_by_place(fidelity)[0].subtotal(&latest).unwrap_or_default();
-    assert_eq!(name_of(&tree, "networth/place-assets-fidelity"), format!("Fidelity, 3 accounts, {}", sum.format("$")));
+    assert_eq!(name_of(&tree, "networth/place-assets-fidelity"), format!("Fidelity, 3 accounts, {}", sum.format(crate::model::MoneyFmt::visible("$"))));
     // The bank is under Assets and again under Liabilities, never netted.
     assert!(node(&tree, "networth/place-assets-cascade bank").is_some());
     assert!(node(&tree, "networth/place-liabilities-cascade bank").is_some());
@@ -167,7 +167,7 @@ fn update_balances_lists_the_same_groups_and_tab_walks_straight_down() {
     // Each heading sums what is typed under it (the latest balances, to start).
     let checking = d.latest_balance(id(&rt, "Everyday Checking")).unwrap_or_default();
     let savings = d.latest_balance(id(&rt, "High-Yield Savings")).unwrap_or_default();
-    assert_eq!(name_of(&tree, "networth/update/place-assets-cascade bank"), format!("Cascade Bank, {}", (checking + savings).format("$")));
+    assert_eq!(name_of(&tree, "networth/update/place-assets-cascade bank"), format!("Cascade Bank, {}", (checking + savings).format(crate::model::MoneyFmt::visible("$"))));
     assert!(node(&tree, "networth/update/place-liabilities-cascade bank").is_some());
     // Tab goes down the amounts in the order shown: place by place, not the order accounts were added.
     let order = ["Everyday Checking", "High-Yield Savings", "Brokerage", "401(k)", "Roth IRA", "Home", "Subaru Outback", "Mortgage", "Visa Signature", "Auto Loan", "Student Loan"];
@@ -187,7 +187,7 @@ fn update_balances_lists_the_same_groups_and_tab_walks_straight_down() {
         }
     });
     frames(&mut rt, 2);
-    let want = (crate::model::Money::from_cents(100_000) + savings).format("$");
+    let want = (crate::model::Money::from_cents(100_000) + savings).format(crate::model::MoneyFmt::visible("$"));
     assert_eq!(name_of(&rt.accessibility_json(), "networth/update/place-assets-cascade bank"), format!("Cascade Bank, {want}"));
 }
 

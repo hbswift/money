@@ -120,7 +120,7 @@ fn every_cadence_is_offered_and_the_scenarios_view_is_untouched() {
         frames(&mut rt, 2);
         let o = rt.state.data.invest.outcome();
         assert_eq!(o.deposits, c.per_year() * 20);
-        assert_eq!(name_of(&rt, "projections/invest/answer"), format!("In 20 years: {}", o.value.format("$")));
+        assert_eq!(name_of(&rt, "projections/invest/answer"), format!("In 20 years: {}", o.value.format(crate::model::MoneyFmt::visible("$"))));
     }
     assert!(shows_text(&rt.accessibility_json(), "Of each year"));
     rt.update(|s, _| s.set_invest(|p| p.cadence = Cadence::Weekly));
@@ -171,8 +171,8 @@ fn a_starting_amount_typed_first_is_drawn_grouped_counted_everywhere_and_saved()
     assert_eq!(o.value, Money::from_cents(125_416_759));
     let tree = rt.accessibility_json();
     assert!(shows_text(&tree, "$385,000.00, paid in · $25,000 to start, 240 deposits"));
-    assert!(shows_text(&tree, &format!("the same plan gives {}", p.other_outcome().value.format_whole("$"))));
-    assert_eq!(name_of(&rt, "projections/invest/after-5"), format!("After 5 years: {}", p.after(5, 1_000, Compounding::Yearly).value.format("$")));
+    assert!(shows_text(&tree, &format!("the same plan gives {}", p.other_outcome().value.format_whole(crate::model::MoneyFmt::visible("$")))));
+    assert_eq!(name_of(&rt, "projections/invest/after-5"), format!("After 5 years: {}", p.after(5, 1_000, Compounding::Yearly).value.format(crate::model::MoneyFmt::visible("$"))));
     assert!(shows_text(&tree, "The starting amount grows from today and each deposit from the day it goes in"));
     // Escape while typing puts back what was there before.
     rt.update(|_, tx| tx.focus("projections/invest/start", false));

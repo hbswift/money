@@ -13,7 +13,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::prices::Price;
-use super::{AccountId, Data, Date, HoldingId, Money};
+use super::{AccountId, Data, Date, HoldingId, MASK, Money, MoneyFmt};
 
 /// Preserve the original decimal token through display and comparisons. A
 /// manually entered statement only supplies the total and quantity.
@@ -24,10 +24,10 @@ pub enum UnitPrice<'a> {
 }
 
 impl UnitPrice<'_> {
-    pub fn words(self, symbol: &str) -> String {
+    pub fn words(self, fmt: MoneyFmt<'_>) -> String {
         match self {
-            Self::Quoted(price) => price.words(symbol),
-            Self::Statement(price) => Holding::price_words(price, symbol),
+            Self::Quoted(price) => price.words(fmt),
+            Self::Statement(price) => Holding::price_words(price, fmt),
         }
     }
 
@@ -108,6 +108,9 @@ impl Quantity {
         let frac: i64 = if frac.is_empty() { 0 } else { format!("{frac:0<8}").parse().map_err(|_| "Enter a number, like 62 or 12.5.".to_owned())? };
         whole.checked_mul(SCALE).and_then(|w| w.checked_add(frac)).map(Quantity).ok_or_else(|| TOO_MANY.to_owned())
     }
+
+    /// For display: grouped (`1,250.75`), or [`MASK`] when hidden.
+    pub fn format(self, fmt: MoneyFmt<'_>) -> String { if fmt.is_hidden() { MASK.to_owned() } else { self.to_string() } }
 
     /// For a field: plain digits, trailing zeros dropped (`62`, `12.5`), so it parses back.
     pub fn plain(self) -> String {
@@ -325,15 +328,13 @@ impl Holding {
     /// A price for reading: `$291.40`, and for one under a unit as many decimals as show four
     /// figures of it, up to eight (`$0.0149`, `$0.00001234`, a coin's), where rounding to the
     /// cent would read `$0.01` or `$0.00`.
-    pub fn price_words(price: f64, symbol: &str) -> String {
-        if price <= 0.0 || price >= 1.0 {
-            return Money::from_units_f64(price).format(symbol);
-        }
+    pub fn price_words(price: f64, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() { return MASK.to_owned(); }
+        let symbol = fmt.currency_symbol();
+        if price <= 0.0 || price >= 1.0 { return Money::from_units_f64(price).format(fmt); }
         let places = ((-price.log10()).ceil() as usize + 3).clamp(2, 8);
         let digits = format!("{price:.places$}");
-        if digits.trim_matches(['0', '.']).is_empty() {
-            return format!("under {symbol}0.00000001");
-        }
+        if digits.trim_matches(['0', '.']).is_empty() { return format!("under {symbol}0.00000001"); }
         // Trailing zeros go, but never the cents: `0.5` is `$0.50`.
         let (whole, frac) = digits.split_once('.').unwrap_or((&digits, ""));
         let frac = frac.trim_end_matches('0');
@@ -341,7 +342,8 @@ impl Holding {
     }
 
     /// How much is held, for reading: `62`, `0.05`, `5 oz t`, `250 g`.
-    pub fn quantity_words(&self) -> String {
+    pub fn quantity_words(&self, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() { return MASK.to_owned(); }
         match self.metal {
             Some(_) => format!("{} {}", self.quantity, self.unit.short()),
             None => self.quantity.to_string(),

@@ -79,7 +79,7 @@ pub fn view(s: &App, cx: &mut rune::Cx<App>, k: &Kit, a: &Account, layer: &mut V
 
 /// The balance and its change, how much of it is in holdings, and its history.
 fn summary(s: &App, k: &Kit, a: &Account, width: f32) -> El {
-    let (d, sym) = (&s.data, s.symbol());
+    let (d, sym) = (&s.data, s.money_fmt());
     let history = d.balance_history(a.id);
     let Some((on, balance)) = history.last().copied() else {
         let none = col()
@@ -197,7 +197,7 @@ fn chart(s: &App, k: &Kit, a: &Account, all: &[(crate::model::Date, Money)], nar
     let head = row().w_full().gap(8.0).items_center()
         .child(text(title.clone()).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0).truncate().single_line().help(title))
         .child(pick);
-    let mut plot = Plot::new("networth/account/chart", s.symbol())
+    let mut plot = Plot::new("networth/account/chart", s.money_fmt())
         .label(format!("{} over time", a.name))
         .labels(dates.iter().map(|d| d.short()))
         .line(a.name.clone(), history.iter().map(|(_, m)| *m).collect(), book_ink(k, s.book_color()));

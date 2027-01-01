@@ -21,7 +21,7 @@ pub(super) fn upcoming_row(
     gap: f32,
     ro: bool,
 ) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let ink = source_ink(order, k, &o.source);
     let sid = o.schedule;
     let nominal = o.nominal;

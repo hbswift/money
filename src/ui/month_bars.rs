@@ -9,8 +9,7 @@ use rune_kit::Kit;
 
 use super::chart::nice_range;
 use super::theme;
-use crate::model::Money;
-use crate::model::month_short;
+use crate::model::{Money, MoneyFmt, MoneyFmtOwned, month_short};
 
 const VIEW: f32 = 100.0;
 
@@ -41,7 +40,7 @@ pub struct Month {
 
 pub struct MonthBars {
     key: String,
-    symbol: String,
+    fmt: MoneyFmtOwned,
     label: String,
     names: [String; 2],
     months: Vec<Month>,
@@ -64,10 +63,10 @@ pub struct MonthBars {
 }
 
 impl MonthBars {
-    pub fn new(key: impl Into<String>, symbol: &str) -> MonthBars {
+    pub fn new(key: impl Into<String>, fmt: MoneyFmt<'_>) -> MonthBars {
         MonthBars {
             key: key.into(),
-            symbol: symbol.to_owned(),
+            fmt: fmt.to_owned(),
             label: String::new(),
             names: ["Utilities".into(), "Everything else".into()],
             months: Vec::new(),
@@ -217,7 +216,7 @@ impl MonthBars {
         if let Some(name) = self.spoken.as_ref().and_then(|s| s.get(i)) {
             return name.clone();
         }
-        let sym = &self.symbol;
+        let sym = self.fmt.as_fmt();
         let mut s = format!(
             "{}: total {}, {} {}, {} {}",
             month_short(i as u32 + 1),
@@ -253,7 +252,7 @@ impl MonthBars {
         for i in (lo / step).ceil() as i32..=(hi / step).floor() as i32 {
             let t = i as f32 * step;
             let gy = y(t) * VIEW / h;
-            let words = super::chart::tick_label(t, &self.symbol);
+            let words = super::chart::tick_label(t, self.fmt.currency_symbol());
             axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil());
             ticks.push((y(t), words));
             grid = if i == 0 {

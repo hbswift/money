@@ -37,7 +37,7 @@ use rune_kit::Kit;
 
 use super::chart::nice_range;
 use super::theme;
-use crate::model::Money;
+use crate::model::{MASK, Money, MoneyFmt, MoneyFmtOwned};
 
 const VIEW: f32 = 100.0;
 
@@ -53,15 +53,19 @@ struct Line {
 
 impl Line {
     /// The value at point `i` in words, for the readout and for assistive technology.
-    fn words(&self, i: usize, symbol: &str) -> String {
+    fn words(&self, i: usize, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() {
+            return MASK.to_owned();
+        }
+        let symbol = fmt.currency_symbol();
         match self.values.get(i) {
             None => "–".to_owned(),
             // (A credit that rounds to nothing as shown is "$0", not "$0 credit".)
             Some(v) if self.owed && v.is_negative() => {
-                let shown = v.abs().format_compact(symbol);
+                let shown = v.abs().format_compact(fmt);
                 if shown == format!("{symbol}0") { shown } else { format!("{shown} credit") }
             }
-            Some(v) => v.format_compact(symbol),
+            Some(v) => v.format_compact(fmt),
         }
     }
 }
@@ -75,7 +79,7 @@ struct Forecast {
 
 pub struct Plot {
     key: String,
-    symbol: String,
+    fmt: MoneyFmtOwned,
     label: Option<String>,
     labels: Rc<Vec<String>>,
     lines: Vec<Line>,
@@ -102,10 +106,10 @@ impl Plot {
         self
     }
 
-    pub fn new(key: impl Into<String>, symbol: &str) -> Plot {
+    pub fn new(key: impl Into<String>, fmt: MoneyFmt<'_>) -> Plot {
         Plot {
             key: key.into(),
-            symbol: symbol.to_owned(),
+            fmt: fmt.to_owned(),
             label: None,
             labels: Rc::new(Vec::new()),
             lines: Vec::new(),
@@ -272,7 +276,7 @@ impl Plot {
             for i in (first..=last).take(12) {
                 let t = i as f32 * step;
                 let at = (1.0 - (t - lo) / (hi - lo)) * h;
-                let words = super::chart::tick_label(t, &self.symbol);
+                let words = super::chart::tick_label(t, self.fmt.currency_symbol());
                 axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil() + 2.0);
                 if ticks.last().is_none_or(|(prev, _): &(f32, String)| prev - at > 16.0) {
                     ticks.push((at, words));

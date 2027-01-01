@@ -245,9 +245,9 @@ fn an_account_can_start_below_zero_and_a_debt_in_credit_reads_as_a_credit() {
     let id = app.submit_add_account().unwrap_or_else(|| panic!("an overdrawn opening balance is accepted"));
     assert_eq!(app.data.latest_balance(id), Some(Money::from_cents(-12_000)));
     // The shared words: a debt's amount below zero is a credit; anything else is as it was.
-    assert_eq!(crate::ui::owed_words(Money::from_cents(-12_000), "$"), "$120.00 credit");
-    assert_eq!(crate::ui::owed_words(Money::from_cents(134_499), "$"), "$1,344.99");
-    assert_eq!(crate::ui::owed_words(Money::ZERO, "$"), "$0.00");
+    assert_eq!(crate::ui::owed_words(Money::from_cents(-12_000), crate::model::MoneyFmt::visible("$")), "$120.00 credit");
+    assert_eq!(crate::ui::owed_words(Money::from_cents(134_499), crate::model::MoneyFmt::visible("$")), "$1,344.99");
+    assert_eq!(crate::ui::owed_words(Money::ZERO, crate::model::MoneyFmt::visible("$")), "$0.00");
 }
 
 #[test]
@@ -357,10 +357,10 @@ fn a_debt_in_credit_reads_as_a_credit_under_the_pointer_on_its_chart() {
 #[test]
 fn a_credit_under_half_a_unit_is_nothing_in_whole_units() {
     use crate::model::Money;
-    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-25), "$"), "$0");
-    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-50), "$"), "$1 credit");
-    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-12_000), "$"), "$120 credit");
-    assert_eq!(crate::ui::owed_words(Money::from_cents(-25), "$"), "$0.25 credit", "to the cent it is a credit");
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-25), crate::model::MoneyFmt::visible("$")), "$0");
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-50), crate::model::MoneyFmt::visible("$")), "$1 credit");
+    assert_eq!(crate::ui::owed_words_whole(Money::from_cents(-12_000), crate::model::MoneyFmt::visible("$")), "$120 credit");
+    assert_eq!(crate::ui::owed_words(Money::from_cents(-25), crate::model::MoneyFmt::visible("$")), "$0.25 credit", "to the cent it is a credit");
     // The same on a chart's readout, which is compact: the card 25 cents in credit.
     let mut d = crate::model::demo_more::overpaid();
     let card = d.accounts.iter().find(|a| a.name == "Visa Signature").map(|a| a.id).unwrap_or_else(|| panic!("the card"));

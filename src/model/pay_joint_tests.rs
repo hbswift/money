@@ -40,7 +40,7 @@ fn the_headers_worked_example_one_return_for_the_couple() {
     assert_eq!((ao.tax, so.tax), (cents(737_169), cents(499_654)));
     assert_eq!(ao.tax + so.tax, cents(1_236_823));
     assert_eq!((ao.deduction, ao.credit, ao.taxable), (Money::from_units(5_820), Money::from_units(512), Money::from_units(154_494)));
-    assert_eq!(af.allowances("$"), "$32,200 deducted on the joint return, a 59.6% share of $17,609.08");
+    assert_eq!(af.allowances(crate::model::MoneyFmt::visible("$")), "$32,200 deducted on the joint return, a 59.6% share of $17,609.08");
     // On their own pay each had the whole joint deduction and brackets: thousands less.
     let alone = alex.breakdown(Money::from_units(104_000), 2026).income_tax.total() + sam.breakdown(Money::from_units(68_400), 2026).income_tax.total();
     assert_eq!(alone, cents(710_600 + 670_138 + 341_168 + 400_760));

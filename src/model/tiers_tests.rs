@@ -68,7 +68,7 @@ fn home_worked_example_matches_figures_json_to_the_cent() {
             (AssetClass::Vehicles, 2_601_756, "2.9%", None, None),
         ]
     );
-    assert_eq!(rep.debt_summary("$"), "Credit cards reduce all three figures. Loans and mortgages reduce total only.");
+    assert_eq!(rep.debt_summary(crate::model::MoneyFmt::visible("$")), "Credit cards reduce all three figures. Loans and mortgages reduce total only.");
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn loan_exception_card_credit_overdraft_missing_and_onlydebt() {
     assert_eq!(rep.tier(Tier::Investable).net, Money::from_cents(31_278_523));
     assert_eq!(rep.tier(Tier::Liquid).net, Money::from_cents(10_516_342));
     assert_eq!(rep.tier(Tier::Total).net, Money::from_cents(46_187_600));
-    assert!(rep.debt_summary("$").contains("Student Loan reduces investable and total"));
+    assert!(rep.debt_summary(crate::model::MoneyFmt::visible("$")).contains("Student Loan reduces investable and total"));
 
     // 2. Card in credit (window 155): Visa -$120.00.
     let mut d = Data::new_file();
@@ -102,7 +102,7 @@ fn loan_exception_card_credit_overdraft_missing_and_onlydebt() {
     );
     let rep = d.net_worth_overview().unwrap();
     assert_eq!(rep.tier(Tier::Liquid).net, Money::from_cents(10_662_841));
-    assert_eq!(rep.debt_summary("$"), "Your Visa Signature credit adds to all three figures.");
+    assert_eq!(rep.debt_summary(crate::model::MoneyFmt::visible("$")), "Your Visa Signature credit adds to all three figures.");
 
     // 3. Overdraft (window 160): Checking -$250, Savings $35,053.49, Visa $1,344.99.
     let mut d = Data::new_file();
@@ -123,7 +123,7 @@ fn loan_exception_card_credit_overdraft_missing_and_onlydebt() {
     assert_eq!(rep.tier(Tier::Liquid).assets, Money::from_cents(3_480_349));
     assert_eq!(rep.tier(Tier::Liquid).net, Money::from_cents(3_345_850));
     assert_eq!(rep.tier(Tier::Liquid).overdrafts, Money::from_cents(-25_000));
-    assert_eq!(rep.debt_summary("$"), "Your overdraft and Visa Signature reduce all three figures.");
+    assert_eq!(rep.debt_summary(crate::model::MoneyFmt::visible("$")), "Your overdraft and Visa Signature reduce all three figures.");
 
     // 4. Missing Brokerage (window 158): omitted on Nov 1 even though Oct 1 had it.
     let mut d = household::household();
@@ -373,7 +373,7 @@ fn overdraft_and_credit_debt_copy_stays_accurate() {
     {
         b.amount = Money::from_units(-50);
     }
-    let summary = d.net_worth_overview().unwrap().debt_summary("$");
+    let summary = d.net_worth_overview().unwrap().debt_summary(crate::model::MoneyFmt::visible("$"));
     assert!(summary.contains("Credit cards reduce all three figures. Loans and mortgages reduce total only."), "summary: {summary}");
     assert!(summary.contains("Everyday Checking overdraft ($50.00)"), "summary: {summary}");
 
@@ -389,7 +389,7 @@ fn overdraft_and_credit_debt_copy_stays_accurate() {
             Balance { account: a2, amount: Money::from_units(-100), by: Default::default() },
         ],
     );
-    assert_eq!(d2.net_worth_overview().unwrap().debt_summary("$"), "2 overdrawn accounts totaling $350.00 reduce net worth.");
+    assert_eq!(d2.net_worth_overview().unwrap().debt_summary(crate::model::MoneyFmt::visible("$")), "2 overdrawn accounts totaling $350.00 reduce net worth.");
 
     // 3. Customized credit debt says "plus ... credit", never "less".
     let mut d3 = Data::new_file();
@@ -419,7 +419,7 @@ fn overdraft_and_credit_debt_copy_stays_accurate() {
             if b.account == visa4 { b.amount = Money::from_units(-120); }
         }
     }
-    let s4 = d4.net_worth_overview().unwrap().debt_summary("$");
+    let s4 = d4.net_worth_overview().unwrap().debt_summary(crate::model::MoneyFmt::visible("$"));
     assert!(s4.contains(". Your Everyday Checking overdraft ($50.00)"), "fallback + overdraft needs period: {s4}");
 
     // 5. Four credits do not repeat "credit", and $0.00 recorded debt is never erased.
@@ -448,6 +448,6 @@ fn overdraft_and_credit_debt_copy_stays_accurate() {
         Balance { account: old_v, amount: Money::from_units(100), by: Default::default() },
         Balance { account: new_v, amount: Money::from_units(200), by: Default::default() },
     ]);
-    let s7 = d7.net_worth_overview().unwrap().debt_summary("$");
+    let s7 = d7.net_worth_overview().unwrap().debt_summary(crate::model::MoneyFmt::visible("$"));
     assert!(s7.starts_with("Debts deducted"), "duplicate debt names across tiers must disambiguate: {s7}");
 }

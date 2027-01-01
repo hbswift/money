@@ -48,7 +48,7 @@ fn prompt(k: &Kit, title: &str, message: &str, key: &str, action: &str, run: fn(
 /// The bar's description lists the constituent shares, also available
 /// under the pointer. A decrease in a positive debt is a gain.
 fn side(s: &App, k: &Kit, kind: AccountKind, total: Money, change: Option<Money>) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let liability = kind == AccountKind::Liability;
     let label = if liability { "Liabilities" } else { "Assets" };
     let figure = MoneyText::new(total, sym).whole().compact_if_huge().style(theme::SECTION_TITLE);
@@ -91,7 +91,7 @@ fn whole_percent(r: f64) -> String {
 
 fn figures(s: &App, k: &Kit, now: &NetWorthNow, layout: crate::ui::Layout) -> El {
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let t = now.totals;
     let change = now.change();
     let mut said = format!("Net worth {}", t.net_worth.format_whole(sym));
@@ -157,7 +157,7 @@ fn chart(s: &App, k: &Kit, narrow: bool, height: f32) -> El {
         .child(text(title.clone()).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted)
             .grow(1.0).min_w(0.0).shrink().truncate().single_line().help(title))
         .child(picker);
-    let chart = Plot::new("overview/chart", s.symbol())
+    let chart = Plot::new("overview/chart", s.money_fmt())
         .label("Net worth over time")
         .labels(dates.iter().map(|d| d.short()))
         .line("Net worth", history.iter().map(|h| h.totals.net_worth).collect(), theme::book_ink(k, s.book_color()))

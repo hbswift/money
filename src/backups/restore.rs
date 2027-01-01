@@ -90,7 +90,7 @@ impl App {
 
 /// What the copy holds: `12 accounts · 18 snapshots, Jun 2025 – Nov 2026 · 433 bills · net
 /// worth $461,876` (the span and the net worth only with balances recorded).
-pub fn summary_words(p: &Preview) -> String {
+pub fn summary_words(p: &Preview, hidden: bool) -> String {
     let sum = &p.summary;
     let mut parts = vec![plural(sum.accounts, "account")];
     let snaps = plural(sum.snapshots, "snapshot");
@@ -101,7 +101,8 @@ pub fn summary_words(p: &Preview) -> String {
     });
     parts.push(plural(sum.bills, "bill"));
     if sum.last_snapshot.is_some() {
-        parts.push(format!("net worth {}", sum.net_worth.format_whole(&sum.symbol)));
+        let fmt = crate::model::MoneyFmt::new(&sum.symbol, hidden);
+        parts.push(format!("net worth {}", sum.net_worth.format_whole(fmt)));
     }
     parts.join(" \u{b7} ")
 }
@@ -149,7 +150,7 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>, f: &ImportBook, o: &Origin)
             };
             d = d
                 .field(book(s, k, f))
-                .field(preview(k, true, format!("{kind} Money file \u{b7} {day}"), Some(summary_words(p))))
+                .field(preview(k, true, format!("{kind} Money file \u{b7} {day}"), Some(summary_words(p, s.hide_amounts))))
                 .field(file_sentence(k, "Money creates ", &new_file, after));
         }
         Some(Err(ReadError::Locked { .. })) => d = d.field(book(s, k, f)).field(password(k, f, o)),

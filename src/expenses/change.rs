@@ -237,9 +237,12 @@ fn change_caption(report: &SpendingChanges, than_prior: &str, in_prior: &str) ->
     }
 }
 
-fn signed_compact(m: Money, sym: &str) -> String {
+fn signed_compact(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
+    if sym.is_hidden() {
+        return crate::model::MASK.to_owned();
+    }
     let body = m.format_compact(sym);
-    if m.is_positive() && body != format!("{sym}0") {
+    if m.is_positive() && body != format!("{}0", sym.currency_symbol()) {
         format!("+{body}")
     } else {
         body
@@ -249,7 +252,7 @@ fn signed_compact(m: Money, sym: &str) -> String {
 /// Three-column headline strip: Spending change, current total with dates, prior total with dates.
 fn headline_strip(s: &App, k: &Kit, report: &SpendingChanges, layout: crate::ui::Layout) -> El {
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let compact = width < 785.0;
     let padding = if compact { 12.0 } else { 24.0 };
     let weights = if compact { [1.0, 1.0, 1.0] } else { [1.14, 1.0, 1.0] };
@@ -328,7 +331,7 @@ fn headline_strip(s: &App, k: &Kit, report: &SpendingChanges, layout: crate::ui:
 
 fn no_prior_strip(s: &App, k: &Kit, report: &SpendingChanges, layout: crate::ui::Layout) -> El {
     let width = layout.width;
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let compact = width < 785.0;
     let padding = if compact { 12.0 } else { 24.0 };
     let col_w = (width - (2.0 * padding + 1.0)) * 0.5;
@@ -463,7 +466,7 @@ fn nothing_tagged_utilities(s: &App, k: &Kit, w: &crate::model::spending::Window
             message = format!(
                 "{message} Across all years it has {} \u{b7} {}.",
                 super::plural(all.bills, "utility bill"),
-                all.total.format_whole(s.symbol()),
+                all.total.format_whole(s.money_fmt()),
             );
         }
     }

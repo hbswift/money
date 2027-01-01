@@ -98,7 +98,7 @@ fn pill_badge(k: &Kit, label: &str) -> El {
         .child(text(label.to_owned()).font(k.ty.small).color(k.c.text_muted).single_line())
 }
 
-fn tier_entry_row(k: &Kit, sym: &str, e: &TierEntry, is_debt: bool, narrow: bool, amt_w: f32) -> El {
+fn tier_entry_row(k: &Kit, sym: crate::model::MoneyFmt<'_>, e: &TierEntry, is_debt: bool, narrow: bool, amt_w: f32) -> El {
     let class_str = if is_debt { e.category.label().to_owned() } else { e.class_label() };
     let split_tag = if !is_debt && e.split.is_some() && e.place.is_empty() { "Fixed split" } else { "" };
     let extra: Vec<&str> = if narrow {
@@ -131,7 +131,7 @@ fn tier_entry_row(k: &Kit, sym: &str, e: &TierEntry, is_debt: bool, narrow: bool
     r.child(amt.column(k, amt_w).help(help))
 }
 
-fn tier_section_rows(k: &Kit, sym: &str, entries: &[TierEntry], is_debt: bool, narrow: bool, amt_w: f32) -> El {
+fn tier_section_rows(k: &Kit, sym: crate::model::MoneyFmt<'_>, entries: &[TierEntry], is_debt: bool, narrow: bool, amt_w: f32) -> El {
     let prefix = if is_debt { "debt" } else { "asset" };
     if entries.len() <= VIRTUAL_THRESHOLD {
         let mut c = col().w_full();
@@ -156,7 +156,7 @@ fn tier_section_rows(k: &Kit, sym: &str, entries: &[TierEntry], is_debt: bool, n
                     .into()
             },
             move |_: &App, i| match items.get(i) {
-                Some(e) => tier_entry_row(&kit, &sym_rc, e, is_debt, narrow, amt_w),
+                Some(e) => tier_entry_row(&kit, sym_rc.as_fmt(), e, is_debt, narrow, amt_w),
                 None => rune::el().h(row_h),
             },
         );
@@ -171,7 +171,7 @@ fn tier_section_rows(k: &Kit, sym: &str, entries: &[TierEntry], is_debt: bool, n
 }
 
 fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, layout: crate::ui::Layout) -> Screen {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let compact = width < 720.0;
     let narrow = width < 520.0;
     let amt_w = if narrow { 116.0 } else if compact { 142.0 } else { 170.0 };
@@ -323,7 +323,7 @@ fn tier_page(s: &App, k: &Kit, report: &OverviewReport, tier: Tier, width: f32, 
     back_bar(s, k, tier.title()).over(page(k, layout, "networth-tier", crate::prices::banner(s, k).into_iter().chain([body])))
 }
 
-pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: &str, compact: bool) -> String {
+pub(super) fn tier_footnote(report: &OverviewReport, tier: Tier, sym: crate::model::MoneyFmt<'_>, compact: bool) -> String {
     let tr = report.tier(tier);
     let mut bits = Vec::new();
     if tr.debts.is_negative() {

@@ -13,7 +13,7 @@ use crate::model::{Date, Money};
 use crate::ui::{badges, icons, theme};
 
 pub fn grid(s: &App, k: &Kit, place: Place, compact: bool) -> El {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let year = place.year;
     let first = s.data.first_budget_month(year, s.today).unwrap_or(1);
     let last = last_shown(s, year);

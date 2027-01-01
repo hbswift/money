@@ -9,7 +9,7 @@ use rune_kit::{Field, Kit, TextInput};
 
 use super::grouping;
 use super::theme::{self, tabular};
-use crate::model::{Money, ParseMoneyError, has_symbol};
+use crate::model::{Money, MoneyFmt, ParseMoneyError, has_symbol};
 
 /// An amount being typed, and why it was rejected.
 #[derive(Clone, Debug, Default)]
@@ -42,7 +42,7 @@ impl AmountDraft {
     /// (`1234.50`, `−50.00`: drawn `1,234.50`). Like every prefilled value it holds no comma:
     /// grouping is drawn (`ui::grouping`).
     pub fn grouped(amount: Option<Money>) -> AmountDraft {
-        AmountDraft::with_text(amount.map(|m| m.format("").replace(',', "")).unwrap_or_default())
+        AmountDraft::with_text(amount.map(Money::format_plain_signed).unwrap_or_default())
     }
 
     /// The typed amount, without touching the error.
@@ -134,7 +134,8 @@ fn leading_symbol<'a>(symbol: &'a str, typed: &str) -> &'a str {
 
 /// [`leading_symbol`] in grey. With a symbol typed after the digits ("50 €") its room stays,
 /// empty, so that the digits don't move.
-pub fn symbol_before(k: &Kit, symbol: &str, typed: &str, style: rune::TextStyle) -> El {
+pub fn symbol_before(k: &Kit, fmt: MoneyFmt<'_>, typed: &str, style: rune::TextStyle) -> El {
+    let symbol = fmt.currency_symbol();
     let shown = leading_symbol(symbol, typed);
     if has_symbol(typed, symbol) {
         return text(shown.to_owned()).font(style).color(k.c.text_muted.alpha(0.0)).a11y_hidden();
@@ -144,21 +145,22 @@ pub fn symbol_before(k: &Kit, symbol: &str, typed: &str, style: rune::TextStyle)
 
 /// The least width of [`symbol_before`] where the digits end at the field's edge: the symbol's,
 /// and none of a narrow field's room once the amount has one of its own.
-pub fn symbol_room(symbol: &str, typed: &str, style: rune::TextStyle) -> f32 {
+pub fn symbol_room(fmt: MoneyFmt<'_>, typed: &str, style: rune::TextStyle) -> f32 {
+    let symbol = fmt.currency_symbol();
     if has_symbol(typed, symbol) { 0.0 } else { rune::text::measure(symbol, &[], style, None).0.ceil() }
 }
 
 /// A labelled amount field showing the currency symbol and its draft's error.
 ///
 /// ```ignore
-/// AmountField::new(&ui.balance, s.data.symbol())
+/// AmountField::new(&ui.balance, s.money_fmt())
 ///     .label("Balance")
 ///     .key("networth/add/balance")
 ///     .build(k, |s: &mut App| &mut s.networth.add.balance)
 /// ```
 pub struct AmountField<'a> {
     draft: &'a AmountDraft,
-    symbol: &'a str,
+    fmt: MoneyFmt<'a>,
     label: String,
     help: Option<String>,
     key: Option<String>,
@@ -176,10 +178,10 @@ enum AmountLayout {
 }
 
 impl<'a> AmountField<'a> {
-    pub fn new(draft: &'a AmountDraft, symbol: &'a str) -> AmountField<'a> {
+    pub fn new(draft: &'a AmountDraft, fmt: MoneyFmt<'a>) -> AmountField<'a> {
         AmountField {
             draft,
-            symbol,
+            fmt,
             label: "Amount".into(),
             help: None,
             key: None,
@@ -253,7 +255,7 @@ impl<'a> AmountField<'a> {
         // Rune's editor needs the leading slot's six-point gap and three points for the caret.
         let reserved = 2.0 * k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).padding_x + 9.0;
         let style = tabular(k.ty.ui_compact);
-        let prefix = |font| symbol_before(k, self.symbol, typed, font);
+        let prefix = |font| symbol_before(k, self.fmt, typed, font);
         let mut input = TextInput::new(&self.draft.edit)
             .label(self.label.clone())
             .width(None)
@@ -271,7 +273,7 @@ impl<'a> AmountField<'a> {
         input = match self.layout {
             AmountLayout::Centered => {
                 let shown = contents();
-                let symbol = leading_symbol(self.symbol, typed);
+                let symbol = leading_symbol(self.fmt.currency_symbol(), typed);
                 let measure = |font| [symbol, shown.as_str()].into_iter().map(|t| rune::text::measure(t, &[], font, None).0.ceil()).sum::<f32>();
                 let max = 400.0;
                 let size = theme::HEADLINE.size * ((max - reserved) / measure(tabular(theme::HEADLINE))).min(1.0);
@@ -282,7 +284,7 @@ impl<'a> AmountField<'a> {
             }
             AmountLayout::Column { width, height } => {
                 let space = width - reserved - rune::text::measure(&contents(), &[], style, None).0.ceil();
-                input.height(height).leading(prefix(style).w(space.max(symbol_room(self.symbol, typed, style))))
+                input.height(height).leading(prefix(style).w(space.max(symbol_room(self.fmt, typed, style))))
             }
             _ => input.leading(prefix(style).pl(8.0)),
         };

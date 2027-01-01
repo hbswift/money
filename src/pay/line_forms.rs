@@ -129,7 +129,7 @@ impl App {
     /// `stay` keeps it open for the next line (when it comes off and the percentage/amount
     /// choice kept, the rest cleared).
     pub fn submit_line(&mut self, stay: bool) -> Option<PayLineId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let f = self.pay.line_form.as_mut()?;
         let name = f.name.require("Enter a name, like Social Security.");
         let value = if f.percent { read_percent(&mut f.rate).map(Value::Percent) } else { f.amount.validate(&symbol, false).map(Value::Amount) };
@@ -188,7 +188,7 @@ impl App {
 
     /// Validates the bonus form; if it's good, saves the bonus and closes the dialog.
     pub fn submit_bonus(&mut self) -> Option<BonusId> {
-        let symbol = self.symbol().to_owned();
+        let symbol = self.currency_symbol().to_owned();
         let f = self.pay.bonus_form.as_mut()?;
         let name = f.name.require("Enter a name, like Annual bonus.");
         let value = if f.percent { read_percent(&mut f.rate).map(Value::Percent) } else { f.amount.validate(&symbol, false).map(Value::Amount) };
@@ -238,7 +238,7 @@ fn remove(k: &Kit, label: &str, key: &str, f: fn(&mut App)) -> El {
 
 /// Mounts the line and bonus dialogs while they're open.
 pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     if let Some(f) = &s.pay.line_form
         && let Some(p) = s.data.person(f.person)
     {

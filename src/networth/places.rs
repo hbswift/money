@@ -40,7 +40,7 @@ pub fn heading(s: &App, k: &Kit, c: &Cols, g: &PlaceGroup, liability: bool, both
         .items_center()
         .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 12.0).color(k.c.text_muted))
         .child(detail);
-    let sym = s.symbol();
+    let sym = s.money_fmt();
     let mut said = format!("{title}, {count}");
     if both { said.push_str(&format!(", {other}")); }
     if let Some(m) = to.or(from) {
