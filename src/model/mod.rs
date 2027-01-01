@@ -60,6 +60,7 @@ pub mod inflation;
 pub mod spending;
 mod spending_bundle;
 pub mod spending_change;
+pub mod spending_trend;
 pub mod tags;
 pub mod tax_tables;
 pub mod tiers;
