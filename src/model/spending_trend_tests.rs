@@ -70,16 +70,28 @@ fn household_groceries_reconciles_with_spending_and_bills() {
     assert_eq!(bd_cur, trend.current_total);
     assert_eq!(bd_pri, trend.prior_total);
 
-    // Rolling average covers complete months only (Jan..Oct = 10 complete months; Nov excluded).
+    // 3-month rolling average uses 3 consecutive complete calendar months, including Nov-Dec 2025
+    // for Jan-Feb 2026; in-progress Nov 2026 is excluded.
     assert_eq!(trend.complete_months, 10);
-    assert_eq!(trend.rolling_window, 3);
-    assert_eq!(trend.months[0].rolling_avg.unwrap().months, 1);
-    assert_eq!(trend.months[1].rolling_avg.unwrap().months, 2);
+    assert_eq!(trend.rolling_points, 10);
+    assert!(trend.rolling_uses_earlier);
+    let sum_ym = |y: i32, m: u32| -> Money {
+        d.bills
+            .iter()
+            .filter(|b| b.category == groceries && b.date.year() == y && b.date.month() == m)
+            .map(|b| b.amount)
+            .sum()
+    };
+    let nov25 = sum_ym(2025, 11);
+    let dec25 = sum_ym(2025, 12);
+    assert_eq!(trend.months[0].rolling_avg, Some(periods::average(nov25 + dec25 + trend.months[0].total, 3)));
+    assert_eq!(
+        trend.months[1].rolling_avg,
+        Some(periods::average(dec25 + trend.months[0].total + trend.months[1].total, 3))
+    );
     for i in 2..10 {
-        let r = trend.months[i].rolling_avg.unwrap();
-        assert_eq!(r.months, 3);
         let expected = periods::average(trend.months[i - 2].total + trend.months[i - 1].total + trend.months[i].total, 3);
-        assert_eq!(r.amount, expected);
+        assert_eq!(trend.months[i].rolling_avg, Some(expected));
     }
     assert!(trend.months[10].rolling_avg.is_none(), "in-progress Nov must not have a rolling average");
 }
@@ -117,14 +129,17 @@ fn incomplete_before_records_and_record_gaps_are_marked_and_excluded_from_rollin
     let elec = cat_id(&d, "Electricity");
 
     // Records begin in March 2026; May has 0 bills anywhere in the book (RecordGap);
-    // April has only an Electricity bill (real $0 month for Groceries, NOT a record gap!).
+    // April has only an Electricity bill (real $0 month for Groceries, NOT a record gap!);
+    // June, July, August give 3 consecutive complete months after the gap; Sept is in progress.
     d.add_bill(BillInput { date: on(2026, 3, 10), category: groc, amount: Money::from_units(300), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
     d.add_bill(BillInput { date: on(2026, 4, 10), category: elec, amount: Money::from_units(90), payee: "Power Co".into(), note: "".into(), tags: vec![], debt: None });
     // May: no bills anywhere in the book -> RecordGap!
     d.add_bill(BillInput { date: on(2026, 6, 10), category: groc, amount: Money::from_units(600), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
-    d.add_bill(BillInput { date: on(2026, 7, 5), category: groc, amount: Money::from_units(50), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 7, 10), category: groc, amount: Money::from_units(450), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 8, 10), category: groc, amount: Money::from_units(750), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
+    d.add_bill(BillInput { date: on(2026, 9, 5), category: groc, amount: Money::from_units(50), payee: "Costco".into(), note: "".into(), tags: vec![], debt: None });
 
-    let today = on(2026, 7, 15);
+    let today = on(2026, 9, 15);
     let trend = d.spending_trend(
         Choice::Year(2026),
         today,
@@ -132,30 +147,32 @@ fn incomplete_before_records_and_record_gaps_are_marked_and_excluded_from_rollin
         TrendSubject::Category(TrendCategory::Category(groc)),
     );
 
-    assert_eq!(trend.months.len(), 7); // Jan..Jul
+    assert_eq!(trend.months.len(), 9); // Jan..Sep
     assert_eq!(trend.months[0].status, MonthStatus::BeforeRecords);
     assert_eq!(trend.months[1].status, MonthStatus::BeforeRecords);
     assert_eq!(trend.months[2].status, MonthStatus::Complete); // Mar: $300
     assert_eq!(trend.months[3].status, MonthStatus::Complete); // Apr: $0 (book has Electricity)
     assert_eq!(trend.months[4].status, MonthStatus::RecordGap); // May: 0 bills in book
     assert_eq!(trend.months[5].status, MonthStatus::Complete); // Jun: $600
-    assert_eq!(trend.months[6].status, MonthStatus::Incomplete(IncompleteKind::InProgress)); // Jul: $50
+    assert_eq!(trend.months[6].status, MonthStatus::Complete); // Jul: $450
+    assert_eq!(trend.months[7].status, MonthStatus::Complete); // Aug: $750
+    assert_eq!(trend.months[8].status, MonthStatus::Incomplete(IncompleteKind::InProgress)); // Sep: $50
 
     assert!(trend.has_before_records);
     assert!(trend.has_record_gaps);
     assert!(trend.has_incomplete);
 
-    // Rolling average skips Jan, Feb (BeforeRecords), May (RecordGap), Jul (InProgress).
-    assert!(trend.months[0].rolling_avg.is_none());
-    assert!(trend.months[1].rolling_avg.is_none());
-    assert_eq!(trend.months[2].rolling_avg, Some(RollingPoint { amount: Money::from_units(300), months: 1 }));
-    assert_eq!(trend.months[3].rolling_avg, Some(RollingPoint { amount: Money::from_units(150), months: 2 }));
-    assert!(trend.months[4].rolling_avg.is_none());
-    // Jun averages the 3 complete months with records: Mar ($300), Apr ($0), Jun ($600) -> $300!
-    assert_eq!(trend.months[5].rolling_avg, Some(RollingPoint { amount: Money::from_units(300), months: 3 }));
-    assert!(trend.months[6].rolling_avg.is_none());
-    assert_eq!(trend.complete_months, 3);
-    assert_eq!(trend.complete_monthly_avg, Some(Money::from_units(300)));
+    // No 3-month rolling average where fewer than 3 consecutive complete months exist:
+    // Mar (1), Apr (2), May (gap), Jun (1 after gap), Jul (2 after gap) all have None!
+    for i in 0..=6 {
+        assert!(trend.months[i].rolling_avg.is_none(), "month index {i} must not have 3-month avg");
+    }
+    // Aug is the 3rd consecutive complete month after May's gap: (Jun $600 + Jul $450 + Aug $750) / 3 = $600!
+    assert_eq!(trend.months[7].rolling_avg, Some(Money::from_units(600)));
+    assert!(trend.months[8].rolling_avg.is_none());
+    assert_eq!(trend.complete_months, 5);
+    assert_eq!(trend.rolling_points, 1);
+    assert!(!trend.rolling_uses_earlier);
 }
 
 #[test]
@@ -206,7 +223,7 @@ fn single_bill_refunds_and_prior_only_category_work_honestly() {
     assert_eq!(single.average_bill, Some(Money::from_cents(4_250)));
     assert_eq!(single.median_bill, Some(Money::from_cents(4_250)));
     assert_eq!(single.complete_months, 1);
-    assert_eq!(single.rolling_window, 0);
+    assert_eq!(single.rolling_points, 0);
     assert!(single.months.iter().all(|m| m.rolling_avg.is_none()));
 
     let refund = d.spending_trend(Choice::Year(2026), today, &sel, TrendSubject::Category(TrendCategory::Category(other)));

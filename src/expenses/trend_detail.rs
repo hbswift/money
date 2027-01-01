@@ -110,7 +110,7 @@ pub(super) fn month_detail_card(
         }
     }
     if let Some(r) = m.rolling_avg {
-        meta_parts.push(format!("{}-month avg {}", r.months, r.amount.format(sym)));
+        meta_parts.push(format!("3-month avg {}", r.format(sym)));
     }
     if let Some(p) = m.prior {
         let diff = if matches!(m.status, MonthStatus::BeforeRecords | MonthStatus::RecordGap) {

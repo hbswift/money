@@ -91,10 +91,12 @@ category or payee picker so the five-tab view row and scope switch still fit on 
 prior-period comparison), bill count (vs. prior count), and average bill (with prior average
 and median when at least 3 bills exist, noting refunds when present) so price changes can be
 told apart from more visits. The monthly bar chart plots monthly totals (refunds included,
-negative net months drawn downward below zero) with a rolling average line over complete months
-with records (stating in words how many complete months it covers, and excluding incomplete
-months, record gaps with zero bills anywhere in the book, and months before records began),
-prior-year tick marks, and distinct marks for incomplete months and gaps in the records.
+negative net months drawn downward below zero) with a 3-month rolling average line over 3
+consecutive complete calendar months with records (using earlier recorded months before the
+chosen period when available, drawing no point where fewer than 3 consecutive complete months
+exist, and skipping incomplete months, record gaps with zero bills anywhere in the book, and
+months before records began), prior-year tick marks, a fixed-height hover preview line above
+the chart, and distinct marks for incomplete months and gaps in the records.
 Selecting a month (by click or keyboard) reveals the exact bills behind that point (summing to
 the point to the cent; clickable to Edit bill in writable books, non-editable in read-only
 newer books; virtualized above 10 bills), alongside a payee breakdown (for a category) or

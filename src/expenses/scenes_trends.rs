@@ -76,9 +76,10 @@ pub const SCENES: &[Scene] = &[
         let mut d = Data::new_file();
         let groc = d.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id).unwrap();
         let elec = d.categories.iter().find(|c| c.name == "Electricity").map(|c| c.id).unwrap();
-        // Records begin Mar 2026 (Jan-Feb BeforeRecords); May & Aug have 0 bills anywhere (RecordGap);
-        // Apr has Electricity only ($0 Groceries, Complete); Nov is InProgress.
-        for (m, amt) in [(3, 42_000), (6, 58_000), (7, 51_000), (9, 64_000), (10, 61_500), (11, 29_000)] {
+        // Records begin Mar 2026 (Jan-Feb BeforeRecords); May has 0 bills anywhere (RecordGap);
+        // Apr has Electricity only ($0 Groceries, Complete); Jun-Oct give a 3-month run from Aug;
+        // Nov is InProgress.
+        for (m, amt) in [(3, 42_000), (6, 58_000), (7, 51_000), (8, 54_000), (9, 64_000), (10, 61_500), (11, 29_000)] {
             d.add_bill(BillInput {
                 date: on(2026, m, 10),
                 category: groc,
