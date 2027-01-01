@@ -114,14 +114,13 @@ pub(super) fn category_chart(
         .child(unit_switch);
 
     let val_style = k.ty.ui_medium;
-    let val_w = widest_figure(
-        ordered.iter().map(|&i| {
+    let val_w = ordered
+        .iter()
+        .map(|&i| {
             let c = &report.categories[i];
-            value_words(c.diff, c.percent, unit, sym)
-        }),
-        val_style,
-    )
-    .max(76.0);
+            widest_figure([value_words(c.diff, c.percent, unit, sym)], val_style)
+        })
+        .fold(76.0_f32, f32::max);
 
     let row_px = 8.0;
     let col_gap = 12.0;
@@ -309,7 +308,7 @@ fn category_row(
         .child(val)
         .on_press(move |s: &mut App, tx: &mut Tx| s.select_what_changed_group(group, shown, stacked, tx))
         .on_key(move |s: &mut App, ev: &KeyEvent, tx: &mut Tx| {
-            list_key_nav(ev, tx, nav_index, &nav_keys, None, |tx| s.select_what_changed_group(group, shown, stacked, tx))
+            list_key_nav(ev, tx, nav_index, &nav_keys, |tx| s.select_what_changed_group(group, shown, stacked, tx))
         });
 
     r = if is_selected {
@@ -325,7 +324,6 @@ pub(super) fn list_key_nav(
     tx: &mut Tx,
     index: usize,
     keys: &[String],
-    inner_scroll: Option<&str>,
     activate: impl FnOnce(&mut Tx),
 ) -> bool {
     if ev.mods != Mods::default() {
@@ -343,9 +341,6 @@ pub(super) fn list_key_nav(
         _ => return false,
     };
     tx.focus(next.clone(), true);
-    if let Some(container) = inner_scroll {
-        tx.scroll_into_view_in(container.to_owned(), next.clone());
-    }
     tx.scroll_into_view_in("expenses/page", next.clone());
     true
 }

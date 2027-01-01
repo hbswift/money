@@ -115,15 +115,17 @@ impl App {
         self.set_spending_period(crate::model::periods::Choice::Year(year));
         self.expenses.view = super::View::Spending;
         let utility = self.data.category(b.category).is_some_and(|c| c.utility);
-        let ui = &mut self.expenses;
-        if ui.scope == Scope::Utilities && !utility {
-            ui.scope = Scope::All;
+        if self.expenses.scope == Scope::Utilities && !utility {
+            self.set_expense_scope(Scope::All);
         }
+        let ui = &mut self.expenses;
         if ui.category.is_some_and(|c| c != b.category) {
             ui.category = None;
         }
+        let mut tags_cleared = false;
         if ui.tags.is_active() && !ui.tags.matches(&b) {
             ui.tags = Default::default();
+            tags_cleared = true;
         }
         if ui.payee.as_ref().is_some_and(|p| *p != crate::model::payees::key(&b.payee)) {
             ui.payee = None;
@@ -136,6 +138,9 @@ impl App {
         }
         self.expenses.grid_tab = false;
         self.expenses.payees_tab = false;
+        if tags_cleared {
+            self.prune_what_changed_state();
+        }
         let row = super::bills::row_id(id);
         self.expenses.bills.clear_selection();
         self.expenses.bills.select(row.clone());
