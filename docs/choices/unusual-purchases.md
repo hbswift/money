@@ -48,6 +48,7 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
 - **Refunds and zero bills** are neither listed nor compared with. A bill whose whole amount came
   back from the payee within 90 days isn't listed. That is the one way a later bill changes an old
   period, since there is nothing left to look at.
+- **A purchase on the day a plan is charged** is a purchase, whichever was entered first.
 - **Bills that pay a debt** aren't checked for size (paying extra is on purpose) but the same payment
   twice is listed.
 - **Bills dated after today** are checked like any other when the period holds them, as they count in
@@ -112,8 +113,8 @@ rise, yearly insurance, clinics, trips) and plants bills in the third year:
 | The same plan twice on one day | 93% |
 
 Comparing with 6 or 12 bills instead of 8 changed these by a few points either way. Eight fit the
-chart with their amounts. Every bill of 10,000 over all years takes about 30 ms in an optimised test
-build. 10,000 from one payee take about 200.
+chart with their amounts. Checking all of 10,000 bills takes 10 to 40 ms in an optimised build, and
+about 150 when they are all one payee's within a year with a hundred large ones among them.
 
 ## On the page
 
@@ -125,7 +126,10 @@ build. 10,000 from one payee take about 200.
 - **While amounts are hidden** a reason says only what the bill was compared with, not that it was
   larger or that a price went up, and the chart is covered. That a bill is listed at all still shows,
   as does "Two charges on the same day".
-- **Looks right and Hide** go on to the next one and offer Undo. Focus stays on the button.
+- **Looks right and Hide** go on to the next one and offer Undo. Focus stays on the button, and the
+  page scrolls to keep it in view where the card is under the list.
 - **Nothing here deletes a bill.** A pair's card says where that is done.
+- **Nothing to compare** is said of a period with only refunds, debt payments and hidden payees' bills.
+  Too little history is for bills that had too few before them.
 - **Pressing the Spending tab** closes the page, as ‹ Spending and Escape do. Those go back to the
   button it was opened with.

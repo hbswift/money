@@ -67,10 +67,10 @@ fn settled(s: &mut App) {
     at(s, "Corner Grocer");
     for payee in ["StreamFlix", "Bright Dental"] {
         choose(s, payee);
-        if let Some(b) = s.expenses.unusual.chosen { s.unusual_looks_right(b); }
+        if let Some(b) = s.expenses.unusual.chosen { s.unusual_looks_right(b, &mut Tx::default()); }
     }
     choose(s, "Northside Storage");
-    if let Some(b) = s.expenses.unusual.chosen { s.hide_unusual_payee(b); }
+    if let Some(b) = s.expenses.unusual.chosen { s.hide_unusual_payee(b, &mut Tx::default()); }
 }
 
 /// Twenty payees with a large bill, more than are listed at a time.
@@ -131,13 +131,18 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(d, Route::Expenses);
         s.expenses.category = groceries;
     }),
+    ("expenses-unusual-only-hidden", |s| {
+        let mut d = book();
+        d.hide_unusual_payee("Corner Grocer");
+        show(s, d, Choice::Dates(Period { from: on(2026, 11, 18), to: on(2026, 11, 18) }));
+    }),
     ("expenses-unusual-none", |s| show(s, household::household(), november())),
     ("expenses-unusual-all-reviewed", |s| {
         let mut d = household::household();
         add(&mut d, "Subscriptions", "StreamFlix", on(2026, 11, 14), 1_549);
         show(s, d, november());
         choose(s, "StreamFlix");
-        if let Some(b) = s.expenses.unusual.chosen { s.unusual_looks_right(b); }
+        if let Some(b) = s.expenses.unusual.chosen { s.unusual_looks_right(b, &mut Tx::default()); }
     }),
     ("expenses-unusual-too-little", |s| {
         let mut d = Data::new_file();
