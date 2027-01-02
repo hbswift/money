@@ -42,6 +42,7 @@ pub mod places;
 pub mod portfolio;
 pub mod prices;
 pub mod projection;
+mod projection_edit;
 mod projection_rates;
 pub mod release;
 pub mod receipt_export;
