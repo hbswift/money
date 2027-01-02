@@ -137,9 +137,8 @@ the history's copy gets the file's date, and is compared when either has another
   backups may have been moved away by hand, and these be the only ones.
 - A file the history takes late, as it leaves the book's folder, waits for the extra folder too, when
   a copy there lists it or is encrypted and can't say. One removed while the history couldn't take
-  it, and left in the book's folder as Money quit, is taken with the next backup (as its twin when
-  that is the one a new password makes). While any copy is encrypted the history takes files as
-  twins, also once the password is gone.
+  it, and left in the book's folder as Money quit, is taken right after the next backup is made. While
+  any copy is encrypted the history takes files as twins, also once the password is gone.
 - A duplicate (`… copy.pdf`) is given to the history under the name it is a copy of before the book is
   protected or deleted: the file by that name can be gone or damaged, and backups list it. If the
   history can't take one, the others are still given to it; the book isn't protected, and that is
@@ -207,8 +206,13 @@ Small gaps, known and accepted:
   backups are asked.
 - A readable backup that was kept, and its receipts, still waiting for an extra folder that is away
   when a password is set, go there as they are.
+- A duplicate (`… copy.pdf`) taken as a password is being set goes to an extra folder as it is, when a
+  readable backup there lists it.
 - A book renamed in the moment its copy is going to the extra folder: what was found missing there is
   found again with the next backup.
+- A backup made with the clock set back to before the extra folder was chosen goes there, but a receipt
+  of its that the history takes late doesn't. Backups made before the folder was chosen look just the
+  same, and their receipts have no place there.
 - An outside program that overwrites a receipt in place changes the history's copy with it, where the
   two are one file (a hard link).
 

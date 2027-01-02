@@ -205,6 +205,12 @@ impl Worker {
             self.files.fresh.retain(|f| files.as_ref().is_some_and(|l| !l.contains(f)));
         }
         self.files_saved(target, files, data);
+        if kept {
+            // A receipt removed while the history couldn't take it, and left as Money quit. (One
+            // just written for a bill isn't that.)
+            let listed = data.stored_files().union(&self.files.coming).cloned().collect();
+            crate::backups::receipts::hold_all(&self.root, &name, &crate::books::receipts::dir_of(target), &listed, now);
+        }
         Ok(kept)
     }
 
