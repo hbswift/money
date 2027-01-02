@@ -24,7 +24,7 @@
 //!    worth › Overview, a goal, what a saved forecast assumed, Backups, the monthly review (its note first,
 //!    which is kept). (A filter behind such a page waits until it is seen.)
 //! 4. a screen the monthly review opened: back to the review, straight from the month's bills, the month's
-//!    income or the import that it opened.
+//!    income or the import that it opened (after the import's open card).
 //!
 //! With none of those it does nothing. It never changes the screen, tab, view, period, scope or
 //! horizon (except back to where a drill started, as the drill's own button does), and never

@@ -76,8 +76,8 @@ pub enum Item {
     /// Rows of the open CSV draft dated in the month and not yet in the book.
     Import { rows: usize, to_review: usize },
     Bills { logged: usize, open: Vec<(ReminderId, u32)>, answered: usize, skipped: usize },
-    /// `paid` loans have a payment logged in the month.
-    Loans { gaps: Vec<AccountId>, paid: usize, notes: Vec<Note> },
+    /// `paid` loans have a payment logged in the month. Nothing says what was paid on the `unlinked`.
+    Loans { gaps: Vec<AccountId>, paid: usize, notes: Vec<Note>, unlinked: Vec<AccountId> },
     /// `held` wait for a choice; `unrecorded` are due and not recorded (a book opened read-only).
     Income { sources: Vec<(String, usize)>, held: Vec<(IncomeScheduleId, Date)>, unrecorded: usize, scheduled: bool },
     Balances(Balances),
@@ -149,7 +149,7 @@ impl Item {
         };
         let settled = match self {
             Item::Bills { answered, skipped, .. } => answered + skipped > 0,
-            Item::Loans { notes, .. } => notes.iter().all(|n| n.why != Unsure::NotYet),
+            Item::Loans { notes, unlinked, .. } => unlinked.is_empty() && notes.iter().all(|n| n.why != Unsure::NotYet),
             Item::Income { scheduled, .. } => *scheduled,
             Item::Balances(b) => matches!(b, Balances::Recorded { .. }),
             Item::Import { .. } | Item::Spending { .. } | Item::Goals { .. } => false,
@@ -292,8 +292,10 @@ impl Data {
         let calendar = self.cashflow_calendar(month.year(), month.month(), today);
         items.extend(self.bills_item(month, &flow, &gaps, &calendar));
         let paid = self.payable_debts().iter().filter(|a| self.paid_in(a.id, month, today)).count();
+        let unlinked = self.unlinked_loans(today);
+        let logged_only = !notes.is_empty() || !unlinked.is_empty();
         if !gaps.is_empty() || !notes.is_empty() || paid > 0 {
-            items.push(Item::Loans { gaps: gaps.clone(), paid, notes: notes.clone() });
+            items.push(Item::Loans { gaps: gaps.clone(), paid, notes, unlinked });
         }
         items.extend(self.income_item(period, &calendar));
         items.extend(self.balances_item(snapshots, over, whole.to, to.map(|s| s.id), today).map(Item::Balances));
@@ -301,7 +303,6 @@ impl Data {
         if month >= last_complete(today) {
             items.extend(self.goals_item());
         }
-        let logged_only = !notes.is_empty() || !self.unlinked_loans(today).is_empty();
         MonthReview { period, over, flow, gap: !gaps.is_empty(), logged_only, worth, items }
     }
 
@@ -357,6 +358,7 @@ impl Data {
         let repeated = self.duplicate_schedule_ids();
         let elsewhere = |s: &IncomeSchedule, nominal: Date| {
             s.exception(nominal).is_some_and(|e| !period.contains(e.effective_date()))
+                || s.pending_matches.iter().any(|p| p.nominal == nominal && !period.contains(p.date))
                 || self.receipts.iter().any(|r| r.scheduled_origin == Some(ScheduledOrigin { schedule: s.id, nominal }) && !period.contains(r.date))
         };
         let scheduled = calendar.recorded_income_count > 0

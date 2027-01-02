@@ -80,7 +80,7 @@ fn the_households_october() {
     assert_eq!((change.from_date, change.to_date), (october(), on(2026, 11, 1)));
     assert_eq!((change.change.cents(), change.net_paid.cents(), change.growth_total.cents()), (-351_731, 428_313, -780_044));
     assert_eq!(bills(&r), (0, 3, 0, Standing::Settled));
-    assert!(r.items.contains(&Item::Loans { gaps: Vec::new(), paid: 3, notes: Vec::new() }));
+    assert!(r.items.contains(&Item::Loans { gaps: Vec::new(), paid: 3, notes: Vec::new(), unlinked: Vec::new() }));
     let income = Item::Income { sources: vec![("Alex".into(), 2), ("Sam".into(), 1)], held: Vec::new(), unrecorded: 0, scheduled: false };
     assert!(r.items.contains(&income), "{:?}", r.items);
     assert_eq!(income.standing(), Standing::Look, "typed by hand: nothing says it is all of it");
@@ -252,11 +252,19 @@ fn a_missing_loan_payment_is_one_row_and_withholds_what_was_kept() {
     let r = d.month_review(october(), today);
     let student = d.accounts.iter().find(|a| a.name == "Student Loan").unwrap().id;
     let Some(row) = r.items.iter().find(|i| matches!(i, Item::Loans { .. })) else { panic!() };
-    assert_eq!(*row, Item::Loans { gaps: vec![student], paid: 2, notes: Vec::new() });
+    assert_eq!(*row, Item::Loans { gaps: vec![student], paid: 2, notes: Vec::new(), unlinked: Vec::new() });
     assert_eq!(row.standing(), Standing::Open);
     assert_eq!(bills(&r), (0, 2, 0, Standing::Settled), "its reminder isn't listed a second time");
     assert!(r.gap && r.kept().is_none() && r.rate_tenths().is_none());
     assert_eq!(d.month_review(on(2026, 9, 1), today).kept(), full().month_review(on(2026, 9, 1), today).kept());
+    // Beside a loan no bill was ever linked to, nothing says that all are paid.
+    let mut beside = full();
+    let car = beside.add_account("Car loan", AccountCategory::Loan);
+    let nov = beside.snapshots.len() - 1;
+    beside.snapshots[nov].balances.push(Balance { account: car, amount: cents(900_000), by: Default::default() });
+    let r = beside.month_review(october(), today);
+    let row = r.items.iter().find(|i| matches!(i, Item::Loans { .. })).unwrap();
+    assert_eq!((row, row.standing()), (&Item::Loans { gaps: Vec::new(), paid: 3, notes: Vec::new(), unlinked: vec![car] }, Standing::Look));
     // Skipped, or paid by another month's bill, nothing is missing.
     let mut skipped = d.clone();
     let (id, i) = skipped.reminders.iter().find(|r| r.debt == Some(student)).map(|r| (r.id, 22)).unwrap();
@@ -300,6 +308,14 @@ fn a_scheduled_payment_moved_to_another_month_is_that_months() {
     d.process_due_schedules(on(2026, 11, 3));
     assert_eq!(d.receipts.iter().map(|r| r.date).collect::<Vec<_>>(), [moved]);
     assert_eq!((income(&d, 10, on(2026, 11, 3)), income(&d, 11, on(2026, 11, 3))), (Standing::Look, Standing::Settled));
+    // Held for a choice in November, as an entry typed there may be it: still November's.
+    let mut held = Data::new_file();
+    let first = ScheduleInput { source: "Sam".into(), amount: cents(10_000), cadence: Cadence::Monthly { last_day: true }, first_date: due, end_date: None, pay_link: None };
+    let id = held.add_income_schedule(first);
+    assert!(held.set_occurrence_exception(id, due, Some(moved), None, String::new(), false).is_some());
+    held.add_receipt(ReceiptInput { date: moved, amount: cents(9_000), source: "Sam".into(), note: String::new() });
+    held.process_due_schedules(on(2026, 11, 3));
+    assert_eq!((income(&held, 10, on(2026, 11, 3)), income(&held, 11, on(2026, 11, 3))), (Standing::Look, Standing::Open));
     // Two schedules with one id, in a hand-edited file, record nothing, so nothing is settled.
     let mut twice = d.income_schedules[0].clone();
     twice.source = "Alex".into();
