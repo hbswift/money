@@ -331,6 +331,11 @@ fn each_empty_page_says_which_it_is() {
     ] {
         assert!(shows(&open(name), words), "{name}: {words}");
     }
+    let mut app = scene("expenses-unusual-none");
+    let day = day(2026, 11, 12);
+    app.set_spending_period(crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: day, to: day }));
+    app.expenses.unusual.page = Page::ToReview;
+    assert!(shows(&start(app), "1 bill on Nov 12, 2026 was compared with earlier ones. It isn\u{2019}t much larger"));
     // All of them from a payee that is hidden: not a book with too little history.
     let mut rt = open("expenses-unusual-imported");
     click(&mut rt, "expenses/unusual/hide");

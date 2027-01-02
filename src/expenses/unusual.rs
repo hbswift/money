@@ -314,7 +314,10 @@ fn empty(s: &App, k: &Kit, review: &Review) -> El {
             .before_action("expenses/period-empty-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_choose_dates())
             .build(k).key(key);
     }
-    let words = format!("{} {within} {} compared with earlier ones. None is much larger, and none looks like a duplicate.",
-        plural(review.compared, "bill"), if review.compared == 1 { "was" } else { "were" });
+    let words = if review.compared == 1 {
+        format!("1 bill {within} was compared with earlier ones. It isn\u{2019}t much larger, and doesn\u{2019}t look like a duplicate.")
+    } else {
+        format!("{} bills {within} were compared with earlier ones. None is much larger, and none looks like a duplicate.", review.compared)
+    };
     state("Nothing unusual", words).build(k).key(key)
 }

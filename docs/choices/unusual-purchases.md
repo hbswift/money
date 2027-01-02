@@ -11,9 +11,9 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
   to the book or the period. Nothing is counted or shown anywhere before. The line after an import
   has the same button, for an import that added bills, without having looked.
 - **The button is in the view row**, before All spending / Utilities only, so it is in view wherever
-  Spending is scrolled to. The bill list's toolbar has no room for it on one line at 1180 × 760. In a
-  window too narrow for it there (under about 1,055 points with the sidebar shown) it is "Unusual purchases" over the bill list, beside the
-  count. Go to has the page too.
+  Spending is scrolled to. The bill list's toolbar has no room for it on one line at 1180 × 760. In
+  a window too narrow for it there (under about 1,055 points with the sidebar shown) it is "Unusual
+  purchases" over the bill list, beside the count. Go to has the page too.
 - **An import never changes the period**, and neither does its button. Opened from there, the page
   says how many of the imported bills are dated outside the period, with one button that changes it to
   the dates of them all. Opened in any other way it says nothing of an import.
@@ -49,7 +49,10 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
   words don't claim it.
 - **Refunds and zero bills** are neither listed nor compared with. A bill whose whole amount came
   back from the payee within 90 days isn't listed, and nothing is compared with it: $390 charged and
-  given back doesn't excuse the next. That is the one way a later bill changes an old period.
+  given back doesn't excuse the next. That is the one way a later bill changes an old period. A
+  month given back leaves a gap in its plan, so the next rise may read "Larger than usual" instead.
+  A yearly plan's isn't listed after such a gap unless the plan is saved: too few charges are left
+  to know it by.
 - **A purchase on the day a plan is charged** is a purchase, whichever was entered first.
 - **Bills that pay a debt** aren't checked for size (paying extra is on purpose) but the same payment
   twice is listed.
