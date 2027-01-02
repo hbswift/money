@@ -61,7 +61,7 @@ month is worked out once and kept until the book changes, so typing in the note 
 
 | Input | Median |
 | --- | --- |
-| Working a month out | 0.5 ms |
+| Working a month out (the mean of 40) | 0.5 ms |
 | Overview, then the page (two frames, mostly Overview's) | 35 ms |
 | Another month | 2.0 ms |
 | Opening or closing the list of 100 months | 3.6 ms |
