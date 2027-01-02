@@ -193,6 +193,31 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
   the crate's second module with `unsafe`. Neither exists on Linux, so both sit behind
   `receipts::draw::System`, which tests and scenes replace.
 
+## Left as they are
+
+Small gaps, known and accepted:
+
+- **A receipt can go from the history too early** when all of this happens: it was removed, an older
+  book file that lists it is put back by hand without the receipt's own file, the history can't be
+  written as the next backup is made, and the backups that list it are encrypted. Money then can't
+  note that the receipt is listed again, and can't ask those backups before it goes. Readable
+  backups are asked.
+- A readable backup that was kept, and its receipts, still waiting for an extra folder that is away
+  when a password is set, go there as they are.
+- A book renamed in the moment its copy is going to the extra folder: what was found missing there is
+  found again with the next backup.
+- An outside program that overwrites a receipt in place changes the history's copy with it, where the
+  two are one file (a hard link).
+
+Older than receipts, and true of them now too, since they follow the book's copies. All are about
+"Remove readable backups?" missing a readable copy, which goes when its time is up:
+
+- the catalog is lost straight after a book was renamed;
+- Money stops between setting a password and asking the question;
+- a book is deleted, put back from the Trash and then given a password (its earlier history counts as
+  a deleted book's for 60 days);
+- the catalog can't be read while a new book has a deleted one's name.
+
 ## In the app
 
 - **Files wait in memory until Save.** Nothing is written for a form that is cancelled.
