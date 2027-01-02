@@ -8,10 +8,10 @@ use super::life_list::{amount_words, event_words};
 use crate::app::{App, Route};
 use crate::model::household::{household, with_life_events};
 use crate::model::life_events::{EventInput, Flow, LifeEvent, When};
-use crate::model::{AccountCategory, AccountId, Balance, Data, Date, LEVEL, LifeEventId, Money, MoneyFmt, demo};
+use crate::model::{AccountCategory, AccountId, Data, LEVEL, LifeEventId, Money, MoneyFmt, demo};
 use crate::testutil::{TempDir, focused_key, frames, has_state, node, press, runtime, runtime_with, shows_text, store, type_text};
 
-fn open(mut app: App) -> Runtime<App> {
+pub(super) fn open(mut app: App) -> Runtime<App> {
     app.projections.view = View::Life;
     let mut rt = runtime(app);
     rt.frame(0.0);
@@ -19,7 +19,7 @@ fn open(mut app: App) -> Runtime<App> {
     rt
 }
 
-fn scene(d: Data) -> Runtime<App> {
+pub(super) fn scene(d: Data) -> Runtime<App> {
     open(App::scene(d, Route::Projections))
 }
 
@@ -27,12 +27,12 @@ fn account(d: &Data, name: &str) -> AccountId {
     d.accounts.iter().find(|a| a.name == name).map(|a| a.id).unwrap()
 }
 
-fn event_id(rt: &Runtime<App>, name: &str) -> LifeEventId {
+pub(super) fn event_id(rt: &Runtime<App>, name: &str) -> LifeEventId {
     rt.state.data.life_events.iter().find(|e| e.name == name).map(|e| e.id).unwrap()
 }
 
 /// Brings `key` into view and clicks it.
-fn click(rt: &mut Runtime<App>, key: &str) {
+pub(super) fn click(rt: &mut Runtime<App>, key: &str) {
     let k = key.to_owned();
     rt.update(move |_, tx| tx.scroll_center_in_instant("projections-life/page", k));
     frames(rt, 3);
@@ -40,7 +40,7 @@ fn click(rt: &mut Runtime<App>, key: &str) {
     frames(rt, 3);
 }
 
-fn focus(rt: &mut Runtime<App>, key: &'static str) {
+pub(super) fn focus(rt: &mut Runtime<App>, key: &'static str) {
     rt.update(move |_, tx| tx.focus(key, false));
     frames(rt, 1);
 }
@@ -50,7 +50,7 @@ fn name_of(rt: &Runtime<App>, key: &str) -> String {
     node(&tree, key).unwrap_or_else(|| panic!("no {key}: {tree}"))["name"].as_str().unwrap_or_default().to_owned()
 }
 
-fn shows(rt: &Runtime<App>, text: &str) -> bool {
+pub(super) fn shows(rt: &Runtime<App>, text: &str) -> bool {
     shows_text(&rt.accessibility_json(), text)
 }
 
@@ -143,63 +143,6 @@ fn an_event_is_added_switched_edited_and_deleted_and_nothing_else_changes() {
     assert!(rt.state.data.life_events.is_empty() && shows(&rt, "No life events yet"));
     rt.state.flush();
     assert_eq!(crate::testutil::saved(&dir.0, "Home").life_events, []);
-}
-
-#[test]
-fn escape_closes_the_month_before_the_form() {
-    let mut rt = scene(with_life_events(household()));
-    let id = event_id(&rt, "Renovate the kitchen");
-    click(&mut rt, &format!("projections/life/event-{id}"));
-    frames(&mut rt, 30);
-    type_text(&mut rt, " and bath");
-    rt.click("projections/life/first/month");
-    frames(&mut rt, 30);
-    press(&mut rt, Key::Escape);
-    frames(&mut rt, 30);
-    let form = rt.state.projections.life.form.as_ref().expect("the form stays open");
-    assert!(form.month.is_none());
-    assert!(form.name.edit.text.contains("and bath"), "what was typed stays: {}", form.name.edit.text);
-    press(&mut rt, Key::Escape);
-    frames(&mut rt, 30);
-    assert!(rt.state.projections.life.form.is_none());
-    assert_eq!(rt.state.data.life_event(id).unwrap().name, "Renovate the kitchen");
-}
-
-#[test]
-fn a_month_is_picked_with_return_and_the_form_stays() {
-    let mut rt = scene(with_life_events(household()));
-    let id = event_id(&rt, "Take six months off");
-    click(&mut rt, &format!("projections/life/event-{id}"));
-    frames(&mut rt, 30);
-    focus(&mut rt, "projections/life/first/month");
-    press(&mut rt, Key::Enter);
-    frames(&mut rt, 30);
-    for key in ["projections/life/first/month-3", "projections/life/first/year-less", "projections/life/first/month-done"] {
-        focus(&mut rt, key);
-        press(&mut rt, Key::Enter);
-        frames(&mut rt, 30);
-        assert!(rt.state.projections.life.form.is_some(), "Return on {key} leaves the form open");
-    }
-    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().first, Some((2030, 3)));
-    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month"), "focus goes back to the field");
-
-    // Tab can leave the popover. Return in the form then goes back to it and saves nothing.
-    press(&mut rt, Key::Enter);
-    frames(&mut rt, 30);
-    focus(&mut rt, "projections/life/first/month-9");
-    press(&mut rt, Key::Enter);
-    focus(&mut rt, "projections/life/name");
-    press(&mut rt, Key::Enter);
-    frames(&mut rt, 30);
-    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().month, Some((super::life_form::End::First, (2030, 9))));
-    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month-done"));
-    press(&mut rt, Key::Escape);
-    frames(&mut rt, 30);
-    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().first, Some((2030, 3)), "Escape leaves the month as it was");
-    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month"));
-    press(&mut rt, Key::Escape);
-    frames(&mut rt, 30);
-    assert_eq!(rt.state.data.life_event(id).unwrap().when, When::Between { first: (2031, 7), last: (2031, 12) });
 }
 
 #[test]
@@ -383,35 +326,6 @@ fn the_readout_is_the_same_with_every_event_off() {
 }
 
 #[test]
-fn a_month_no_calendar_has_can_be_put_right() {
-    let mut d = with_life_events(household());
-    d.life_events[0].when = When::Once((i32::MAX, 5));
-    let id = d.life_events[0].id;
-    let mut rt = scene(d);
-    assert!(shows(&rt, "Its months or its amount can\u{2019}t be used."));
-    click(&mut rt, &format!("projections/life/event-{id}"));
-    frames(&mut rt, 30);
-    rt.click("projections/life/form/submit");
-    frames(&mut rt, 3);
-    assert!(rt.state.projections.life.form.is_some(), "it asks for the month");
-    rt.click("projections/life/first/month");
-    frames(&mut rt, 30);
-    rt.click("projections/life/first/month-done");
-    frames(&mut rt, 30);
-    rt.click("projections/life/form/submit");
-    frames(&mut rt, 30);
-    assert_eq!(rt.state.data.life_event(id).unwrap().when, When::Once((2026, 12)), "the month offered is one that can be saved");
-
-    // A last month that isn't one opens on the first.
-    rt.update(move |s, _| s.edit(|d| d.life_events.iter_mut().filter(|e| e.id == id).for_each(|e| e.when = When::Between { first: (2028, 5), last: (2028, 13) })));
-    rt.update(move |s, _| s.open_event_form(Some(id)));
-    frames(&mut rt, 30);
-    rt.click("projections/life/last/month");
-    frames(&mut rt, 30);
-    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().month, Some((super::life_form::End::Last, (2028, 5))));
-}
-
-#[test]
 fn a_newer_moneys_book_shows_its_events_and_changes_none() {
     let mut d = with_life_events(household());
     d.level = LEVEL + 1;
@@ -455,17 +369,6 @@ fn hidden_amounts_take_the_sign_and_the_colour_with_them() {
 }
 
 #[test]
-fn the_form_hides_the_amount_it_opens_with() {
-    let mut app = App::scene(with_life_events(household()), Route::Projections);
-    app.hide_amounts = true;
-    app.open_event_form(app.data.life_events.first().map(|e| e.id));
-    let rt = open(app);
-    assert!(rt.state.projections.life.form.is_some());
-    assert!(!shows(&rt, "20,000") && !shows(&rt, "20000"));
-    assert!(rt.elements().iter().all(|e| e.text.as_deref().is_none_or(|t| !t.contains("20,000") && !t.contains("20000"))));
-}
-
-#[test]
 fn words_for_each_kind_of_event() {
     let e = |flow, when| LifeEvent { id: LifeEventId(1), name: String::new(), account: AccountId(1), flow, amount: Money::from_cents(125_050), when, on: true };
     let (out, into) = (Flow::Withdrawal, Flow::Deposit);
@@ -489,22 +392,4 @@ fn words_for_each_kind_of_event() {
     let euros = MoneyFmt::visible("€");
     assert_eq!(amount_words(&e(out, few), euros), "\u{2212}€1,250.50 / mo");
     assert_eq!(amount_words(&LifeEvent { amount: Money::from_units(500), ..e(into, When::Once((2031, 7))) }, euros), "+€500");
-}
-
-#[test]
-fn a_new_event_starts_after_both_today_and_the_latest_snapshot() {
-    let mut d = Data::new_file();
-    let a = d.add_account("Savings", AccountCategory::Cash);
-    let on = |y, m, day| Date::new(y, m, day).unwrap();
-    d.upsert_snapshot(on(2026, 3, 31), "", vec![Balance { account: a, amount: Money::from_units(9), by: Default::default() }]);
-    let mut app = App::scene(d, Route::Projections);
-    app.today = on(2026, 11, 20);
-    app.open_event_form(None);
-    assert_eq!(app.projections.life.form.as_ref().unwrap().first, Some((2026, 12)));
-    app.today = on(2026, 2, 1);
-    app.open_event_form(None);
-    assert_eq!(app.projections.life.form.as_ref().unwrap().first, Some((2026, 4)));
-    app.today = on(2070, 2, 1);
-    app.open_event_form(None);
-    assert_eq!(app.projections.life.form.as_ref().unwrap().first, Some((2066, 3)), "the last month there is");
 }

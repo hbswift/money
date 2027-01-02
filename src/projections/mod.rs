@@ -32,6 +32,8 @@ mod goals_tests;
 #[cfg(test)]
 mod invest_tests;
 #[cfg(test)]
+mod life_form_tests;
+#[cfg(test)]
 mod life_tests;
 #[cfg(test)]
 mod draft_tests;

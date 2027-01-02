@@ -355,7 +355,7 @@ src/import/            CSV import screens and app operations: mod.rs (`Ui`, `Imp
                        fixes_tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
                        life.rs: the second view, Life events (life_list.rs: the list and its words;
-                       life_form.rs: Add/Edit event, Delete; life_tests.rs);
+                       life_form.rs: Add/Edit event, Delete; life_tests.rs, life_form_tests.rs);
                        invest.rs: the third view, "A regular investment" (invest_table.rs: its
                        years table; invest_tests.rs);
                        inflation.rs: Today's money and its rate popover; the fourth view, Goals
