@@ -152,10 +152,16 @@ fn the_starting_snapshot_is_watched_and_never_followed() {
     record(&mut d, day, &same[..3]);
     assert_eq!(start(&d), Start::Changed, "a balance taken out");
     let extra = d.add_account("Extra", AccountCategory::Cash);
-    record(&mut d, day, &[same[0], same[1], same[2], same[3], (extra, 0)]);
+    record(&mut d, day, &[same[0], same[1], same[2], same[3], (extra, 1)]);
     assert_eq!(start(&d), Start::Changed, "one put in");
     record(&mut d, day, &same);
     assert_eq!(start(&d), Start::AsSaved);
+    // Closed at zero before a forecast was saved: it was never in it, and nothing has changed.
+    record(&mut d, day, &[same[0], same[1], same[2], same[3], (extra, 0)]);
+    d.set_archived(extra, true);
+    let later = d.save_forecast(d.scenarios[0].id, 2, "", day).unwrap();
+    assert_eq!(d.forecast_start(d.forecast(later).unwrap()), Start::AsSaved);
+    record(&mut d, day, &same);
     let first = d.latest_snapshot().unwrap().id;
     d.delete_snapshot(first);
     assert_eq!(start(&d), Start::Gone);
