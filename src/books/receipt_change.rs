@@ -108,6 +108,15 @@ impl Change {
     }
 }
 
+/// Before the book in whose folder `dir` they are is protected: the receipts under other names
+/// can all be read. The words say which can't.
+pub fn strays_can_be_read(dir: &Path) -> Result<(), String> {
+    for s in strays::list(dir).map_err(|_| unread(true))? {
+        receipts::raw(&s.path).map_err(|why| refused(why, &s.path.file_name().unwrap_or_default().to_string_lossy(), true))?;
+    }
+    Ok(())
+}
+
 /// Step 1: writes `data`'s files in the folder of the book at `path` again, encrypted
 /// (`sealed`) or readable. `listed`: what the book on disk lists. `coming`: files written for a
 /// bill and not in the book yet. On an error what was written goes, and the words say why.
@@ -118,9 +127,6 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
         receipts::sweep_temps(&dir);
         if receipts::any_temps(&dir) {
             return Err("Money couldn\u{2019}t remove a half-written receipt from the receipts folder, so the book can\u{2019}t be protected. Check the folder\u{2019}s permissions".into());
-        }
-        for s in strays::list(&dir).map_err(|_| unread(sealed))? {
-            receipts::raw(&s.path).map_err(|why| refused(why, &s.path.file_name().unwrap_or_default().to_string_lossy(), sealed))?;
         }
         renamed = strays::take(&dir, data).map_err(|_| unread(sealed))?;
     }

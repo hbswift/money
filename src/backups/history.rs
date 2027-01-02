@@ -495,7 +495,8 @@ pub fn stage(root: &Path, name: &str, old: &[u8], files: Option<&BTreeSet<String
     };
     let its_folder = entry.folder.clone();
     let (live, sealed) = (crate::books::receipts::dir(root, name), folder::is_encrypted_bytes(old));
-    let late = receipts::hold_unlisted(&live, files, data, &dir, sealed);
+    // (Under a new password the extra folder gets nothing more that is readable than its copies list.)
+    let late = receipts::hold_unlisted(&live, files, data, &dir, sealed || setting_password, c.extra.as_ref().map_or(&[][..], |x| &x.receipts));
     let new = receipts::hold(&live, files, &dir, sealed, now);
     if let Some(extra) = &mut c.extra {
         in_extra::queue(extra, &its_folder, in_extra::to_send(&dir, files, sealed, &new, &extra.receipts), now);

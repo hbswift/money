@@ -226,7 +226,7 @@ impl App {
         let Some(x) = self.shown_receipt() else { return };
         // The dialog can outlast the book: it holds neither the file nor its key.
         let from = match &x.source {
-            super::draw::Source::Book(a) => Ok(a.id),
+            super::draw::Source::Book(a) => Ok((a.id, a.stored_name())),
             super::draw::Source::Form(_, bytes) => Err(std::sync::Arc::downgrade(bytes)),
         };
         let mut options = FileDialogOptions::new().confirm_label("Save");
@@ -239,7 +239,10 @@ impl App {
             }
             let book = s.book_name().to_owned();
             let from = match &from {
-                Ok(id) => s.data.attachment(*id).map(|(_, a)| ReceiptSource::Book(Box::new(a.clone()))),
+                // (One written by a Save that then stopped is on no bill yet, only in the form.)
+                Ok((id, file)) => s.data.attachment(*id).map(|(_, a)| a.clone())
+                    .or_else(|| s.expenses.form.iter().flat_map(|f| f.files.entries()).find(|a| a.stored_name() == *file))
+                    .map(|a| ReceiptSource::Book(Box::new(a))),
                 Err(bytes) => bytes.upgrade().map(ReceiptSource::Form),
             };
             let said = match (result, &s.store, from) {

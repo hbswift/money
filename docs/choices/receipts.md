@@ -137,11 +137,13 @@ the history's copy gets the file's date, and is compared when either has another
   backups may have been moved away by hand, and these be the only ones.
 - A file the history takes late, as it leaves the book's folder, waits for the extra folder too, when
   a copy there lists it or is encrypted and can't say. One removed while the history couldn't take
-  it, and left in the book's folder as Money quit, is taken with the next backup. While any copy is encrypted the
-  history takes files as twins, also once the password is gone.
+  it, and left in the book's folder as Money quit, is taken with the next backup (as its twin when
+  that is the one a new password makes). While any copy is encrypted the history takes files as
+  twins, also once the password is gone.
 - A duplicate (`… copy.pdf`) is given to the history under the name it is a copy of before the book is
   protected or deleted: the file by that name can be gone or damaged, and backups list it. If the
-  history can't take it the book isn't protected, and that is said.
+  history can't take one, the others are still given to it; the book isn't protected, and that is
+  said. Removing a password leaves duplicates as they are.
 - **Before a removed file goes for good** the readable copies left are asked whether they list it
   after all. A receipt the book lists and has lost stays, encrypted, when readable backups are removed.
 - **A deleted book**: every file in its folder is held first (one that can't be is said in the log,
