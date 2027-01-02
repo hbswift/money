@@ -183,6 +183,41 @@ fn perf_every_screen_with_ten_years_of_data() {
     }));
 }
 
+#[test]
+#[ignore = "timing: run with --profile perf -- --ignored"]
+fn perf_saved_forecasts_beside_three_thousand_snapshots() {
+    // Eight years of daily balances in 40 accounts, and 30 forecasts of 40 years from the first.
+    let mut d = Data::new_file();
+    let ids: Vec<_> = (0..40).map(|i| d.add_account(&format!("Account {i}"), C::ALL[i % C::ALL.len()])).collect();
+    let start = Date::new(2018, 9, 1).unwrap_or_else(demo::today);
+    for day in 0..3_000_i64 {
+        let balances = ids.iter().enumerate().map(|(i, &account)| Balance { account, amount: Money::from_units(5_000 + 900 * i as i64 + day * 7 + day % 31 * 40), by: Default::default() }).collect();
+        d.upsert_snapshot(start.add_days(day), "", balances);
+        if day == 0 {
+            for i in 0..30 { d.save_forecast(d.scenarios[i % d.scenarios.len()].id, 40, "", start); }
+        }
+    }
+    let forecasts: Vec<_> = d.forecasts.iter().map(|f| f.id).collect();
+    let mut app = App::scene(d, Route::Projections);
+    app.projections.view = crate::projections::View::Goals;
+    let mut rt = crate::testutil::runtime(app);
+    rt.frame(0.0);
+    frames(&mut rt, 2);
+    use crate::projections::View;
+    report("Saved forecasts: open the view (first time)", time(&mut rt, 1, |rt, _| rt.update(|s, _| s.set_projections_view(View::Saved))));
+    report("Saved forecasts: leave and come back", time(&mut rt, 20, |rt, i| rt.update(move |s, _| s.set_projections_view(if i % 2 == 0 { View::Goals } else { View::Saved }))));
+    report("Saved forecasts: switch forecast", time(&mut rt, 15, |rt, i| { let id = forecasts[i % 30]; rt.update(move |s, _| s.choose_forecast(id)); }));
+    report("Saved forecasts: switch Net worth / Difference", time(&mut rt, 20, |rt, i| rt.update(move |s, _| s.projections.saved.difference = i % 2 == 0)));
+    report("Saved forecasts: hover the chart", time(&mut rt, 40, |rt, i| rt.update(move |s, _| s.projections.saved.hover = Some(i * 70))));
+    report("Saved forecasts: open or close the list of dates", time(&mut rt, 20, |rt, i| rt.update(move |s, _| {
+        let dates = &mut s.projections.saved.dates;
+        if i % 2 == 0 { dates.open() } else { dates.close() }
+    })));
+    rt.update(|s, _| s.navigate(Route::NetWorth));
+    frames(&mut rt, 2);
+    report("For comparison, Net worth: hover the history chart", time(&mut rt, 20, |rt, i| rt.update(move |s, _| s.networth.hover = Some(i * 70))));
+}
+
 fn large_book() -> Data {
     // Four times the heavy user: the case measured at ~0.2 s per keystroke in a debug build.
     let mut d = heavy();

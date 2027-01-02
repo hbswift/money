@@ -180,6 +180,45 @@ fn todays_money_is_one_months_on_both_sides_at_the_rate_saved() {
     assert_eq!(c(&d, half), may);
 }
 
+/// Worked out by hand. From Mar 10, 2026: $12,000 at half a percent a month and $300 in, a $5,000
+/// loan at one percent a month and $400 paid, and an $8,000 car losing one percent a month. Month 1
+/// is $12,360, $4,650 and $7,920, and month 2 $12,721.80, $4,296.50 and $7,840.80. Apr 22 is 12 of
+/// the 30 days between them. The car has no balance that day.
+#[test]
+fn a_day_between_two_months_with_a_balance_missing_is_as_worked_out_by_hand() {
+    let mut d = Data::new_file();
+    d.scenarios.truncate(1);
+    let [savings, loan, car] = [("Savings", AccountCategory::Cash, 600, 300), ("Loan", AccountCategory::Loan, 1_200, 400), ("Car", AccountCategory::Vehicle, -1_200, 0)]
+        .map(|(name, category, annual_rate_bp, monthly)| {
+            let account = d.add_account(name, category);
+            d.scenarios[0].set_assumption(Assumption { account, annual_rate_bp, monthly: units(monthly) });
+            account
+        });
+    let (start, day, year_later) = (on(2026, 3, 10), on(2026, 4, 22), on(2027, 4, 22));
+    record(&mut d, start, &[(savings, 12_000), (loan, 5_000), (car, 8_000)]);
+    let id = d.save_forecast(d.scenarios[0].id, 5, "", start).unwrap();
+    record(&mut d, day, &[(savings, 12_400), (loan, 4_600)]);
+    record(&mut d, year_later, &[(savings, 12_400), (loan, 4_600)]);
+    let f = d.forecast(id).unwrap();
+    let figures = |money| {
+        let c = d.compare_forecast(f, &f.path(), d.snapshot_on(day).unwrap(), money);
+        let rows: Vec<_> = c.rows.iter().map(|r| (r.name.clone(), r.side, r.forecast.map(Money::cents), r.recorded.map(Money::cents), r.effect().cents())).collect();
+        (rows, [c.forecast(), c.recorded(), c.difference(), c.matched().difference()].map(Money::cents))
+    };
+    let row = |name: &str, side, forecast, recorded, effect| (name.to_owned(), side, Some(forecast), recorded, effect);
+    assert_eq!(figures(None), (vec![
+        row("Savings", Side::Both, 1_250_472, Some(1_240_000), -10_472),
+        row("Car", Side::Unrecorded, 788_832, None, -788_832),
+        row("Loan", Side::Both, 450_860, Some(460_000), -9_140),
+    ], [1_588_444, 780_000, -808_444, -19_612]));
+    // In the money of a year later, at the 3% saved with it: every balance times 1.03.
+    assert_eq!(figures(Some(year_later)), (vec![
+        row("Savings", Side::Both, 1_287_986, Some(1_277_200), -10_786),
+        row("Car", Side::Unrecorded, 812_497, None, -812_497),
+        row("Loan", Side::Both, 464_386, Some(473_800), -9_414),
+    ], [1_636_097, 803_400, -832_697, -20_200]));
+}
+
 #[test]
 fn a_share_is_given_only_where_it_says_something() {
     let c = |forecast: i64, recorded: i64| {

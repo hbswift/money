@@ -64,8 +64,9 @@ a date, in money and as a percentage, with both figures; a chart of the two line
 difference, from the forecast's start through the last snapshot it covers; and **What made the
 difference**: each account group's forecast, recorded balance and effect on net worth, opening to its
 accounts, and the same in a sentence. It starts on the latest snapshot within the forecast; any other
-is a press on the chart or a choice from the list of dates. Accounts on only one side count as they do on
-Net worth and are named, with why. Notes say when the starting snapshot was changed or deleted, when
+is a press on the chart or a choice from the list of dates. An account that is only in the
+forecast or only in the snapshot can't be compared: it counts as it does on Net worth and is named, with
+why, and a line under the headline says how far the others are from the forecast. Notes say when the starting snapshot was changed or deleted, when
 two months or more went by with nothing recorded, and when later snapshots fall after the forecast's
 end. **Saved assumptions** opens a page of what was assumed for each account, to read. With Today's
 money on, every amount is in the latest snapshot's money at the inflation rate saved with the

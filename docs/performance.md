@@ -27,6 +27,21 @@ Headless numbers leave out GPU upload and presentation. Hot screens cache derive
 `rune::Selector` (Rune README, "Derived data and reactive regions") and static chart geometry/labels
 so repeated frames avoid rescanning records or rebuilding unchanged plot paths.
 
+## Saved forecasts (`perf_saved_forecasts_beside_three_thousand_snapshots`)
+
+Eight years of daily snapshots (3,000) in 40 accounts, and 30 forecasts of 40 years (2 January 2027,
+`--profile perf`). The chart's points, the list of dates and the comparison shown are kept between
+frames; what is left is mostly the chart's 3,000 places to point at.
+
+| Input | Median |
+| --- | --- |
+| Opening the view the first time | 54 ms |
+| Coming back to it | 18 ms |
+| Switching forecast | 40 ms |
+| Switching Net worth / Difference | 18 ms |
+| Hovering the chart (Net worth's history chart on the same book: 20 ms) | 11 ms |
+| Opening or closing the list of dates, which draws every date | 174 ms |
+
 ## CSV import persistence (`perf_csv_import_draft_and_handled_rows`)
 
 Measured on top of ten years of heavy data (20 accounts, 120 snapshots, 4,800 bills, 0.85 MB base)
