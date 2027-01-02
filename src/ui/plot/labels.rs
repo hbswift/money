@@ -143,6 +143,7 @@ impl Plot {
             l.values.hash(&mut h);
         }
         self.x_labels.hash(&mut h);
+        if let Some(d) = &self.dated { d.hash(&mut h); }
         h.finish()
     }
 
@@ -233,7 +234,8 @@ impl Plot {
             rows = rows.child(text(format!("{} more events", here.len() - named)).font(k.ty.small).color(k.c.text_muted).single_line());
         }
         let slot = row().absolute(0.0, 0.0).w_full().px(4.0).items_start();
-        if 2 * i < self.points() { slot.justify_end() } else { slot }.child(rows)
+        let early = self.dated.as_ref().map_or(2 * i < self.points(), |d| d.at.get(i).is_some_and(|x| *x < 0.5));
+        if early { slot.justify_end() } else { slot }.child(rows)
     }
 
     /// The hovered point's label and each line's value there.

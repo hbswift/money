@@ -51,6 +51,31 @@ pub(super) fn to_zero(k: &Kit, mut under: Shape, points: &[[f32; 2]], zero: f32,
     under.line([0.0, zero], [VIEW, zero], 1.0, LineCap::Butt, k.c.border_strong)
 }
 
+/// How high the line through `points` is at `x`.
+fn height(points: &[[f32; 2]], x: f32) -> f32 {
+    let i = points.partition_point(|p| p[0] <= x);
+    match (i.checked_sub(1).and_then(|j| points.get(j)), points.get(i)) {
+        (Some(a), Some(b)) => a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]),
+        (Some(p), None) | (None, Some(p)) => p[1],
+        (None, None) => 0.0,
+    }
+}
+
+/// Closed shapes between two lines, for as long as the first one goes on, parted where they meet.
+pub(super) fn between(line: &[[f32; 2]], base: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+    let (Some(start), Some(end)) = (line.first(), line.last()) else { return Vec::new() };
+    let mut xs: Vec<f32> = line.iter().chain(base).map(|p| p[0]).filter(|x| (start[0]..=end[0]).contains(x)).collect();
+    xs.sort_by(f32::total_cmp);
+    xs.dedup();
+    let apart: Vec<[f32; 2]> = xs.iter().map(|&x| [x, height(line, x) - height(base, x)]).collect();
+    one_sided(&apart, 0.0).into_iter().map(|area| {
+        let (from, to) = area.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+        let mut shape: Vec<[f32; 2]> = area.iter().map(|p| [p[0], height(base, p[0]) + p[1]]).collect();
+        shape.extend(base.iter().rev().filter(|p| p[0] > from && p[0] < to));
+        shape
+    }).collect()
+}
+
 /// Closed shapes between `points` and `zero`, parted where the line touches or crosses it.
 fn one_sided(points: &[[f32; 2]], zero: f32) -> Vec<Vec<[f32; 2]>> {
     let mut areas = Vec::new();
@@ -189,6 +214,20 @@ mod tests {
         let ends_above = [[0.0, 20.0], [10.0, 30.0]];
         assert_eq!(one_sided(&ends_above, 50.0), [vec![[0.0, 50.0], [0.0, 20.0], [10.0, 30.0], [10.0, 50.0]]]);
         assert!(one_sided(&[[0.0, 50.0], [10.0, 50.0]], 50.0).is_empty());
+    }
+
+    #[test]
+    fn two_lines_are_shaded_between_and_parted_where_they_cross() {
+        // The line has points at 0, 20 and 40; the one under it bends at 10 and goes on past it.
+        let line = [[0.0, 50.0], [20.0, 30.0], [40.0, 50.0]];
+        let base = [[0.0, 50.0], [10.0, 50.0], [50.0, 30.0]];
+        let areas = between(&line, &base);
+        assert_eq!(areas.len(), 2, "above it, then below: {areas:?}");
+        let cross = areas[0].iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+        assert!((cross - 30.0).abs() < 1e-3 && (height(&line, cross) - height(&base, cross)).abs() < 1e-3, "{cross}");
+        assert!(areas[0].contains(&[10.0, 50.0]) && areas[0].contains(&[20.0, 30.0]), "through both lines' points");
+        assert_eq!(areas[1].iter().map(|p| p[0]).fold(f32::MIN, f32::max), 40.0, "no further than the line");
+        assert!(between(&line, &line).is_empty() && between(&[], &base).is_empty());
     }
 
     #[test]

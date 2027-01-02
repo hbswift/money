@@ -19,6 +19,7 @@
 //! halfway to the adjacent point in either direction. Every band is a list item named with its values,
 //! so the chart reads the same to assistive technology as the kit's.
 
+mod dated;
 mod events;
 mod history;
 mod labels;
@@ -26,6 +27,7 @@ mod phases;
 
 use phases::Phases;
 
+pub use dated::Dated;
 pub use events::Event;
 pub use history::{Range, dates, period};
 pub use labels::{clear_cache, every_nth};
@@ -44,6 +46,7 @@ use crate::model::{Money, MoneyFmt, MoneyFmtOwned};
 const VIEW: f32 = 100.0;
 
 type Hover = Rc<dyn Fn(El, Option<usize>) -> El>;
+type Pick = Rc<dyn Fn(El, usize) -> El>;
 
 struct Line {
     name: String,
@@ -83,6 +86,8 @@ pub struct Plot {
     readout_below: Option<usize>,
     hovered: Option<usize>,
     hover: Option<Hover>,
+    pick: Option<Pick>,
+    dated: Option<Dated>,
 }
 
 impl Plot {
@@ -115,6 +120,8 @@ impl Plot {
             readout_below: None,
             hovered: None,
             hover: None,
+            pick: None,
+            dated: None,
         }
     }
 
@@ -235,7 +242,7 @@ impl Plot {
             return super::privacy::chart_hidden(k, self.key, self.label.unwrap_or_default(), self.height + 32.0);
         }
         let n = self.points().max(1);
-        let all = self.lines.iter().flat_map(|l| l.values.iter().copied());
+        let all = self.lines.iter().flat_map(|l| l.values.iter().copied()).chain(self.dated.iter().flat_map(|d| d.forecast.iter().map(|f| f.1)));
         let (lo, hi, step) = if self.phases.is_some() {
             phases::range(all)
         } else if self.forecast.is_some() {
@@ -251,10 +258,7 @@ impl Plot {
         };
         let frac = |m: Money| ((m.to_units_f64() as f32 - lo) / (hi - lo)).clamp(0.0, 1.0);
         let y = |m: Money| (1.0 - frac(m)) * VIEW;
-        let x = |i: usize| if n == 1 { VIEW / 2.0 } else { i as f32 / (n - 1) as f32 * VIEW };
-        let band_width = |i: usize| {
-            if n == 1 { 1.0 } else if i == 0 || i + 1 == n { 0.5 / (n - 1) as f32 } else { 1.0 / (n - 1) as f32 }
-        };
+        let x = |i: usize| self.place(i, n) * VIEW;
         let c = &k.c;
         let font = k.ty.small;
         let h = self.height;
@@ -329,6 +333,10 @@ impl Plot {
                     continue;
                 }
                 if l.change { under = events::to_zero(k, under, &pts, y(Money::ZERO), l.color); }
+                if let Some(d) = &self.dated {
+                    (under, lines) = d.paint(k, (under, lines), index, &pts, l.color, &y);
+                    continue;
+                }
                 if pts.len() > 1 {
                     let path = if self.area && pts.len() < 100 { rounded(&pts) } else { pts.clone() };
                     if self.area && self.lines.len() == 1 {
@@ -375,6 +383,7 @@ impl Plot {
                 crossing = dot(crossing, point, 8.0, ink);
             }
             crossing = self.event_marks(k, crossing, &x, &y);
+            if let Some(d) = &self.dated { crossing = d.dots(k, crossing, &self.lines, &x, &y); }
             CachedPlanes { ticks, axis_w, grid, under, lines, crossing }
         });
 
@@ -421,13 +430,14 @@ impl Plot {
         });
         let mut hits = row().key("bands").role("list").absolute(0.0, 0.0).w_full().h_full();
         for i in 0..n {
-            let band = el().key(bands_data.keys[i].clone()).role("listitem").label(bands_data.items[i].clone()).position_in_set(i + 1, n).w_frac(band_width(i)).h_full();
+            let band = el().key(bands_data.keys[i].clone()).role("listitem").label(bands_data.items[i].clone()).position_in_set(i + 1, n).w_frac(self.band_width(i, n)).h_full();
+            let band = match &self.pick { Some(pick) => pick(band, i), None => band };
             hits = hits.child(match &self.hover {
                 Some(hv) => hv(band, Some(i)),
                 None => band,
             });
         }
-        let forecast_tip = (self.forecast.is_some() || self.phases.is_some() || self.events_width > 0.0) && self.lines.len() <= 6;
+        let forecast_tip = (self.forecast.is_some() || self.phases.is_some() || self.events_width > 0.0 || self.dated.is_some()) && self.lines.len() <= 6;
         if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
             plot = plot.child(self.forecast_readout(k, i));
         }
@@ -437,6 +447,7 @@ impl Plot {
         }
 
         let mut xs = el().key("x-axis").w_full().h(24.0).a11y_hidden();
+        xs = xs.children(self.dated.iter().flat_map(|d| d.axis(k)));
         for &(i, ref words) in &self.x_labels {
             if i >= n { continue; }
             let pin = row().w(0.0);
