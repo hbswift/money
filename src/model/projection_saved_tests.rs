@@ -132,6 +132,7 @@ fn a_name_is_all_that_can_be_changed() {
     assert_eq!(*d.forecast(b).unwrap(), SavedForecast { name: "Plan B".into(), ..was });
     assert!(d.check_forecast_name("plan b", None).is_some() && d.check_forecast_name("Plan B", Some(b)).is_none());
     assert!(d.check_forecast_name("", None).is_none());
+    assert!(d.check_forecast_name("saved nov 20, 2026", None).is_some(), "the first one goes by it");
     assert!(d.check_forecast_name(&"x".repeat(41), None).is_some() && d.check_forecast_name(&"x".repeat(40), None).is_none());
     d.rename_forecast(b, "");
     assert_eq!(title(&d, b), "Saved Nov 20, 2026 (2)");
@@ -154,7 +155,7 @@ fn there_is_nothing_to_save_without_balances() {
     let kept = d.save_forecast(d.scenarios[0].id, 99, "", demo::today()).unwrap();
     let f = d.forecast(kept).unwrap();
     assert_eq!(f.years, 40);
-    assert_eq!(f.accounts.iter().map(|a| (a.account, a.start, a.expects())).collect::<Vec<_>>(), [(id, Some(Money::from_units(5)), true), (later, None, false)]);
+    assert_eq!(f.accounts.iter().map(|a| (a.account, a.start)).collect::<Vec<_>>(), [(id, Some(Money::from_units(5))), (later, None)]);
 }
 
 #[test]

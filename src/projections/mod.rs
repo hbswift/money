@@ -179,15 +179,19 @@ pub struct NameForm {
 
 /// The fixed row under Projections' toolbar (and its goal detail page): the views at the
 /// leading edge and what the view has (`scope`, given the room left for it) at the trailing edge.
-/// In a narrow page (`width`) the two fit one line with a shorter word, whichever view shows, so
+/// In a narrow page (`width`) the two fit one line with shorter words, whichever view shows, so
 /// the tabs never change between views.
 pub(super) fn view_row(s: &App, k: &Kit, width: f32, scope: impl FnOnce(f32) -> Option<El>) -> El {
     const GAP: f32 = 8.0;
     const VIEWS: [View; 5] = [View::Scenarios, View::Life, View::Invest, View::Goals, View::Saved];
-    let full = ["Scenarios", "Life events", "Regular investment", "Goals", "Saved forecasts"];
-    let need = theme::segments_width(k, &full);
-    let roomy = need + GAP + 320.0 <= width;
-    let labels = if roomy { full } else { ["Scenarios", "Life events", "Investment", "Goals", "Saved forecasts"] };
+    // What each set of names leaves room for beside it: every horizon, or the list of them.
+    let sets = [
+        (["Scenarios", "Life events", "Regular investment", "Goals", "Saved forecasts"], 320.0),
+        (["Scenarios", "Life events", "Investment", "Goals", "Saved forecasts"], chart::HORIZON_LIST),
+        (["Scenarios", "Life events", "Investment", "Goals", "Saved"], 0.0),
+    ];
+    let fits = |(labels, beside): &([&str; 5], f32)| theme::segments_width(k, labels) + GAP + beside <= width;
+    let labels = sets.iter().find(|set| fits(set)).unwrap_or(&sets[2]).0;
     let need = theme::segments_width(k, &labels);
     let switch = rune_kit::SegmentedControl::new(&labels, VIEWS.iter().position(|v| *v == s.projections.view))
         .label("Projections view")

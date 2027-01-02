@@ -20,10 +20,11 @@ the page does.
   balance to set beside it, and no new account is ever given the id of one that has gone. A test
   edits and deletes everything else in a book and finds the forecast the same.
 - **Every active account is kept**, one with no balance too ("Not recorded" under Saved
-  assumptions). If nothing was to be paid into it either, nothing was forecast for it.
+  assumptions). It is forecast from nothing, and has a row even when nothing was to be paid into
+  it: leaving it out would tell, while amounts are hidden, that the monthly amount was zero.
 - **The scenario alone.** Life events aren't in it, and the form says so, with how many are on.
 - **Only the name can change.** It is optional: without one a forecast goes by its day, "Saved Nov 1,
-  2025", and a second that day is "(2)". Two can't share a name. Saving twice a day keeps both: one
+  2025", and a second that day is "(2)". Two can't share a name, one it goes by included. Saving twice a day keeps both: one
   may be of another scenario, and replacing one would change a forecast.
 - **`model::LEVEL` stays 3**: no release has had it since it was raised.
 - **Copies of a book** (a duplicate, an import, a backup) carry them: they are in the book's file.
@@ -95,7 +96,8 @@ the page does.
 - **The forecast is grey and dashed**, as the scenario is in Life events, and what was recorded blue.
 - **The line for accounts that can't be compared has its room kept**, so choosing another date on the chart
   doesn't move it.
-- **The five tabs** keep "Investment" in a narrow page, and the horizon is a list there. The picker
+- **The five tabs** keep "Investment" in a narrow page, and the horizon is a list there. Beside the
+  widest sidebar in the smallest window the last one says "Saved", or the list would go to a second line. The picker
   says "Nov 1, 2025" without "Saved".
 - **While amounts are hidden**, it reads "Compared with forecast on", with no sign, colour, percentage
   or sentence. Accounts that can't be compared are all named then, or leaving one out would say it holds nothing.

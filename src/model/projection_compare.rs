@@ -234,12 +234,7 @@ impl Data {
             // A hand-edited forecast can name an account twice. Its balance counts once.
             let named = f.accounts[..i].iter().any(|b| b.account == a.account && b.is_liability() == a.is_liability());
             let recorded = snapshot.balance(a.account).filter(|_| stayed && !named);
-            let forecast = a.expects().then_some(expected);
-            if forecast.is_none() && recorded.is_none() {
-                continue;
-            }
             let side = match now {
-                _ if forecast.is_none() => Side::New,
                 _ if recorded.is_some() => Side::Both,
                 None => Side::Deleted,
                 Some(_) if !stayed => Side::Moved,
@@ -248,7 +243,7 @@ impl Data {
             };
             let name = now.map_or(&a.name, |n| &n.name).clone();
             let was = (name != a.name).then(|| a.name.clone());
-            rows.push(Row { account: a.account, name, was, group: Group::of(a.category), side, forecast: forecast.map(shown), recorded: recorded.map(shown) });
+            rows.push(Row { account: a.account, name, was, group: Group::of(a.category), side, forecast: Some(shown(expected)), recorded: recorded.map(shown) });
         }
         for b in &snapshot.balances {
             let Some(now) = self.account(b.account) else { continue };
@@ -256,7 +251,7 @@ impl Data {
             if before.clone().any(|a| a.is_liability() == now.is_liability()) {
                 continue;
             }
-            let side = if before.any(|a| a.expects()) { Side::Moved } else { Side::New };
+            let side = if before.next().is_some() { Side::Moved } else { Side::New };
             rows.push(Row { account: b.account, name: now.name.clone(), was: None, group: Group::of(now.category), side, forecast: None, recorded: Some(shown(b.amount)) });
         }
         rows.sort_by_key(|r| r.group);
