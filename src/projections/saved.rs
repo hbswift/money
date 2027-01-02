@@ -316,7 +316,7 @@ fn start_note(s: &App, f: &SavedForecast) -> Option<String> {
     match s.data.forecast_start(f) {
         Start::AsSaved => None,
         Start::Changed => Some(format!("The balances on {day} were changed after this was saved. The forecast still starts from the ones it was saved with.")),
-        Start::Gone => Some(format!("The snapshot of {day} was deleted after this was saved. The forecast still starts from its balances.")),
+        Start::Gone => Some(format!("There is no longer a snapshot on {day}. The forecast still starts from the balances it was saved with.")),
     }
 }
 

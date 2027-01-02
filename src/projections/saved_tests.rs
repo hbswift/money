@@ -255,7 +255,7 @@ fn every_state_says_what_it_is() {
     says(of(|d| { d.accounts.clear(); d.scenarios.clear() }), &["12 accounts can\u{2019}t be compared."]);
     says(of(|d| (d.forecasts[0].years, d.forecasts[0].from) = (1, on(2023, 3, 1))), &["Nothing later was recorded while this forecast ran", "Mar 1, 2023 to Mar 1, 2024"]);
     says(of(|d| (d.forecasts[0].years, d.forecasts[0].from) = (1, on(2025, 6, 1))), &["This forecast ends on Jun 1, 2026. The 5 later snapshots aren\u{2019}t compared.", "Jun 1, 2026"]);
-    says(of(|d| d.snapshots.retain(|s| s.date != on(2025, 11, 1))), &["The snapshot of Nov 1, 2025 was deleted after this was saved."]);
+    says(of(|d| d.snapshots.retain(|s| s.date != on(2025, 11, 1))), &["There is no longer a snapshot on Nov 1, 2025."]);
     says(of(|d| d.snapshots.iter_mut().filter(|s| s.date == on(2025, 11, 1)).for_each(|s| s.balances.truncate(3))), &["The balances on Nov 1, 2025 were changed after this was saved."]);
     says(of(|d| d.snapshots.retain(|s| s.date.month() != 3)), &["Nothing was recorded between Feb 1, 2026 and Apr 1, 2026. The faint line only joins the two."]);
     says(of(|d| d.snapshots.retain(|s| s.date.month() % 2 == 1)), &["There are 6 gaps of two months or more with nothing recorded."]);
@@ -309,13 +309,14 @@ fn beside_the_widest_sidebar_the_tabs_and_the_horizon_keep_one_line() {
     let mut app = App::scene(with_life_events(with_saved_forecast(household())), Route::Projections);
     app.projections.custom_horizon = true;
     let mut rt = boxed_runtime_at(app, (860.0, 560.0));
-    for (view, sidebar) in [View::Scenarios, View::Life, View::Invest, View::Goals, View::Saved].into_iter().flat_map(|v| [284.0, 300.0, 320.0].map(|w| (v, w))) {
+    for (view, sidebar) in [View::Scenarios, View::Life, View::Invest, View::Goals, View::Saved].into_iter().flat_map(|v| [240.0, 284.0, 300.0, 320.0].map(|w| (v, w))) {
         rt.update(move |s, _| { s.sidebar.set_width(sidebar); s.set_projections_view(view); });
         frames(&mut rt, 2);
         let tree = rt.accessibility_json();
         let bounds = |key: &str| node(&tree, key).unwrap()["bounds"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect::<Vec<_>>();
         let control = match view { View::Invest => continue, View::Saved => "projections/saved/picker-trigger", _ => "projections/horizon-list-trigger" };
         assert_eq!(bounds(control)[1], bounds("projections/view")[1], "{view:?} beside {sidebar}");
+        assert!(bounds(control)[2] > 90.0, "{view:?} beside {sidebar}: {:?}", bounds(control));
     }
 }
 
