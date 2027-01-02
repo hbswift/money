@@ -217,8 +217,7 @@ impl Data {
     pub fn forecast_start(&self, f: &SavedForecast) -> Start {
         let Some(s) = self.snapshot_on(f.from) else { return Start::Gone };
         let moved = f.accounts.iter().any(|a| s.balance(a.account) != a.start);
-        // A projection leaves out an archived account at zero, so a zero here isn't news.
-        let added = s.balances.iter().any(|b| !b.amount.is_zero() && self.account(b.account).is_some() && f.accounts.iter().all(|a| a.account != b.account));
+        let added = s.balances.iter().any(|b| self.account(b.account).is_some() && f.accounts.iter().all(|a| a.account != b.account));
         if moved || added { Start::Changed } else { Start::AsSaved }
     }
 

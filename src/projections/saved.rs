@@ -47,6 +47,7 @@ pub struct State {
 /// A forecast beside every snapshot it covers, oldest first: what the chart and the list of dates
 /// draw, kept between frames.
 struct Report {
+    from: Date,
     path: Path,
     snapshots: Vec<(SnapshotId, Date)>,
     /// The list of dates, the latest first.
@@ -98,6 +99,7 @@ impl App {
                 .chain(months.iter().copied().zip(forecast.iter().copied())).collect();
             line.sort_by(|a, b| a.0.total_cmp(&b.0));
             Some(Report {
+                from: f.from,
                 path,
                 dates: snapshots.iter().rev().map(|s| SelectOption::new(s.id.to_string(), s.date.short())).collect(),
                 labels: Rc::new(snapshots.iter().map(|s| s.date.short()).collect()),
@@ -132,10 +134,21 @@ impl App {
         self.projections.saved.assumptions = false;
     }
 
+    /// The snapshot `report`'s forecast is set beside, by its place. `None` with nothing recorded
+    /// after the start.
+    fn picked_snapshot(&self, report: &Report) -> Option<usize> {
+        report.snapshots.last().filter(|(_, date)| *date > report.from)?;
+        let picked = self.projections.saved.picked.and_then(|id| report.snapshots.iter().position(|(x, _)| *x == id));
+        Some(picked.unwrap_or(report.snapshots.len() - 1))
+    }
+
     /// Whether a group's accounts are listed on the page as it is shown.
     pub(crate) fn forecast_groups_open(&self) -> bool {
-        self.projections.view == View::Saved && !self.projections.saved.open.is_empty()
-            && self.shown_forecast().is_some_and(|f| self.data.forecast_snapshots(f).last().is_some_and(|s| s.date > f.from))
+        let open = &self.projections.saved.open;
+        if self.projections.view != View::Saved || open.is_empty() { return false }
+        let (Some(f), report) = (self.shown_forecast(), self.forecast_report()) else { return false };
+        let Some((report, at)) = report.as_ref().as_ref().and_then(|r| Some((r, self.picked_snapshot(r)?))) else { return false };
+        self.forecast_beside(f, &report.path, report.snapshots[at].0).as_ref().as_ref().is_some_and(|c| c.rows.iter().any(|r| open.contains(&r.group)))
     }
 }
 
@@ -245,7 +258,7 @@ pub(super) fn axis(from: Date, to: Date, months: f64, width: f32) -> Vec<(f32, S
         labels.push(((at / months) as f32, if year == Some(date.year()) { date.month_short().to_owned() } else { date.month_year() }));
         year = Some(date.year());
     };
-    for m in (0..=months as i32).step_by(step as usize).filter(|m| f64::from(*m) <= months - 0.6 * f64::from(step)) {
+    for m in (0..=months as i32).step_by(step as usize).filter(|m| (1.0 - f64::from(*m) / months) * f64::from(width) >= 100.0) {
         let date = from.add_months(m);
         if date.month_year() != to.month_year() { add(f64::from(m), date); }
     }
@@ -379,11 +392,9 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, layout: La
         header = header.action(buttons::primary("Save forecast").icon(&icons::PLUS).on_press(|s: &mut App, _: &mut Tx| s.open_forecast_form()).build(k).key("projections/saved/add-top"));
     }
     let report = s.forecast_report();
-    let Some(report) = report.as_ref().as_ref().filter(|r| r.snapshots.last().is_some_and(|(_, date)| *date > f.from)) else {
+    let Some((report, at)) = report.as_ref().as_ref().and_then(|r| Some((r, s.picked_snapshot(r)?))) else {
         return header.over(page(k, layout, "projections-saved", nothing_later(s, k, f)));
     };
-    let last = report.snapshots.len() - 1;
-    let at = s.projections.saved.picked.and_then(|id| report.snapshots.iter().position(|(x, _)| *x == id)).unwrap_or(last);
     let beside = s.forecast_beside(f, &report.path, report.snapshots[at].0);
     let Some(c) = beside.as_ref() else { return header.over(page(k, layout, "projections-saved", nothing_later(s, k, f))) };
     let width = leading_width(layout);

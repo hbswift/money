@@ -37,10 +37,11 @@ fn others_words(c: &Comparison, sym: MoneyFmt<'_>) -> Option<String> {
         return None;
     }
     let by = others.difference();
+    let who = if others.rows.len() == 1 { "The other account is" } else { "The others are" };
     Some(if by.is_zero() {
-        "The others are level with the forecast.".to_owned()
+        format!("{who} level with the forecast.")
     } else {
-        format!("The others are {} {} the forecast.", super::goals::gap_amount(by, sym), if by.is_positive() { "ahead of" } else { "behind" })
+        format!("{who} {} {} the forecast.", super::goals::gap_amount(by, sym), if by.is_positive() { "ahead of" } else { "behind" })
     })
 }
 

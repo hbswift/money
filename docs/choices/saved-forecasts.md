@@ -21,7 +21,8 @@ the page does.
   edits and deletes everything else in a book and finds the forecast the same.
 - **Every active account is kept**, one with no balance too ("Not recorded" under Saved
   assumptions). It is forecast from nothing, and has a row even when nothing was to be paid into
-  it: leaving it out would tell, while amounts are hidden, that the monthly amount was zero.
+  it: leaving it out would tell, while amounts are hidden, that the monthly amount was zero. An
+  archived account is kept whenever the snapshot has a balance for it, zero included, for the same reason.
 - **The scenario alone.** Life events aren't in it, and the form says so, with how many are on.
 - **Only the name can change.** It is optional: without one a forecast goes by its day, "Saved Nov 1,
   2025", and a second that day is "(2)". Two can't share a name, one it goes by included. Saving twice a day keeps both: one
