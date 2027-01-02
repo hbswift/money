@@ -241,7 +241,7 @@ fn a_held_payment_and_a_reminder_are_dealt_with_in_place() {
     click(&mut rt, Row::Bills.key());
     assert!(rt.state.expenses.form.as_ref().is_some_and(|f| f.date.date() == Some(on(10, 3))));
     click(&mut rt, "expenses/bill/submit");
-    assert!(shows_text(&rt.accessibility_json(), "Done. All 3 reminders answered"), "{}", rt.accessibility_json());
+    assert!(shows_text(&rt.accessibility_json(), "Done. 3 reminders answered"), "{}", rt.accessibility_json());
     assert_eq!(focused_key(&rt).as_deref(), Some(Row::Bills.key()));
 }
 
