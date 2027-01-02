@@ -2,9 +2,7 @@
 
 use super::*;
 use crate::model::cashflow_calendar::EntryId;
-use crate::model::expenses::Period;
 use crate::model::household::household;
-use crate::model::loans::Unsure;
 use crate::model::month::Signal;
 
 fn day(y: i32, m: u32, d: u32) -> Date {
@@ -53,6 +51,7 @@ fn steps_go_only_where_they_can() {
     let mut s = saved(Stage::Active);
     assert!(s.take(Step::Pause { until: day(2027, 1, 20) }, today) && s.take(Step::Resume, today));
     assert!(s.pauses.is_empty());
+    assert!(!s.take(Step::Archive { ended: day(2026, 11, 21) }, today), "it hasn't ended yet");
     assert!(!saved(Stage::Dismissed).take(Step::Archive { ended }, today));
 }
 
@@ -136,20 +135,53 @@ fn an_open_pause_by_hand_outlasts_the_subscriptions() {
     assert_eq!(d.reminder(r).map(|r| d.reminder_resumes(r, today).1), Some(day(2027, 1, 3)));
 }
 
-/// A linked reminder that is later given a debt: the loan checks follow the pause too.
+/// A linked reminder edited into something else is on its own: nothing of its subscription's pause
+/// reaches it, and what the pause passed over stays passed over.
 #[test]
-fn the_loan_checks_follow_the_pause() {
-    let mut d = household();
-    let (r, debt) = d.reminders.iter().find(|r| r.payee == "EdLoan Services").map(|r| (r.id, r.debt)).unwrap_or_else(|| panic!());
-    let debt = debt.unwrap_or_else(|| panic!());
-    let id = d.add_subscription("EdLoan Services", 1, Vec::new(), Stage::Active);
-    d.link_subscription_reminder(id, r);
-    let today = day(2026, 12, 20);
-    let december = Period { from: day(2026, 12, 1), to: day(2026, 12, 31) };
-    assert!(d.loan_gaps(december, today).iter().any(|g| g.debt == debt));
-    assert!(d.step_subscription(id, Step::Pause { until: day(2027, 2, 1) }, day(2026, 12, 1)));
-    assert!(!d.loan_gaps(december, today).iter().any(|g| g.debt == debt));
-    assert!(d.loan_notes(december, today).iter().any(|n| n.debt == debt && n.why == Unsure::Paused));
+fn a_reminder_for_another_payee_or_a_debt_leaves_its_subscription() {
+    let (d, id, r) = linked();
+    let debt = d.reminders.iter().find_map(|r| r.debt);
+    assert!(debt.is_some() && d.reminder_leaves(r, "Fiberlink", debt));
+    assert!(d.reminder_leaves(r, "Gigawire", None));
+    assert!(!d.reminder_leaves(r, " FIBERLINK ", None), "the repeat and the date say nothing");
+    // Renamed after its bills were: still the same charge.
+    let mut renamed = d.clone();
+    renamed.bills.iter_mut().filter(|b| b.payee == "Fiberlink").for_each(|b| b.payee = "Gigawire".into());
+    assert!(!renamed.reminder_leaves(r, "Gigawire", None));
+    // Left during a pause (the next date shown was the first after it) and once one is over.
+    for today in [day(2027, 1, 10), day(2027, 2, 20)] {
+        let mut d = d.clone();
+        assert!(d.step_subscription(id, Step::Pause { until: day(2027, 2, 15) }, day(2026, 11, 20)));
+        let next = d.reminder(r).map(|r| d.reminder_next(r).1).unwrap_or_else(|| panic!());
+        d.unlink_reminder(r, next.max(today));
+        assert_eq!(d.subscription(id).and_then(|s| s.reminder), None);
+        assert_eq!(d.reminder(r).map(|r| (d.reminder_state(r, today), d.reminder_next(r).1)), Some((ReminderState::Active, day(2027, 3, 3))), "{today}");
+    }
+    // The Dec 3 due before the pause is still there; January's and February's aren't.
+    let mut d = d;
+    assert!(d.step_subscription(id, Step::Pause { until: day(2027, 2, 15) }, day(2026, 12, 10)));
+    d.unlink_reminder(r, day(2027, 2, 20));
+    let open: Vec<Date> = d.reminder(r).map(|r| (0..6).filter(|i| r.resolution(*i).is_none()).map(|i| r.date_of(i)).filter(|d| *d < day(2027, 3, 4)).collect()).unwrap_or_default();
+    assert_eq!(open, [day(2026, 12, 3), day(2027, 3, 3)]);
+    // Given back its payee it isn't taken again without a click, but is offered.
+    assert_eq!(d.reminder_like("Fiberlink", 1, &[], Some(id)), Some(r));
+    if let Some(r) = d.reminder_mut(r) { r.payee = "Gigawire".into(); }
+    let bills = d.subscription(id).map(|s| s.bills.clone()).unwrap_or_default();
+    assert_eq!(d.reminder_like("Fiberlink", 1, &bills, Some(id)), None, "though it answered its bills");
+}
+
+/// Pauses saved for later than today: the Mac's clock was set back since.
+#[test]
+fn a_clock_set_back_leaves_one_pause() {
+    let mut s = saved(Stage::Active);
+    assert!(s.take(Step::Pause { until: day(2027, 6, 1) }, day(2027, 3, 1)));
+    let today = day(2026, 11, 20);
+    assert_eq!(s.phase(today), Phase::Active);
+    assert!(s.take(Step::Pause { until: day(2027, 4, 1) }, today));
+    assert_eq!(s.pauses, vec![Pause { from: today, until: day(2027, 4, 1) }]);
+    s.pauses.push(Pause { from: day(2027, 5, 1), until: day(2027, 6, 1) });
+    assert!(s.take(Step::Pause { until: day(2027, 5, 15) }, today));
+    assert_eq!(s.pauses, vec![Pause { from: today, until: day(2027, 5, 15) }]);
 }
 
 #[test]
@@ -183,13 +215,16 @@ fn a_hand_edited_record_is_put_right() {
     second.every = 0;
     second.id = SubscriptionId(u64::from(u32::MAX));
     second.reminder = Some(r);
-    second.pauses = vec![Pause { from: day(2027, 5, 1), until: day(2027, 4, 1) }, Pause { from: day(2027, 3, 1), until: day(2027, 4, 1) }, Pause { from: day(2026, 3, 1), until: day(2026, 4, 1) }];
+    second.pauses = vec![Pause { from: day(2027, 5, 1), until: day(2027, 4, 1) }, Pause { from: day(2027, 3, 1), until: day(2027, 4, 1) }, Pause { from: day(2026, 3, 1), until: day(2026, 4, 1) }, Pause { from: day(2026, 3, 20), until: day(2026, 5, 1) }];
     let mut third = saved(Stage::Active);
     third.reminder = Some(ReminderId(999_999));
-    d.subscriptions.extend([second, third]);
+    let mut fourth = saved(Stage::Active);
+    fourth.reminder = d.reminders.iter().find(|r| r.debt.is_some()).map(|r| r.id);
+    d.subscriptions.extend([second, third, fourth]);
     d.normalize();
-    let [first, second, third] = &d.subscriptions[..] else { panic!("three") };
+    let [first, second, third, fourth] = &d.subscriptions[..] else { panic!("four") };
     assert_eq!((first.reminder, second.reminder, third.reminder), (Some(r), None, None), "one reminder, one subscription");
-    assert_eq!((second.every, second.pauses.len(), second.pauses[0].from), (1, 2, day(2026, 3, 1)));
+    assert_eq!(fourth.reminder, None, "it pays a debt");
+    assert_eq!((second.every, second.pauses.len(), second.pauses[0]), (1, 2, Pause { from: day(2026, 3, 1), until: day(2026, 5, 1) }));
     assert!(d.next_id > u64::from(u32::MAX));
 }

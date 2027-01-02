@@ -146,6 +146,18 @@ pub const SCENES: &[Scene] = &[
         show(s, d);
         step(s, "Tunes", Step::Archive { ended: on(2026, 11, 19) });
     }),
+    ("expenses-subscriptions-archived-possible", |s| {
+        let mut d = bills();
+        settle(&mut d, "StreamFlix", Stage::Active);
+        show(s, d);
+        step(s, "StreamFlix", Step::Archive { ended: on(2026, 11, 14) });
+    }),
+    ("expenses-subscriptions-stopped", |s| {
+        let mut d = designed();
+        d.bills.retain(|b| b.payee != "Tunes" || b.date < on(2026, 7, 1));
+        show(s, d);
+        s.expenses.subscriptions.chosen = id(s, "Tunes");
+    }),
     ("expenses-subscriptions-dismissed", |s| {
         show(s, designed());
         s.expenses.subscriptions.listed = Listed::Dismissed;
@@ -192,6 +204,15 @@ pub const SCENES: &[Scene] = &[
         step(s, "Fiberlink", Step::Pause { until: on(2027, 3, 1) });
         if let Some(r) = id(s, "Fiberlink").and_then(|id| s.data.subscription(id)).and_then(|x| x.reminder) {
             s.open_edit_reminder(r, &mut rune::Tx::default());
+        }
+    }),
+    ("expenses-subscriptions-reminder-leaves", |s| {
+        show(s, designed());
+        if let Some(r) = id(s, "Fiberlink").and_then(|id| s.data.subscription(id)).and_then(|x| x.reminder) {
+            s.open_edit_reminder(r, &mut rune::Tx::default());
+        }
+        if let Some(f) = &mut s.expenses.reminder_form {
+            f.payee = crate::ui::TextDraft::new("Gigawire");
         }
     }),
     ("expenses-subscriptions-long", long),

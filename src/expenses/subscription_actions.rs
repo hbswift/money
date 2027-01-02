@@ -132,11 +132,17 @@ impl App {
         }
     }
 
-    /// Takes a step, and says what it did.
+    /// Takes a step, and says what it did. A reminder it could have is linked first, so a pause
+    /// or an archive reaches it as its dialog says.
     fn step_subscription(&mut self, id: SubscriptionId, step: Step) {
         let today = self.today;
         let Some(e) = self.subscription_entry(id) else { return };
-        if !self.edit(|d| d.step_subscription(id, step, today)) {
+        let found = e.reminder_like.filter(|_| matches!(step, Step::Pause { .. } | Step::Archive { .. }));
+        let taken = self.edit(|d| {
+            if let Some(r) = found { d.link_subscription_reminder(id, r); }
+            d.step_subscription(id, step, today)
+        });
+        if !taken {
             return;
         }
         let name = &e.track.payee;
@@ -197,10 +203,21 @@ impl App {
         self.expenses.subscriptions.dialog = Some(Dialog::Archive { id, ended: DateDraft::new(ended) });
     }
 
+    /// Archives it, or says under the date why it can't.
     pub fn submit_archive(&mut self) {
-        let Some(Dialog::Archive { id, ended }) = &mut self.expenses.subscriptions.dialog else { return };
-        let Some(ended) = ended.validate() else { return };
-        let id = *id;
+        let Some(Dialog::Archive { id, .. }) = self.expenses.subscriptions.dialog else { return };
+        let first = self.subscription_entry(id).and_then(|e| e.track.charges.first().map(|c| c.date));
+        let today = self.today;
+        let Some(Dialog::Archive { ended: draft, .. }) = &mut self.expenses.subscriptions.dialog else { return };
+        let Some(ended) = draft.validate() else { return };
+        draft.error = match first {
+            _ if ended > today => Some("Choose today or an earlier day.".into()),
+            Some(first) if ended < first => Some(format!("Its first bill is dated {}. Choose that day or later.", first.short())),
+            _ => None,
+        };
+        if draft.error.is_some() {
+            return;
+        }
         self.step_subscription(id, Step::Archive { ended });
     }
 

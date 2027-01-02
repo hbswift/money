@@ -7,16 +7,16 @@
 //!   from the bills each time ([`super::subscription_report`]), never kept beside them.
 //! - **Phases.** [`Stage`] is what is saved; [`Phase`] is what it is on a day. A pause ends by
 //!   itself because [`Subscription::phase`] asks today's date: nothing is saved for it to end.
-//! - **Reminders.** A pause lives on the subscription only. Everything that reads a reminder's
+//! - **Reminders.** A linked reminder is for the same charge and never pays a debt: one edited
+//!   into something else loses the link ([`Data::reminder_leaves`]). A pause lives on the subscription only. Everything that reads a reminder's
 //!   dates asks [`Data::reminder_state`], [`Data::reminder_next`] or [`Data::reminder_skips`],
-//!   so Recurring bills, Overview, Cash flow and the loan checks can't disagree, during a pause
-//!   or after it. An occurrence dated inside a pause is passed over for good; one from before
+//!   so Recurring bills, Overview and Cash flow can't disagree, during a pause or after it. An occurrence dated inside a pause is passed over for good; one from before
 //!   the pause is still there afterwards.
 
 use serde::{Deserialize, Serialize};
 
-use super::reminders::{EVERY, Reminder};
-use super::{BillId, Data, Date, ReminderId, SubscriptionId, payees};
+use super::reminders::{EVERY, Reminder, Resolution};
+use super::{AccountId, BillId, Data, Date, ReminderId, SubscriptionId, payees};
 
 /// One recurring charge the person confirmed, or a suggestion they dismissed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -79,7 +79,7 @@ pub enum Step {
     /// Pauses it until `until`, or moves the date a paused one resumes.
     Pause { until: Date },
     Resume,
-    /// Archives it, or changes the date an archived one ended.
+    /// Archives it, or changes the date an archived one ended. Never a day still to come.
     Archive { ended: Date },
     Restore,
 }
@@ -104,12 +104,17 @@ impl Subscription {
     }
 
     /// Takes `step` on `today`. False, and nothing changed, when it can't be taken from where
-    /// the subscription stands, or a pause would end on or before today.
+    /// the subscription stands, a pause would end on or before today, or it would end after it.
     pub fn take(&mut self, step: Step, today: Date) -> bool {
         match (self.phase(today), step) {
-            (Phase::Active, Step::Pause { until }) if until > today => self.pauses.push(Pause { from: today, until }),
-            (Phase::Paused(now), Step::Pause { until }) if until > today => self.pauses.iter_mut().filter(|p| **p == now).for_each(|p| p.until = until),
+            (now @ (Phase::Active | Phase::Paused(_)), Step::Pause { until }) if until > today => {
+                let from = if let Phase::Paused(p) = now { p.from } else { today };
+                // A pause from a day still to come (the Mac's clock was set back) gives way.
+                self.pauses.retain(|p| p.from < from);
+                self.pauses.push(Pause { from, until });
+            }
             (Phase::Paused(_), Step::Resume) => self.end_pause(today),
+            (_, Step::Archive { ended }) if ended > today => return false,
             (Phase::Active | Phase::Paused(_), Step::Archive { ended }) => {
                 self.end_pause(today);
                 self.stage = Stage::Archived { ended };
@@ -160,13 +165,13 @@ impl Data {
         self.subscriptions.retain(|s| s.id != id);
     }
 
-    /// A reminder already made for the charge behind `bills`: one they answered or it was made
-    /// from, else the payee's only one that repeats as often. Never one that pays a debt or
+    /// A reminder of that payee already made for the charge behind `bills`: one they answered or
+    /// it was made from, else the only one that repeats as often. Never one that pays a debt or
     /// that another subscription has.
     pub fn reminder_like(&self, payee: &str, every: u8, bills: &[BillId], except: Option<SubscriptionId>) -> Option<ReminderId> {
         let key = payees::key(payee);
         let others = || self.subscriptions.iter().filter(|s| Some(s.id) != except);
-        let free = || self.reminders.iter().filter(|r| r.debt.is_none() && !others().any(|s| s.reminder == Some(r.id)));
+        let free = || self.reminders.iter().filter(|r| r.debt.is_none() && payees::key(&r.payee) == key && !others().any(|s| s.reminder == Some(r.id)));
         if let Some(r) = free().find(|r| bills.iter().any(|b| r.seed == Some(*b) || r.resolves(*b))) {
             return Some(r.id);
         }
@@ -174,20 +179,36 @@ impl Data {
         if others().any(|s| s.stage == Stage::Active && s.every == every && payees::key(&s.payee) == key) {
             return None;
         }
-        let mut same = free().filter(|r| r.every == every && payees::key(&r.payee) == key);
+        let mut same = free().filter(|r| r.every == every);
         let first = same.next()?;
         same.next().is_none().then_some(first.id)
     }
 
-    /// Links reminder `reminder` to subscription `id`, taking it from any other.
+    /// Links a reminder no other subscription has to subscription `id`.
     pub fn link_subscription_reminder(&mut self, id: SubscriptionId, reminder: ReminderId) {
-        for s in &mut self.subscriptions {
-            if s.id == id {
-                s.reminder = Some(reminder);
-            } else if s.reminder == Some(reminder) {
-                s.reminder = None;
-            }
-        }
+        self.subscriptions.iter_mut().filter(|s| s.id == id).for_each(|s| s.reminder = Some(reminder));
+    }
+
+    /// Whether linked reminder `id`, changed to `payee` and `debt`, is no longer for its
+    /// subscription's charge: it pays a debt, or goes to a payee none of its bills has. Another
+    /// repeat or date is still the same charge.
+    pub fn reminder_leaves(&self, id: ReminderId, payee: &str, debt: Option<AccountId>) -> bool {
+        let (Some(r), Some(s)) = (self.reminder(id), self.subscriptions.iter().find(|s| s.reminder == Some(id))) else { return false };
+        let key = payees::key(payee);
+        debt.is_some() || ![&r.payee, &s.payee].into_iter().chain(s.bills.iter().filter_map(|b| self.bill(*b)).map(|b| &b.payee)).any(|p| payees::key(p) == key)
+    }
+
+    /// Ends reminder `id`'s link. The dates its pauses passed over before `before` are skipped,
+    /// so they don't come back as due.
+    pub fn unlink_reminder(&mut self, id: ReminderId, before: Date) {
+        let Some(s) = self.subscriptions.iter_mut().find(|s| s.reminder == Some(id)) else { return };
+        s.reminder = None;
+        let pauses = s.pauses.clone();
+        let Some(r) = self.reminder_mut(id) else { return };
+        let passed: Vec<u32> = (0..100_000).take_while(|i| r.date_of(*i) < before)
+            .filter(|i| r.resolution(*i).is_none() && pauses.iter().any(|p| p.covers(r.date_of(*i)))).collect();
+        r.resolved.extend(passed.into_iter().map(|occurrence| Resolution { occurrence, bill: None }));
+        r.resolved.sort_by_key(|x| x.occurrence);
     }
 
     /// Removes a reminder, and the link to it.
@@ -222,7 +243,7 @@ impl Data {
     /// Restores what a hand-edited file may have broken.
     pub(super) fn normalize_subscriptions(&mut self) {
         let mut linked = std::collections::HashSet::new();
-        let known: std::collections::HashSet<ReminderId> = self.reminders.iter().map(|r| r.id).collect();
+        let known: std::collections::HashSet<ReminderId> = self.reminders.iter().filter(|r| r.debt.is_none()).map(|r| r.id).collect();
         for s in &mut self.subscriptions {
             if !EVERY.contains(&s.every) {
                 s.every = 1;
@@ -230,6 +251,11 @@ impl Data {
             s.reminder = s.reminder.filter(|r| known.contains(r) && linked.insert(*r));
             s.pauses.retain(|p| p.from < p.until);
             s.pauses.sort_by_key(|p| p.from);
+            s.pauses.dedup_by(|later, p| {
+                let meets = later.from < p.until;
+                p.until = if meets { p.until.max(later.until) } else { p.until };
+                meets
+            });
         }
     }
 }

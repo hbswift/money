@@ -153,7 +153,7 @@ impl App {
                     if d.first_of_month() > month || d > self.today || i > 10_000 {
                         return None;
                     }
-                    if d.first_of_month() == month && r.resolution(i).is_none() && !self.data.reminder_skips(r, d) {
+                    if d.first_of_month() == month && r.resolution(i).is_none() {
                         return Some((r.id, i));
                     }
                     i += 1;

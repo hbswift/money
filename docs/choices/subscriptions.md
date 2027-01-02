@@ -64,6 +64,13 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
   them by payee and repeat.
 - **A bill given a debt** is no longer one of its charges.
 - **The reminder deleted:** the link goes, and the page offers to add one again.
+- **The reminder edited:** it stays linked only while it is for the same charge. Given a debt, or a
+  payee that none of the subscription's bills has, it loses the link as it is saved, and its form
+  says so first. From then on no pause or archive reaches it, and the dates a pause had already
+  passed over stay skipped. Another repeat or date is still the same charge, so it stays linked.
+  A reminder stopped by archiving is resumed by hand, as any other.
+- **A reminder that pays a debt is never linked**, so a pause never touches the loan checks. Add
+  reminder doesn't ask for a debt.
 
 ## Pausing
 
@@ -81,9 +88,15 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 - **The reminder's own form** says it is paused with its subscription and has no Resume there. A
   next date inside the pause is refused.
 - A pause can't end today or earlier. Archiving ends one.
+- **A reminder made later for the same payee** is offered with Link reminder. Pausing or archiving
+  links it too, and the dialog says it will pause or stop.
+- **The Mac's clock set back:** a pause saved for a day still to come gives way to one made now, so
+  there is never more than one ahead.
 
 ## Archiving
 
+- **The end is a day from its first bill to today.** One still to come would stop it early and say it
+  had ended.
 - The end date offered is the last bill's. **Only bills after it are pointed out**, never one on the
   day itself, and changing the date settles a last charge that came late.
 - Its reminder is paused by hand in effect, which is why restoring leaves it paused.
@@ -95,10 +108,13 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 - **A month** is each active, unpaused price ÷ its months, rounded once at the end. **A year** is
   the next 12 ÷ months dates, less those inside a pause, at today's price. Counting dates rather
   than days keeps it 12 for a monthly charge whatever day it is.
+- **One that may have stopped still counts**, in both figures, until it is archived: a late bill
+  shouldn't change the total. How many have no recent bill is said beside the figure (two charges
+  missed, or one that comes once or twice a year), and the card says since when.
 - **vs. a year ago** uses the price at the end of that month, or the first regular price when it
   started since. Then the card says "before" rather than naming the month.
-- While amounts are hidden, what would tell a rise from a fall is hidden too: the card's title,
-  the chart and the notes beside each bill.
+- While amounts are hidden, what would tell a rise from a fall is hidden too: the card's title (the card is
+  there whether or not a price changed), the chart and the notes beside each bill.
 
 ## Left out
 

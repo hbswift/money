@@ -84,9 +84,9 @@ pub(super) fn detail(s: &App, k: &Kit, e: &Entry, width: f32, layout: Layout) ->
         let pause = if matches!(e.phase, Phase::Paused(_)) { ", without the pause" } else { "" };
         words = words.child(note(format!("{} over the next 12 months{pause}.", MoneyText::new(e.yearly, s.money_fmt()).compact_if_huge().shown())));
     }
-    if e.missed > 1 || e.missed == 1 && t.every >= 6 {
+    if e.quiet() {
         let last = t.last().map(|c| c.date.short()).unwrap_or_default();
-        words = words.child(note(format!("No bill since {last}. Archive it if you\u{2019}ve cancelled.")));
+        words = words.child(note(format!("No bill since {last}. If you\u{2019}ve cancelled, archive it: it stays in your total until then.")));
     }
     card = card.child(words);
     if let Some(why) = unexpected_words(s, e) {

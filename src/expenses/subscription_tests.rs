@@ -306,6 +306,92 @@ fn hidden_amounts_stay_hidden_in_its_dialogs() {
     }
 }
 
+#[test]
+fn a_reminder_made_since_is_paused_with_it() {
+    let mut app = scene("expenses-subscriptions");
+    let fiber = app.data.subscriptions.iter().find(|s| s.payee == "Fiberlink").map(|s| (s.id, s.reminder)).unwrap_or_else(|| panic!());
+    app.data.unlink_reminder(fiber.1.unwrap_or_else(|| panic!("a reminder")), app.today);
+    app.expenses.subscriptions.chosen = Some(fiber.0);
+    let mut rt = start(app);
+    assert!(node(&rt.accessibility_json(), "expenses/subscriptions/link-reminder").is_some());
+    click(&mut rt, "expenses/subscriptions/pause");
+    assert!(shows(&rt, "Its reminder pauses and resumes with it."), "said before it is paused");
+    click(&mut rt, "expenses/subscriptions/pause-form/submit");
+    assert_eq!(rt.state.data.subscription(fiber.0).and_then(|s| s.reminder), fiber.1);
+    assert!(shows(&rt, "Its reminder is paused too"));
+}
+
+#[test]
+fn a_reminder_given_another_payee_leaves_the_pause() {
+    let mut rt = open("expenses-subscriptions-edit-reminder");
+    let fiber = id(&rt, "Fiberlink");
+    let r = rt.state.data.subscription(fiber).and_then(|s| s.reminder).unwrap_or_else(|| panic!());
+    assert!(!shows(&rt, "pause or stop with its subscription"));
+    rt.update(|s, _| if let Some(f) = &mut s.expenses.reminder_form { f.payee = crate::ui::TextDraft::new("Gigawire") });
+    frames(&mut rt, 3);
+    assert!(shows(&rt, "It won\u{2019}t pause or stop with its subscription any more."));
+    click(&mut rt, "expenses/reminder/submit");
+    assert_eq!(rt.state.data.subscription(fiber).and_then(|s| s.reminder), None);
+    let today = rt.state.today;
+    assert_eq!(rt.state.data.reminder(r).map(|r| (rt.state.data.reminder_state(r, today), rt.state.data.reminder_next(r).1)), Some((ReminderState::Active, day(2027, 3, 3))), "the date its form showed");
+}
+
+#[test]
+fn an_end_date_is_a_day_it_could_have_ended() {
+    let mut rt = open("expenses-subscriptions-archive");
+    let fiber = id(&rt, "Fiberlink");
+    let first = rt.state.subscription_entry(fiber).and_then(|e| e.track.charges.first().map(|c| c.date)).unwrap_or_else(|| panic!());
+    for (date, words) in [(rt.state.today.add_days(1), "Choose today or an earlier day.".to_owned()), (first.add_days(-1), format!("Its first bill is dated {}. Choose that day or later.", first.short()))] {
+        rt.update(move |s, _| if let Some(Dialog::Archive { ended, .. }) = &mut s.expenses.subscriptions.dialog { *ended = crate::ui::DateDraft::new(date) });
+        frames(&mut rt, 2);
+        click(&mut rt, "expenses/subscriptions/archive-form/submit");
+        assert!(shows(&rt, &words) && phase(&rt, fiber) == Some(Phase::Active), "{words}");
+    }
+}
+
+#[test]
+fn what_stopped_is_said_beside_the_figure_it_is_still_in() {
+    let rt = open("expenses-subscriptions-stopped");
+    assert!(shows(&rt, "5 confirmed  \u{b7}  1 with no recent bill") && shows(&rt, "No bill since Jun 19, 2026."));
+}
+
+#[test]
+fn archived_and_dismissed_ones_are_reached_with_nothing_active() {
+    let mut rt = open("expenses-subscriptions-archived-possible");
+    click(&mut rt, "expenses/subscriptions/list-trigger");
+    click(&mut rt, "expenses/subscriptions/list-option-archived");
+    assert!(shows(&rt, "StreamFlix price history"));
+    let mut app = scene("expenses-subscriptions-archived-only");
+    app.data.subscriptions.iter_mut().for_each(|s| s.stage = Stage::Dismissed);
+    app.data_revision += 1;
+    rt = start(app);
+    assert!(shows(&rt, "One is dismissed."));
+    click(&mut rt, "expenses/subscriptions/show-kept");
+    assert!(node(&rt.accessibility_json(), "expenses/subscriptions/suggest-again").is_some());
+}
+
+/// The price card is there, and reads the same, whether a price rose, fell or stayed.
+#[test]
+fn hidden_amounts_say_nothing_of_a_price_rise() {
+    let card = |cents: Option<i64>| {
+        let mut app = scene("expenses-subscriptions");
+        if let Some(cents) = cents {
+            let confirmed: Vec<String> = app.data.subscriptions.iter().filter(|s| s.stage == Stage::Active).map(|s| s.payee.clone()).collect();
+            let july = day(2026, 7, 1);
+            app.data.bills.iter_mut().filter(|b| confirmed.contains(&b.payee)).for_each(|b| b.amount = crate::model::Money::from_cents(if b.date < july { 1_000 } else { cents }));
+            app.data_revision += 1;
+        }
+        app.hide_amounts = true;
+        let rt = start(app);
+        let tree = rt.accessibility_json();
+        assert!(node(&tree, "expenses/subscriptions/prices").is_some());
+        ["Price changes", "Compared with November 2025.", "/mo", "went", "No price changes"].map(|w| shows_text(&tree, w))
+    };
+    let [rose, same, fell] = [card(None), card(Some(1_000)), card(Some(800))];
+    assert_eq!((rose, same), (same, fell));
+    assert_eq!(rose, [true, true, false, false, false]);
+}
+
 /// The pause is saved once; the book opened after it has passed is active again by itself.
 #[test]
 fn a_pause_is_over_in_a_book_closed_across_it() {

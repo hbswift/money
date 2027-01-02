@@ -105,17 +105,17 @@ book's bills when the page shows, with no network and nothing in the background.
 subscriptions** lists payees charging a steady amount every month, every 2, 3 or 6 months, or every
 year, with how many charges and the last one's date. **Review** shows each bill, what the price did
 and a year's cost before **Confirm**; **Dismiss** stops the suggestion for good (Undo beside what was
-just done, or Suggest again in the Dismissed list). A suggestion never adds a bill, changes spending
+just done, or Suggest again in the Dismissed list, which the menu reaches even with nothing confirmed). A suggestion never adds a bill, changes spending
 or makes a reminder, and bills that pay a debt are never suggested. The page leads with the month's
-total at current prices, how many are confirmed and paused, the next 12 months' cost, and which
+total at current prices, how many are confirmed, paused and without a recent bill, the next 12 months' cost, and which
 prices went up since a year ago. The table has each one's next date, price and change over a year;
 the chosen one's card has its price history, the last change and what it makes in a year, **View
 {n} bills** (each opens the bill form), and its reminder: linked when the charge has one, or **Add
-reminder**, never a second. **Pause** asks for 1, 2, 3 or 6 months or a date, and says the day it
+reminder**, never a second. A linked reminder given a debt or another payee is no longer linked. **Pause** asks for 1, 2, 3 or 6 months or a date, and says the day it
 resumes before it is confirmed; until then it stays listed as paused, nothing is due for it in
 Recurring bills, Overview or Calendar, and the dates that pass are skipped. It is active again on
 that day by itself, or with **Resume now** or **Change date**. **Archive** moves it to the Archived
-list with the day it ended (its last bill's date, which can be changed) and stops its reminder;
+list with the day it ended (its last bill's date, which can be changed to any day from its first bill to today) and stops its reminder;
 **Restore** brings it back with the reminder still paused. A bill dated during a pause or after the
 end is pointed out at the top of the page. None of these changes or deletes a bill.
 **What changed?**: explains which categories and payees drove the spending difference over the
