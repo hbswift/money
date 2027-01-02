@@ -33,3 +33,28 @@ primary toolbar action is Add account, even if there are bills. With no book at 
 first-launch screen asks for the first book's name, colour, icon and an optional password
 (typed twice; with one the book is encrypted from the start), or imports a file. Just after the old
 `money.json` became the first book, a one-time note says so (Rename, New book).
+
+**Monthly review** (issue #26). A page over Overview, opened by the link under its three figures or from
+Go to, with "‹ Overview" and Escape back. It opens on the last month that is over, and the menu beside
+the title has every month back to the first recorded, and this one "so far". Under the back link are four
+figures, each with what it covers: **Income**, **Spent** and **Kept**, equal to Cash flow's for the month
+to the cent, and the **Net worth change**, with the dates of the two snapshots it is between: those nearest
+the month's first and last day, each at most 16 days off. Without them there is no change, and the page
+says which balances are missing and offers Update balances.
+
+**Review October** lists what applies, each row with what was found and one button: a CSV draft with rows
+in the month, its reminders, loan payments, income and balances, then what changed in spending and the
+nearest goal. An amber mark is something the records show is unfinished, and a tick something they show
+is settled; the rest is only worth a look and isn't counted. A tick never means that a row was opened. **Where
+your money went** splits income into spent and kept. **Why net worth fell** (or rose) has Saved vs grew's
+deposits and payments, and growth and costs, with what isn't explained. Each links to its screen.
+
+A form opens over the page and a view on its own screen, whose toolbar then has "‹ October review".
+Coming back finds the same month, place and button. Updating balances more than 16 days after the month
+starts on the day after it with every amount empty. The page itself never posts, answers, fills in or
+changes a record.
+
+**Finish review** keeps the day and no more: nothing is locked, what is still open goes on showing, and
+**Reopen review** takes it back. A month that isn't over can't be finished. A month can have a **note** of up to
+500 characters, kept in the book however it is left. The choices are in
+[monthly review](../choices/monthly-review.md).
