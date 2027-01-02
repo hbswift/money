@@ -42,6 +42,18 @@ frames; what is left is mostly the chart's 3,000 places to point at.
 | Hovering the chart (Net worth's history chart on the same book: 20 ms) | 11 ms |
 | Opening or closing the list of dates, which draws every date | 174 ms |
 
+## Milestones (`perf_two_hundred_milestones_beside_three_thousand_snapshots`)
+
+The same 3,000 snapshots, without milestones and with 200 (2 January 2027, `--profile perf`). The chart's
+3,000 places are most of each figure; finding a row's nearest snapshot is a binary search.
+
+| Input | None | 200 |
+| --- | --- | --- |
+| Switching Snapshots / Milestones | 25 ms | 38 ms |
+| Hovering the chart over Snapshots | 18 ms | 23 ms |
+| Hovering the chart over the list of milestones | 16 ms | 25 ms |
+| Pressing a number on the chart | | 28 ms |
+
 ## CSV import persistence (`perf_csv_import_draft_and_handled_rows`)
 
 Measured on top of ten years of heavy data (20 accounts, 120 snapshots, 4,800 bills, 0.85 MB base)
