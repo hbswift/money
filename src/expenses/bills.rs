@@ -211,6 +211,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
                     .key("expenses/bills/category-trend"),
             );
         }
+        hint = hint.child(super::unusual::open_button(k, true).key(super::unusual::OPEN));
         // Edit and Delete are always under the list, off until a bill is chosen: in the header
         // they would wrap it, moving the rows from under a double-click.
         hint = hint.child(actions(k, current));

@@ -28,6 +28,7 @@ impl App {
     pub fn start_drill(&mut self, category: Option<CategoryId>, span: crate::model::expenses::Period) {
         self.end_drill();
         let ui = &mut self.expenses;
+        ui.unusual = Default::default();
         let before = super::Before {
             category: ui.category,
             scope: ui.scope,
@@ -114,6 +115,7 @@ impl App {
         let Some(b) = self.data.bill(id).cloned() else { return };
         let year = b.date.year();
         self.expenses.view = super::View::Spending;
+        self.expenses.unusual = Default::default();
         self.expenses.trends.return_to = None;
         self.set_spending_period(crate::model::periods::Choice::Year(year));
         let utility = self.data.is_utility(&b);
@@ -159,6 +161,7 @@ impl App {
             self.expenses.subscriptions.said = None;
         }
         self.expenses.view = view;
+        self.expenses.unusual = Default::default();
         self.expenses.linked_only = false;
         self.expenses.hover = None;
         self.expenses.flow.close_overflow();

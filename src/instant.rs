@@ -64,6 +64,7 @@ struct Plain {
     cost_view: bool,
     expenses: crate::expenses::View,
     recurring_page: crate::expenses::RecurringPage,
+    unusual: crate::expenses::UnusualPage,
     what_changed_unit: crate::model::spending_change::ChangeUnit,
     trends_mode: crate::model::spending_trend::TrendMode,
     import_open: bool,
@@ -120,6 +121,11 @@ impl App {
             expenses: self.expenses.view,
             recurring_page: if self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Recurring {
                 self.expenses.subscriptions.page
+            } else {
+                Default::default()
+            },
+            unusual: if self.route == Route::Expenses && self.expenses.view == crate::expenses::View::Spending {
+                self.expenses.unusual.page
             } else {
                 Default::default()
             },

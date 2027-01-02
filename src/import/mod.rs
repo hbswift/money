@@ -437,6 +437,7 @@ pub fn post_banner(s: &App, k: &Kit) -> Option<El> {
             .key("import/post-banner")
             .child(icon(&icons::OK_CIRCLE, 16.0).color(theme::gain(k)).a11y_hidden())
             .child(text(detail).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+            .children((out.bills > 0).then(|| crate::expenses::unusual_button(k, false).key("import/post-banner/unusual")))
             .child(
                 buttons::section_action("Dismiss")
                     .on_press(|s: &mut App, _: &mut Tx| s.import.last_post = None)
