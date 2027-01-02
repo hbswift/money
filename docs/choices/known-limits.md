@@ -26,6 +26,8 @@ reason it matters in use. Take it out of this list when it no longer holds.
   records no debt.
 - **A scheduled payment moved earlier and recorded** keeps its original date. If the schedule's
   frequency later lands on that date again, the payment is left out.
+- **A scheduled payment moved to another month, held for a choice there and settled by an entry typed by
+  hand** leaves no record of the move, so Monthly review ticks the month it was moved from.
 - **A password change on a newer Money's book** isn't refused by the store itself, only by the
   screens, none of which can ask for one.
 - **CSV duplicate matching requires exact amounts:** a bill typed before a tip was added has a

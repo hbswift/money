@@ -223,6 +223,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, bar: bool) -> El {
                 .lead(action(&icons::SLIDERS))
                 .on_select_tx(|s: &mut App, tx: &mut Tx| {
                     s.books.switcher_open = false;
+                    s.leave_review();
                     s.navigate(Route::Settings);
                     s.land_switch(tx);
                 }),
