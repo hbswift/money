@@ -7,6 +7,8 @@
 //!
 //! Keys: `projections/saved/…`.
 
+use std::rc::Rc;
+
 use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, Menu, MenuItem, SegmentedControl, Select, SelectOption, SelectState};
 
@@ -14,7 +16,7 @@ use super::{View, years_word};
 use crate::app::App;
 use crate::instant::{PickNow, switching};
 use crate::model::projection_compare::{Comparison, Group, Start};
-use crate::model::projection_saved::{SavedForecast, months_between};
+use crate::model::projection_saved::{Path, SavedForecast, months_between};
 use crate::model::{Date, Money, SavedForecastId, SnapshotId};
 use crate::ui::plot::{Dated, Plot};
 use crate::ui::{EmptyState, Layout, MoneyText, Screen, TopBar, buttons, headline, headline_label, icons, page, theme};
@@ -39,16 +41,27 @@ pub struct State {
     pub menu_open: bool,
     pub hover: Option<usize>,
     cache: rune::Selector<Option<Report>>,
+    beside: rune::Selector<Option<Comparison>>,
 }
 
-/// A forecast beside every snapshot it covers.
-pub(super) struct Report {
-    /// One for each snapshot, oldest first.
-    pub points: Vec<(SnapshotId, Comparison)>,
-    /// Where each snapshot stands, in months from the start.
-    months: Vec<f64>,
+/// A forecast beside every snapshot it covers, oldest first: what the chart and the list of dates
+/// draw, kept between frames.
+struct Report {
+    path: Path,
+    snapshots: Vec<(SnapshotId, Date)>,
+    /// The list of dates, the latest first.
+    dates: Vec<SelectOption>,
+    /// The points' names.
+    labels: Rc<Vec<String>>,
+    recorded: Vec<Money>,
+    forecast: Vec<Money>,
+    difference: Vec<Money>,
+    /// Months from the start to the last snapshot, and where each one stands on the way, from 0 to 1.
+    months: f64,
+    at: Vec<f32>,
     /// The forecast's net worth at every month and every snapshot, through the last snapshot.
-    line: Vec<(f64, Money)>,
+    line: Vec<(f32, Money)>,
+    gaps: Vec<usize>,
 }
 
 /// The least time between two snapshots that is called a gap, in months.
@@ -60,22 +73,52 @@ impl App {
         self.projections.saved.chosen.and_then(|id| self.data.forecast(id)).or_else(|| self.data.forecasts_in_order().first().copied())
     }
 
-    fn forecast_report(&self) -> std::rc::Rc<Option<Report>> {
-        let (d, real) = (&self.data, self.todays_money());
+    /// The date whose money every amount is in, with Today's money on.
+    fn forecast_money(&self) -> Option<Date> {
+        self.data.latest_snapshot().filter(|_| self.todays_money()).map(|s| s.date)
+    }
+
+    fn forecast_report(&self) -> Rc<Option<Report>> {
+        let d = &self.data;
         let shown = self.shown_forecast();
-        let stamp = (self.forecast_stamp(), real, d.forecasts.len(), shown.map(|f| f.id));
+        let money = self.forecast_money();
+        let stamp = (self.forecast_stamp(), money, d.forecasts.len(), shown.map(|f| f.id));
         self.projections.saved.cache.get_or_compute(stamp, || {
             let f = shown?;
-            let money = d.latest_snapshot().filter(|_| real).map(|s| s.date);
             let path = f.path();
-            let points: Vec<(SnapshotId, Comparison)> = d.forecast_snapshots(f).into_iter().map(|s| (s.id, d.compare_forecast(f, &path, s, money))).collect();
-            let months: Vec<f64> = points.iter().map(|(_, c)| months_between(f.from, c.date)).collect();
-            let last = months.last().copied().unwrap_or_default();
-            let mut at: Vec<f64> = (0..=last as u32).map(f64::from).chain(months.iter().copied()).collect();
-            at.sort_by(f64::total_cmp);
-            at.dedup();
-            let line = at.into_iter().map(|m| (m, f.net_worth(&path, m, money))).collect();
-            Some(Report { points, months, line })
+            let snapshots = d.forecast_snapshots(f);
+            let (forecast, recorded): (Vec<Money>, Vec<Money>) = snapshots.iter().map(|s| {
+                let c = d.compare_forecast(f, &path, s, money);
+                (c.forecast(), c.recorded())
+            }).unzip();
+            let months: Vec<f64> = snapshots.iter().map(|s| months_between(f.from, s.date)).collect();
+            let last = months.last().copied().unwrap_or(1.0).max(f64::MIN_POSITIVE);
+            let place = |m: f64| (m / last) as f32;
+            let mut line: Vec<(f64, Money)> = (0..=last as u32).map(f64::from).filter(|m| !months.contains(m)).map(|m| (m, f.net_worth(&path, m, money)))
+                .chain(months.iter().copied().zip(forecast.iter().copied())).collect();
+            line.sort_by(|a, b| a.0.total_cmp(&b.0));
+            Some(Report {
+                path,
+                dates: snapshots.iter().rev().map(|s| SelectOption::new(s.id.to_string(), s.date.short())).collect(),
+                labels: Rc::new(snapshots.iter().map(|s| s.date.short()).collect()),
+                difference: recorded.iter().zip(&forecast).map(|(r, f)| *r - *f).collect(),
+                at: months.iter().map(|m| place(*m)).collect(),
+                line: line.into_iter().map(|(m, v)| (place(m), v)).collect(),
+                gaps: snapshots.windows(2).enumerate().filter(|(_, w)| w[1].date >= w[0].date.add_months(GAP_MONTHS)).map(|(i, _)| i).collect(),
+                snapshots: snapshots.iter().map(|s| (s.id, s.date)).collect(),
+                months: last,
+                recorded,
+                forecast,
+            })
+        })
+    }
+
+    /// The forecast beside one snapshot, account by account.
+    fn forecast_beside(&self, f: &SavedForecast, path: &Path, snapshot: SnapshotId) -> Rc<Option<Comparison>> {
+        let money = self.forecast_money();
+        self.projections.saved.beside.get_or_compute((self.forecast_stamp(), money, f.id, snapshot), || {
+            let s = self.data.snapshots.iter().find(|s| s.id == snapshot)?;
+            Some(self.data.compare_forecast(f, path, s, money))
         })
     }
 
@@ -148,17 +191,15 @@ fn leading_width(layout: Layout) -> f32 {
 }
 
 /// How far from the forecast, on which date, and the two net worths.
-fn top(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, report: &Report, at: usize, layout: Layout) -> El {
+fn top(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, report: &Report, c: &Comparison, at: usize, layout: Layout) -> El {
     let (sym, width) = (s.money_fmt(), leading_width(layout));
-    let c = &report.points[at].1;
     let by = c.difference();
     let state = if sym.is_hidden() { "Compared with forecast on" } else if by.is_zero() { "Level with forecast on" } else if by.is_positive() { "Ahead of forecast on" } else { "Behind forecast on" };
-    let options: Vec<SelectOption> = report.points.iter().rev().map(|(id, c)| SelectOption::new(id.to_string(), c.date.short())).collect();
     let mut look = k.clone();
     look.ty.ui_medium = theme::CARD_LABEL;
     look.c.text_base = k.c.text_accent;
     look.c.icon_muted = k.c.text_accent;
-    let date = Select::options("projections/saved/date", &options).label("Date to compare").current(Some(&report.points[at].0.to_string()))
+    let date = Select::options("projections/saved/date", &report.dates).label("Date to compare").current(Some(&report.snapshots[at].0.to_string()))
         .open_state(&s.projections.saved.dates, |s: &mut App| &mut s.projections.saved.dates)
         .on_choose(|s: &mut App, id: &str, tx: &mut Tx| {
             s.projections.saved.picked = id.parse().ok().map(SnapshotId);
@@ -225,53 +266,46 @@ fn plot(s: &App, k: &Kit, f: &SavedForecast, report: &Report, at: usize, layout:
     let legend = if difference { legend.child(named(recorded, "Recorded less forecast")) } else { legend.child(named(recorded, "Recorded net worth")).child(named(forecast, "Saved forecast")) };
     let head = row().w_full().gap(8.0).items_center().child(legend.grow(1.0)).child(switch);
 
-    let points: Vec<&Comparison> = report.points.iter().map(|(_, c)| c).collect();
-    let (last, last_date) = (report.months.last().copied().unwrap_or(1.0).max(f64::MIN_POSITIVE), points.last().map_or(f.from, |c| c.date));
+    let last_date = report.snapshots.last().map_or(f.from, |(_, date)| *date);
     let units = if s.todays_money() { "Today\u{2019}s money" } else { "Each date\u{2019}s own money" };
     let dated = Dated {
-        at: report.months.iter().map(|m| (m / last) as f32).collect(),
-        forecast: if difference { Vec::new() } else { report.line.iter().map(|(m, v)| ((m / last) as f32, *v)).collect() },
-        gaps: gaps(&points),
+        at: report.at.clone(),
+        forecast: if difference { Vec::new() } else { report.line.clone() },
+        gaps: report.gaps.clone(),
         picked: at,
-        x_labels: axis(f.from, last_date, last, leading_width(layout)),
+        x_labels: axis(f.from, last_date, report.months, leading_width(layout)),
     };
     let what = if difference { "Recorded net worth less the saved forecast" } else { "Recorded net worth and the saved forecast" };
     let chart = Plot::new("projections/saved/chart", s.money_fmt())
         .label(format!("{what}, {} to {}, {units}", f.from.short(), last_date.short()))
-        .labels(points.iter().map(|c| c.date.short()))
+        .shared_labels(Rc::clone(&report.labels))
         .height(layout.size(160.0, 368.0))
         .hovered(s.projections.saved.hover)
         .on_hover(|s: &mut App, i| s.projections.saved.hover = i)
         .on_pick(|s: &mut App, i: usize, tx: &mut Tx| {
-            let id = s.forecast_report().as_ref().as_ref().and_then(|r| r.points.get(i)).map(|(id, _)| *id);
+            let id = s.forecast_report().as_ref().as_ref().and_then(|r| r.snapshots.get(i)).map(|(id, _)| *id);
             s.projections.saved.picked = id.or(s.projections.saved.picked);
             s.land_switch(tx);
         });
     let chart = if difference {
-        chart.line("Recorded less forecast", points.iter().map(|c| c.difference()).collect(), recorded).change()
+        chart.line("Recorded less forecast", report.difference.clone(), recorded).change()
     } else {
-        chart.line("Recorded", points.iter().map(|c| c.recorded()).collect(), recorded).line("Forecast", points.iter().map(|c| c.forecast()).collect(), forecast)
+        chart.line("Recorded", report.recorded.clone(), recorded).line("Forecast", report.forecast.clone(), forecast)
     };
     col().w_full().gap(8.0).child(head).child(chart.dated(dated).build(k))
 }
 
-/// The points with nothing recorded for two months or more after them.
-fn gaps(points: &[&Comparison]) -> Vec<usize> {
-    points.windows(2).enumerate().filter(|(_, w)| w[1].date >= w[0].date.add_months(GAP_MONTHS)).map(|(i, _)| i).collect()
-}
-
 /// What to know about the two lines, under the chart.
 fn notes(s: &App, k: &Kit, f: &SavedForecast, report: &Report) -> Vec<El> {
-    let points: Vec<&Comparison> = report.points.iter().map(|(_, c)| c).collect();
     let mut said = Vec::new();
     match s.data.forecast_start(f) {
         Start::AsSaved => {}
         Start::Changed => said.push(format!("The balances on {} were changed after this was saved. The forecast still starts from the ones it was saved with.", f.from.short())),
         Start::Gone => said.push(format!("The snapshot of {} was deleted after this was saved. The forecast still starts from its balances.", f.from.short())),
     }
-    match gaps(&points)[..] {
+    match report.gaps[..] {
         [] => {}
-        [i] => said.push(format!("Nothing was recorded between {} and {}. The faint line only joins the two.", points[i].date.short(), points[i + 1].date.short())),
+        [i] => said.push(format!("Nothing was recorded between {} and {}. The faint line only joins the two.", report.labels[i], report.labels[i + 1])),
         ref many => said.push(format!("There are {} gaps of two months or more with nothing recorded. The faint lines only join the snapshots on either side.", many.len())),
     }
     let later = s.data.snapshots.iter().filter(|x| x.date > f.ends()).count();
@@ -330,19 +364,21 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, layout: La
         header = header.action(buttons::primary("Save forecast").icon(&icons::PLUS).on_press(|s: &mut App, _: &mut Tx| s.open_forecast_form()).build(k).key("projections/saved/add-top"));
     }
     let report = s.forecast_report();
-    let Some(report) = report.as_ref().as_ref().filter(|r| r.points.iter().any(|(_, c)| c.date > f.from)) else {
+    let Some(report) = report.as_ref().as_ref().filter(|r| r.snapshots.last().is_some_and(|(_, date)| *date > f.from)) else {
         return header.over(page(k, layout, "projections-saved", [nothing_later(s, k, f)]));
     };
-    let last = report.points.len() - 1;
-    let at = s.projections.saved.picked.and_then(|id| report.points.iter().position(|(x, _)| *x == id)).unwrap_or(last);
+    let last = report.snapshots.len() - 1;
+    let at = s.projections.saved.picked.and_then(|id| report.snapshots.iter().position(|(x, _)| *x == id)).unwrap_or(last);
+    let beside = s.forecast_beside(f, &report.path, report.snapshots[at].0);
+    let Some(c) = beside.as_ref() else { return header.over(page(k, layout, "projections-saved", [nothing_later(s, k, f)])) };
     let width = leading_width(layout);
     let first = col().key("projections/saved").w_full().gap(12.0)
-        .child(top(s, k, layer, f, report, at, layout))
+        .child(top(s, k, layer, f, report, c, at, layout))
         .child(plot(s, k, f, report, at, layout))
         .child(units(s, k, f, width))
         .children(notes(s, k, f, report));
-    let beside = if layout.wide() { layout.width - width - layout.gap() } else { width };
-    let second = super::saved_table::build(s, k, &report.points[at].1, beside);
+    let table = if layout.wide() { layout.width - width - layout.gap() } else { width };
+    let second = super::saved_table::build(s, k, c, table);
     if layout.wide() {
         return header.over(layout.page(k, "projections-saved", layout.gap(), [layout.columns(first, width, second)]));
     }

@@ -208,7 +208,7 @@ fn horizon_list(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             pick_horizon(s, at, tx);
             tx.instant();
         })
-        .build(k, layer).h(32.0).w(96.0).px(8.0)
+        .build(k, layer).h(32.0).w(96.0).px(8.0).justify_end()
 }
 
 /// A nudge when the projection's starting balances are three months old or more.

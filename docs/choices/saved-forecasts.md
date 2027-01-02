@@ -45,17 +45,19 @@ the page does.
   "on". The list is there for the keyboard and for dates too close to press. The first day can be
   chosen too.
 
-## Accounts on one side only
+## Accounts that can't be compared
 
 - **The recorded side is Net worth's own figure for the snapshot.** An account left out of it isn't
   counted there, so the whole of its forecast is in the difference here. Leaving it out of both sides
   would give totals found nowhere else in the app.
-- **So they are named**: in a line under the headline (one name, or how many), in their group, and in a
-  note under the table that gives each one's reason and how the rest stand alone. Not recorded,
+- **So they are named**, as accounts that "can't be compared": in a line under the headline (one name,
+  or how many) that also says how far the others are from the forecast, in their group, and in a note
+  under the table that gives each one's reason. The headline can be mostly about them, so the
+  figure for the others is beside it. Not recorded,
   archived, no longer in the book, not in the forecast, and moved between assets and debts are told
   apart. One with nothing on its only side, such as a loan paid off as planned, changes nothing and
   isn't mentioned.
-- **The sentence is then about the accounts on both sides**, and says so: "Cash came to less" isn't
+- **The sentence is then about the accounts that can be compared**, and says so: "Cash came to less" isn't
   known of an account nobody recorded.
 - **An account stays in the group it was forecast in**, whatever its kind is now, and is called what it
   is called now ("Forecast as …" has the old name). One that went from asset to debt is a row on
@@ -91,11 +93,11 @@ the page does.
 - **The scenario and the horizon are in the form**, starting from the ones the other views show. The
   mockup has the scenario beside the title, but this view isn't of a live scenario.
 - **The forecast is grey and dashed**, as the scenario is in Life events, and what was recorded blue.
-- **The line for accounts on one side has its room kept**, so choosing another date on the chart
+- **The line for accounts that can't be compared has its room kept**, so choosing another date on the chart
   doesn't move it.
 - **The five tabs** keep "Investment" in a narrow page, and the horizon is a list there. The picker
   says "Nov 1, 2025" without "Saved".
 - **While amounts are hidden**, it reads "Compared with forecast on", with no sign, colour, percentage
-  or sentence. Accounts on one side are all named then, or leaving one out would say it holds nothing.
+  or sentence. Accounts that can't be compared are all named then, or leaving one out would say it holds nothing.
 - **A hand-edited file** with an account named twice counts its balance once. Two forecasts with one id
   act as one, as [bills do](known-limits.md).

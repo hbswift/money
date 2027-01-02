@@ -105,7 +105,7 @@ fn the_figures_the_chart_and_the_table_are_of_the_date_chosen() {
     let mut rt = scene(with_saved_forecast(household()));
     assert_eq!(name_of(&rt, "projections/saved/state"), "Behind forecast on");
     assert!(shows(&rt, "\u{2212}$45,086") && shows(&rt, "8.9% below the Expected forecast saved on Nov 1, 2025"));
-    assert!(shows(&rt, "Credit Union Savings is on one side only"));
+    assert!(shows(&rt, "Credit Union Savings can\u{2019}t be compared. The others are $35,794 behind the forecast."));
     assert!(shows(&rt, "Nov 1, 2026: Recorded $462K, Forecast $507K"));
     rt.click("projections/saved/chart-band-7");
     frames(&mut rt, 3);
@@ -225,7 +225,7 @@ fn every_state_says_what_it_is() {
     says(Data::new_file(), &["No accounts to project"]);
     says(of(|d| d.snapshots.retain(|s| s.date <= on(2025, 11, 1))), &["Nothing recorded since Nov 1, 2025", "on Nov 1, 2035", "Update balances", "Saved assumptions"]);
     says(of(|d| d.snapshots.clear()), &["Nothing recorded since Nov 1, 2025"]);
-    says(of(|d| { d.accounts.clear(); d.scenarios.clear() }), &["12 accounts are on one side only"]);
+    says(of(|d| { d.accounts.clear(); d.scenarios.clear() }), &["12 accounts can\u{2019}t be compared."]);
     says(of(|d| (d.forecasts[0].years, d.forecasts[0].from) = (1, on(2023, 3, 1))), &["Nothing was recorded while this forecast ran", "Mar 1, 2023 to Mar 1, 2024"]);
     says(of(|d| (d.forecasts[0].years, d.forecasts[0].from) = (1, on(2025, 6, 1))), &["This forecast ends on Jun 1, 2026. The 5 later snapshots aren\u{2019}t compared.", "Jun 1, 2026"]);
     says(of(|d| d.snapshots.retain(|s| s.date != on(2025, 11, 1))), &["The snapshot of Nov 1, 2025 was deleted after this was saved."]);
@@ -234,12 +234,12 @@ fn every_state_says_what_it_is() {
     says(of(|d| d.snapshots.retain(|s| s.date.month() % 2 == 1)), &["There are 6 gaps of two months or more with nothing recorded."]);
     // Forecast at nothing and not recorded: on one side, and changing nothing.
     let rt = scene(of(|d| d.forecasts[0].accounts.iter_mut().filter(|a| a.name == "Credit Union Savings").for_each(|a| a.start = Some(Money::ZERO))));
-    assert!(!shows(&rt, "one side only") && shows(&rt, "Investments and retirement set you back the most"));
+    assert!(!shows(&rt, "be compared") && shows(&rt, "Investments and retirement set you back the most"));
     says(of(one_sided), &[
-        "6 accounts are on one side only", "High-Yield Savings has no balance on Nov 1, 2026.", "Credit Union Savings and Subaru Outback are archived, with no balance on Nov 1, 2026.",
+        "6 accounts can\u{2019}t be compared. The others are $36,357 behind the forecast.", "High-Yield Savings has no balance on Nov 1, 2026.", "Credit Union Savings and Subaru Outback are archived, with no balance on Nov 1, 2026.",
         "Roth IRA is no longer in the book.", "Coins isn\u{2019}t in the forecast.", "Loan to a friend has moved between assets and debts.",
-        "They count in full in the difference, as they do in Net worth. The accounts on both sides alone are $36,357 behind the forecast.",
-        "Among the accounts on both sides, Investments and retirement set you back the most, at $37,427 less than forecast. Property and vehicles pulled the other way, at $1,846 more than forecast.",
+        "They can\u{2019}t be compared, so all that was forecast or recorded for them is in the difference. The others are $36,357 behind the forecast.",
+        "Among the accounts that can be compared, Investments and retirement set you back the most, at $37,427 less than forecast. Property and vehicles pulled the other way, at $1,846 more than forecast.",
     ]);
 }
 
@@ -286,7 +286,7 @@ fn while_amounts_are_hidden_ahead_and_behind_look_the_same() {
         let (a, b) = (drawn(true, difference), drawn(false, difference));
         assert_eq!(a.0, b.0);
         assert_eq!(a.1, b.1);
-        assert!(a.1.contains(MASK) && a.1.contains("Compared with forecast on") && a.1.contains("Credit Union Savings is on one side only"));
+        assert!(a.1.contains(MASK) && a.1.contains("Compared with forecast on") && a.1.contains("Credit Union Savings can\u{2019}t be compared."));
         for said in ["Ahead", "Behind", "ahead", "behind", "above", "below", "furthest", "0.9%"] { assert!(!a.1.contains(said), "{said}: {}", a.1); }
     }
 }
@@ -300,7 +300,7 @@ fn the_sentence_is_right_either_way() {
     assert_eq!(say(Story::One(debts), false), "All of the difference is in Liabilities, at $730 more owed than forecast.");
     assert_eq!(say(Story::Most(cash), false), "Cash put you furthest ahead, at $832 more than forecast.");
     assert_eq!(say(Story::Against { lead: cash, other: debts }, false), "Cash put you furthest ahead, at $832 more than forecast. Liabilities pulled the other way, at $730 more owed than forecast.");
-    assert_eq!(say(Story::Against { lead: debts, other: cash }, true), "Among the accounts on both sides, Liabilities set you back the most, at $730 more owed than forecast. Cash pulled the other way, at $832 more than forecast.");
+    assert_eq!(say(Story::Against { lead: debts, other: cash }, true), "Among the accounts that can be compared, Liabilities set you back the most, at $730 more owed than forecast. Cash pulled the other way, at $832 more than forecast.");
     let paid = part(Group::Liabilities, 100_000, 99_970);
     assert_eq!(say(Story::Most(paid), false), "Liabilities put you furthest ahead, at $0.30 less owed than forecast.", "never $0");
     let down = part(Group::Property, 200_000, 116_800);

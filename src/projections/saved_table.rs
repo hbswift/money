@@ -30,20 +30,36 @@ fn one_sided(s: &App, c: &Comparison) -> Vec<Row> {
     rows
 }
 
-/// That some accounts are on one side only, in the room kept for it under the headline: another
-/// date moves nothing on the chart.
+/// How the accounts that can be compared stand: `The others are $36,357 behind the forecast.`
+fn others_words(c: &Comparison, sym: MoneyFmt<'_>) -> Option<String> {
+    let others = c.matched();
+    if sym.is_hidden() || others.rows.is_empty() {
+        return None;
+    }
+    let by = others.difference();
+    Some(if by.is_zero() {
+        "The others are level with the forecast.".to_owned()
+    } else {
+        format!("The others are {} {} the forecast.", super::goals::gap_amount(by, sym), if by.is_positive() { "ahead of" } else { "behind" })
+    })
+}
+
+/// That some accounts can't be compared, and how the others stand, in the room kept for it under
+/// the headline: another date moves nothing on the chart.
 pub(super) fn one_sided_line(s: &App, k: &Kit, c: &Comparison) -> El {
     let rows = one_sided(s, c);
     let line = row().key("projections/saved/one-sided").w_full().h(16.0).gap(4.0).items_center();
-    let (who, what) = match &rows[..] {
+    let who = match &rows[..] {
         [] => return line,
-        [one] => (one.name.clone(), "is on one side only"),
-        many => (format!("{} accounts", many.len()), "are on one side only"),
+        [one] => one.name.clone(),
+        many => format!("{} accounts", many.len()),
     };
-    let said = format!("{who} {what}");
-    let words = |t: String| text(t).font(k.ty.small_medium).color(k.c.warning.fg).single_line();
+    let others = others_words(c, s.money_fmt());
+    let said = format!("{who} can\u{2019}t be compared.{}", others.as_ref().map_or(String::new(), |o| format!(" {o}")));
+    let words = |t: String, ink| text(t).font(k.ty.small_medium).color(ink).single_line();
     line.role("status").label(said).child(icon(&icons::WARNING, 12.0).color(k.c.warning.fg))
-        .child(words(who).truncate().shrink().min_w(0.0)).child(words(what.to_owned()).shrink_by(0.0))
+        .child(words(who, k.c.warning.fg).truncate().shrink().min_w(0.0)).child(words("can\u{2019}t be compared.".to_owned(), k.c.warning.fg).shrink_by(0.0))
+        .children(others.map(|o| words(o, k.c.text_base).shrink_by(0.0)))
 }
 
 /// Why an account is on one side, or what became of it.
@@ -84,21 +100,18 @@ fn coverage(s: &App, k: &Kit, c: &Comparison) -> Option<El> {
             Side::Moved => format!("{who} {} between assets and debts.", if one { "has moved" } else { "have moved" }),
         });
     }
-    said.push(if rows.len() == 1 { "It counts in full in the difference, as it does in Net worth." } else { "They count in full in the difference, as they do in Net worth." }.to_owned());
-    if !s.hide_amounts {
-        let by = c.matched().difference();
-        said.push(if by.is_zero() {
-            "The accounts on both sides alone are level with the forecast.".to_owned()
-        } else {
-            format!("The accounts on both sides alone are {} {} the forecast.", super::goals::gap_amount(by, s.money_fmt()), if by.is_positive() { "ahead of" } else { "behind" })
-        });
-    }
+    said.push(if rows.len() == 1 {
+        "It can\u{2019}t be compared, so all that was forecast or recorded for it is in the difference."
+    } else {
+        "They can\u{2019}t be compared, so all that was forecast or recorded for them is in the difference."
+    }.to_owned());
+    said.extend(others_words(c, s.money_fmt()));
     Some(row().key("projections/saved/coverage").w_full().padding(12.0).gap(8.0).items_start().radius(k.radius.lg).fill(theme::tint(k))
         .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
         .child(text(said.join(" ")).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0)))
 }
 
-/// What the groups say, in words. `partial`: they are of the accounts on both sides alone.
+/// What the groups say, in words. `partial`: they are of the accounts that can be compared alone.
 pub(super) fn story_words(story: Story, partial: bool, sym: MoneyFmt<'_>) -> String {
     let by = |p: Part| {
         let amount = super::goals::gap_amount(p.over(), sym);
@@ -114,7 +127,7 @@ pub(super) fn story_words(story: Story, partial: bool, sym: MoneyFmt<'_>) -> Str
         Story::Even { up, down } => format!("the groups cancel out. {} {}, at {}, and {} {}, at {}.", up.group.name(), first(up), by(up), down.group.name(), first(down), by(down)),
     };
     if partial {
-        return format!("Among the accounts on both sides, {words}");
+        return format!("Among the accounts that can be compared, {words}");
     }
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect())
