@@ -284,13 +284,15 @@ impl<'a> Ledger<'a> {
             let mut dates: Vec<Date> = before.iter().map(|b| b.date).chain([first]).collect();
             dates.dedup();
             let apart = dates.windows(2).all(|d| d[0].days_until(d[1]) >= MONTHLY_DAYS);
+            let doubles = before.chunk_by(|a, b| a.date == b.date).filter(|d| d.len() > 1).count();
+            let usual = if near.is_some() { !apart } else { doubles > 1 };
+            if usual {
+                continue;
+            }
             let monthly = dates.len() > 2 && apart;
             // On the book's first day nothing says yet what a typical bill is.
-            let floor = self.floor(first);
-            let matters = floor.is_positive() && amount >= floor;
-            let doubles = before.chunk_by(|a, b| a.date == b.date).filter(|d| d.len() > 1).count();
-            let listed = if near.is_some() { apart && (matters || monthly) } else { doubles < 2 && (matters || monthly) };
-            if listed {
+            let matters = || (Money::from_cents(1)..=amount).contains(&self.floor(first));
+            if monthly || matters() {
                 out.push(Finding { bills: bills.iter().map(|b| b.bill).collect(), date, amount, reason: Reason::Twice, usual: amount, past: Vec::new() });
             }
         }
