@@ -9,7 +9,7 @@ use crate::model::schedules_due::PendingResolution;
 use crate::model::subscriptions::{Stage, Step};
 use crate::model::{AccountCategory, Balance, BillId, demo, loans};
 
-fn on(y: i32, m: u32, d: u32) -> Date {
+pub(super) fn on(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap()
 }
 
@@ -19,11 +19,11 @@ fn cents(c: i64) -> Money {
 
 const OCT: (i32, u32, u32) = (2026, 10, 1);
 
-fn october() -> Date {
+pub(super) fn october() -> Date {
     on(OCT.0, OCT.1, OCT.2)
 }
 
-fn full() -> Data {
+pub(super) fn full() -> Data {
     with_goals(with_paid_in(household()))
 }
 
@@ -39,7 +39,7 @@ fn reminder(d: &mut Data, payee: &str, anchor: Date, every: u8) -> ReminderId {
 }
 
 /// One cash account with a balance on each date.
-fn recorded(dates: &[Date]) -> Data {
+pub(super) fn recorded(dates: &[Date]) -> Data {
     let mut d = Data::new_file();
     let a = d.add_account("Checking", AccountCategory::Cash);
     for (i, date) in dates.iter().enumerate() {
@@ -55,12 +55,12 @@ fn bills(r: &MonthReview) -> (usize, usize, usize, Standing) {
     }).unwrap()
 }
 
-fn balances(r: &MonthReview) -> (&Balances, Standing) {
+pub(super) fn balances(r: &MonthReview) -> (&Balances, Standing) {
     r.items.iter().find_map(|i| match i { Item::Balances(b) => Some((b, i.standing())), _ => None }).unwrap()
 }
 
 /// The dates of the change.
-fn between(r: &MonthReview) -> Option<(Date, Date)> {
+pub(super) fn between(r: &MonthReview) -> Option<(Date, Date)> {
     match &r.worth {
         Worth::Between(change) => Some((change.from_date, change.to_date)),
         Worth::Unknown { .. } => None,
@@ -146,92 +146,31 @@ fn the_figures_are_cash_flows_and_net_worths_in_any_book() {
             gaps += usize::from(gap);
             assert_eq!(r.kept(), if gap { None } else { flow.kept() }, "book {seed}, {month}");
             assert_eq!(r.rate_tenths(), if gap { None } else { flow.rate_tenths() });
-            // Nearest to each day, inside the month first, whenever those are two snapshots.
+            // Nearest to each day, inside the month first, whenever those are far enough apart.
             let last = month.last_of_month();
             let nearest = |day: Date| d.snapshots.iter().map(|s| (s.date.days_until(day).abs(), s.date < month || s.date > last, s.id))
                 .filter(|(off, ..)| *off <= NEAR_DAYS).min_by_key(|(off, out, _)| (*off, *out)).map(|(.., id)| id);
             let (first, end) = (nearest(month), nearest(last));
+            let on = |id: Option<SnapshotId>| d.snapshots.iter().find(|s| Some(s.id) == id).map(|s| s.date);
+            let apart = on(first).zip(on(end)).is_some_and(|(a, b)| a.days_until(b) >= APART_DAYS);
             if let Worth::Between(change) = &r.worth {
                 changes += 1;
                 let c = d.compare(change.from, change.to).unwrap();
                 assert_eq!(change.change, c.change().net_worth, "book {seed}, {month}");
                 assert_eq!(change.net_paid + change.growth_total + change.unexplained_total, change.change);
-                assert!((c.from_date, c.to_date) == (change.from_date, change.to_date) && c.from_date < c.to_date);
+                assert!((c.from_date, c.to_date) == (change.from_date, change.to_date) && c.from_date.days_until(c.to_date) >= APART_DAYS);
                 assert!(c.from_date.days_until(month).abs() <= NEAR_DAYS && c.to_date.days_until(last).abs() <= NEAR_DAYS);
-                if first != end { assert_eq!((Some(change.from), Some(change.to)), (first, end), "book {seed}, {month}"); }
+                if apart { assert_eq!((Some(change.from), Some(change.to)), (first, end), "book {seed}, {month}"); }
             } else {
-                assert!(first.is_none() || end.is_none() || first == end, "book {seed}, {month}");
+                assert!(!apart, "book {seed}, {month}");
             }
+            // The row about balances says the same as the figure.
+            let (recorded, missing) = (r.items.iter().any(|i| matches!(i, Item::Balances(Balances::Recorded { .. }))), matches!(&r.worth, Worth::Unknown { missing: Ends::End | Ends::Both, .. }));
+            assert!(!r.over || recorded != missing, "book {seed}, {month}");
         }
         assert_eq!(d, before, "reading a month changes nothing");
     }
     assert!(changes > 300 && gaps > 100, "{changes} changes and {gaps} gaps tried");
-}
-
-#[test]
-fn a_months_change_is_between_the_snapshots_nearest_its_first_and_last_day() {
-    let today = on(2026, 12, 20);
-    let of = |dates: &[Date], m: u32| between(&recorded(dates).month_review(on(2026, m, 1), today));
-    let every = |day: i64| -> Vec<Date> { (1..=12).map(|m| on(2026, m, 1).add_days(day - 1)).collect() };
-    // On the 1st, at each month's end, and a few days either side.
-    assert_eq!(of(&every(1), 10), Some((october(), on(2026, 11, 1))));
-    let ends: Vec<Date> = (1..=11).map(|m| on(2026, m, 1).last_of_month()).collect();
-    assert_eq!(of(&ends, 10), Some((on(2026, 9, 30), on(2026, 10, 31))));
-    assert_eq!(of(&ends, 2), Some((on(2026, 1, 31), on(2026, 2, 28))));
-    assert_eq!(of(&[on(2026, 9, 28), on(2026, 11, 3)], 10), Some((on(2026, 9, 28), on(2026, 11, 3))));
-    // Several in the month: the ones nearest its ends.
-    assert_eq!(of(&[on(2026, 10, 2), on(2026, 10, 14), on(2026, 10, 30), on(2026, 11, 3)], 10), Some((on(2026, 10, 2), on(2026, 10, 30))));
-    // In the middle of each month, on any day: every month has its change, and each begins where the
-    // one before it ended.
-    for day in 12..=17 {
-        let mut last = None;
-        for m in 2..=11 {
-            let now = of(&every(day), m);
-            assert!(now.is_some(), "day {day}, month {m}");
-            if let (Some((_, to)), Some((from, _))) = (last, now) { assert_eq!(from, to, "day {day}, month {m}"); }
-            last = now;
-        }
-    }
-    assert_eq!(of(&every(15), 11), Some((on(2026, 11, 15), on(2026, 12, 15))), "one snapshot isn't both ends of November");
-    assert_eq!(of(&every(15), 2), Some((on(2026, 2, 15), on(2026, 3, 15))));
-    // As near on both sides: the one inside the month.
-    assert_eq!(of(&[on(2026, 9, 28), on(2026, 10, 4), on(2026, 10, 28), on(2026, 11, 3)], 10), Some((on(2026, 10, 4), on(2026, 10, 28))));
-    // Sixteen days off counts, and seventeen doesn't.
-    assert_eq!(of(&[on(2026, 9, 15), on(2026, 11, 16)], 10), Some((on(2026, 9, 15), on(2026, 11, 16))));
-    assert_eq!(of(&[on(2026, 9, 14), on(2026, 11, 16)], 10), None);
-    assert_eq!(of(&[on(2026, 9, 15), on(2026, 11, 17)], 10), None);
-}
-
-#[test]
-fn without_balances_near_both_ends_there_is_no_change_and_the_rest_is_as_usual() {
-    let today = on(2026, 12, 20);
-    let of = |dates: &[Date]| {
-        let r = recorded(dates).month_review(october(), today);
-        let (b, standing) = balances(&r);
-        (r.worth.clone(), b.clone(), standing)
-    };
-    let unknown = |missing, before, after| Worth::Unknown { missing, before, after };
-    // A missed month, and balances further off: nothing is stretched over several months.
-    let (sep, nov) = (on(2026, 9, 1), on(2026, 11, 1));
-    let (worth, _, standing) = of(&[on(2026, 8, 1), sep, nov]);
-    assert_eq!((worth, standing), (unknown(Ends::Start, Some(sep), Some(nov)), Standing::Settled));
-    assert_eq!(of(&[on(2026, 9, 12), on(2026, 11, 20)]).0, unknown(Ends::Both, Some(on(2026, 9, 12)), Some(on(2026, 11, 20))));
-    // The latest month, before its balances are updated.
-    assert_eq!(of(&[sep, october()]), (unknown(Ends::End, Some(october()), None), Balances::Missing { last: Some(october()) }, Standing::Open));
-    // Only one: it stands for the day it is nearer, and the other has none.
-    assert_eq!(of(&[on(2026, 10, 17)]).0, unknown(Ends::Start, None, Some(on(2026, 10, 17))));
-    assert_eq!(of(&[on(2026, 10, 15)]).0, unknown(Ends::End, Some(on(2026, 10, 15)), None));
-    let (worth, b, standing) = of(&[nov]);
-    assert_eq!((worth, standing), (unknown(Ends::Start, None, Some(nov)), Standing::Settled));
-    assert!(matches!(b, Balances::Recorded { on, .. } if on == nov), "the first balances end the month before them");
-    assert!(matches!(of(&[on(2026, 12, 15)]), (Worth::Unknown { missing: Ends::Both, .. }, Balances::BeforeFirst { .. }, Standing::Look)));
-    assert!(matches!(of(&[]), (Worth::Unknown { missing: Ends::Both, before: None, after: None }, Balances::Missing { last: None }, Standing::Open)));
-    // Income, spent and kept don't wait for balances.
-    let mut d = full();
-    let was = d.month_review(october(), demo::today());
-    d.snapshots.clear();
-    let r = d.month_review(october(), demo::today());
-    assert_eq!((r.flow, r.kept(), r.rate_tenths()), (was.flow, was.kept(), was.rate_tenths()));
 }
 
 #[test]

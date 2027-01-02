@@ -39,8 +39,8 @@ Go to, with "‹ Overview" and Escape back. It opens on the last month that is o
 the title has every month back to the first recorded, and this one "so far". Under the back link are four
 figures, each with what it covers: **Income**, **Spent** and **Kept**, equal to Cash flow's for the month
 to the cent, and the **Net worth change**, with the dates of the two snapshots it is between: those nearest
-the month's first and last day, each at most 16 days off. Without them there is no change, and the page
-says which balances are missing and offers Update balances.
+the month's first and last day, each at most 16 days off and the two at least 20 days apart. Without them
+there is no change, and the page says which day has no balances near it and offers Update balances.
 
 **Review October** lists what applies, each row with what was found and one button: a CSV draft with rows
 in the month, its reminders, loan payments, income and balances, then what changed in spending and the

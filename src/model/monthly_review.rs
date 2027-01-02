@@ -14,9 +14,9 @@
 //!   add or review are dated in.
 //! - **The two snapshots** ([`Data::month_ends`]). Net worth is compared between the snapshot nearest
 //!   the month's first day and the one nearest its last, before or after, each at most [`NEAR_DAYS`]
-//!   away. One as near inside the month comes before one outside it. They are two different
-//!   snapshots: where one is nearest both days it is kept for the day that leaves the other the
-//!   nearest. With none that near one of the days there is no change at all, never one over a longer
+//!   away and [`APART_DAYS`] or more from each other. One as near inside the month comes before one
+//!   outside it. Where the nearest to each day are too close together, the nearest pair that isn't is
+//!   used. Without such a pair there is no change at all, never one over a longer or a much shorter
 //!   time. Income, spent and kept don't depend on any of it.
 //!
 //! Worked example (the household, October 2026): three entries $10,051.45 less 20 bills $5,029.30
@@ -41,6 +41,8 @@ pub const MAX_REVIEW_NOTE: usize = 500;
 /// How far from a month's first or last day a snapshot can be and still stand for it: who updates on
 /// the 1st, at a month's end or in the middle of each month always has one.
 pub const NEAR_DAYS: i64 = 16;
+/// How far apart the two have to be: two that are closer say what part of a month did.
+pub const APART_DAYS: i64 = 20;
 /// How far back the months to choose from go.
 const MONTHS_BACK: i32 = 600;
 
@@ -114,7 +116,8 @@ pub enum Ends {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Worth {
     Between(Box<ChangeBreakdown>),
-    /// No balances near `missing`. The last recorded before it, and the first after.
+    /// No balances stand for `missing`. The last recorded up to it (its last day, of both), and the first
+    /// after.
     Unknown { missing: Ends, before: Option<Date>, after: Option<Date> },
 }
 
@@ -235,19 +238,23 @@ impl Data {
         (0..=back).map(|n| this.add_months(-n)).collect()
     }
 
-    /// The snapshots that stand for `month`'s first and last day.
-    fn month_ends(&self, month: Period) -> (Option<&Snapshot>, Option<&Snapshot>) {
+    /// The snapshots that stand for `month`'s first and last day. Without two that do, one stands for a
+    /// day only where balances from the other end of the month would be far enough from it.
+    fn month_ends<'a>(&'a self, month: Period) -> (Option<&'a Snapshot>, Option<&'a Snapshot>) {
         // How far from the day, and then whether it is outside the month.
-        let near = |day: Date| -> Vec<(i64, bool, &Snapshot)> {
+        let near = |day: Date| -> Vec<(i64, bool, &'a Snapshot)> {
             self.snapshots.iter().map(|s| (s.date.days_until(day).abs(), !month.contains(s.date), s)).filter(|(off, ..)| *off <= NEAR_DAYS).collect()
         };
         let (starts, ends) = (near(month.from), near(month.to));
-        let pairs = starts.iter().flat_map(|a| ends.iter().map(move |b| (a, b))).filter(|(a, b)| a.2.date < b.2.date);
+        let pairs = starts.iter().flat_map(|a| ends.iter().map(move |b| (a, b))).filter(|(a, b)| a.2.date.days_until(b.2.date) >= APART_DAYS);
         if let Some((a, b)) = pairs.min_by_key(|(a, b)| (a.0 + b.0, u8::from(a.1) + u8::from(b.1))) {
             return (Some(a.2), Some(b.2));
         }
-        let nearest = |all: Vec<_>| all.into_iter().min_by_key(|(off, out, _)| (*off, *out)).map(|(off, _, s)| (off, s));
-        match (nearest(starts), nearest(ends)) {
+        let nearest = |all: &[(i64, bool, &'a Snapshot)], room: &dyn Fn(Date) -> i64| {
+            all.iter().filter(|(.., s)| room(s.date) >= APART_DAYS).min_by_key(|(off, out, _)| (*off, *out)).map(|(off, _, s)| (*off, *s))
+        };
+        // (A month's closing balances are those of the day after it.)
+        match (nearest(&starts, &|on| on.days_until(month.to.add_days(1))), nearest(&ends, &|on| month.from.days_until(on))) {
             (Some(a), Some(b)) => if a.0 <= b.0 { (Some(a.1), None) } else { (None, Some(b.1)) },
             (a, b) => (a.map(|a| a.1), b.map(|b| b.1)),
         }
@@ -263,15 +270,15 @@ impl Data {
         let notes: Vec<Note> = self.loan_notes(period, today).into_iter().filter(Note::qualifies).collect();
         let (from, to) = self.month_ends(whole);
         let worth = from.zip(to).and_then(|(a, b)| self.change_breakdown(a.id, b.id)).map_or_else(|| {
-            let (missing, first, last) = match (from, to) {
-                (Some(_), _) => (Ends::End, whole.to, whole.to),
-                (None, Some(_)) => (Ends::Start, whole.from, whole.from),
-                (None, None) => (Ends::Both, whole.from, whole.to),
+            let (missing, day) = match (from, to) {
+                (Some(_), _) => (Ends::End, whole.to),
+                (None, Some(_)) => (Ends::Start, whole.from),
+                (None, None) => (Ends::Both, whole.to),
             };
             Worth::Unknown {
                 missing,
-                before: self.snapshots.iter().rev().map(|s| s.date).find(|d| *d <= first),
-                after: self.snapshots.iter().map(|s| s.date).find(|d| *d > last),
+                before: self.snapshots.iter().rev().map(|s| s.date).find(|d| *d <= day),
+                after: self.snapshots.iter().map(|s| s.date).find(|d| *d > day),
             }
         }, |change| Worth::Between(Box::new(change)));
 
@@ -400,3 +407,6 @@ impl Data {
 #[cfg(test)]
 #[path = "monthly_review_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "monthly_review_ends_tests.rs"]
+mod ends_tests;
