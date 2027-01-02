@@ -3,7 +3,7 @@
 use rune::{Cx, El, Tx, row};
 use rune_kit::{Kit, SegmentedControl};
 
-use super::{Lower, bills, flow, period, plural, recurring, summary, tables, tags, unusual, view_row};
+use super::{Lower, bills, flow, period, plural, recurring, summary, tables, tags, view_row};
 use crate::app::App;
 use crate::instant::PickNow;
 use crate::model::expenses::Scope;
@@ -37,9 +37,7 @@ pub(super) fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add:
         format!("{} {within}", plural(count, noun))
     };
     let mut header = TopBar::new("Expenses");
-    let scope = (!s.data.bills.is_empty()).then(|| {
-        row().key("expenses/view-end").gap(ROW_GAP).items_center().children(unusual::wide_button(k, layout)).child(scope_switch(s, k))
-    });
+    let scope = (!s.data.bills.is_empty()).then(|| scope_switch(s, k));
     if !s.data.bills.is_empty() {
         header = header.context(period::picker(s, k, layer));
     }
@@ -75,9 +73,6 @@ pub(super) fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add:
     let has = bundle.has_bills;
     if !has {
         sections.extend(crate::import::draft_strip(s, k));
-        // The period has bills the filters leave out, and the review checks them all.
-        let hidden = s.data.bills_in(w.full, Scope::All).next().is_some();
-        sections.extend(unusual::narrow_button(k, layout).filter(|_| hidden).map(|b| row().w_full().justify_end().child(b)));
     }
     if (ui.tags.is_active() && ui.lower != Lower::Receipts || !has)
         && let Some(menu) = tags::menu(s, k, layer, w)
@@ -146,16 +141,12 @@ pub(super) fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add:
     header.over(crate::ui::page_gapped(k, layout, "expenses", gap, sections))
 }
 
-pub(super) const SCOPES: [&str; 2] = ["All spending", "Utilities only"];
-/// Between the view row's controls.
-pub(super) const ROW_GAP: f32 = 12.0;
-
 /// All spending / Utilities only, at the trailing end of the view row: it sets what
 /// everything below shows.
 pub(super) fn scope_switch(s: &App, k: &Kit) -> El {
-    SegmentedControl::new(&SCOPES, Some(usize::from(s.expenses.scope == Scope::Utilities)))
+    SegmentedControl::new(&["All spending", "Utilities only"], Some(usize::from(s.expenses.scope == Scope::Utilities)))
         .label("Show")
-        .width(Some(crate::ui::theme::segments_width(k, &SCOPES)))
+        .width(Some(crate::ui::theme::segments_width(k, &["All spending", "Utilities only"])))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
             s.set_expense_scope(if i == 1 { Scope::Utilities } else { Scope::All });
         })

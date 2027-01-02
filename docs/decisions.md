@@ -281,17 +281,6 @@ What the owner decided, when, and what it replaced. Change none of it without as
   date is more than 30 days before today ask for review (details in
   [balance freshness](choices/balance-freshness.md)).
 
-- **Review unusual purchases** (the owner's calls, 2 January 2027, issue #38; the rest is in
-  [unusual purchases](choices/unusual-purchases.md)):
-  1. **It runs only when asked**, from a button on Spending. No badge, count, alert or notification
-     before that. The line after an import may offer it without having looked.
-  2. **It checks Spending's period** and follows it, and edits made from it, while it is open.
-  3. **It is a page over Spending** with a way back.
-  4. **The book remembers only** the bills marked Looks right and the payees hidden, and both can be
-     taken back. Results and reasons are never stored.
-  5. **Possible duplicates are included.**
-  6. **It never edits, blocks or deletes a bill**, and no words imply fraud or a mistake.
-
 - **Receipts on bills** (the owner's calls, 1 January 2027, issue #59; the design is in
   [receipts](choices/receipts.md)):
   1. **A book can have a folder of its own for its receipts**, beside its file, revising "one file
