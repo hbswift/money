@@ -40,9 +40,10 @@ pub struct State {
     cache: rune::Selector<Option<Outlook>>,
 }
 
-/// An event's colour, by its number in the list. Its number is always written beside it.
+/// An event's colour, by its number in the list. Its number is always written beside it. None is
+/// the blue of the plan or a grey, which is the scenario and an event that doesn't count.
 pub(super) fn event_ink(k: &Kit, number: usize) -> rune::Color {
-    let inks = [("#975300", "#ffb352"), ("#03686f", "#4bd2d4"), ("#6a3cc2", "#c3a6ff"), ("#b02a61", "#ff94b9"), ("#4a5d7a", "#b2c4e0")];
+    let inks = [("#975300", "#ffb352"), ("#03686f", "#4bd2d4"), ("#6a3cc2", "#c3a6ff"), ("#b02a61", "#ff94b9")];
     let (light, dark) = inks[number.saturating_sub(1) % inks.len()];
     theme::pair(k, light, dark)
 }
@@ -132,9 +133,11 @@ fn plot(s: &App, k: &Kit, layer: &mut Vec<El>, against: &Against, with: &Project
         .label("What the chart shows").width(Some(theme::segments_width(k, &labels))).scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.projections.life.shows = if i == 1 { Shows::NetWorth } else { Shows::Difference })
         .build(&theme::segments(k)).key("projections/life/shows");
-    let picker = super::assumptions::picker(s, k, scenario, layer, ("projections/life/scenario", "Scenario to compare with"));
+    // Grey here, as its line is: the scenarios' own colours are also the plan's and the events'.
+    let base = k.c.icon_muted;
+    let picker = super::assumptions::picker(s, k, scenario, layer, ("projections/life/scenario", "Scenario to compare with"), Some(base));
     let head = row().w_full().gap(8.0).items_center().flex_wrap()
-        .child(text("Change from").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").label(format!("Change from {}", scenario.name)))
+        .child(text("Compared with").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading").label(format!("Compared with {}", scenario.name)))
         .child(picker).child(el().grow(1.0)).child(switch);
 
     let (years, current) = (s.projections.horizon, snapshot.months_until(s.today) == 0);
@@ -161,7 +164,7 @@ fn plot(s: &App, k: &Kit, layer: &mut Vec<El>, against: &Against, with: &Project
             let values = worth(with).iter().zip(worth(alone)).map(|(w, a)| *w - a).collect();
             chart.line(format!("Against {}", scenario.name), values, theme::blue(k)).change().end_dot()
         }
-        Shows::NetWorth => chart.line(scenario.name.clone(), worth(alone), k.c.icon_muted).line("With events", worth(with), theme::blue(k)).end_labels(),
+        Shows::NetWorth => chart.line(scenario.name.clone(), worth(alone), base).line("With events", worth(with), theme::blue(k)).end_labels(),
     };
     col().w_full().gap(8.0).child(head).child(chart.events(marks, width).build(k))
 }
@@ -183,9 +186,10 @@ fn strain_words(s: &App, strain: Strain, snapshot: Date) -> String {
             if from == at { format!("{name} is {} short in {}. {rest}", amount(below), on(at)) }
             else { format!("{name} runs short in {} and is {} short by {}. {rest}", on(from), amount(below), on(at)) }
         }
-        Strain::Cleared { account, from, unused } => {
+        Strain::Cleared { account, from, until, unused } => {
+            let until = until.map_or_else(String::new, |m| format!(" until more is borrowed in {}", on(m)));
             let left = if unused.is_zero() { String::new() } else { format!(" {} of the extra payments isn\u{2019}t needed.", amount(unused)) };
-            format!("Nothing is owed on {} from {}.{left} Payments stop there, and the money that frees isn\u{2019}t added to another account.", account_name(s, account), on(from))
+            format!("Nothing is owed on {} from {}{until}.{left} Payments stop while nothing is owed, and the money that frees isn\u{2019}t added to another account.", account_name(s, account), on(from))
         }
     }
 }

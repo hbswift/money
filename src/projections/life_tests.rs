@@ -205,8 +205,13 @@ fn both_charts_say_their_figures_and_their_events() {
     assert_eq!(name_of(&rt, "projections/life/chart-band-17"), "Apr 2028 · 1 yr 5 mo: Against Expected $0");
     assert_eq!(name_of(&rt, "projections/life/chart-band-18"), "May 2028 · 1 yr 6 mo: Against Expected \u{2212}$20K, event 1 Renovate the kitchen");
     assert_eq!(name_of(&rt, "projections/life/chart-band-120"), "Nov 2036 · 10 yrs: Against Expected +$4.37K");
+    let heading = |rt: &Runtime<App>| rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("projections/life/scenario")) || e.text.as_deref() == Some("Compared with"))
+        .map(|e| (e.rect, e.text)).collect::<Vec<_>>();
+    let before = heading(&rt);
+    assert!(before.len() > 1);
     rt.click("projections/life/shows/segment1");
     frames(&mut rt, 2);
+    assert_eq!(heading(&rt), before, "the words fit both charts, and nothing beside them moves");
     assert_eq!(rt.state.projections.life.shows, Shows::NetWorth);
     assert_eq!(name_of(&rt, "projections/life/chart-band-120"), "Nov 2036 · 10 yrs: Expected $1.55M, With events $1.56M");
     // The other views know nothing of them.
@@ -254,6 +259,10 @@ fn a_shortfall_and_a_cleared_debt_are_said_in_words() {
     d.add_life_event(&EventInput { name: "Bonus".into(), account: Some(on), flow: Flow::Deposit, amount: Some(Money::from_units(50_000)), when: When::Once((2027, 4)) });
     let rt = scene(d);
     assert!(shows(&rt, "Nothing is owed on Auto Loan from Apr 2027.") && shows(&rt, "of the extra payments isn\u{2019}t needed."));
+
+    let mut d = rt.state.data.clone();
+    d.add_life_event(&EventInput { name: "New car".into(), account: Some(on), flow: Flow::Withdrawal, amount: Some(Money::from_units(9_000)), when: When::Once((2030, 2)) });
+    assert!(shows(&scene(d), "Nothing is owed on Auto Loan from Apr 2027 until more is borrowed in Feb 2030."));
 }
 
 #[test]

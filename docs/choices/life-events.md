@@ -46,7 +46,8 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
 - **A deposit is an extra payment and a withdrawal is more borrowed**, and the form and the list say it
   that way. Both keep the sign they have on net worth.
 - **Once nothing is owed, payments do nothing.** That is the engine's rule for the scenario's own. The
-  page says from which month, and how much of the extra payments wasn't needed.
+  page says from which month, until when if more is borrowed later, and how much of the extra
+  payments wasn't needed.
 - **Paying a debt off early frees its monthly payment, and Money puts it nowhere.** Once the scenario
   would have cleared the debt too, the two are level again and the difference is zero. The page says
   the money isn't added to another account; a deposit event from that month does it.
@@ -70,8 +71,13 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
 
 - **The next milestone is the amount Goals asks about**, a million to start, as on Scenarios' card.
   Pressing it goes to Goals, where it can be changed.
-- **The scenario is chosen in the chart's heading**, "Change from Expected". The choice is the one
-  Scenarios and Goals share.
+- **The scenario is chosen in the chart's heading**, "Compared with Expected". The mockup's "Change
+  from" doesn't fit the chart of both net worths, and two wordings would move the picker when the
+  chart is switched. The choice is the one Scenarios and Goals share.
+- **The scenario is grey on this page**, in the picker, its line and its name at the line's end, and
+  the plan is blue. The scenarios' own colours are blue, amber and violet, so Conservative would look
+  like the plan, and Expected like event 1. The events' four colours are never blue or
+  grey, which is also how an event that doesn't count looks.
 - **Numbers go by first month**, and then by the order events were added. One that is off keeps its
   number and loses its marker, so the others don't change theirs.
 - **Labels too close to stand apart share one** ("1, 2", "4–6"). Each month keeps its own line and

@@ -105,7 +105,7 @@ fn a_debt_takes_extra_payments_and_more_borrowing() {
     for (month, cents) in [(11, 830_813), (12, 514_967), (13, 497_541), (39, 12_593), (40, 0), (49, 0), (50, 150_000), (51, 130_750), (60, 0)] {
         assert_eq!(o.projection.at_month(month).liabilities, Money::from_cents(cents), "month {month}");
     }
-    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 40, unused: Money::ZERO }]);
+    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 40, until: Some(50), unused: Money::ZERO }]);
     assert_eq!(o.projection.account(loan).unwrap().payoff, None, "no payoff is claimed for a debt the events change");
     d.switch_life_event(borrowed, false);
     d.life_events.iter_mut().for_each(|e| e.on = false);
@@ -122,7 +122,7 @@ fn what_is_paid_once_nothing_is_owed_does_nothing_and_is_counted() {
     // the event's, which leaves 150 of that one and eight whole ones unused.
     let owed: Vec<i64> = o.projection.points.iter().map(|t| t.liabilities.cents() / 100).collect();
     assert_eq!(owed, [1_000, 900, 550, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 4, unused: units(150 + 8 * 250) }]);
+    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 4, until: None, unused: units(150 + 8 * 250) }]);
 
     // A card in credit keeps its credit, and borrowing uses it up first.
     let mut d = book(&[("Card", AccountCategory::CreditCard, -120, 2_200, 50)]);
@@ -130,6 +130,60 @@ fn what_is_paid_once_nothing_is_owed_does_nothing_and_is_counted() {
     event(&mut d, "Card", Flow::Withdrawal, 100, When::Once((2027, 1)));
     let owed: Vec<i64> = outlook(&d, 1).projection.points.iter().take(4).map(|t| t.liabilities.cents()).collect();
     assert_eq!(owed, [-12_000, -2_000, 8_000, 3_147], "80 owed, then 1.47 interest and 50 paid off");
+}
+
+fn cents(points: &[crate::model::Totals], of: fn(&crate::model::Totals) -> Money) -> Vec<i64> {
+    points.iter().map(|t| of(t).cents()).collect()
+}
+
+#[test]
+fn a_debt_cleared_early_and_borrowed_on_again_to_the_cent() {
+    // 5,000 at 9% with 150 a month, 400 more from month 3 on, and 1,400 borrowed in month 18, when
+    // that month's 400 comes off it at once. Each month adds a twelfth of 9% and takes the payments.
+    let mut d = book(&[("Loan", AccountCategory::Loan, 5_000, 900, 150)]);
+    event(&mut d, "Loan", Flow::Deposit, 400, When::From((2027, 2)));
+    event(&mut d, "Loan", Flow::Withdrawal, 1_400, When::Once((2028, 5)));
+    let loan = account(&d, "Loan");
+    let o = outlook(&d, 2);
+    assert_eq!(cents(&o.projection.points, |t| t.liabilities), [
+        500_000, 488_750, 477_416, 425_996, 374_191, 321_998, 269_413, 216_433, 163_056, 109_279, 55_099, 512,
+        0, 0, 0, 0, 0, 0, 100_000, 45_750, 0, 0, 0, 0, 0,
+    ]);
+    // 5.16 is left in month 12, which the scenario's own 150 covers: none of that month's 400 is
+    // needed, nor of the five after it, 89.07 of month 20's, nor of the four after that.
+    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 12, until: Some(18), unused: Money::from_cents(408_907) }]);
+}
+
+#[test]
+fn a_debt_the_scenario_clears_first_says_when_that_was() {
+    let mut d = book(&[("Loan", AccountCategory::Loan, 300, 0, 100), ("Card", AccountCategory::CreditCard, 0, 0, 0)]);
+    event(&mut d, "Loan", Flow::Deposit, 50, When::Once((2027, 7)));
+    event(&mut d, "Card", Flow::Deposit, 50, When::Once((2027, 7)));
+    assert_eq!(outlook(&d, 1).strains, [
+        Strain::Cleared { account: account(&d, "Loan"), from: 3, until: None, unused: units(50) },
+        Strain::Cleared { account: account(&d, "Card"), from: 0, until: None, unused: units(50) },
+    ]);
+}
+
+#[test]
+fn an_overdrawn_account_recovers_and_grows_again() {
+    // 2,000 at 6% with 100 a month; 1,500 out in months 2 to 4, and 6,000 in in month 9.
+    let mut d = book(&[(SAVINGS, AccountCategory::Cash, 2_000, 600, 100)]);
+    event(&mut d, SAVINGS, Flow::Withdrawal, 1_500, When::Between { first: (2027, 1), last: (2027, 3) });
+    event(&mut d, SAVINGS, Flow::Deposit, 6_000, When::Once((2027, 8)));
+    let o = outlook(&d, 1);
+    assert_eq!(cents(&o.projection.points, |t| t.assets), [
+        200_000, 211_000, 72_055, -67_585, -207_585, -197_585, -187_585, -177_585, -167_585, 442_415, 454_627, 466_900, 479_235,
+    ]);
+    assert_eq!(o.strains, [Strain::Short { account: account(&d, SAVINGS), from: 3, at: 4, below: Money::from_cents(207_585) }]);
+}
+
+#[test]
+fn an_event_under_way_at_the_snapshot_counts_from_the_next_month() {
+    // 10,000 at 3.6% with 50 a month; 200 out each month from September 2026 through February 2027.
+    let mut d = book(&[(SAVINGS, AccountCategory::Cash, 10_000, 360, 50)]);
+    event(&mut d, SAVINGS, Flow::Withdrawal, 200, When::Between { first: (2026, 9), last: (2027, 2) });
+    assert_eq!(cents(&outlook(&d, 1).projection.points, |t| t.assets)[..5], [1_000_000, 988_000, 975_964, 963_892, 971_784]);
 }
 
 #[test]
@@ -370,6 +424,7 @@ fn a_file_says_events_plainly_and_nothing_without_any() {
 fn a_hand_edited_event_that_makes_no_sense_counts_for_nothing_and_stays() {
     let mut d = book(&[(SAVINGS, AccountCategory::Cash, 60_000, 0, 0)]);
     let id = event(&mut d, SAVINGS, Flow::Deposit, 5, When::Once((2027, 1)));
+    let savings = account(&d, SAVINGS);
     for (amount, when) in [
         (units(5), When::Once((2027, 13))),
         (units(5), When::Between { first: (2028, 1), last: (2027, 1) }),
@@ -381,6 +436,8 @@ fn a_hand_edited_event_that_makes_no_sense_counts_for_nothing_and_stays() {
         (e.amount, e.when) = (amount, when);
         d.normalize();
         assert_eq!(standing(&d, id, 40), Standing::Unusable);
+        let input = EventInput { name: "Event".into(), account: Some(savings), flow: Flow::Deposit, amount: Some(amount), when };
+        assert_ne!(d.check_life_event(&input, Some(id)), EventErrors::default(), "the form asks for what is wrong");
         assert_eq!(outlook(&d, 40).projection, base(&d, 40));
     }
     // A missing switch reads as on; years far away and amounts at the limit are only large.

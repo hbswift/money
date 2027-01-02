@@ -138,9 +138,9 @@ pub enum Strain {
     /// An asset that withdrawals take below zero, first in month `from` and furthest in month
     /// `at`, by `below`.
     Short { account: AccountId, from: u32, at: u32, below: Money },
-    /// A debt with extra payments on which nothing is owed from month `from`. `unused` is what
-    /// the events paid that wasn't needed.
-    Cleared { account: AccountId, from: u32, unused: Money },
+    /// A debt with extra payments on which nothing is owed from month `from`, until more is
+    /// borrowed in month `until`. `unused` is what the events paid that wasn't needed.
+    Cleared { account: AccountId, from: u32, until: Option<u32>, unused: Money },
 }
 
 /// A scenario with the events that are on.
@@ -205,7 +205,9 @@ impl Data {
         let starts = self.projection_starts(scenario)?;
         let extras = self.life_event_extras(&starts, years);
         let mut short: Vec<Option<(u32, u32, Money)>> = vec![None; starts.len()];
-        let mut cleared: Vec<(Option<u32>, f64)> = vec![(None, 0.0); starts.len()];
+        let mut cleared: Vec<Option<(u32, Option<u32>)>> = vec![None; starts.len()];
+        // Since when nothing has been owed, and what was paid that wasn't needed.
+        let mut clear: Vec<(Option<u32>, f64)> = vec![(None, 0.0); starts.len()];
         let projection = simulate_with(scenario.id, &starts, &extras, years, |i, m, before, after| {
             let (a, months) = (&starts[i], &extras[i]);
             let Some(extra) = months.get(m as usize).copied() else { return };
@@ -213,10 +215,14 @@ impl Data {
                 let owed = if before > 0.0 { before * (1.0 + a.annual_rate / 12.0) - a.monthly } else { 0.0 };
                 let unused = (extra - owed.max(0.0)).max(0.0).min(extra.max(0.0));
                 let paid = months[..=m as usize].iter().any(|x| *x > 0.0);
-                if paid && after <= 0.0 && cleared[i].0.is_none() {
-                    cleared[i].0 = Some(m);
+                clear[i].1 += unused;
+                if after > 0.0 {
+                    clear[i].0 = None;
+                    if let Some((_, until)) = &mut cleared[i] { *until = until.or(Some(m)); }
+                    return;
                 }
-                cleared[i].1 += unused;
+                let since = *clear[i].0.get_or_insert(if before > 0.0 { m } else { m - 1 });
+                if paid && cleared[i].is_none() { cleared[i] = Some((since, None)); }
                 return;
             }
             let below = -Money::from_units_f64(after);
@@ -225,10 +231,10 @@ impl Data {
                 short[i] = Some(if below > most { (from, m, below) } else { (from, at, most) });
             }
         });
-        let strains = starts.iter().zip(short).zip(cleared).filter_map(|((a, short), (cleared, unused))| {
+        let strains = starts.iter().zip(short).zip(cleared.into_iter().zip(clear)).filter_map(|((a, short), (cleared, (_, unused)))| {
             let account = a.account;
             short.map(|(from, at, below)| Strain::Short { account, from, at, below })
-                .or(cleared.map(|from| Strain::Cleared { account, from, unused: Money::from_units_f64(unused) }))
+                .or(cleared.map(|(from, until)| Strain::Cleared { account, from, until, unused: Money::from_units_f64(unused) }))
         }).collect();
         Some(Outlook { projection, strains })
     }
@@ -275,15 +281,16 @@ impl Data {
         }
         let Some((earliest, latest)) = self.life_event_months() else { return e };
         let outside = |(y, m): YearMonth| Date::new(y, m, 1).is_none_or(|d| d < earliest || d > latest);
+        let real = |(y, m): YearMonth| Date::new(y, m, 1).is_some();
         let range = format!("Choose a month from {} through {}.", earliest.month_year(), latest.month_year());
         let first = input.when.first();
-        if outside(first) && was.is_none_or(|w| w.when.first() != first) {
+        if outside(first) && was.is_none_or(|w| w.when.first() != first || !real(first)) {
             e.first = Some(range.clone());
         }
         if let When::Between { last, .. } = input.when {
             if last < first {
                 e.last = Some("Choose the first month or a later one.".into());
-            } else if outside(last) && was.is_none_or(|w| w.when.last() != Some(last)) {
+            } else if outside(last) && was.is_none_or(|w| w.when.last() != Some(last) || !real(last)) {
                 e.last = Some(range);
             }
         }
