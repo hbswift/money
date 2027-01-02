@@ -224,6 +224,12 @@ fn seed(bills: &[&Bill], same: &[(Money, usize)], every: u8) -> Option<Vec<usize
 }
 
 impl Run<'_> {
+    /// Whether most charges come within three days of their date, as one the merchant sends does.
+    fn exact(&self, charges: &[&Bill]) -> bool {
+        let close = charges.windows(2).filter(|w| off_schedule(w[0].date, w[1].date, self.every).0 <= 3).count();
+        close * 3 >= (charges.len() - 1) * 2
+    }
+
     /// Whether the run is steady enough to suggest.
     fn recurs(&self, as_of: Option<Date>) -> bool {
         let charges = self.charges();
@@ -237,9 +243,14 @@ impl Run<'_> {
         // Other bills while it ran. Two charges a year apart are only enough with hardly any.
         let others = self.bills.iter().zip(&self.taken).filter(|(b, t)| !**t && b.date >= charges[0].date).count();
         if n == 2 {
-            return self.every == 12 && missed == 0 && changes == 0 && others <= 1;
+            return self.every == 12 && missed == 0 && changes == 0 && others <= 1 && self.exact(&charges);
         }
-        let often = if others > n { n >= 4 && missed <= 1 } else { n >= 3 };
+        // The longer the repeat, the more a haircut or a round price falls in with it by chance.
+        let often = match self.every {
+            1 if others > n => n >= 4 && missed <= 1,
+            1 => n >= 3,
+            _ => n >= 3 && others * 3 <= n && missed == 0 && self.exact(&charges),
+        };
         often && missed * 3 <= n as i32 && changes * 3 <= n
     }
 }

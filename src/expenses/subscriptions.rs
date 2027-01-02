@@ -58,18 +58,20 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, vi
     let card = s.expenses.subscriptions.selected(&report).map(|e| detail(s, k, e, side, layout));
     let more = (!report.possible.is_empty() && listed == Listed::Active).then(|| possible(s, k, &report, if layout.wide() { main } else { width }, false));
     let head = headline(s, k, &report, main, layout);
-    let prices = prices(s, k, &report);
+    let prices = (!report.current.is_empty()).then(|| prices(s, k, &report));
     let pair = |a: El, b: Option<El>| row().w_full().gap(gap).items_start().child(a.w(main)).children(b.map(|b| b.w(side)));
     if layout.wide() {
         let left = col().gap(layout.gap()).child(head).child(table).children(more);
-        sections.push(pair(left, Some(col().gap(layout.gap()).child(prices).children(card))));
+        sections.push(pair(left, Some(col().gap(layout.gap()).children(prices).children(card))));
         return header.over(layout.page(k, "expenses", layout.gap(), sections));
     }
     if beside {
-        sections.push(pair(head, Some(prices)));
+        sections.push(pair(head, prices));
         sections.push(pair(table, card));
     } else {
-        sections.extend([head, prices, table]);
+        sections.push(head);
+        sections.extend(prices);
+        sections.push(table);
         sections.extend(card);
     }
     sections.extend(more);

@@ -200,6 +200,33 @@ fn groceries_coffee_and_varying_bills_are_not_suggested() {
     assert_eq!(possible(&d, NOV()), vec![]);
 }
 
+/// Two years of visits on random days at round prices, where equal amounts are common: hardly one
+/// payee in two hundred falls in step by chance. (The numbers are the same every run.)
+#[test]
+fn random_visits_at_round_prices_are_not_suggested() {
+    let mut seed: u64 = 88_172_645_463_325_252;
+    let mut random = move |n: i64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as i64
+    };
+    let (mut payees, mut wrong) = (0, Vec::new());
+    for _ in 0..100 {
+        let mut d = Data::new_file();
+        for (payee, gap, step) in [("Grocer", 7, 1), ("Cafe", 4, 50), ("Barber", 38, 1_000), ("Cinema", 30, 500), ("Chemist", 45, 250)] {
+            payees += 1;
+            let mut date = day(2024, 12, 1).add_days(random(20));
+            while date <= NOV() {
+                bill(&mut d, payee, date, 1_000 + step * random(if step == 1 { 9_000 } else { 4 }));
+                date = date.add_days(1 + random(2 * gap));
+            }
+        }
+        wrong.extend(possible(&d, NOV()));
+    }
+    assert!(wrong.len() * 200 <= payees, "{} of {payees}: {wrong:?}", wrong.len());
+}
+
 #[test]
 fn a_subscription_is_found_among_a_payees_purchases() {
     let mut d = Data::new_file();
