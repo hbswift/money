@@ -38,9 +38,12 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
 Missing a doubtful one was preferred to suggesting groceries:
 
 - three charges, or two a year apart at one price with at most one other bill of that payee;
-- at most a third of them missed, and at most one price change for every three;
-- never when that amount is paid more often than the repeat allows, and with many other bills at
-  the payee, four charges and no more than one missed;
+- at most one price change for every three charges, and for a monthly one at most a third missed;
+- never when that amount is paid more often than the repeat allows, and for a monthly one among many
+  other bills of the payee, four charges and no more than one missed;
+- a repeat longer than a month needs none missed, most dates within three days, and few other bills
+  of that payee. Visits at round prices (a barber, a café) fall in step with one by chance: in random
+  books that took wrong suggestions from 3.5% of payees to about 0.1%, and missed no real one;
 - still running as of the book's newest bill (not today, so a book brought up to date once a
   season still finds them);
 - never a payee with any bill or reminder that pays a debt, or named as one of the book's debts.
