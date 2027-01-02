@@ -286,6 +286,35 @@ fn three_deeply_discounted_months_are_part_of_the_suggestion() {
     assert_eq!((t.charges.len(), t.price, t.changed), (6, Some(usd(999)), None));
 }
 
+/// Renamed one by one, newest first, with a purchase left under the old name beside them.
+#[test]
+fn renaming_takes_no_purchase_along() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "STRMFLX", 14, 1..=11, 1_300);
+    let id = confirm(&mut d, NOV());
+    let ids: Vec<BillId> = d.bills.iter().map(|b| b.id).collect();
+    bill(&mut d, "STRMFLX", day(2026, 11, 12), 1_000);
+    bill(&mut d, "STRMFLX", day(2026, 6, 11), 1_600);
+    ids.iter().rev().for_each(|b| rename(&mut d, *b, "StreamFlix"));
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.charges.iter().map(|c| c.bill).collect::<Vec<_>>(), t.changed), (ids, None));
+    assert_eq!(d.subscription(id).map(|s| s.payee.as_str()), Some("StreamFlix"));
+}
+
+/// Both plans rise, each to a price nearer the other's old one: the day tells them apart.
+#[test]
+fn two_plans_rising_keep_their_own_prices() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "Orchard", 9, 1..=5, 2_200);
+    monthly(&mut d, "Orchard", 5, 1..=6, 2_400);
+    let plan = |d: &Data, price: i64| d.bills.iter().filter(|b| b.amount == usd(price)).map(|b| b.id).collect::<Vec<_>>();
+    let (a, b) = (plan(&d, 2_200), plan(&d, 2_400));
+    let [a, b] = [a, b].map(|bills| d.add_subscription("Orchard", 1, bills, Stage::Active));
+    monthly(&mut d, "Orchard", 9, 6..=11, 2_838);
+    monthly(&mut d, "Orchard", 5, 7..=11, 3_192);
+    assert_eq!((entry(&d, a, NOV()).track.price, entry(&d, b, NOV()).track.price), (Some(usd(2_838)), Some(usd(3_192))));
+}
+
 #[test]
 fn a_second_rename_never_loses_it() {
     let mut d = Data::new_file();

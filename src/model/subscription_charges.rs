@@ -76,7 +76,8 @@ pub(super) enum Reach {
 }
 
 /// How well a bill continues a charge; less is better: the [`Reach`] it takes, a new price that
-/// is charged again before one that isn't, then the nearer amount, then the nearer date.
+/// is charged again before one that isn't, then the nearer date (two plans can rise to prices
+/// nearer each other's), then the nearer amount.
 type Fit = (Reach, bool, i64, i64);
 
 /// What [`Run::fit`] is asked about: the charges as they stand while a run grows.
@@ -134,7 +135,7 @@ impl<'a> Run<'a> {
         // since. Left to the next pass, which sees the rise.
         let passed = g.reach == Reach::SamePrice && periods > 1
             && (a + 1..b).any(|j| near(x.amount, self.bills[j].amount) && follows(x.date, self.bills[j].date, self.every));
-        (!passed).then(|| (takes, !again, (x.amount - y.amount).cents().abs(), days))
+        (!passed).then(|| (takes, !again, days, (x.amount - y.amount).cents().abs()))
     }
 
     /// Whether bill `i`'s amount is charged again a period later (or earlier), as a price is and a

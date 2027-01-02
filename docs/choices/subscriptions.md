@@ -39,7 +39,8 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
 - **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at
   the same price, then new prices. A price already charged a period apart beside a plan is another plan's,
   so one that ends doesn't take over the other's bills. An active plan has the first choice of a new
-  price, before an archived or dismissed one.
+  price, before an archived or dismissed one. When
+  both could take it, the day they are charged on decides, then the nearer price.
 - **A split bill** is one charge at its full amount.
 
 ## What is suggested
@@ -65,7 +66,7 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 
 - **Renaming:** it goes by the name most of its known bills have. Renaming one bill takes that bill
   out. Renaming most of them, in any order, renames the subscription, and merging two payees works
-  the same way. Once all its bills have one name, that is the name it is found by if they are deleted.
+  the same way. Part way through, no purchase left under the old name joins it. Once all its bills have one name, that is the name it is found by if they are deleted.
 - **Before a bill is renamed or deleted, the bills found so far are noted** in the record. So the
   rest still say what it is when the ones it was confirmed with are gone.
 - **A category** makes no difference: the badge follows the latest bill's.
