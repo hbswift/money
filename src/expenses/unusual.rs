@@ -29,12 +29,12 @@ use crate::ui::{EmptyState, Layout, MoneyText, Screen, TopBar, badges, buttons, 
 pub const OPEN: &str = "expenses/unusual/open";
 /// The one in the line after an import.
 pub const AFTER_IMPORT: &str = "import/post-banner/unusual";
-pub const ASK: &str = "Review unusual purchases";
+const ASK: &str = "Review unusual purchases";
 const ROW_H: f32 = 84.0;
 
 /// Review unusual purchases: nothing is worked out until it is pressed.
-pub fn open_button(k: &Kit, words: &str) -> El {
-    buttons::section_action(words).on_press(switching(|s: &mut App, tx: &mut Tx| s.open_unusual(From::Button, tx))).build(k).label(ASK).key(OPEN)
+fn open_button(k: &Kit, words: &str, from: From) -> El {
+    buttons::section_action(words).on_press(switching(move |s: &mut App, tx: &mut Tx| s.open_unusual(from, tx))).build(k).label(ASK).key(OPEN)
 }
 
 /// The same after an import, in its line.
@@ -42,14 +42,19 @@ pub fn after_import_button(k: &Kit) -> El {
     buttons::section_action(ASK).on_press(switching(|s: &mut App, tx: &mut Tx| s.open_unusual(From::Import, tx))).build(k).key(AFTER_IMPORT)
 }
 
+/// The button in the view row, where there is room for it.
+pub fn wide_button(k: &Kit, layout: Layout) -> Option<El> {
+    in_view_row(k, layout.width).then(|| open_button(k, ASK, From::Button))
+}
+
 /// The button over what is under the charts, in a window too narrow to have it in the view row.
 pub fn narrow_button(k: &Kit, layout: Layout) -> Option<El> {
-    (!in_view_row(k, layout.width)).then(|| open_button(k, "Unusual purchases"))
+    (!in_view_row(k, layout.width)).then(|| open_button(k, "Unusual purchases", From::List))
 }
 
 /// Whether Spending's button fits between the tabs and the scope in a view row `width` wide. In
 /// a narrower window it is over the bill list.
-pub fn in_view_row(k: &Kit, width: f32) -> bool {
+fn in_view_row(k: &Kit, width: f32) -> bool {
     let button = text_width(ASK, k.ty.ui_medium) + 24.0;
     theme::segments_width(k, &VIEWS) + theme::segments_width(k, &SCOPES) + button + 2.0 * ROW_GAP <= width
 }

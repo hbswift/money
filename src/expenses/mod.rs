@@ -59,6 +59,7 @@ mod unusual;
 mod unusual_actions;
 mod unusual_chart;
 mod unusual_detail;
+#[cfg(test)] mod unusual_nav_tests;
 #[cfg(test)] mod unusual_tests;
 pub mod scenes_unusual;
 pub use subscription_actions::Page as RecurringPage;

@@ -293,7 +293,7 @@ src/expenses/          five views under a fixed row (mod.rs: View, the switch, t
                        scenes_subscriptions.rs; subscription_tests.rs); Spending's review of
                        unusual purchases (unusual.rs: the button, lists, notes, empty states;
                        unusual_detail.rs: the card; unusual_chart.rs: its bars; unusual_actions.rs:
-                       state and handlers; scenes_unusual.rs; unusual_tests.rs); What changed? (change.rs:
+                       state and handlers; scenes_unusual.rs; unusual_tests.rs, unusual_nav_tests.rs); What changed? (change.rs:
                        headline, period/tag filters, no-prior/empty states; change_actions.rs:
                        selection pinning, stacked-layout reveal and stale-state pruning;
                        change_chart.rs: diverging bar chart and Amount/Percent toggle;

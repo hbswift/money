@@ -38,7 +38,7 @@ pub(super) fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add:
     };
     let mut header = TopBar::new("Expenses");
     let scope = (!s.data.bills.is_empty()).then(|| {
-        row().key("expenses/view-end").gap(ROW_GAP).items_center().children(unusual::in_view_row(k, layout.width).then(|| unusual::open_button(k, unusual::ASK))).child(scope_switch(s, k))
+        row().key("expenses/view-end").gap(ROW_GAP).items_center().children(unusual::wide_button(k, layout)).child(scope_switch(s, k))
     });
     if !s.data.bills.is_empty() {
         header = header.context(period::picker(s, k, layer));
