@@ -168,7 +168,7 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, room: f32) -
             if let Ok(n) = id.parse() { s.choose_forecast(SavedForecastId(n)); }
             s.land_switch(tx);
         })
-        .build(k, layer).h(32.0).px(8.0).gap(4.0).max_w(if room < 120.0 { 320.0 } else { (room - 32.0).min(320.0) });
+        .build(k, layer).h(32.0).px(8.0).gap(4.0).max_w(if room < 120.0 { 320.0 } else { (room - 24.0).min(320.0) });
     let id = f.id;
     let dots = IconButton::new(&icons::DOTS).variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
         .label("Forecast actions").help("Rename or remove this forecast")
@@ -315,6 +315,8 @@ fn start_note(s: &App, f: &SavedForecast) -> Option<String> {
     let day = f.from.short();
     match s.data.forecast_start(f) {
         Start::AsSaved => None,
+        // That the two differ on the first day is about the amounts.
+        Start::Changed if s.hide_amounts => None,
         Start::Changed => Some(format!("The balances on {day} were changed after this was saved. The forecast still starts from the ones it was saved with.")),
         Start::Gone => Some(format!("There is no longer a snapshot on {day}. The forecast still starts from the balances it was saved with.")),
     }

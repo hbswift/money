@@ -316,7 +316,7 @@ fn beside_the_widest_sidebar_the_tabs_and_the_horizon_keep_one_line() {
         let bounds = |key: &str| node(&tree, key).unwrap()["bounds"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect::<Vec<_>>();
         let control = match view { View::Invest => continue, View::Saved => "projections/saved/picker-trigger", _ => "projections/horizon-list-trigger" };
         assert_eq!(bounds(control)[1], bounds("projections/view")[1], "{view:?} beside {sidebar}");
-        assert!(bounds(control)[2] > 90.0, "{view:?} beside {sidebar}: {:?}", bounds(control));
+        assert!(bounds(control)[2] >= 96.0, "{view:?} beside {sidebar}: {:?}", bounds(control));
     }
 }
 
@@ -328,18 +328,20 @@ fn while_amounts_are_hidden_ahead_and_behind_look_the_same() {
         let mut d = with_saved_forecast(household());
         for b in d.snapshots.iter_mut().skip(6).flat_map(|s| &mut s.balances) { b.amount = Money::from_cents(if ahead { b.amount.cents() * 3 } else { b.amount.cents() / 7 }); }
         for a in &mut d.forecasts[0].accounts { if ahead && a.name == "Credit Union Savings" { a.start = Some(Money::ZERO); } }
-        // Closed before the forecast was saved, at nothing in one book.
-        let closed = d.add_account("Closed", AccountCategory::Loan);
-        d.set_archived(closed, true);
+        // Closed before the forecast was saved, one of them at nothing in one book.
+        let closed = ["Closed", "Shut"].map(|name| d.add_account(name, AccountCategory::Loan));
+        for id in closed { d.set_archived(id, true); }
         let mut then = Data { snapshots: d.snapshots.iter().filter(|s| s.date == on(2025, 11, 1)).cloned().collect(), ..d.clone() };
-        then.snapshots[0].balances.push(Balance { account: closed, amount: if ahead { Money::ZERO } else { Money::from_units(1) }, by: Default::default() });
+        for (account, units) in closed.into_iter().zip([if ahead { 0 } else { 1 }, 5]) {
+            then.snapshots[0].balances.push(Balance { account, amount: Money::from_units(units), by: Default::default() });
+        }
         then.forecasts.clear();
         then.save_forecast(then.scenarios[1].id, 10, "", on(2025, 11, 1)).unwrap();
-        d.forecasts[0].accounts.extend(then.forecasts[0].accounts.iter().filter(|a| a.account == closed).cloned());
+        d.forecasts[0].accounts.extend(then.forecasts[0].accounts.iter().filter(|a| closed.contains(&a.account)).cloned());
         let monthly = if ahead { Money::from_units(100) } else { Money::ZERO };
         let plan = ForecastAccount { account: d.add_account("Plan", AccountCategory::OtherAsset), name: "Plan".into(), category: AccountCategory::OtherAsset, start: None, annual_rate_bp: 0, monthly };
         d.forecasts[0].accounts.push(plan);
-        if let Some(s) = d.snapshots.iter_mut().find(|s| s.date == on(2025, 11, 1)) { s.balances.truncate(2); }
+        if let Some(s) = d.snapshots.iter_mut().find(|s| s.date == on(2025, 11, 1) && ahead) { s.balances[0].amount = Money::from_units(3); }
         let mut app = App::scene(d, Route::Projections);
         app.hide_amounts = true;
         app.projections.saved.open = Group::ALL.to_vec();
@@ -355,7 +357,7 @@ fn while_amounts_are_hidden_ahead_and_behind_look_the_same() {
         let (a, b) = (drawn(true, difference), drawn(false, difference));
         assert_eq!(a.0, b.0);
         assert_eq!(a.1, b.1);
-        assert!(a.1.contains(MASK) && a.1.contains("Compared with forecast on") && a.1.contains("3 accounts can\u{2019}t be compared.") && a.1.contains("Credit Union Savings and Closed are archived"));
+        assert!(a.1.contains(MASK) && a.1.contains("Compared with forecast on") && a.1.contains("4 accounts can\u{2019}t be compared.") && a.1.contains("Credit Union Savings, Closed and Shut are archived"));
         for said in ["Ahead", "Behind", "ahead", "behind", "above", "below", "furthest", "0.9%"] { assert!(!a.1.contains(said), "{said}: {}", a.1); }
     }
 }
