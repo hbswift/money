@@ -53,7 +53,7 @@ events draws with too. The [spec](../spec/net-worth.md) says what the page does.
   chooses all of its rows.
 - **Pressing a number goes to the list** with its milestones chosen and the focus on the first. The
   row has everything there is to see, so there is no card over the chart. Resting on a number names
-  them. Escape lets the choice go.
+  them. Escape lets the choice go, and so does leaving the screen.
 - **The numbers sit above the plot, outside the points' own hover**, so the readout under the chart
   and the two snapshots compared work as before. On a compared snapshot the milestone's dot goes inside its
   ring. With Assets & liabilities on, the dot stays on the net worth line.

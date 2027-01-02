@@ -129,6 +129,16 @@ fn a_number_on_the_chart_goes_to_its_rows_and_escape_lets_them_go() {
     rt.click("networth/chart-event-5");
     frames(&mut rt, 3);
     assert_eq!(rt.state.networth.milestones.chosen, ids[4..]);
+    // Leaving the screen lets it go too.
+    rt.update(|s, _| {
+        s.navigate(Route::Expenses);
+        s.navigate(Route::NetWorth);
+    });
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.milestones.chosen.is_empty());
+    rt.click("networth/chart-event-5");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.networth.milestones.chosen, ids[4..]);
     press(&mut rt, Key::Escape);
     frames(&mut rt, 3);
     assert!(rt.state.networth.milestones.chosen.is_empty());

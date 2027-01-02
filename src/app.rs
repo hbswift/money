@@ -305,13 +305,8 @@ impl App {
         self.route = route;
         // Net worth from the sidebar or the menu lands on Overview, clearing any open detail
         // page, info tip, or chart hover while preserving the book's chosen comparison pair.
-        self.networth.tab = crate::networth::Tab::Overview;
-        self.networth.account = None;
-        self.networth.overview_page = None;
-        self.networth.overview_tip = None;
+        self.show_networth_tab(crate::networth::Tab::Overview);
         self.networth.hover = None;
-        self.networth.change_open.clear();
-        self.networth.change_hover = None;
         // The same for the other screens' pages: Expenses opens on Spending, Cash flow on By
         // month, Holdings on its list, Goals on its list. (What opens a page sets it after.)
         self.set_expenses_view(crate::expenses::View::Spending);
@@ -319,7 +314,6 @@ impl App {
             self.leave_import_draft();
         }
         self.set_cashflow_view(crate::cashflow::View::Months);
-        self.networth.portfolio.group = None;
         self.projections.close_pages();
         // Settings from the sidebar or the menu is its own page, not the Backups page left
         // open.
