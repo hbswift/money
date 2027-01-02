@@ -68,7 +68,8 @@ The chart marks each with a dashed line and its number, and a dot on the net wor
 snapshot; between snapshots there is no dot, as nothing was recorded there. Close numbers share a label.
 Pressing a number goes to the list with its milestones chosen; Escape lets them go.
 The list goes by date with the chart's numbers. A row has the date, the name, the note and the net worth
-recorded that day, or "Nothing recorded that day" and the nearest snapshot's figure with its date. One
+recorded that day, or "Nothing recorded that day" and, if one is within 30 days, the nearest snapshot's
+figure with its date. One
 before the first snapshot or after the latest has no marker, and its row says so. Pressing a row
 opens it to edit or remove (after asking). **Show on chart** hides the markers until it is switched back, another
 book is opened or Money quits.

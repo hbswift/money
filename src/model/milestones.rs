@@ -14,6 +14,8 @@ use super::{Data, Date, MilestoneId};
 
 pub const MAX_MILESTONE_NAME: usize = 60;
 pub const MAX_MILESTONE_NOTE: usize = 200;
+/// How far from a milestone a snapshot can be and still say something of it.
+pub const NEAR_DAYS: i64 = 30;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Milestone {
@@ -58,9 +60,12 @@ fn tidy(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The snapshot on `date`, or else the one nearest it: the earlier of two as near.
+/// The snapshot on `date`, or else the one nearest it within [`NEAR_DAYS`]: the earlier of two as
+/// near. `history` is in date order, as `Data::history` gives it.
 pub fn nearest_recorded(history: &[HistoryEntry], date: Date) -> Option<&HistoryEntry> {
-    history.iter().min_by_key(|h| (h.date.days_until(date).abs(), h.date))
+    let after = history.partition_point(|h| h.date < date);
+    let beside = &history[after.saturating_sub(1)..history.len().min(after + 1)];
+    beside.iter().min_by_key(|h| h.date.days_until(date).abs()).filter(|h| h.date.days_until(date).abs() <= NEAR_DAYS)
 }
 
 impl Data {
