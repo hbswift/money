@@ -115,7 +115,9 @@ impl App {
         f.duplicate = None;
         f.debt_error = debt_off.map(str::to_owned);
         let payee = payees::tidy(f.payee.value());
-        f.payee.error = if payee.is_empty() { Some("Enter a payee.".into()) } else if f.seed.is_none() && payee.chars().count() > 80 { Some("Use at most 80 characters.".into()) } else { None };
+        // A long name its bills have is kept; only one typed here is held to the limit.
+        let kept = f.seed.is_some() || f.editing.and_then(|id| self.data.reminder(id)).is_some_and(|r| r.payee == payee);
+        f.payee.error = if payee.is_empty() { Some("Enter a payee.".into()) } else if !kept && payee.chars().count() > 80 { Some("Use at most 80 characters.".into()) } else { None };
         let category = f.category.filter(|c| known.contains(c));
         f.category_error = category.is_none().then(|| "Choose a category.".into());
         let first = f.first.validate();

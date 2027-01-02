@@ -145,6 +145,10 @@ fn a_reminder_for_another_payee_or_a_debt_leaves_its_subscription() {
     assert!(debt.is_some() && d.reminder_leaves(r, "Fiberlink", debt));
     assert!(d.reminder_leaves(r, "Gigawire", None));
     assert!(!d.reminder_leaves(r, " FIBERLINK ", None), "the repeat and the date say nothing");
+    // One bill of it that was really someone else's says nothing.
+    let mut stray = d.clone();
+    if let Some(b) = stray.bills.iter_mut().find(|b| b.payee == "Fiberlink") { b.payee = "Gigawire".into(); }
+    assert!(stray.reminder_leaves(r, "Gigawire", None));
     // Renamed after its bills were: still the same charge.
     let mut renamed = d.clone();
     renamed.bills.iter_mut().filter(|b| b.payee == "Fiberlink").for_each(|b| b.payee = "Gigawire".into());

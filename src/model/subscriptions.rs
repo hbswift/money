@@ -15,7 +15,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::expenses::Bill;
 use super::reminders::{EVERY, Reminder, Resolution};
+use super::subscription_charges::{follows, off_schedule, slack};
 use super::{AccountId, BillId, Data, Date, ReminderId, SubscriptionId, payees};
 
 /// One recurring charge the person confirmed, or a suggestion they dismissed.
@@ -181,8 +183,14 @@ impl Data {
             return None;
         }
         let mut same = free().filter(|r| r.every == every && self.last_logged(r).is_none());
-        let first = same.next()?;
-        same.next().is_none().then_some(first.id)
+        let first = same.next().filter(|_| same.next().is_none())?;
+        // Nothing but its day says whose it is when the payee charges for another plan too.
+        let mut rest: Vec<&Bill> = self.bills.iter().filter(|b| b.amount.is_positive() && !bills.contains(&b.id) && payees::key(&b.payee) == key).collect();
+        rest.sort_by_key(|b| (b.amount, b.date));
+        let another = rest.windows(2).any(|w| w[0].amount == w[1].amount && follows(w[0].date, w[1].date, every));
+        let day = bills.iter().filter_map(|b| self.bill(*b)).map(|b| b.date).max();
+        let near = |d: Date| d == first.anchor || off_schedule(d.min(first.anchor), d.max(first.anchor), every).0 <= slack(every);
+        (!another || day.is_some_and(near)).then_some(first.id)
     }
 
     /// Links a reminder no other subscription has to subscription `id`.
@@ -191,12 +199,14 @@ impl Data {
     }
 
     /// Whether linked reminder `id`, changed to `payee` and `debt`, is no longer for its
-    /// subscription's charge: it pays a debt, or goes to a payee none of its bills has. Another
+    /// subscription's charge: it pays a debt, or goes to a payee that isn't its bills' now. Another
     /// repeat or date is still the same charge.
     pub fn reminder_leaves(&self, id: ReminderId, payee: &str, debt: Option<AccountId>) -> bool {
         let (Some(r), Some(s)) = (self.reminder(id), self.subscriptions.iter().find(|s| s.reminder == Some(id))) else { return false };
         let key = payees::key(payee);
-        debt.is_some() || ![&r.payee, &s.payee].into_iter().chain(s.bills.iter().filter_map(|b| self.bill(*b)).map(|b| &b.payee)).any(|p| payees::key(p) == key)
+        let bills: Vec<&Bill> = s.bills.iter().filter_map(|b| self.bill(*b)).collect();
+        let named = bills.iter().filter(|b| payees::key(&b.payee) == key).count();
+        debt.is_some() || named * 2 <= bills.len() && [&r.payee, &s.payee].into_iter().all(|p| payees::key(p) != key)
     }
 
     /// Ends reminder `id`'s link. The dates its pauses passed over before `before` are skipped,

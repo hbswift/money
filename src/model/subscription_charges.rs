@@ -42,7 +42,7 @@ pub(super) fn off_schedule(earlier: Date, later: Date, every: u8) -> (i64, i32) 
 }
 
 /// Whether `later` is the very next charge after `earlier`.
-fn follows(earlier: Date, later: Date, every: u8) -> bool {
+pub(super) fn follows(earlier: Date, later: Date, every: u8) -> bool {
     let (days, periods) = off_schedule(earlier, later, every);
     days <= slack(every) && periods == 1
 }
