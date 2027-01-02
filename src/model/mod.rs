@@ -73,6 +73,8 @@ pub mod tags;
 pub mod tax_tables;
 pub mod tiers;
 mod trend;
+pub mod unusual;
+pub mod unusual_settled;
 pub mod updates;
 
 use serde::{Deserialize, Serialize};
@@ -104,7 +106,8 @@ pub const VERSION: u32 = 2;
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`);
 /// 3: split purchases (`Bill::splits` and CSV import draft splits), receipts (`Bill::files`)
-/// and subscriptions (`Data::subscriptions`), which came before any release had it.
+/// subscriptions (`Data::subscriptions`) and what was settled in the review of unusual
+/// purchases (`Data::unusual`), which came before any release had it.
 pub const LEVEL: u32 = 3;
 
 /// The whole saved document.
@@ -147,6 +150,10 @@ pub struct Data {
     /// Confirmed, archived and dismissed recurring charges (`model::subscriptions`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub subscriptions: Vec<subscriptions::Subscription>,
+    /// The bills that look right and the payees hidden in the review of unusual purchases
+    /// (`model::unusual_settled`).
+    #[serde(skip_serializing_if = "unusual_settled::Settled::is_empty")]
+    pub unusual: unusual_settled::Settled,
     /// Income received (`model::income`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<income::Receipt>,
@@ -229,6 +236,7 @@ impl Default for Data {
             budgets: Vec::new(),
             reminders: Vec::new(),
             subscriptions: Vec::new(),
+            unusual: Default::default(),
             receipts: Vec::new(),
             income_schedules: Vec::new(),
             paid_in: Vec::new(),
@@ -358,6 +366,7 @@ impl Data {
         }
         self.normalize_files();
         self.normalize_subscriptions();
+        self.normalize_unusual();
         self.import.normalize();
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }
