@@ -423,11 +423,11 @@ fn canary_book_has_no_leaks_on_any_screen_tab_or_dialog() {
     rt.update(|s, _| s.cashflow.form = None);
     frames(&mut rt, 2);
 
-    // 6. Projections: Forecast + Life events + Goals + Edit goal.
-    rt.update(|s, tx| { s.navigate(Route::Projections); s.land_switch(tx); });
+    // 6. Projections: Forecast + Life events + Saved forecasts + Goals + Edit goal.
+    rt.update(|s, tx| { crate::testutil::add_saved_forecast(s); s.navigate(Route::Projections); s.land_switch(tx); });
     frames(&mut rt, 2);
     assert_no_leaks("canary/projections/forecast", &rt, CANARY_TOKENS);
-    for (name, view) in [("life-events", crate::projections::View::Life), ("goals", crate::projections::View::Goals)] {
+    for (name, view) in [("life-events", crate::projections::View::Life), ("saved", crate::projections::View::Saved), ("goals", crate::projections::View::Goals)] {
         rt.update(move |s, tx| { s.projections.view = view; s.land_switch(tx); });
         frames(&mut rt, 2);
         assert_no_leaks(&format!("canary/projections/{name}"), &rt, CANARY_TOKENS);

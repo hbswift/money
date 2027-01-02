@@ -13,10 +13,10 @@
 //! - **A balance can't say why it differs**: growth, deposits and prices look the same, so nothing
 //!   here names a cause.
 //! - **In today's money** both sides of a date take one rate, the one saved with the forecast, and
-//!   are in the money of one later date ([`inflation::restated`]).
+//!   are in the money of one later date ([`SavedForecast::in_money_of`]).
 
 use super::projection_saved::{Path, SavedForecast, months_between};
-use super::{AccountCategory, AccountId, Data, Date, Money, Snapshot, inflation};
+use super::{AccountCategory, AccountId, Data, Date, Money, Snapshot};
 
 /// Accounts read together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -225,8 +225,7 @@ impl Data {
     /// `money`'s date.
     pub fn compare_forecast(&self, f: &SavedForecast, path: &Path, snapshot: &Snapshot, money: Option<Date>) -> Comparison {
         let months = months_between(f.from, snapshot.date);
-        let years = money.map(|to| (months_between(f.from, to) - months) / 12.0);
-        let shown = |m: Money| years.map_or(m, |y| inflation::restated(m, y, f.inflation_bp));
+        let shown = |m: Money| f.in_money_of(money, months, m);
         let mut rows = Vec::new();
         for (i, (a, expected)) in f.accounts.iter().zip(path.at(months)).enumerate() {
             let now = self.account(a.account);

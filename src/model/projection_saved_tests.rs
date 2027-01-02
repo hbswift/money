@@ -161,10 +161,11 @@ fn there_is_nothing_to_save_without_balances() {
 fn a_file_has_them_only_when_there_are_some_and_ids_stay_free() {
     let mut d = household();
     assert!(!serde_json::to_string(&d).unwrap().contains("forecasts"));
-    let before = serde_json::to_string(&d).unwrap().len();
+    let size = |d: &Data| serde_json::to_string_pretty(d).unwrap().len();
+    let before = size(&d);
     let id = d.save_forecast(d.expected_scenario().unwrap().id, 10, "", demo::today()).unwrap();
     let text = serde_json::to_string(&d).unwrap();
-    assert!(text.len() - before < 1_700, "eleven accounts: {} bytes", text.len() - before);
+    assert!((1_800..2_600).contains(&(size(&d) - before)), "eleven accounts, as the file has them: {} bytes", size(&d) - before);
     assert!(text.contains(r#""forecasts":[{"id":"#) && text.contains(r#""from":"2026-11-01","scenario":"Expected","years":10,"inflation_bp":300"#), "{text}");
     let mut back: Data = serde_json::from_str(&text).unwrap();
     back.normalize();

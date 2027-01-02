@@ -243,3 +243,15 @@ pub fn with_life_events(mut d: Data) -> Data {
     }
     d
 }
+
+/// `d` with Expected's forecast over ten years, saved on Nov 1, 2025 from that day's snapshot: the
+/// twelve monthly snapshots after it came later.
+pub fn with_saved_forecast(mut d: Data) -> Data {
+    let mut then = d.clone();
+    then.snapshots.retain(|s| s.date <= on(2025, 11, 1));
+    if let Some(sc) = then.expected_scenario().map(|sc| sc.id) {
+        then.save_forecast(sc, 10, "", on(2025, 11, 1));
+    }
+    (d.forecasts, d.next_id) = (then.forecasts, then.next_id);
+    d
+}

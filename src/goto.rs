@@ -99,6 +99,7 @@ pub const PLACES: &[Place] = &[
     tab("projections-life", "Life events", &PROJECTIONS, |s, _| project(s, projections::View::Life)),
     tab("projections-invest", "Regular investment", &PROJECTIONS, |s, _| project(s, projections::View::Invest)),
     tab("projections-goals", "Goals", &PROJECTIONS, |s, _| project(s, projections::View::Goals)),
+    tab("projections-saved", "Saved forecasts", &PROJECTIONS, |s, _| project(s, projections::View::Saved)),
     screen("pay", "Pay", &icons::PAY, |s, _| s.navigate(Route::Pay)),
     screen("retirement", "Retirement", &icons::RETIRE, |s, _| s.navigate(Route::Retirement)),
     SETTINGS,
@@ -233,7 +234,7 @@ impl App {
         let c = &mut self.cashflow;
         (c.period_menu, c.ahead_info_open, c.calendar.month_menu) = (false, false, false);
         let p = &mut self.projections;
-        p.menu_open = false;
+        (p.menu_open, p.saved.menu_open) = (false, false);
         self.backups.book_menu = false;
         self.backups.info = false;
         self.settings.info = None;
@@ -241,7 +242,7 @@ impl App {
             &mut n.compare.from_menu, &mut n.compare.to_menu, &mut n.freshness_snap_menu, &mut n.portfolio.by_menu, &mut n.order_menu, &mut n.cost_menu,
             &mut e.filter_menu, &mut e.comparison_menu, &mut e.budget_month_menu, &mut e.pending_menu, &mut e.reminder_filter_menu, &mut e.subscriptions.listed_menu, &mut e.trends.subject_menu,
             &mut c.source_menu, &mut c.schedules_month_menu, &mut c.schedules_source_menu,
-            &mut p.scenario_menu, &mut p.invest.cadence_menu,
+            &mut p.scenario_menu, &mut p.horizon_menu, &mut p.invest.cadence_menu, &mut p.saved.picker, &mut p.saved.dates,
             &mut self.pay.people_menu, &mut self.retirement.scenario_menu,
             &mut self.settings.currency_menu, &mut self.settings.lock_menu,
             &mut self.import.account_menu, &mut self.import.detail_cat_menu,

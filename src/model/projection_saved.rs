@@ -18,6 +18,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::inflation::restated;
 use super::projection::{AccountStart, MAX_HORIZON_YEARS, simulate_with};
 use super::{AccountCategory, AccountId, AccountKind, Assumption, Data, Date, Money, SavedForecastId, ScenarioId};
 
@@ -115,6 +116,21 @@ impl SavedForecast {
         let mut balances: Vec<Vec<f64>> = starts.iter().map(|a| vec![a.balance]).collect();
         simulate_with(ScenarioId::default(), &starts, &[], self.horizon(), |i, _, _, after| balances[i].push(after));
         Path { balances }
+    }
+
+    /// `amount` of the day `months` in, in the money of `money`'s date: this forecast's own
+    /// inflation rate, whatever the book's is now. As it is with no date.
+    pub fn in_money_of(&self, money: Option<Date>, months: f64, amount: Money) -> Money {
+        money.map_or(amount, |to| restated(amount, (months_between(self.from, to) - months) / 12.0, self.inflation_bp))
+    }
+
+    /// Net worth as it was forecast for the day `months` in: every account's balance to the cent,
+    /// added up, which is what a comparison's rows add up to.
+    pub fn net_worth(&self, path: &Path, months: f64, money: Option<Date>) -> Money {
+        self.accounts.iter().zip(path.at(months)).map(|(a, m)| {
+            let m = self.in_money_of(money, months, m);
+            if a.is_liability() { -m } else { m }
+        }).sum()
     }
 }
 

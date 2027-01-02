@@ -105,7 +105,7 @@ fn check_scene((name, setup): &crate::app::Scene) -> (Option<&'static str>, Vec<
     // Scenes with only a menu or a list open, or the sidebar hidden, are the exceptions.
     const NOT_DIALOGS: &[&str] = &[
         "expenses-period-menu", "expenses-period-month-menu", "expenses-tags-menu", "settings-currency", "books-switcher", "books-switcher-locked",
-        "books-switcher-protected", "books-hidden-sidebar", "privacy-switcher",
+        "books-switcher-protected", "books-hidden-sidebar", "privacy-switcher", "projections-saved-many",
     ];
     let (mut missed, mut found) = (None, Vec::new());
     for dark in [false, true] {
@@ -296,6 +296,7 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
             ("Projections/Scenarios", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; }), "projections/view"),
             ("Projections/Invest", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Invest; }), "projections/view"),
             ("Projections/LifeEvents", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Life; }), "projections/view"),
+            ("Projections/Saved", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Saved; }), "projections/view"),
             ("Projections/Goals", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; }), "projections/view"),
             ("Projections/GoalDetail", Box::new(move |s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; s.projections.goals.open = Some(goal); }), "projections/view"),
         ] {
@@ -309,20 +310,22 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
         // Goals, and opening Custom keeps both in place while the stepper drops below.
         rt.update(|s, _| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; s.projections.custom_horizon = false; s.set_projection_horizon(10); });
         frames(&mut rt, 2);
+        // A narrow page has the same horizons in a list.
+        let horizon = if rt.elements().iter().any(|e| e.key.as_deref() == Some("projections/horizon-presets")) { "projections/horizon-presets" } else { "projections/horizon-list-trigger" };
         let tabs_r = rect_of(&rt, "projections/view");
-        let horiz_scen = rect_of(&rt, "projections/horizon-presets");
+        let horiz_scen = rect_of(&rt, horizon);
         assert_eq!(round(tabs_r[1]), round(horiz_scen[1]), "{what}: horizon shares the line with tabs");
         assert!(tabs_r[0] + tabs_r[2] < horiz_scen[0], "{what}: tabs and horizon don't overlap: {tabs_r:?} vs {horiz_scen:?}");
 
         rt.update(|s, _| s.projections.view = crate::projections::View::Goals);
         frames(&mut rt, 2);
-        let horiz_goals = rect_of(&rt, "projections/horizon-presets");
+        let horiz_goals = rect_of(&rt, horizon);
         assert_eq!(horiz_goals.map(round), horiz_scen.map(round), "{what}: horizon stays put across Scenarios and Goals");
 
         rt.update(|s, _| { s.projections.view = crate::projections::View::Scenarios; s.projections.custom_horizon = true; s.set_projection_horizon(7); });
         frames(&mut rt, 2);
         assert_eq!(rect_of(&rt, "projections/view").map(round), tabs_r.map(round), "{what}: Custom keeps tabs in place");
-        assert_eq!(rect_of(&rt, "projections/horizon-presets").map(round), horiz_scen.map(round), "{what}: Custom keeps presets in place");
+        assert_eq!(rect_of(&rt, horizon).map(round), horiz_scen.map(round), "{what}: Custom keeps presets in place");
         let stepper = rect_of(&rt, "projections/horizon");
         assert!(stepper[1] >= horiz_scen[1] + horiz_scen[3], "{what}: stepper sits below presets: {stepper:?} vs {horiz_scen:?}");
 

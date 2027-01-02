@@ -3,7 +3,7 @@
 //! about debts that never shrink; and the shared horizon picker used in Projections' fixed row.
 
 use rune::{El, Tx, col, icon, row, text};
-use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl};
+use rune_kit::{Callout, ControlSize, IconButton, IconButtonVariant, Kit, SegmentedControl, Select, SelectOption};
 
 use super::{HORIZONS, years_word};
 use crate::instant::PickNow;
@@ -142,27 +142,14 @@ pub(super) fn horizon_labels() -> Vec<String> {
     HORIZONS.iter().map(|y| format!("{y}Y")).chain(["Custom".to_owned()]).collect()
 }
 
-/// Six common horizons plus a bounded custom stepper. Keep it open
+/// The horizon, at the end of the view row in `room` points: [`horizon_presets`], or a list of the
+/// same where they don't fit. Under either, a bounded stepper for a custom one. Keep it open
 /// while stepping through preset values on the way to another year.
-pub(super) fn horizon(s: &App, k: &Kit, width: f32) -> El {
+pub(super) fn horizon(s: &App, k: &Kit, layer: &mut Vec<El>, room: f32) -> El {
     let years = s.projections.horizon;
-    let labels = horizon_labels();
-    let preset = HORIZONS.iter().position(|y| *y == years);
-    let custom = s.projections.custom_horizon || preset.is_none();
-    let picked = if custom { Some(HORIZONS.len()) } else { preset };
-    let mut presets = SegmentedControl::new(&labels, picked).label("Horizon").width(Some(width)).scrolls(false)
-        .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
-            s.projections.custom_horizon = i == HORIZONS.len();
-            if let Some(y) = HORIZONS.get(i) {
-                s.set_projection_horizon(*y);
-            } else {
-                let focus = if s.projections.horizon > 1 { "projections/horizon-less" } else { "projections/horizon-more" };
-                tx.focus_when_shown(focus, true);
-            }
-        });
-    for (i, y) in HORIZONS.iter().enumerate() { presets = presets.help(i, years_word(*y)); }
-    let presets = presets.build(&theme::segments(k)).key("projections/horizon-presets");
-    if !custom { return presets; }
+    let least = theme::segments_width(k, &horizon_labels().iter().map(String::as_str).collect::<Vec<_>>());
+    let presets = if least <= room { horizon_presets(s, k, room.min(320.0)) } else { horizon_list(s, k, layer) };
+    if !horizon_is_custom(s) { return presets; }
     let nudge = |glyph: &'static rune::Icon, help: &str, key: &str, delta: i32, enabled: bool| {
         IconButton::new(glyph)
             .variant(IconButtonVariant::GhostMuted)
@@ -186,6 +173,42 @@ pub(super) fn horizon(s: &App, k: &Kit, width: f32) -> El {
         .child(readout)
         .child(nudge(&icons::PLUS, "One year more", "projections/horizon-more", 1, years < MAX_HORIZON_YEARS));
     col().items_end().gap(4.0).child(presets).child(stepper)
+}
+
+fn horizon_is_custom(s: &App) -> bool {
+    s.projections.custom_horizon || !HORIZONS.contains(&s.projections.horizon)
+}
+
+/// Takes a preset by its place, or past the last one opens the stepper.
+fn pick_horizon(s: &mut App, i: usize, tx: &mut Tx) {
+    s.projections.custom_horizon = i == HORIZONS.len();
+    if let Some(y) = HORIZONS.get(i) {
+        s.set_projection_horizon(*y);
+        return;
+    }
+    let focus = if s.projections.horizon > 1 { "projections/horizon-less" } else { "projections/horizon-more" };
+    tx.focus_when_shown(focus, true);
+}
+
+fn horizon_presets(s: &App, k: &Kit, width: f32) -> El {
+    let preset = HORIZONS.iter().position(|y| *y == s.projections.horizon);
+    let picked = if horizon_is_custom(s) { Some(HORIZONS.len()) } else { preset };
+    let mut presets = SegmentedControl::new(&horizon_labels(), picked).label("Horizon").width(Some(width)).scrolls(false).on_pick_now(pick_horizon);
+    for (i, y) in HORIZONS.iter().enumerate() { presets = presets.help(i, years_word(*y)); }
+    presets.build(&theme::segments(k)).key("projections/horizon-presets")
+}
+
+fn horizon_list(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let options: Vec<SelectOption> = HORIZONS.iter().map(|y| SelectOption::new(y.to_string(), years_word(*y))).chain([SelectOption::new("custom", "Custom")]).collect();
+    let current = if horizon_is_custom(s) { "custom".to_owned() } else { s.projections.horizon.to_string() };
+    Select::options("projections/horizon-list", &options).label("Horizon").current(Some(&current)).current_label(Some(years_word(s.projections.horizon)))
+        .open_state(&s.projections.horizon_menu, |s: &mut App| &mut s.projections.horizon_menu)
+        .on_choose(|s: &mut App, id: &str, tx: &mut Tx| {
+            let at = HORIZONS.iter().position(|y| y.to_string() == id).unwrap_or(HORIZONS.len());
+            pick_horizon(s, at, tx);
+            tx.instant();
+        })
+        .build(k, layer).h(32.0).w(96.0).px(8.0)
 }
 
 /// A nudge when the projection's starting balances are three months old or more.
@@ -252,7 +275,7 @@ fn growing_debts(s: &App, k: &Kit, projections: &[Projection]) -> Option<El> {
 }
 
 /// `A`, `A and B`, `A, B and C`.
-fn join(names: &[&str]) -> String {
+pub(super) fn join(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),

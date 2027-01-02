@@ -137,18 +137,23 @@ fn rate_button(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .build(k, layer)
 }
 
-/// The switch, its label and (on) the rate button: under the chart and in the calculator.
-pub fn control(s: &App, k: &Kit, layer: &mut Vec<El>, key: &str) -> El {
+/// The switch and its label.
+pub(super) fn switch(s: &App, k: &Kit, key: &str) -> El {
     let on = s.todays_money();
     let switch = Switch::new(on).label("Today\u{2019}s money").hide_label()
         .on_toggle(|s: &mut App| { let on = !s.todays_money(); s.set_todays_money(on); })
         .build(k).key(key.to_owned())
         .append_control_description("Show future values in today\u{2019}s purchasing power. Your payments and growth rates stay as entered.");
-    let mut r = row().gap(8.0).min_h(24.0).items_center()
+    row().gap(8.0).min_h(24.0).items_center()
         .child(switch)
         .child(text("Today\u{2019}s money").font(k.ty.ui_medium).color(k.c.text_base).a11y_hidden()
-            .cursor(rune::Cursor::Pointer).on_press(|s: &mut App, _: &mut Tx| { let on = !s.todays_money(); s.set_todays_money(on); }));
-    if on {
+            .cursor(rune::Cursor::Pointer).on_press(|s: &mut App, _: &mut Tx| { let on = !s.todays_money(); s.set_todays_money(on); }))
+}
+
+/// [`switch`] and (on) the rate button: under the chart and in the calculator.
+pub fn control(s: &App, k: &Kit, layer: &mut Vec<El>, key: &str) -> El {
+    let mut r = switch(s, k, key);
+    if s.todays_money() {
         r = r.child(el().w(6.0)).child(rate_button(s, k, layer));
     }
     r
