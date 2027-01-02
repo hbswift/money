@@ -99,7 +99,8 @@ every backup made meanwhile, lists it as a readable file. Money encrypts it as s
 (or once the form on screen is done with, and in any case as the book locks, another takes its
 place, it is deleted or Money quits; if it can't, it says so, before quitting and deleting too: a
 locked book with one in its folder isn't deleted until it has been unlocked or the file taken out), and tells the app what the book lists
-now, in case the app stays in it. But a backup, an export or the history may need it before or after that. So **nothing Money writes
+now, in case the app stays in it. A save already on its way with the old names is given the new ones
+(`Known::follow`), or it would read as the receipts' removal. But a backup, an export or the history may need it before or after that. So **nothing Money writes
 for a book with a password is ever a readable receipt**: in the history, the extra folder and an
 exported copy the file goes as its **twin**, encrypted under the same random digits with a key made
 from the checksum the book keeps of it. Whoever can open a book that lists the file can open its

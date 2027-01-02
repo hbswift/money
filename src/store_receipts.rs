@@ -12,7 +12,7 @@ use crate::books::crypt::Lock;
 use crate::books::receipts::{self, Lost};
 use crate::books::{folder, receipt_change, strays, write};
 use crate::model::Data;
-use crate::model::attachments::{FileKind, MAX_BYTES, Refused, check, is_readable_name};
+use crate::model::attachments::{FileKind, MAX_BYTES, Refiled, Refused, check, is_readable_name};
 use crate::model::receipt_export::{Outcome, Row, list, numbered};
 
 fn name_of(path: &Path) -> String {
@@ -31,9 +31,28 @@ pub(super) struct Known {
     /// Those that were on a bill, whether or not a book with them was ever saved: one that
     /// isn't any more when a book is goes.
     was_listed: BTreeSet<String>,
+    /// What took the place of each readable file encrypted unasked, by the old stored name. The
+    /// app is told, but a save can be on its way with the old names already.
+    replaced: HashMap<String, Refiled>,
 }
 
 impl Known {
+    /// Gives `data`, as the app handed it over for the book at `target`, the names of the files
+    /// that are there now.
+    pub(super) fn follow(&self, target: &Path, data: &mut Data) {
+        if self.replaced.is_empty() {
+            return;
+        }
+        let dir = receipts::dir_of(target);
+        let there = |n: &str| std::fs::symlink_metadata(dir.join(n)).is_ok();
+        let now: Vec<Refiled> = data.attachments().filter_map(|(_, a)| {
+            let old = a.stored_name()?;
+            let new = self.replaced.get(&old).filter(|_| !there(&old))?;
+            Some(Refiled { id: a.id, ..new.clone() })
+        }).filter(|r| there(&receipts::name_for(&r.file, FileKind::Pdf, r.key.is_some()))).collect();
+        data.refile(&now);
+    }
+
     /// The app holds the book as `data`, to be saved.
     pub(super) fn arrived(&mut self, data: &Data) {
         if self.coming.is_empty() {
@@ -51,6 +70,14 @@ impl Worker {
     /// or read from it now. `None` when that can't be told, which is never "none".
     pub(super) fn files_listed(&self, target: &Path) -> Option<BTreeSet<String>> {
         self.files.listed.get(target).cloned().or_else(|| folder::read_keyed(target, &self.keys).ok().map(|d| d.stored_files()))
+    }
+
+    /// The app handed over the book at `path` as `data`: to be saved, or for a job.
+    pub(super) fn take_over(&mut self, path: &Path, data: &mut Data) {
+        if let Some(now) = self.target(path) {
+            self.files.follow(&now, data);
+        }
+        self.files.arrived(data);
     }
 
     /// The book at `target` was read as `data`: what it lists now is what counts, and a change
@@ -141,7 +168,15 @@ impl Worker {
         if !strays::any_readable(&receipts::dir_of(path)) {
             return;
         }
-        let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| if d.is_newer() { Ok(Refile::default()) } else { self.save_in_form(path, &d, Some(&lock), false) });
+        let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| {
+            if d.is_newer() {
+                return Ok(Refile::default());
+            }
+            let r = self.save_in_form(path, &d, Some(&lock), false)?;
+            let old = |c: &Refiled| d.attachment(c.id).and_then(|(_, a)| a.stored_name());
+            self.files.replaced.extend(r.changes.iter().filter_map(|c| Some((old(c)?, c.clone()))));
+            Ok(r)
+        });
         let said = match &done {
             Ok(r) => format!("encrypted {} receipt(s) that had come back; {} readable file(s) still in the folder", r.changes.len(), r.left),
             Err(why) => format!("couldn\u{2019}t encrypt receipts that had come back: {why}"),

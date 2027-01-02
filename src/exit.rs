@@ -61,7 +61,7 @@ pub(crate) struct Exit {
     /// The quit request overlapped a password rewrite, including across Retry.
     securing: bool,
     /// It was said that a receipt would stay readable.
-    told: bool,
+    pub told: bool,
     attempt: u64,
     writing: Option<Copy>,
     timeout: Duration,

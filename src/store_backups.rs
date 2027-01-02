@@ -242,7 +242,11 @@ impl Worker {
     }
 
     /// The jobs about backups.
-    pub(super) fn backup_job(&mut self, job: Job) -> Vec<Reply> {
+    pub(super) fn backup_job(&mut self, mut job: Job) -> Vec<Reply> {
+        if let Job::SetPassword { name, data, .. } | Job::ProtectReceipts { name, data } | Job::Export { book: name, data, .. } = &mut job {
+            let path = folder::book_path(&self.root, name);
+            self.take_over(&path, data);
+        }
         let now = self.local_now();
         match job {
             Job::Backups => {
