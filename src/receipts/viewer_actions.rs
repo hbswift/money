@@ -63,7 +63,8 @@ impl App {
                 let f = self.expenses.form.as_ref()?;
                 let x = f.files.files.iter().find(|x| x.n == id)?;
                 let (key, source) = x.picture(v.page, true);
-                let category = f.category.map(|c| crate::expenses::category_name(&self.data, c)).unwrap_or_default();
+                let split = f.splits.as_ref().map(|s| s.lines.iter().filter_map(|l| l.category).collect::<Vec<_>>());
+                let category = crate::expenses::categories_summary(&self.data, &split.unwrap_or_else(|| f.category.into_iter().collect()));
                 Some(Shown {
                     name: x.name.clone(),
                     key,

@@ -406,7 +406,7 @@ pub fn needed_there(book: &Path, at: NaiveDateTime, sealed: bool) -> io::Result<
 
 /// The receipts in the extra folder `dest`, whichever of its books' folders they are in.
 pub fn all_there(dest: &Path) -> BTreeSet<(String, u64)> {
-    let books = std::fs::read_dir(dest).into_iter().flatten().filter_map(Result::ok).map(|b| b.path().join(DIR));
+    let books = std::fs::read_dir(dest).into_iter().flatten().filter_map(Result::ok).map(|b| b.path().join(DIR)).filter(|d| receipts::real_dir(d));
     let files = books.filter_map(|d| std::fs::read_dir(d).ok()).flatten().filter_map(Result::ok);
     files.filter_map(|f| Some((receipts::holds(f.file_name().to_str()?)?.to_owned(), f.metadata().ok()?.len()))).collect()
 }

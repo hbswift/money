@@ -368,3 +368,22 @@ fn one_file_missing_of_two_says_where_money_looked() {
     assert!(rt.state.receipt_list().lost.is_empty());
     assert!(says(&rt, "Home Receipts"));
 }
+
+#[test]
+fn a_receipt_opened_from_a_split_bills_form_names_its_categories() {
+    let (_dir, mut rt, bills) = example("rv-split-form");
+    rt.update(|s, _| {
+        let other = s.data.categories.iter().find(|c| c.name == "Groceries").map(|c| c.id).unwrap();
+        s.edit(|d| {
+            let b = d.bills.iter_mut().find(|b| b.id == bills[0]).unwrap();
+            b.splits = vec![crate::model::SplitLine { category: b.category, amount: Money::from_cents(20_000) }, crate::model::SplitLine { category: other, amount: Money::from_cents(1_604) }];
+        });
+    });
+    rt.update(|s, tx| {
+        s.open_edit_bill_focused(bills[0], tx);
+        s.view_form_receipt(1, tx);
+    });
+    let summary = crate::expenses::bill_category_summary(&rt.state.data, rt.state.data.bill(bills[0]).unwrap());
+    assert!(summary.contains("Groceries"));
+    assert_eq!(rt.state.shown_receipt().unwrap().category, summary);
+}

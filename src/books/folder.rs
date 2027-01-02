@@ -285,16 +285,20 @@ pub fn is_encrypted_bytes(bytes: &[u8]) -> bool {
 
 /// Whether the file at `path` is an encrypted book (by how such a file begins).
 pub fn is_encrypted(path: &Path) -> bool {
-    use std::io::Read as _;
-    let mut head = [0u8; 96];
-    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
-    String::from_utf8_lossy(&head[..n]).contains(crypt::MARKER)
+    says_encrypted(path).unwrap_or(false)
 }
 
 /// [`is_encrypted`], for what mustn't take "can't be read" for "no": only a file seen to be a
-/// plain book is one.
+/// plain book, or none at all, is not.
 pub fn may_be_encrypted(path: &Path) -> bool {
-    is_encrypted(path) || std::fs::File::open(path).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+    says_encrypted(path).unwrap_or_else(|e| e.kind() != std::io::ErrorKind::NotFound)
+}
+
+fn says_encrypted(path: &Path) -> std::io::Result<bool> {
+    use std::io::Read as _;
+    let mut head = [0u8; 96];
+    let n = std::fs::File::open(path)?.read(&mut head)?;
+    Ok(String::from_utf8_lossy(&head[..n]).contains(crypt::MARKER))
 }
 #[cfg(test)]
 pub use super::write::write;
