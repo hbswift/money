@@ -57,6 +57,25 @@ fn purchases_at_either_price_dont_hide_a_rise() {
 }
 
 #[test]
+fn a_rise_is_seen_past_another_plan_and_a_lone_purchase_nearer_the_old_price() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "Orchard", 14, 1..=6, 999);
+    let id = confirm(&mut d, day(2026, 6, 20));
+    monthly(&mut d, "Orchard", 15, 1..=11, 1_099);
+    monthly(&mut d, "Orchard", 14, 7..=11, 1_499);
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.charges.len(), t.price), (11, Some(usd(1_499))));
+    let mut d = Data::new_file();
+    monthly(&mut d, "Megastore", 14, 1..=10, 1_499);
+    let id = confirm(&mut d, day(2026, 10, 20));
+    for (m, dd, cents) in [(2, 3, 4_310), (4, 27, 760), (6, 2, 2_215), (8, 30, 9_120), (11, 16, 1_599), (11, 14, 1_799), (12, 14, 1_799)] {
+        bill(&mut d, "Megastore", day(2026, m, dd), cents);
+    }
+    let t = entry(&d, id, day(2026, 12, 20)).track;
+    assert_eq!((t.charges.len(), t.price), (12, Some(usd(1_799))));
+}
+
+#[test]
 fn a_yearly_pair_over_a_months_edge_is_suggested() {
     let mut d = Data::new_file();
     bill(&mut d, "Photo Vault", day(2025, 11, 1), 3_999);
@@ -114,6 +133,7 @@ fn it_goes_by_the_name_most_of_its_bills_have_even_once_they_are_gone() {
     let t = entry(&d, id, NOV()).track;
     assert_eq!((t.payee.as_str(), t.charges.len()), ("StreamFlix", 5));
     ids[3..].iter().for_each(|b| rename(&mut d, *b, "StreamFlix"));
+    assert_eq!(d.subscription(id).map(|s| s.payee.as_str()), Some("StreamFlix"), "as soon as they all have it");
     ids.iter().for_each(|b| assert!(d.delete_bill(*b)));
     monthly(&mut d, "StreamFlix", 1, 7..=11, 999);
     assert_eq!(entry(&d, id, NOV()).track.charges.len(), 5, "imported again");

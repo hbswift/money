@@ -253,10 +253,11 @@ impl Data {
         }
     }
 
-    /// Before bill `bill` is renamed, deleted or made no charge (a refund, a debt's payment): the subscription it belongs to notes every
-    /// bill found for it so far, and the name they all have, so what is left of them, or that
-    /// name once none is, still says what it is.
-    pub(super) fn keep_subscription_bills(&mut self, bill: BillId) {
+    /// Before bill `bill` is renamed (`renamed`), deleted or made no charge (a refund, a debt's
+    /// payment): the subscription it belongs to notes every bill found for it so far, and the
+    /// name once they all have one, so what is left of them, or that name once none is, still
+    /// says what it is.
+    pub(super) fn keep_subscription_bills(&mut self, bill: BillId, renamed: Option<&str>) {
         if self.subscriptions.is_empty() {
             return;
         }
@@ -264,7 +265,8 @@ impl Data {
         let Some(i) = owner.get(&bill).copied() else { return };
         let charges = runs[i].charges();
         let found: Vec<BillId> = charges.iter().map(|b| b.id).collect();
-        let name = charges.last().map(|b| payees::tidy(&b.payee)).filter(|n| charges.iter().all(|b| payees::key(&b.payee) == payees::key(n)));
+        let named = |b: &Bill| payees::tidy(renamed.filter(|_| b.id == bill).unwrap_or(&b.payee));
+        let name = charges.last().map(|b| named(b)).filter(|n| charges.iter().all(|b| payees::key(&named(b)) == payees::key(n)));
         if let Some(name) = name {
             self.subscriptions[i].payee = name;
         }

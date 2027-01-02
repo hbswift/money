@@ -148,10 +148,12 @@ impl<'a> Run<'a> {
     }
 
     /// Whether another bill in the same period continues the charge at `a` better than `b` does.
-    fn better(&self, a: usize, b: usize, fit: Fit, g: Growing<'_>, starting: bool) -> bool {
+    /// `next`: the charge after them, which it must leave room for.
+    fn better(&self, a: usize, b: usize, next: Option<usize>, fit: Fit, g: Growing<'_>, starting: bool) -> bool {
         let date = |i: usize| self.bills[i].date;
         let period = |i: usize| off_schedule(date(a).min(date(i)), date(a).max(date(i)), self.every).1;
-        let rival = |j: &usize| period(*j) == period(b) && self.fit(a, *j, g, starting).is_some_and(|f| f < fit);
+        let room = |j: usize| next.is_none_or(|next| apart(date(j), date(next), self.every));
+        let rival = |j: &usize| period(*j) == period(b) && room(*j) && self.fit(a, *j, g, starting).is_some_and(|f| f < fit);
         if a < b {
             (b + 1..self.bills.len()).take_while(|j| !apart(date(b), date(*j), self.every)).any(|j| rival(&j))
         } else {
@@ -204,7 +206,7 @@ impl<'a> Run<'a> {
                 let starting = so_far <= 3 && self.every <= 3;
                 let Some(fit) = self.fit(last, i, g, starting) else { continue };
                 let room = apart(date(self, last), date(self, i), self.every) && next.is_none_or(|next| apart(date(self, i), date(self, next), self.every));
-                if !room || self.better(last, i, fit, g, starting) {
+                if !room || self.better(last, i, next, fit, g, starting) {
                     continue;
                 }
                 self.taken[i] = true;
@@ -221,7 +223,7 @@ impl<'a> Run<'a> {
             // So may the payee's very first bills, up to three.
             let starting = i < 3 && self.every <= 3 && self.bills[..i].iter().all(|b| b.amount == self.bills[i].amount);
             let Some(fit) = self.fit(next, i, g, starting) else { continue };
-            if self.better(next, i, fit, g, starting) {
+            if self.better(next, i, None, fit, g, starting) {
                 continue;
             }
             self.taken[i] = true;
