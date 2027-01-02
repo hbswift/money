@@ -30,7 +30,8 @@ events draws with too. The [spec](../spec/net-worth.md) says what the page does.
   a large window), the five tabs stay, and Overview's figures get nothing more under them. There is
   one list, with no short copy of it elsewhere. Go to has it too.
 - **Add milestone is beside the chart's line switch** on every view with the chart, small and neutral,
-  and in the list's heading when the list shows. The toolbar keeps Add account and Update balances.
+  and in the list's heading when the list shows. The toolbar keeps Add account and Update balances. Where
+  the chart is narrow the dates beside it give way, measured, so they are never cut.
 - **Saving goes to the list**, with the milestone chosen. A date the chart can't show would otherwise
   seem to have gone nowhere.
 - **Show on chart is for the session**, and on again at the next launch or in another book, as the chart's own Net worth
