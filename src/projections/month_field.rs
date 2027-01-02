@@ -58,7 +58,10 @@ impl MonthField<'_> {
                 .on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Toggle))
         };
         let trigger = k.disabled_dim(k.focus_ring(trigger, 2.0, 2.0), off);
-        let Some((year, month)) = self.draft else { return trigger };
+        // The same popover open or closed, so the field keeps the focus when it closes it.
+        let popover = Popover::new(format!("{key}/month-picker")).trigger(trigger).label(self.label.to_owned()).open(self.draft.is_some())
+            .focus_return_key(format!("{key}/month"));
+        let Some((year, month)) = self.draft else { return popover.build(k, layer).w_full() };
         let (first, last) = self.years;
         let mut grid = col().w_full().gap(4.0).role("radiogroup").label("Month");
         for r in 0..3u32 {
@@ -109,8 +112,7 @@ impl MonthField<'_> {
                 .children(clear)
                 .child(el().grow(1.0))
                 .child(Button::new("Done").variant(ButtonVariant::Contrast).on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Done)).build(k).key(format!("{key}/month-done")).press_on_return()));
-        Popover::new(format!("{key}/month-picker")).trigger(trigger).label(self.label.to_owned()).open(true)
-            .focus_return_key(format!("{key}/month")).placement(Placement::BottomStart).max_width(260.0).child(body)
+        popover.placement(Placement::BottomStart).max_width(260.0).child(body)
             .on_close(move |s: &mut App| act(s, Pick::Close))
             .build(k, layer).w_full()
     }

@@ -61,6 +61,15 @@ fn a_month_is_picked_with_return_and_the_form_stays() {
     press(&mut rt, Key::Escape);
     frames(&mut rt, 30);
 
+    // Tab can come round to the field too, where Return closes the popover.
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 30);
+    focus(&mut rt, "projections/life/first/month");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().month, None);
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month"));
+
     // Tab can leave the popover. Return in the form then goes back to it and saves nothing.
     press(&mut rt, Key::Enter);
     frames(&mut rt, 30);
