@@ -427,3 +427,5 @@ mod sealed;
 mod found_again;
 #[path = "store_receipts_odd_tests.rs"]
 mod odd;
+#[path = "store_receipts_late_tests.rs"]
+mod late;

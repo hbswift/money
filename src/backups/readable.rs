@@ -34,6 +34,12 @@ fn files(root: &Path, name: &str, today: NaiveDate) -> io::Result<Found> {
     let c = Catalog::known(root, name, today)?;
     let Some(e) = c.live(name) else { return Ok(Default::default()) };
     let book = backups_dir(root).join(&e.folder);
+    // (A half-written receipt the last start couldn't remove is readable as much as a whole one.)
+    let held_in = book.join(receipts::DIR);
+    crate::books::receipts::sweep_temps(&held_in);
+    if crate::books::receipts::any_temps(&held_in) {
+        return Err(io::Error::other("a half-written receipt can't be removed"));
+    }
     let mut copies = Vec::new();
     for copy in copy_entries(&book)? {
         let (_, path) = copy?;

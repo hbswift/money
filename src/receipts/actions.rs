@@ -197,7 +197,10 @@ impl App {
                 for f in files {
                     d.add(&f.name, f.result);
                 }
-                self.receipts.problem = (!d.problems.is_empty()).then(|| d.problems.join(" "));
+                // (Of files for another bill, refused a moment ago, it is still to be read.)
+                if !d.problems.is_empty() {
+                    self.receipts.problem = Some(d.problems.join(" "));
+                }
                 let waiting = d.waiting();
                 if waiting.is_empty() {
                     return;

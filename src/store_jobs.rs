@@ -7,7 +7,6 @@ use crate::books::folder;
 use crate::books::receipts;
 use crate::books::strays;
 use crate::books::vault::Security;
-use crate::model::Data;
 use crate::model::attachments::{Attachment, Refiled};
 
 impl Worker {
@@ -26,8 +25,8 @@ impl Worker {
                 let first = if self.keys.get(path).is_some() { "Money couldn\u{2019}t encrypt it or take it away. Try again, or" } else { "Unlock the book first, and Money encrypts it, or" };
                 return Err(format!("a receipt in its folder can be read without its password, or Money can\u{2019}t look. {first} take the file out of \u{201c}{inside}\u{201d}"));
             }
-            // A receipt there only as a duplicate is kept under the name its backups list.
-            strays::take(&dir, &Data::new_file()).ok();
+            // A receipt there as a duplicate is kept under the name its backups list.
+            crate::backups::receipts::hold_strays(&self.root, name, &dir, self.local_now());
             let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
             if unheld > 0 {
                 self.log().line("receipts", format!("{unheld} receipt(s) of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups; they are in the Trash"));
@@ -247,7 +246,7 @@ impl Worker {
                     receipts::copy_out(&receipts::dir_of(&path), &receipts::dir_of(&dest), &data.stored_files(), lock.is_some())
                         .and_then(|there| {
                             let has = |a: &Attachment| a.stored_name().is_some_and(|n| there.contains(&n));
-                            let missing = data.attachments().filter(|(_, a)| !has(a)).count();
+                            let missing = data.attachments().filter(|(_, a)| !has(a) || receipts::read(&receipts::dir_of(&path), a).is_err()).count();
                             // One that went encrypted though it isn't here is listed so.
                             let twins: Vec<Refiled> = data.attachments().filter(|(_, a)| lock.is_some() && has(a)).filter_map(|(_, a)| receipts::twin_of(a)).map(|a| Refiled { id: a.id, file: a.file, key: a.key }).collect();
                             let mut data = data;

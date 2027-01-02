@@ -136,8 +136,10 @@ the history's copy gets the file's date, and is compared when either has another
   book's. The next start removes those a book still has in its own folder, and leaves the rest: the
   backups may have been moved away by hand, and these be the only ones.
 - A file the history takes late, as it leaves the book's folder, waits for the extra folder too, when
-  the newest copy lists it or is encrypted and can't say. While the newest copy is encrypted the
+  a copy there lists it or is encrypted and can't say. While any copy is encrypted the
   history takes files as twins, also once the password is gone.
+- A duplicate (`… copy.pdf`) is given to the history under the name it is a copy of before the book is
+  protected or deleted: the file by that name can be gone or damaged, and backups list it.
 - **A deleted book**: every file in its folder is held first (one that can't be is said in the log,
   and is in the Trash with the book), then frozen with its backups for 60
   days and removed with them.
@@ -195,6 +197,8 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
 - **What is being attached arrives before anything changes the book.** Opening another book waits
   for it, and so does locking; renaming, deleting and a password can be asked again a moment later. A
   form open on the same bill gets the file too.
+- **A receipt that isn't saved yet isn't a removed one.** Encrypting a returned receipt as the book is
+  left saves the book as it is on disk; what the app has and couldn't save stays in the folder.
 - **Quitting during a Save** waits for its receipts. If they can't be written Money stays open, with
   the form and why. A book that has to lock can't stay: the bill is saved as typed without them, and
   that is said.

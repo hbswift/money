@@ -154,12 +154,17 @@ fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
 /// what it is called there. `sealed`: the book has a password, and its history never gains a
 /// readable file, so a readable one goes in as its twin.
 fn put(live: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String> {
-    let (from, dir) = (live.join(name), book.join(DIR));
+    put_file(&live.join(name), name, book, sealed)
+}
+
+/// [`put`], from wherever the file `name` is.
+fn put_file(from: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String> {
+    let dir = book.join(DIR);
     // (Not being able to look isn't "no".)
-    if name.ends_with(".enc") && strays::in_disguise(&from)?.is_some() {
+    if name.ends_with(".enc") && strays::in_disguise(from)?.is_some() {
         return Err(io::Error::other("the receipt can be read, though it says it is encrypted"));
     }
-    if !receipts::real_dir(live) || !std::fs::symlink_metadata(&from)?.is_file() {
+    if !from.parent().is_some_and(receipts::real_dir) || !std::fs::symlink_metadata(from)?.is_file() {
         return Err(io::ErrorKind::NotFound.into());
     }
     std::fs::create_dir_all(&dir)?;
@@ -169,15 +174,15 @@ fn put(live: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String>
     let unread = |_| io::Error::other("the receipt couldn't be read");
     if let Some(twin) = receipts::twin_name(name).filter(|_| sealed) {
         let to = free(book, &twin)?;
-        write_new(&to, &receipts::seal_twin(name, &receipts::raw(&from).map_err(unread)?)?)?;
-        dated_as(&to, &from);
+        write_new(&to, &receipts::seal_twin(name, &receipts::raw(from).map_err(unread)?)?)?;
+        dated_as(&to, from);
         write::sync_dir(book);
         return Ok(twin);
     }
     let to = free(book, name)?;
-    if link(&from, &to).is_err() {
-        write_new(&to, &receipts::raw(&from).map_err(unread)?)?;
-        dated_as(&to, &from);
+    if link(from, &to).is_err() {
+        write_new(&to, &receipts::raw(from).map_err(unread)?)?;
+        dated_as(&to, from);
     }
     // Before the book's own file goes, this one survives a power cut.
     write::sync_dir(&dir);
@@ -259,10 +264,10 @@ pub fn release(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, no
     Released { removed: go.len() - left, left: left + stay.iter().filter(there).count() }
 }
 
-/// Whether the book called `name` has a password, or had one as its newest copy in the history
-/// folder `book` was made: then a twin is what that copy needs, and all its disks may get.
+/// Whether the book called `name` has a password, or had one as any copy in the history folder
+/// `book` was made: then a twin is what that copy needs, and all its disks may get.
 fn is_sealed(root: &Path, name: &str, book: &Path) -> bool {
-    folder::may_be_encrypted(&folder::book_path(root, name)) || history::copies_in(book).last().is_some_and(|(_, copy)| folder::may_be_encrypted(copy))
+    folder::may_be_encrypted(&folder::book_path(root, name)) || history::copies_in(book).iter().any(|(_, copy)| folder::may_be_encrypted(copy))
 }
 
 /// Makes sure the history has what its copies may need of `gone`: which of them it hasn't got
@@ -307,14 +312,33 @@ pub fn listed_by(copy: &[u8]) -> Option<BTreeSet<String>> {
 /// Receipts the history folder `folder` took only now: the copies in the extra folder that list
 /// them (the newest was made at `newest`) need them there too.
 fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDateTime>, mut late: Vec<String>) {
-    // Only what that copy lists, where it can be read.
-    if let Some(listed) = history::copies_in(&backups_dir(root).join(folder)).last().and_then(|(_, copy)| std::fs::read(copy).ok()).and_then(|bytes| listed_by(&bytes)) {
-        late.retain(|n| listed.contains(n));
-    }
     let Some(x) = c.extra.as_mut().filter(|x| !late.is_empty() && newest.is_some_and(|at| history::stamp_of(at) >= x.since)) else { return };
+    // Only what a copy there lists. One under a password can't say, and may list any twin.
+    let copies = history::copies_in(&backups_dir(root).join(folder)).into_iter().filter(|(at, _)| history::stamp_of(*at) >= x.since);
+    let lists: Vec<Option<BTreeSet<String>>> = copies.map(|(_, copy)| std::fs::read(copy).ok().and_then(|bytes| listed_by(&bytes))).collect();
+    late.retain(|n| lists.iter().any(|l| l.as_ref().map_or(!is_readable_name(n), |l| l.contains(n))));
     x.pending.extend(late.iter().map(|n| waiting(folder, n)));
     x.receipts.extend(late);
     c.save(root).ok();
+}
+
+/// Gives the history of the book `name` the receipts in its folder `live` that are another copy of
+/// a stored file (a duplicate Finder made, say), under the name its copies may list: the file by
+/// that name can be gone, or damaged.
+pub fn hold_strays(root: &Path, name: &str, live: &Path, now: NaiveDateTime) {
+    let strays: Vec<(PathBuf, String)> = strays::list(live).into_iter().flatten().filter_map(|s| Some((s.path, s.name?))).collect();
+    if strays.is_empty() {
+        return;
+    }
+    let Ok(mut c) = Catalog::known(root, name, now.date()) else { return };
+    let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return };
+    let book = backups_dir(root).join(&folder);
+    let Ok(Some((newest, _))) = span(&book) else { return };
+    let sealed = is_sealed(root, name, &book);
+    let here = held(&book);
+    let new = strays.iter().filter(|(from, name)| !here.iter().any(|h| is_it(h, name, from)));
+    let late = new.filter_map(|(from, name)| put_file(from, name, &book, sealed).ok()).collect();
+    send_late(root, &mut c, &folder, Some(newest), late);
 }
 
 /// Before the book `name` goes to the Trash: everything in its folder is held, since a book

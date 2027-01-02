@@ -405,3 +405,62 @@ fn staying_after_a_quit_that_took_too_long_keeps_a_receipt_encrypted_meanwhile()
     assert_eq!(receipts::read(&live, a), Ok(pdf("pages=3")));
     assert_eq!(rt.state.data.bill(bills[0]).unwrap().files[0], *a, "the app and the book agree");
 }
+
+#[test]
+fn a_refusal_for_one_bill_is_said_though_anothers_file_arrives() {
+    let (dir, mut rt, bills) = home("rr-overlap");
+    std::fs::write(dir.0.join("Picked/bad.pdf"), "cut").unwrap();
+    rt.state.set_lower_tab(3);
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.state.add_receipt_paths(Target::Bill(bills[0]), picked(&dir, &["bad.pdf"]));
+    rt.state.add_receipt_paths(Target::Bill(bills[1]), picked(&dir, &["a.pdf"]));
+    go.send(()).unwrap();
+    let quit = rt.state.may_quit();
+    assert_eq!(saved(&dir.0, "Home").attachments().count(), 1);
+    assert!(!quit && rt.state.receipts.problem.is_some(), "quit={quit} problem={:?}", rt.state.receipts.problem);
+}
+
+#[test]
+fn a_receipt_whose_save_failed_as_money_quits_is_there_for_the_next() {
+    use std::{fs, os::unix::fs::PermissionsExt as _, time::Duration};
+    let (dir, mut rt, bills) = home("rk-quit");
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    save(&mut rt);
+    let live = receipts::dir(&dir.0, "Home");
+    let away = dir.0.join("away");
+    let original = live.join(rt.state.data.attachments().next().unwrap().1.stored_name().unwrap());
+    fs::rename(&original, &away).unwrap();
+    protect(&mut rt);
+    edit(&mut rt, bills[1]);
+    let png = super::draw::tests::png(42, 42);
+    rt.paste_content(rune::ClipboardContent::new("").with_image(rune::ClipboardImage::from_png(png.clone()).unwrap()));
+    settle(&mut rt);
+    rt.state.submit_bill_form();
+    assert!(rt.state.store.as_ref().unwrap().flush(Duration::from_secs(5)));
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.state.poll();
+    let new = rt.state.data.bill(bills[1]).unwrap().files[0].clone();
+    assert_eq!(receipts::read(&live,&new), Ok(png.clone()));
+    let store = rt.state.store.as_ref().unwrap();
+    store.run(crate::store::Job::List);
+    let resume = store.pause();
+    let books = dir.0.join("Books");
+    fs::set_permissions(&books,fs::Permissions::from_mode(0o500)).unwrap();
+    let repair = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        go.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        fs::set_permissions(books,fs::Permissions::from_mode(0o700)).unwrap();
+        fs::rename(away,original).unwrap();
+        resume.send(()).unwrap();
+    });
+    assert!(!rt.state.may_quit());
+    repair.join().unwrap();
+    assert!(rt.state.save_error.is_some());
+    assert!(rt.state.data.bill(bills[0]).unwrap().files[0].key.is_some());
+    rt.state.flush();
+    let (d,_) = folder::read_with(&book_path(&dir.0,"Home"),folder::Access::Password("one")).unwrap();
+    assert_eq!(d.attachments().count(),2);
+    assert_eq!(receipts::read(&live, &d.bill(bills[1]).unwrap().files[0]).map(|bytes|bytes.len()), Ok(png.len()));
+}
