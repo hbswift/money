@@ -80,6 +80,21 @@ fn tab_follows_the_visual_order() {
     let pr = tab_order(Route::Projections, 12);
     assert!(at(&pr, "projections/new-scenario") < at(&pr, "projections/view/segment0"), "{pr:?}");
     assert!(at(&pr, "projections/view/segment0") < at(&pr, "projections/horizon-presets/segment2"), "{pr:?}");
+    let life = {
+        let mut app = App::scene(crate::model::household::with_life_events(demo::data()), Route::Projections);
+        app.projections.view = crate::projections::View::Life;
+        let ids: Vec<String> = app.data.life_events.iter().map(|e| e.id.to_string()).collect();
+        let mut rt = boxed_runtime(app);
+        rt.frame(0.0);
+        let paths: Vec<String> = (0..26).map(|_| {
+            press(&mut rt, Key::Tab);
+            rt.elements().into_iter().find(|e| e.focused).map(|e| e.path).unwrap_or_default()
+        }).collect();
+        let keys = ["projections/life/add-top".to_owned(), "projections/view/segment1".to_owned(), "projections/horizon-presets/segment2".to_owned(), "projections/life/milestone".to_owned(), "projections/life/shows/segment0".to_owned(), "projections/life/todays-money".to_owned()]
+            .into_iter().chain(ids.iter().flat_map(|id| [format!("projections/life/event-{id}"), format!("projections/life/switch-{id}")]));
+        keys.map(|k| at(&paths, &k)).collect::<Vec<_>>()
+    };
+    assert!(life.is_sorted(), "Life events' toolbar, tabs, figures, chart and rows come in the order they are seen: {life:?}");
     let mut rt = open(Route::Projections);
     rt.click("projections/horizon-presets/segment6"); // Custom reveals the stepper.
     frames(&mut rt, 3);

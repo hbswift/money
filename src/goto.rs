@@ -103,6 +103,7 @@ pub const PLACES: &[Place] = &[
     tab("cashflow-ahead", "Next 12 months", &CASH_FLOW, |s, _| cash_flow(s, cashflow::View::Next12Months)),
     PROJECTIONS,
     tab("projections-scenarios", "Scenarios", &PROJECTIONS, |s, _| project(s, projections::View::Scenarios)),
+    tab("projections-life", "Life events", &PROJECTIONS, |s, _| project(s, projections::View::Life)),
     tab("projections-invest", "Regular investment", &PROJECTIONS, |s, _| project(s, projections::View::Invest)),
     tab("projections-goals", "Goals", &PROJECTIONS, |s, _| project(s, projections::View::Goals)),
     screen("pay", "Pay", &icons::PAY, |s, _| s.navigate(Route::Pay)),

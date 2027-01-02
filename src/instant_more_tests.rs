@@ -404,3 +404,27 @@ fn privacy_toggle_lands_at_once() {
     assert!(!rt.state.hide_amounts);
     assert_lands(&mut rt, "Show amounts");
 }
+
+#[test]
+fn life_events_switch_at_once() {
+    use crate::projections::{View, life::Shows};
+    let mut app = App::scene(crate::model::household::with_life_events(crate::model::household::household()), Route::Projections);
+    app.projections.view = View::Life;
+    let id = app.data.life_events[0].id;
+    let mut rt = start_with(app);
+    for (segment, shows) in [(1, Shows::NetWorth), (0, Shows::Difference)] {
+        let key = format!("projections/life/shows/segment{segment}");
+        click_then_release(&mut rt, &key);
+        assert_eq!(rt.state.projections.life.shows, shows);
+        assert_lands(&mut rt, &key);
+    }
+    for on in [false, true] {
+        click_then_release(&mut rt, &format!("projections/life/switch-{id}"));
+        assert_eq!(rt.state.data.life_event(id).map(|e| e.on), Some(on));
+        assert_lands(&mut rt, if on { "an event switched on" } else { "an event switched off" });
+    }
+    // The milestone card goes to Goals, with its amount.
+    click_then_release(&mut rt, "projections/life/milestone");
+    assert_eq!(rt.state.projections.view, View::Goals);
+    assert_lands(&mut rt, "the milestone card");
+}

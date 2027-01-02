@@ -268,7 +268,7 @@ fn view_tabs_and_horizon_stay_usable_in_a_newer_book() {
 
     rt.update(|s, _| s.navigate(Route::Projections));
     frames(&mut rt, 2);
-    rt.click("projections/view/segment2");
+    rt.click("projections/view/segment3");
     frames(&mut rt, 2);
     assert_eq!(rt.state.projections.view, crate::projections::View::Goals);
     rt.click("projections/horizon-presets/segment3");

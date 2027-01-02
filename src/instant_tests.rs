@@ -158,7 +158,7 @@ fn view_switches_and_tabs_land_at_once() {
         assert_lands(&mut rt, key);
     }
     arrange(&mut rt, |s, _| s.navigate(Route::Projections));
-    for (key, view) in [("projections/view/segment1", Projections::Invest), ("projections/view/segment2", Projections::Goals), ("projections/view/segment0", Projections::Scenarios)] {
+    for (key, view) in [("projections/view/segment1", Projections::Life), ("projections/view/segment2", Projections::Invest), ("projections/view/segment3", Projections::Goals), ("projections/view/segment0", Projections::Scenarios)] {
         click_once(&mut rt, key);
         assert_eq!(rt.state.projections.view, view, "{key} opened");
         assert_lands(&mut rt, key);
@@ -258,7 +258,7 @@ fn detail_pages_switch_views_from_the_fixed_row_at_once() {
         s.projections.view = Projections::Goals;
         s.projections.goals.open = Some(goal);
     });
-    click_then_release(&mut rt, "projections/view/segment2");
+    click_then_release(&mut rt, "projections/view/segment3");
     assert_eq!((rt.state.projections.goals.open, rt.state.projections.view), (None, Projections::Goals));
     assert_lands(&mut rt, "Goals tab from a goal's page");
 }

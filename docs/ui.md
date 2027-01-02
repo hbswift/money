@@ -161,7 +161,8 @@ Pair status with words, signed amounts or an icon. A decrease in debt or spendin
   .on_hover(..).build(k)`, with `.end_labels()` (each line named at its end with its compact
   figure, nudged apart: Projections), `.band(a, b)` (the spread between two lines shaded),
   `.end_dot()`, `.marks([i, j])` (rings on two points and the stretch between them shaded: the
-  snapshots Net worth compares), `.height(..)`, `.include_zero()`, `.owed()` after a line of
+  snapshots Net worth compares), `.change()` after a line that is a difference (signs, shaded to
+  zero), `.events(events, width)` (numbered lines and dots: Life events), `.height(..)`, `.include_zero()`, `.owed()` after a line of
   amounts owed (a value below zero reads `$120 credit` under the pointer, not a minus). Each point is a hover band and
   a list item named with its values. `plot::every_nth(n, max)` picks x labels.
 - **`ui::month_bars::MonthBars`**: twelve months of stacked bars (utilities under everything

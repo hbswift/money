@@ -227,6 +227,11 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             1 => " This account is used by 1 goal. Review it after deleting it.".to_owned(),
             n => format!(" This account is used by {n} goals. Review them after deleting it."),
         };
+        let events = match s.data.life_events_using(id) {
+            0 => "",
+            1 => " A life event in Projections is on it, and won\u{2019}t count until you choose another account.",
+            _ => " Some life events in Projections are on it, and won\u{2019}t count until you choose another account.",
+        };
         // B3: a debt's bills keep their spending without the link, and its reminders pause.
         let links = if s.data.bills.iter().any(|b| b.debt == Some(id)) || s.data.reminders.iter().any(|r| r.debt == Some(id)) {
             format!(" Bills will stay in Expenses without the link to {}. Its reminders will be paused.", a.name)
@@ -235,10 +240,10 @@ pub fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             "networth/delete-account",
             format!("Delete “{}”?", a.name),
             // "Nothing else changes" only when nothing else is listed after it.
-            if links.is_empty() && goals.is_empty() && removed.is_empty() {
+            if links.is_empty() && goals.is_empty() && events.is_empty() && removed.is_empty() {
                 "It has no recorded balances, so nothing else changes. This can't be undone.".to_owned()
             } else {
-                format!("It has no recorded balances. This can't be undone.{links}{goals}{removed}")
+                format!("It has no recorded balances. This can't be undone.{links}{goals}{events}{removed}")
             },
         )
         .open(true)

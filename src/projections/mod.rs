@@ -18,14 +18,21 @@ pub mod goals;
 pub mod inflation;
 pub mod scenes_inflation;
 pub mod scenes_goals;
+pub mod scenes_life;
 pub mod invest;
 mod invest_table;
+pub mod life;
+mod life_form;
+mod life_list;
 mod milestones;
+mod month_field;
 mod scenes;
 #[cfg(test)]
 mod goals_tests;
 #[cfg(test)]
 mod invest_tests;
+#[cfg(test)]
+mod life_tests;
 #[cfg(test)]
 mod draft_tests;
 #[cfg(test)]
@@ -37,7 +44,7 @@ use rune_kit::Kit;
 use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::{AccountId, ScenarioId};
-use crate::ui::{EmptyState, Screen, TextDraft, TopBar, icons, page};
+use crate::ui::{EmptyState, Screen, TextDraft, TopBar, icons, page, theme};
 
 pub use scenes::SCENES;
 
@@ -48,12 +55,14 @@ pub const HORIZONS: [u32; 6] = [1, 5, 10, 20, 30, 40];
 /// The rules in Milestones and Assumptions line up when the two tables sit together.
 const ROW_HEIGHT: f32 = 40.0;
 
-/// Which of Projections' two views shows.
+/// Which of Projections' views shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
     /// The scenarios, their chart, assumptions and milestones.
     #[default]
     Scenarios,
+    /// Life events (issue #22): dated deposits and withdrawals on top of a scenario (`life.rs`).
+    Life,
     /// "A regular investment": what a steady deposit grows to (`invest.rs`).
     Invest,
     /// Goals (B6): a net-worth question and named account goals (`goals.rs`).
@@ -91,6 +100,8 @@ pub struct Ui {
     pub quick_target: Option<crate::model::Money>,
     /// Goals' view state (B6).
     pub goals: goals::State,
+    /// Life events' view state.
+    pub life: life::State,
     /// Cached committed projections keyed by `(data_revision, horizon)`.
     pub(super) base_cache: rune::Selector<Vec<crate::model::projection::Projection>>,
     /// Cached monthly point labels keyed by `(snapshot, horizon, current)`.
@@ -116,6 +127,7 @@ impl Default for Ui {
             rate: None,
             quick_target: None,
             goals: goals::State::default(),
+            life: life::State::default(),
             base_cache: rune::Selector::new(),
             labels_cache: rune::Selector::new(),
         }
@@ -148,20 +160,30 @@ pub struct NameForm {
     pub name: TextDraft,
 }
 
-/// The fixed row under Projections' toolbar (and its goal detail page): the three views at
-/// the leading edge and, on Scenarios and Goals, the shared horizon at the trailing edge.
-pub(super) fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
-    let labels = ["Scenarios", "Regular investment", "Goals"];
-    let at = match s.projections.view { View::Scenarios => 0, View::Invest => 1, View::Goals => 2 };
-    let switch = rune_kit::SegmentedControl::new(&labels, Some(at))
+/// The fixed row under Projections' toolbar (and its goal detail page): the views at the
+/// leading edge and, where `horizon`, the shared horizon at the trailing edge. In a narrow
+/// page (`width`) the two fit one line with a shorter word and narrower horizons, whichever
+/// view shows, so the tabs never change between views.
+pub(super) fn view_row(s: &App, k: &Kit, width: f32, horizon: bool) -> El {
+    const GAP: f32 = 8.0;
+    const VIEWS: [View; 4] = [View::Scenarios, View::Life, View::Invest, View::Goals];
+    let full = ["Scenarios", "Life events", "Regular investment", "Goals"];
+    let need = theme::segments_width(k, &full);
+    let roomy = need + GAP + 320.0 <= width;
+    let labels = if roomy { full } else { ["Scenarios", "Life events", "Investment", "Goals"] };
+    let need = theme::segments_width(k, &labels);
+    let switch = rune_kit::SegmentedControl::new(&labels, VIEWS.iter().position(|v| *v == s.projections.view))
         .label("Projections view")
         .as_tabs()
-        .width(Some(crate::ui::theme::segments_width(k, &labels))).scrolls(false)
-        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| {
-            s.set_projections_view(match i { 1 => View::Invest, 2 => View::Goals, _ => View::Scenarios });
-        })
-        .build(&crate::ui::theme::segments(k))
+        .width(Some(need)).scrolls(false)
+        .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_projections_view(VIEWS.get(i).copied().unwrap_or_default()))
+        .build(&theme::segments(k))
         .key("projections/view");
+    let scope = horizon.then(|| {
+        let names = chart::horizon_labels();
+        let least = theme::segments_width(k, &names.iter().map(String::as_str).collect::<Vec<_>>());
+        chart::horizon(s, k, (width - need - GAP).min(320.0).max(least))
+    });
     crate::ui::view_row("projections/view-row", switch, scope)
 }
 
@@ -173,7 +195,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         // The calculator needs no accounts: it stands apart from the book's balances.
         let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
         let page_w = crate::ui::page_width(cx.window_size().0, sidebar);
-        return header.subtitle("What a regular investment grows to").fixed_row(view_row(s, k, None))
+        return header.subtitle("What a regular investment grows to").fixed_row(view_row(s, k, layout.width, false))
             .over(page(k, layout, "projections-invest", [invest::build(s, k, layer, page_w)]));
     }
     if s.projections.view == View::Goals {
@@ -191,8 +213,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             header = header.action(crate::ui::buttons::primary("Add goal").icon(&icons::PLUS)
                 .on_press(|s: &mut App, _: &mut Tx| s.open_goal_form(None)).build(k).key("projections/goals/add-top"));
         }
-        let scope = d.latest_snapshot().map(|_| chart::horizon(s, k));
-        return header.fixed_row(view_row(s, k, scope)).over(page(k, layout, "projections-goals", goals::build(s, k, layer, projections, page_w)));
+        return header.fixed_row(view_row(s, k, layout.width, d.latest_snapshot().is_some())).over(page(k, layout, "projections-goals", goals::build(s, k, layer, projections, page_w)));
     }
     if d.active_accounts().next().is_none() {
         let empty = EmptyState::new(
@@ -202,7 +223,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Add account", crate::menu::add_account)
         .build(k);
-        return header.fixed_row(view_row(s, k, None)).over(page(k, layout, "projections", [empty]));
+        return header.fixed_row(view_row(s, k, layout.width, false)).over(page(k, layout, "projections", [empty]));
     }
     let Some(snapshot) = d.latest_snapshot() else {
         let words = if s.data.currency().is_none_or(|c| c.code == "USD") {
@@ -214,7 +235,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/start", "Update balances", crate::menu::update_balances)
         .build(k);
-        return header.fixed_row(view_row(s, k, None)).over(page(k, layout, "projections", [empty]));
+        return header.fixed_row(view_row(s, k, layout.width, false)).over(page(k, layout, "projections", [empty]));
     };
     if d.scenarios.is_empty() {
         let empty = EmptyState::new(
@@ -225,9 +246,12 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::PROJECTIONS)
         .action("projections/restore", "Add default scenarios", crate::instant::switching(|s: &mut App, _: &mut Tx| s.restore_default_scenarios()))
         .build(k);
-        return header.fixed_row(view_row(s, k, None)).over(page(k, layout, "projections", [empty]));
+        return header.fixed_row(view_row(s, k, layout.width, false)).over(page(k, layout, "projections", [empty]));
     }
     let nominal = s.preview_projections();
+    if s.projections.view == View::Life {
+        return life_view(s, k, layer, header, &nominal, snapshot.date, layout);
+    }
     let real: Option<Vec<_>> = s.todays_money().then(|| nominal.iter().map(|p| p.in_todays_money(d.inflation_bp())).collect());
     let projections: &[_] = real.as_deref().unwrap_or(&nominal);
     let subtitle = match d.scenarios.len() {
@@ -240,7 +264,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .on_press(|s: &mut App, _: &mut Tx| s.open_new_scenario())
         .build(k)
         .key("projections/new-scenario");
-    let header = header.subtitle(subtitle).action(add).fixed_row(view_row(s, k, Some(chart::horizon(s, k))));
+    let header = header.subtitle(subtitle).action(add).fixed_row(view_row(s, k, layout.width, true));
     let page_w = layout.width;
     let wide = page_w >= 875.0;
     let plot_w = if layout.wide() { (page_w * 0.55).round() } else { page_w };
@@ -263,8 +287,28 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     header.over(page(k, layout, "projections", [chart, lower, detail]))
 }
 
+/// Life events, once there are balances and a scenario to put them on.
+fn life_view(s: &App, k: &Kit, layer: &mut Vec<El>, header: TopBar, nominal: &[crate::model::projection::Projection], snapshot: crate::model::Date, layout: crate::ui::Layout) -> Screen {
+    life_form::dialogs(s, k, layer);
+    let Some((sc, alone)) = s.edited_scenario().and_then(|sc| Some((sc, nominal.iter().find(|p| p.scenario == sc.id)?))) else {
+        return header.over(rune::el());
+    };
+    if s.data.life_events.is_empty() {
+        return header.fixed_row(view_row(s, k, layout.width, false)).over(page(k, layout, "projections-life", [life::empty(k)]));
+    }
+    let add = crate::ui::buttons::primary("Add event").icon(&icons::PLUS)
+        .on_press(|s: &mut App, _: &mut Tx| s.open_event_form(None)).build(k).key("projections/life/add-top");
+    let header = header.subtitle(sc.name.clone()).action(add).fixed_row(view_row(s, k, layout.width, true));
+    let width = if layout.wide() { (layout.width * 0.55).round() } else { layout.width };
+    let (first, second) = life::build(s, k, layer, alone, sc, snapshot, layout, width);
+    if layout.wide() {
+        return header.over(layout.page(k, "projections-life", layout.gap(), [layout.columns(first, width, second)]));
+    }
+    header.over(page(k, layout, "projections-life", [first, second.pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_weak)]))
+}
+
 impl App {
-    /// Scenarios, Regular investment or Goals (its list).
+    /// Scenarios, Life events, Regular investment or Goals (its list).
     pub fn set_projections_view(&mut self, view: View) {
         self.finish_forecast_inputs();
         self.projections.goals.open = None;
@@ -286,5 +330,6 @@ impl Ui {
     /// A dialog (or the Inflation popover) of Projections' is open (menu commands wait).
     pub fn dialog_open(&self) -> bool {
         self.name_form.is_some() || self.deleting.is_some() || self.rate.is_some() || self.goals.form.is_some() || self.goals.deleting.is_some()
+            || self.life.form.is_some() || self.life.deleting.is_some()
     }
 }
