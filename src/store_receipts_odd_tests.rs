@@ -304,7 +304,7 @@ fn a_receipt_no_backup_ever_listed_goes_to_no_extra_folder() {
     for p in walk(&out.0).into_iter().filter(|p| p.ends_with("Home.json")) {
         assert!(!folder::read_with(&p,folder::Access::None).unwrap().0.stored_files().contains(&a.stored_name().unwrap()));
     }
-    let there = out.0.join("Home/Receipts").join(a.stored_name().unwrap()); assert!(!std::fs::read(there).is_ok_and(|bytes| bytes == &*pdf(77)));
+    let there = out.0.join("Home/Receipts").join(a.stored_name().unwrap()); assert!(!std::fs::read(there).is_ok_and(|bytes| bytes == *pdf(77)));
 }
 
 #[test]
@@ -362,7 +362,7 @@ fn an_older_readable_backup_brings_no_later_receipt_with_it() {
     std::fs::create_dir(&drive).unwrap();
     b.ask(Job::RetryFolder);
     b.ask(Job::RetryFolder);
-    let leaks=walk(&drive).into_iter().filter(|p| std::fs::read(p).unwrap()==&*pdf(77)).collect::<Vec<_>>();
+    let leaks=walk(&drive).into_iter().filter(|p| std::fs::read(p).unwrap()==*pdf(77)).collect::<Vec<_>>();
     assert!(leaks.is_empty(),"{leaks:?}");
 }
 
