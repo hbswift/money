@@ -185,6 +185,33 @@ fn removing_one_leaves_the_focus_on_the_row_that_takes_its_place() {
     remove(ids[3], row(ids[1]));
     remove(ids[0], row(ids[1]));
     remove(ids[1], "networth/milestones/add".into());
+    // Before the first snapshot there is no list once it is empty, and so nothing to go to.
+    let mut d = household();
+    d.snapshots.clear();
+    let id = d.add_milestone(&MilestoneInput { name: "Wedding".into(), date: Some(on(2026, 6, 12)), note: String::new() });
+    let mut rt = listed(d);
+    rt.update(move |s, tx| {
+        s.networth.milestones.removing = id;
+        s.remove_milestone_now(tx);
+    });
+    frames(&mut rt, 5);
+    assert!(!shows(&rt, "Wedding") && focused_key(&rt).is_none());
+}
+
+#[test]
+fn return_in_any_field_saves_once_and_the_form_stays_closed() {
+    for field in ["name", "date", "note"] {
+        let mut rt = listed(household());
+        rt.update(|s, _| s.open_milestone_form(None));
+        frames(&mut rt, 30);
+        type_text(&mut rt, "Paid off the car");
+        rt.update(move |_, tx| tx.focus(format!("networth/milestones/{field}"), true));
+        frames(&mut rt, 2);
+        press(&mut rt, Key::Enter);
+        frames(&mut rt, 30);
+        assert_eq!(rt.state.data.milestones.len(), 1, "{field}");
+        assert!(rt.state.networth.milestones.form.is_none(), "{field}: {:?}", rt.state.networth.milestones.form);
+    }
 }
 
 #[test]
