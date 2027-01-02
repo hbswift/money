@@ -10,8 +10,13 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
 - **Only on the page.** `App::unusual_review` is called by the page and its buttons, once per change
   to the book or the period. Nothing is counted or shown anywhere before. The line after an import
   has the same button, for an import that added bills, without having looked.
-- **The button is under the bill list**, beside Edit and Delete: the toolbar and the view row have no
-  room left at 860 × 560. Go to has the page too.
+- **The button is in the view row**, before All spending / Utilities only, so it is in view wherever
+  Spending is scrolled to. The bill list's toolbar has no room for it on one line at 1180 × 760. In a
+  window too narrow for it there (860 × 560) it is "Unusual purchases" over the bill list, beside the
+  count. Go to has the page too.
+- **An import never changes the period**, and neither does its button. Opened from there, the page
+  says how many of the imported bills are dated outside the period, with one button that changes it to
+  the dates of them all. Opened in any other way it says nothing of an import.
 - **It checks every bill in the period.** All spending or Utilities only, tags, the category, the
   payee and the search don't narrow it, and wait as they were. With one on, the page says so. A
   filtered Spending would otherwise say "nothing unusual" of bills it never looked at.
@@ -45,6 +50,8 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
   period, since there is nothing left to look at.
 - **Bills that pay a debt** aren't checked for size (paying extra is on purpose) but the same payment
   twice is listed.
+- **Bills dated after today** are checked like any other when the period holds them, as they count in
+  Spending's figures for it.
 - **Split bills** are compared whole with the payee's. With too few of those they can't be compared:
   a split bill has no one category. Its parts do count among their categories' bills.
 - **Twelve at a time,** the ones with the most beyond the usual, newest first. The page says how many
@@ -70,9 +77,12 @@ Same payee, same amount, to the cent:
 `Data::unusual`, left out of the file while empty. `LEVEL` stays 3: no release has had it yet.
 
 - **Looks right** is the ids of the bills it was pressed on. A pair is settled as a pair: a third one
-  that day is listed again, and a bill settled for its size says nothing of a twin added later.
+  that day is listed again, and a bill settled for its size says nothing of a twin added later. Nor
+  does a settled pair say anything of either one's size, which nobody was asked about: with one of
+  them deleted or changed, the other can be listed for its size. Two left of three are still settled.
 - **After an edit it holds** for another payee, category or note, and is forgotten for another amount
-  or date: that is a bill nobody has looked at. A deleted bill's is forgotten.
+  or date: that is a bill nobody has looked at. A deleted bill's is forgotten, and a pair's with
+  either of them.
 - **A hidden payee is a name.** Renaming one of its bills only moves that bill. When its last bill
   gets a name no other payee had, the payee was renamed and stays hidden. Merged into a payee that
   was there already, its bills are checked: hiding a large payee behind the person's back would be

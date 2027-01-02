@@ -62,8 +62,8 @@ mod unusual_detail;
 #[cfg(test)] mod unusual_tests;
 pub mod scenes_unusual;
 pub use subscription_actions::Page as RecurringPage;
-pub use unusual_actions::Page as UnusualPage;
-pub(crate) use unusual::open_button as unusual_button;
+pub use unusual_actions::{From as UnusualFrom, Page as UnusualPage};
+pub(crate) use unusual::after_import_button as unusual_button;
 mod summary;
 mod spending;
 pub mod scenes_subscriptions;
@@ -350,16 +350,17 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     }
 }
 
+const VIEWS: [&str; 5] = ["Spending", "Budgets", "Recurring bills", "What changed?", "Trends"];
+
 /// The fixed row under the toolbar: the view switch at the leading edge and the view's own
 /// scope at the trailing edge.
 fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
-    let labels = ["Spending", "Budgets", "Recurring bills", "What changed?", "Trends"];
     let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2, View::WhatChanged => 3, View::Trends => 4 };
-    let switch = SegmentedControl::new(&labels, Some(index))
+    let switch = SegmentedControl::new(&VIEWS, Some(index))
         .label("Expenses view")
         .as_tabs()
         .scrolls(false)
-        .width(Some(crate::ui::theme::segments_width(k, &labels)))
+        .width(Some(crate::ui::theme::segments_width(k, &VIEWS)))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, 3 => View::WhatChanged, 4 => View::Trends, _ => View::Spending }))
         .build(&crate::ui::theme::segments(k))
         .key("expenses/view");

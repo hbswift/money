@@ -8,7 +8,7 @@ use rune_kit::Kit;
 use super::trend_chart::bar_label;
 use crate::app::App;
 use crate::model::unusual::{Finding, Reason};
-use crate::model::{Date, Money};
+use crate::model::{BillId, Date, Money};
 use crate::ui::layout::{text_width, widest_figure};
 use crate::ui::{privacy, theme};
 
@@ -22,6 +22,7 @@ struct Bar {
     amount: Money,
     /// The suggestion's own bill, not one it is compared with.
     own: bool,
+    bill: BillId,
     words: String,
 }
 
@@ -37,7 +38,7 @@ pub(super) fn chart(s: &App, k: &Kit, f: &Finding, title: &str, line: Option<Mon
     let own = f.bills.iter().filter_map(|id| s.data.bill(*id)).map(|b| (b.id, b.date, b.amount, true));
     let bars: Vec<Bar> = f.past.iter().map(|p| (p.bill, p.date, p.amount, false)).chain(own).map(|(id, date, amount, own)| {
         let payee = s.data.bill(id).filter(|b| of_category && !b.payee.trim().is_empty()).map(|b| format!("{}, ", b.payee.trim())).unwrap_or_default();
-        Bar { date, amount, own, words: format!("{payee}{}, {}", date.short(), amount.format(sym)) }
+        Bar { date, amount, own, bill: id, words: format!("{payee}{}, {}", date.short(), amount.format(sym)) }
     }).collect();
     let (Some(first), Some(last)) = (bars.first(), bars.last()) else { return el() };
     let slot = width / bars.len() as f32;
@@ -84,7 +85,7 @@ pub(super) fn chart(s: &App, k: &Kit, f: &Finding, title: &str, line: Option<Mon
         plot = plot.child(canvas(dash).size(width, 1.0).absolute(0.0, y - 0.5));
     }
     let bands = bars.iter().enumerate().map(|(i, b)| {
-        el().key(format!("{key}-bill-{i}")).absolute(slot * i as f32, 0.0).w(slot).h(LABEL_H + height + DATE_H).role("listitem").label(b.words.clone()).help(b.words.clone())
+        el().key(format!("{key}-bill-{}", b.bill)).absolute(slot * i as f32, 0.0).w(slot).h(LABEL_H + height + DATE_H).role("listitem").label(b.words.clone()).help(b.words.clone())
     });
     el().key(key).w_full().h(LABEL_H + height + DATE_H).role("list").label(title.to_owned()).child(plot).children(bands)
 }

@@ -58,10 +58,10 @@ pub(super) fn card(s: &App, k: &Kit, f: &Finding, width: f32, layout: Layout) ->
         Reason::Payee => {}
         Reason::Category(_) => {
             let payee = s.data.bill(bill).map(|b| b.payee.trim().to_owned()).filter(|p| !p.is_empty());
-            card = card.child(note(payee.map_or_else(|| "It has no payee, so it is compared with its category.".into(), |p| format!("{p} has too few earlier bills to compare with, so its category is used."))));
+            card = card.child(note(payee.map_or_else(|| "It has no payee, so it is compared with its category.".into(), |p| format!("{p} has too few earlier bills to compare with, so its category is used."))).key("expenses/unusual/note"));
         }
         Reason::Recurring { .. } => {
-            card = card.child(col().w_full().gap(4.0)
+            card = card.child(col().key("expenses/unusual/note").w_full().gap(4.0)
                 .child(note("This payee charges on a steady date. Subscriptions shows what its price does.".into()))
                 .child(row().child(buttons::link(k, "expenses/unusual/subscription", "Open Subscriptions".into(), switching(move |s: &mut App, tx: &mut Tx| s.show_unusual_subscription(bill, tx))))));
         }
@@ -76,7 +76,7 @@ pub(super) fn card(s: &App, k: &Kit, f: &Finding, width: f32, layout: Layout) ->
         };
         let usual = line.map(|(what, m)| text(format!("{what} {}", if m.abs().cents() >= 1_000_000_000_000 { m.format_compact(sym) } else { short_money(s, m) }))
             .font(theme::tabular(k.ty.ui)).color(k.c.text_muted).single_line());
-        card = card.child(col().w_full().gap(8.0)
+        card = card.child(col().key("expenses/unusual/recent").w_full().gap(8.0)
             .child(row().w_full().gap(12.0).items_center()
                 .child(text(title.clone()).font(k.ty.body_medium).color(k.c.text_base).role("heading").single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
                 .children(usual))
@@ -100,7 +100,7 @@ fn twins(s: &App, k: &Kit, f: &Finding) -> El {
                 .label(format!("Edit bill {} of {}", i + 1, f.bills.len())).key(format!("expenses/unusual/edit-{id}"))), false));
     }
     let extra = (!s.read_only()).then(|| text("If one of them is extra, it can be deleted in Spending\u{2019}s bill list.").font(k.ty.small).color(k.c.text_muted).wrap());
-    col().w_full().gap(8.0).child(list).children(extra)
+    col().key("expenses/unusual/pair").w_full().gap(8.0).child(list).children(extra)
 }
 
 /// Opens the usual form, keeping this card for when it closes.

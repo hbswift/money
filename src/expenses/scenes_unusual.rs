@@ -2,8 +2,9 @@
 
 use rune::Tx;
 
-use super::unusual_actions::Page;
+use super::unusual_actions::{From, Page};
 use crate::app::{App, Route, Scene};
+use crate::model::csv_import::PostOutcome;
 use crate::model::expenses::{BillInput, Period};
 use crate::model::periods::Choice;
 use crate::model::{Data, Date, Money, currency::Currency, household};
@@ -46,7 +47,7 @@ fn november() -> Choice {
 fn show(s: &mut App, d: Data, choice: Choice) {
     *s = App::scene(d, Route::Expenses);
     s.set_spending_period(choice);
-    s.open_unusual(false, &mut Tx::default());
+    s.open_unusual(From::GoTo, &mut Tx::default());
 }
 
 /// November, on `payee`'s suggestion.
@@ -113,6 +114,23 @@ pub const SCENES: &[Scene] = &[
         choose(s, "Corner Grocer");
     }),
     ("expenses-unusual-many", |s| show(s, many(), Choice::Year(2026))),
+    // Opened from the line after an import of three, with the period on one day.
+    ("expenses-unusual-imported", |s| {
+        show(s, book(), Choice::Dates(Period { from: on(2026, 11, 18), to: on(2026, 11, 18) }));
+        let created_bills: Vec<_> = s.data.bills.iter().filter(|b| b.payee == "Corner Grocer" && b.date >= on(2026, 11, 1) || b.payee == "Cloud Storage" && b.date.month() == 10 && b.date.year() == 2026).map(|b| b.id).collect();
+        s.import.last_post = Some(PostOutcome { bills: created_bills.len(), entries: created_bills.len(), created_bills, ..Default::default() });
+        s.open_unusual(From::Import, &mut Tx::default());
+    }),
+    // Spending with the fullest bill toolbar: the Tags menu and a long category.
+    ("expenses-unusual-button", |s| {
+        let mut d = crate::model::demo_more::tagged();
+        let groceries = d.categories.iter_mut().find(|c| c.name == "Groceries").map(|c| {
+            c.name = "Groceries, household supplies and pharmacy".into();
+            c.id
+        });
+        *s = App::scene(d, Route::Expenses);
+        s.expenses.category = groceries;
+    }),
     ("expenses-unusual-none", |s| show(s, household::household(), november())),
     ("expenses-unusual-all-reviewed", |s| {
         let mut d = household::household();

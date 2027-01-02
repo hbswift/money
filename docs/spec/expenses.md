@@ -118,11 +118,12 @@ that day by itself, or with **Resume now** or **Change date**. **Archive** moves
 list with the day it ended (its last bill's date, which can be changed to any day from its first bill to today) and stops its reminder;
 **Restore** brings it back with the reminder still paused. A bill dated during a pause or after the
 end is pointed out at the top of the page. None of these changes or deletes a bill.
-**Review unusual purchases** (issue #38, [choices](../choices/unusual-purchases.md)): a button under
-Spending's bill list, and in the line after an import, opens a page over Spending with the period's
+**Review unusual purchases** (issue #38, [choices](../choices/unusual-purchases.md)): a button in
+Spending's view row (over the bill list in a narrow window), and in the line after an import, opens a page over Spending with the period's
 bills that are much larger than the ones before them, and the ones that may be entered twice. It
 looks only then, on the Mac, at every bill in the period whatever Spending is filtered to, and
-follows the period and any edit while it is open. **To review** lists at most 12, newest first, each
+follows the period and any edit while it is open. Opened after an import, it keeps the period and
+says how many of the bills just imported are outside it, with a button that shows their dates. **To review** lists at most 12, newest first, each
 with why it is there: larger than the payee's own earlier bills, large for its category when the
 payee has too few, a recurring charge that went up (with a link to Subscriptions), or the same
 charge twice on one day or a few days apart. The chosen one's card has the difference, the dates and

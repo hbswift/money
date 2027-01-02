@@ -1,6 +1,7 @@
 //! Unusual purchases' state and what its buttons do (issue #38). The rules are
 //! `model::unusual`, what is saved `model::unusual_settled`.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use rune::Tx;
@@ -8,7 +9,8 @@ use rune::Tx;
 use super::subscription_actions::Page as RecurringPage;
 use super::unusual::OPEN;
 use crate::app::App;
-use crate::model::BillId;
+use crate::model::expenses::Period;
+use crate::model::{BillId, Date};
 use crate::model::unusual::{Finding, Review};
 
 /// Whether the review is open over Spending, and which of its lists shows.
@@ -34,14 +36,24 @@ pub struct Said {
     pub undo: Option<Undo>,
 }
 
+/// Where the page was opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum From {
+    #[default]
+    GoTo,
+    /// Spending's button: leaving goes back to it.
+    Button,
+    /// The line after an import: the page says when its bills are outside the period.
+    Import,
+}
+
 #[derive(Default)]
 pub struct State {
     pub page: Page,
     /// The suggestion whose card shows, by its bill.
     pub chosen: Option<BillId>,
     pub said: Option<Said>,
-    /// Opened from the button under the bill list: leaving goes back to it.
-    from_list: bool,
+    from: From,
 }
 
 impl State {
@@ -64,19 +76,32 @@ impl App {
         self.expenses.caches.unusual.get_or_compute((self.data_revision, period), || self.data.unusual_review(period))
     }
 
+    /// Opened after an import with some of its bills outside Spending's period: how many of how
+    /// many, and the dates they are all in.
+    pub fn unusual_import_outside(&self) -> Option<(usize, usize, Period)> {
+        let posted = self.import.last_post.as_ref().filter(|_| self.expenses.unusual.from == From::Import)?;
+        let shown = self.expenses.choice(self.today).resolve(self.today);
+        let ids: HashSet<BillId> = posted.created_bills.iter().copied().collect();
+        let dates: Vec<Date> = self.data.bills.iter().filter(|b| b.amount.is_positive() && ids.contains(&b.id)).map(|b| b.date).collect();
+        let n = dates.iter().filter(|d| !shown.contains(**d)).count();
+        let all = Period { from: *dates.iter().min()?, to: *dates.iter().max()? };
+        (n > 0).then_some((n, dates.len(), all))
+    }
+
     /// Review unusual purchases, over Spending.
-    pub fn open_unusual(&mut self, from_list: bool, tx: &mut Tx) {
+    pub fn open_unusual(&mut self, from: From, tx: &mut Tx) {
         self.close_menus();
         self.expenses.flow.close_overflow();
-        self.expenses.unusual = State { page: Page::ToReview, from_list, ..State::default() };
+        self.expenses.unusual = State { page: Page::ToReview, from, ..State::default() };
         tx.scroll_to_instant("expenses/page", 0.0, 0.0);
     }
 
     /// `‹ Spending`: back to the button it was opened with.
     pub fn close_unusual(&mut self, tx: &mut Tx) {
-        let from_list = std::mem::take(&mut self.expenses.unusual).from_list;
-        if !from_list {
-            return tx.scroll_to_instant("expenses/page", 0.0, 0.0);
+        let from = std::mem::take(&mut self.expenses.unusual).from;
+        tx.scroll_to_instant("expenses/page", 0.0, 0.0);
+        if from != From::Button {
+            return;
         }
         tx.scroll_center_in_instant("expenses/page", OPEN);
         let by_keys = tx.by_keys();
@@ -84,8 +109,8 @@ impl App {
     }
 
     pub fn set_unusual_page(&mut self, page: Page) {
-        let from_list = self.expenses.unusual.from_list;
-        self.expenses.unusual = State { page, from_list, ..State::default() };
+        let from = self.expenses.unusual.from;
+        self.expenses.unusual = State { page, from, ..State::default() };
     }
 
     /// Settles the suggestion known by `bill`, and shows the next one.
