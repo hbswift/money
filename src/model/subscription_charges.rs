@@ -95,13 +95,13 @@ impl<'a> Run<'a> {
         let (days, _) = off_schedule(earlier, later, self.every);
         // A pause may move the day it is charged.
         let on_schedule = days <= slack(self.every) || pauses.iter().any(|p| earlier < p.until && p.until <= later);
-        let fit = match (same, on_schedule) {
-            (true, true) => (Reach::SamePrice, 0, days),
-            (true, false) => (Reach::AnyDate, 0, days),
-            (false, true) => (Reach::NewPrice, (x.amount - y.amount).cents().abs(), days),
+        let takes = match (same, on_schedule) {
+            (true, true) => Reach::SamePrice,
+            (true, false) => Reach::AnyDate,
+            (false, true) => Reach::NewPrice,
             (false, false) => return None,
         };
-        (fit.0 <= reach).then_some(fit)
+        (takes <= reach).then(|| (takes, (x.amount - y.amount).cents().abs(), days))
     }
 
     /// For each bill, the first after it that is the charge.
@@ -153,9 +153,16 @@ impl<'a> Run<'a> {
                 run.bills[j].amount == run.bills[i].amount && follows(a, b, run.every)
             })
         };
-        // Charged more than once beside the charge already: another plan's price, not a new one.
+        // Charged a period apart beside the charge already: another plan's price, not a new one.
         let rival = |run: &Self, i: usize, others: std::ops::Range<usize>| {
-            others.filter(|j| !run.taken[*j] && run.bills[*j].amount == run.bills[i].amount).nth(1).is_some()
+            let beside: Vec<Date> = others.filter(|j| !run.taken[*j] && run.bills[*j].amount == run.bills[i].amount).map(|j| date(run, j)).collect();
+            beside.windows(2).any(|w| follows(w[0], w[1], run.every))
+        };
+        // The old price after a gap in which another near it was charged: a rise, and a purchase
+        // since. Left to the next pass, which sees the rise.
+        let passed = |run: &Self, last: usize, i: usize| {
+            reach == Reach::SamePrice && (last + 1..i).any(|j| near(run.bills[last].amount, run.bills[j].amount)
+                && follows(date(run, last), date(run, j), run.every) && apart(date(run, j), date(run, i), run.every))
         };
         let (mut last, mut price, mut so_far) = (first, [self.bills[first].amount; 2], 1);
         for (i, next) in following.into_iter().enumerate().skip(first + 1) {
@@ -168,7 +175,7 @@ impl<'a> Run<'a> {
                     && repeats(self, i, &mut (i + 1..n));
                 let fit = self.fit(last, i, price, pauses, reach).or(started.then_some((Reach::NewPrice, 0, 0)));
                 let Some(fit) = fit.filter(|_| room()) else { continue };
-                if fit.0 == Reach::NewPrice && rival(self, i, first..i) || fit.0 > Reach::SamePrice && busy && !repeats(self, i, &mut (i + 1..n)) {
+                if passed(self, last, i) || fit.0 == Reach::NewPrice && rival(self, i, first..i) || fit.0 > Reach::SamePrice && busy && !repeats(self, i, &mut (i + 1..n)) {
                     continue;
                 }
                 let better = (i + 1..n).take_while(|j| !apart(date(self, i), date(self, *j), self.every))
@@ -226,7 +233,7 @@ pub(super) fn find<'a>(bills: &[&'a Bill], as_of: Option<Date>) -> Vec<Run<'a>> 
         }
         // A repeat longer than a month can't have this many bills beside it ([`Run::recurs`]), so
         // it isn't grown: at a shop with thousands of bills that is most of the work.
-        let most = 2 + bills[0].date.months_until(bills[bills.len() - 1].date) as usize / usize::from(every);
+        let most = 2 + (bills[0].date.months_until(bills[bills.len() - 1].date) + 1) as usize / usize::from(every);
         let since = free.len() - free.partition_point(|i| *i < seed[0]);
         if every > 1 && since * 3 > most * 4 {
             continue;
