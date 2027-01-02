@@ -28,20 +28,21 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
 - **The old price off schedule** counts only where nothing on schedule does, so a new billing day is
   followed but a purchase at the old price doesn't undo a rise. It never makes a suggestion.
 - **Checked against made-up subscriptions** whose price is known, with wandering dates, rises, missed
-  months and purchases beside them: the price is right in more than 99 of 100. What is left can't be
-  told apart, such as a date a week off in the month the price rises.
+  months and purchases beside them: the price is right in more than 99 of 100,
+  leaving out a first charge at a new price that waits to repeat (below). What is left is hard to
+  tell apart, such as a date a week off in the month the price rises.
 - **A payee that sells other things too** (more than two bills that don't fit) has to charge a new
   price twice before it counts. A lone amount there is more likely a purchase.
 - **Not prices:** a refund or a zero bill (never a charge), an amount that goes straight back the
-  next time (the early months of a low price too), one lower first charge, and up to three first charges at half price or less. A first
-  half year or year at a price was a price. If the first bill in the book is the only one at the
-  old price, a real rise reads as a starting price.
-- **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at
-  the same price, then new prices. A price already charged a period apart beside a plan is another plan's,
-  so one that ends doesn't take over the other's bills. An active plan has the first
-  choice, before an archived or dismissed one. Of two active ones it is the plan whose charges stay
-  closest to their dates, then to their price, so one that has quietly stopped takes nothing from the
-  one going on.
+  next time (the early months of a low price too), one lower first charge, and up to three first
+  charges at half price or less. A first half year or year at a price was a price. If the first bill
+  in the book is the only one at the old price, a real rise reads as a starting price.
+- **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at the
+  same price, then new prices. A price already charged a period apart beside a plan is another
+  plan's, so one that ends doesn't take over the other's bills.
+- **When two plans could take a bill,** an active plan comes before an archived or dismissed one. Of
+  two active ones it goes to the plan whose charges stay closest to their dates, then to their price,
+  so one that has quietly stopped takes nothing from the one going on.
 - **A split bill** is one charge at its full amount.
 
 ## What is suggested
@@ -67,7 +68,8 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 
 - **Renaming:** it goes by the name most of its known bills have. Renaming one bill takes that bill
   out. Renaming most of them, in any order, renames the subscription, and merging two payees works
-  the same way. Part way through, no purchase left under the old name joins it. Once all its bills have one name, that is the name it is found by if they are deleted.
+  the same way. Part way through, no purchase left under the old name joins it. Once all its
+  bills have one name, that is the name it is found by if they are deleted.
 - **Before a bill is renamed or deleted, the bills found so far are noted** in the record. So the
   rest still say what it is when the ones it was confirmed with are gone.
 - **A category** makes no difference: the badge follows the latest bill's.
@@ -103,9 +105,8 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
   next date inside the pause is refused.
 - A pause can't end today or earlier. Archiving ends one.
 - **Another plan's reminder is never taken.** One that has bills is linked only through a bill of the
-  subscription's; one that has none, when it is the
-  payee's only one that repeats as often and, where the payee charges for another plan too, its date
-  fits.
+  subscription's. One that has none is linked when it is the payee's only one that repeats as
+  often and, where the payee charges for another plan too, its date fits.
 - **A reminder made later for the same payee** is offered with Link reminder. Pausing or archiving
   links it too, and the dialog says it will pause or stop.
 - **The Mac's clock set back:** a pause saved for a day still to come gives way to one made now, so
