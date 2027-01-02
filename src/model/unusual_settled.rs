@@ -3,8 +3,8 @@
 //! the bills each time ([`super::unusual`]).
 //!
 //! - **Looks right** is about the bill as it was. Another amount or date is looked at again;
-//!   another payee, category or note is the same purchase. A pair is settled together: one of
-//!   the two settled alone, for its size, says nothing of the other.
+//!   another payee, category or note is the same purchase. A pair is settled as a pair, which
+//!   says nothing of either one's size: with the other gone, so is that.
 //! - **A hidden payee** is a name. Renaming one of its bills only moves that bill. Once its last
 //!   bill has another name that no other payee had, the payee itself was renamed and stays
 //!   hidden. Merged into a payee that was there already, its bills are checked like that payee's.
@@ -32,6 +32,22 @@ pub struct HiddenPayee {
     pub renamed: Vec<BillId>,
 }
 
+/// Whether the group marked `right` settles `bills`. One bill, listed for its size, is settled
+/// only by itself. What is left of three that came at once is still settled.
+fn about(right: &[BillId], bills: &[BillId]) -> bool {
+    (bills.len() > 1 || right.len() == 1) && bills.iter().all(|b| right.contains(b))
+}
+
+/// Takes the bills `keep` refuses out of what was marked. One left of a pair goes too: its size
+/// wasn't what looked right.
+fn retain(right: &mut Vec<Vec<BillId>>, keep: impl Fn(&BillId) -> bool) {
+    right.retain_mut(|r| {
+        let of = r.len();
+        r.retain(&keep);
+        !r.is_empty() && (r.len() > 1 || of == 1)
+    });
+}
+
 impl Settled {
     pub fn is_empty(&self) -> bool {
         self.right.is_empty() && self.hidden.is_empty()
@@ -39,7 +55,7 @@ impl Settled {
 
     /// Whether `bills` were marked Looks right together.
     pub fn looks_right(&self, bills: &[BillId]) -> bool {
-        self.right.iter().any(|r| bills.iter().all(|b| r.contains(b)))
+        self.right.iter().any(|r| about(r, bills))
     }
 
     pub fn hides(&self, key: &str) -> bool {
@@ -56,7 +72,7 @@ impl Data {
 
     /// Takes Looks right back: `bills` are listed again.
     pub fn unmark_right(&mut self, bills: &[BillId]) {
-        self.unusual.right.retain(|r| !bills.iter().all(|b| r.contains(b)));
+        self.unusual.right.retain(|r| !about(r, bills));
     }
 
     pub fn hide_unusual_payee(&mut self, payee: &str) {
@@ -79,8 +95,7 @@ impl Data {
         let Some((from, amount, date)) = self.bill(id).map(|b| (payees::key(&b.payee), b.amount, b.date)) else { return };
         let name = to.map(|to| payees::key(&to.payee));
         if to.is_none_or(|to| to.amount != amount || to.date != date) {
-            self.unusual.right.iter_mut().for_each(|r| r.retain(|b| *b != id));
-            self.unusual.right.retain(|r| !r.is_empty());
+            retain(&mut self.unusual.right, |b| *b != id);
         }
         for h in &mut self.unusual.hidden {
             if to.is_none() || name.as_ref() == Some(&payees::key(&h.payee)) {
@@ -117,8 +132,7 @@ impl Data {
             return;
         }
         let known: std::collections::HashSet<BillId> = self.bills.iter().map(|b| b.id).collect();
-        self.unusual.right.iter_mut().for_each(|r| r.retain(|b| known.contains(b)));
-        self.unusual.right.retain(|r| !r.is_empty());
+        retain(&mut self.unusual.right, |b| known.contains(b));
         let mut seen = std::collections::HashSet::new();
         self.unusual.hidden.retain_mut(|h| {
             h.renamed.retain(|b| known.contains(b));
