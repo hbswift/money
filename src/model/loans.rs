@@ -147,7 +147,7 @@ impl Data {
 
     /// Bill `id` pays `debt` from now on.
     pub fn link_bill_to_debt(&mut self, id: BillId, debt: AccountId) {
-        self.keep_subscription_bills(id);
+        self.keep_subscription_bills(id, None);
         self.bills.iter_mut().filter(|b| b.id == id).for_each(|b| b.debt = Some(debt));
     }
 
