@@ -121,6 +121,9 @@ impl App {
         {
             return Some(Step::Holding);
         }
+        if crate::networth::milestones::any_chosen(self) {
+            return Some(Step::Milestones);
+        }
         if self.data.snapshots.is_empty() {
             return None;
         }
@@ -136,9 +139,6 @@ impl App {
         }
         if crate::networth::change::has_open_parts(self) {
             return Some(Step::ChangeParts);
-        }
-        if crate::networth::milestones::any_chosen(self) {
-            return Some(Step::Milestones);
         }
         (ui.tab == Tab::Holdings && ui.portfolio.kind.is_some() && self.data.has_portfolio()).then_some(Step::HoldingKind)
     }

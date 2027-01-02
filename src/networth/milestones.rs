@@ -79,18 +79,21 @@ impl App {
         self.show_milestones(saved.into_iter().collect(), tx);
     }
 
-    pub fn remove_milestone_now(&mut self) {
+    /// Removes the one asked about. The focus goes to the row that takes its place.
+    pub fn remove_milestone_now(&mut self, tx: &mut Tx) {
         let Some(id) = self.networth.milestones.removing.take() else { return };
         self.networth.milestones.form = None;
+        let at = self.data.milestones_in_order().iter().position(|m| m.id == id).unwrap_or(0);
         self.edit(|d| d.remove_milestone(id));
+        let left = self.data.milestones_in_order();
+        let next = left.get(at).or(left.last()).map_or("networth/milestones/add".to_owned(), |m| format!("networth/milestone-{}", m.id));
+        tx.focus(next, tx.by_keys());
     }
 
     /// Goes to `ids` in the list, chosen, with the focus on the first.
     pub fn show_milestones(&mut self, ids: Vec<MilestoneId>, tx: &mut Tx) {
-        let listed = self.networth.tab == super::Tab::Snapshots && self.networth.history_view == HistoryView::Milestones;
-        // Before the first snapshot there are no tabs, and the list is on the page.
-        if !listed && !self.data.snapshots.is_empty() {
-            self.set_networth_tab(super::Tab::Snapshots, tx);
+        if !listed(self) {
+            self.show_networth_tab(super::Tab::Snapshots);
             self.networth.history_view = HistoryView::Milestones;
         }
         if let Some(first) = ids.first() {
@@ -103,10 +106,14 @@ impl App {
     }
 }
 
+/// Whether the list is on screen. Before the first snapshot there are no tabs, and it is on the page.
+fn listed(s: &App) -> bool {
+    s.data.snapshots.is_empty() || (s.networth.tab == super::Tab::Snapshots && s.networth.history_view == HistoryView::Milestones)
+}
+
 /// Whether the list on screen has one chosen.
 pub(crate) fn any_chosen(s: &App) -> bool {
-    let n = &s.networth;
-    n.tab == super::Tab::Snapshots && n.history_view == HistoryView::Milestones && n.milestones.chosen.iter().any(|id| s.data.milestone(*id).is_some())
+    listed(s) && s.networth.milestones.chosen.iter().any(|id| s.data.milestone(*id).is_some())
 }
 
 /// The `Snapshots | Milestones` switch at the trailing edge of Net worth's view row.
@@ -261,7 +268,7 @@ pub(super) fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
             .child(text(m.date.short()).font(k.ty.small).color(k.c.text_muted));
         ConfirmDialog::new("networth/milestones/confirm", "Remove this milestone?", "Your snapshots and balances stay as they are.")
             .width(420.0).open(true).cancel_is_default().body(which)
-            .confirm("Remove milestone", switching(|s: &mut App, _: &mut Tx| s.remove_milestone_now()))
+            .confirm("Remove milestone", switching(|s: &mut App, tx: &mut Tx| s.remove_milestone_now(tx)))
             .on_cancel(|s: &mut App, _: &mut Tx| s.networth.milestones.removing = None)
             .build(k, layer);
     }
