@@ -166,7 +166,7 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   subscription_charges.rs  which of a payee's bills are one charge, and what to suggest
   subscription_report.rs   the Subscriptions page: charges, prices, next dates, totals, suggestions
   unusual.rs           Review unusual purchases (issue #38): larger bills and possible duplicates of a
-                       period, from the bills before them (with `unusual_simulation_tests.rs`)
+                       period, from the bills before them (with `unusual_recurring_tests.rs` and `unusual_simulation_tests.rs`)
   unusual_settled.rs   what it remembers: Looks right and hidden payees, through edits
   loans.rs             which debts a bill may pay, loan gaps, unlinked loans          (cash flow)
   income.rs            receipts (with optional `scheduled_origin`), Flow (income, spent,

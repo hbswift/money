@@ -5,21 +5,21 @@ use crate::model::SplitLine;
 use crate::model::expenses::BillInput;
 use crate::model::subscriptions::Stage;
 
-fn on(y: i32, m: u32, d: u32) -> Date {
+pub(super) fn on(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap()
 }
 
-fn category(d: &Data, name: &str) -> CategoryId {
+pub(super) fn category(d: &Data, name: &str) -> CategoryId {
     d.categories.iter().find(|c| c.name == name).unwrap().id
 }
 
-fn add(d: &mut Data, cat: &str, payee: &str, date: Date, cents: i64) -> BillId {
+pub(super) fn add(d: &mut Data, cat: &str, payee: &str, date: Date, cents: i64) -> BillId {
     let category = category(d, cat);
     d.add_bill(BillInput { date, category, amount: Money::from_cents(cents), payee: payee.into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() })
 }
 
 /// A book with other spending, so what is typical in it is about $60.
-fn book() -> Data {
+pub(super) fn book() -> Data {
     let mut d = Data::new_file();
     for m in 0..36 {
         add(&mut d, "Water", "Municipal Water", on(2024, 1, 20).add_months(m), 6_000 + i64::from(m % 5) * 40);
@@ -27,16 +27,16 @@ fn book() -> Data {
     d
 }
 
-fn all(d: &Data) -> Review {
+pub(super) fn all(d: &Data) -> Review {
     d.unusual_review(Period { from: on(2020, 1, 1), to: on(2030, 12, 31) })
 }
 
-fn listed(d: &Data) -> Vec<(Vec<BillId>, Reason)> {
+pub(super) fn listed(d: &Data) -> Vec<(Vec<BillId>, Reason)> {
     all(d).to_review.into_iter().map(|f| (f.bills, f.reason)).collect()
 }
 
 /// A monthly bill of each amount, the last in November 2026.
-fn monthly(d: &mut Data, cat: &str, payee: &str, cents: &[i64]) -> Vec<BillId> {
+pub(super) fn monthly(d: &mut Data, cat: &str, payee: &str, cents: &[i64]) -> Vec<BillId> {
     let first = on(2026, 11, 12).add_months(1 - cents.len() as i32);
     cents.iter().enumerate().map(|(i, c)| add(d, cat, payee, first.add_months(i as i32), *c)).collect()
 }
@@ -92,6 +92,9 @@ fn exactly_half_as_much_again_is_listed() {
         assert_eq!(listed(&d), [(vec![b[4]], Reason::Payee)], "{usual}");
         d.bills.last_mut().unwrap().amount = Money::from_cents(usual / 2 * 3 - 1);
         assert_eq!(listed(&d), [], "{usual}");
+        // And for a plan at one price each month.
+        let plan = monthly(&mut d, "Other", "Gym", &[usual, usual, usual, usual, usual / 2 * 3]);
+        assert_eq!(listed(&d), [(vec![plan[4]], Reason::Recurring { every: 1 })], "{usual}");
     }
 }
 
@@ -172,59 +175,12 @@ fn winter_heating_is_expected_once_there_was_a_winter() {
     assert_eq!(listed(&d).last(), Some(&(vec![cold], Reason::Payee)));
 }
 
-#[test]
-fn a_yearly_fee_beside_a_monthly_plan_is_listed_once() {
-    let mut d = book();
-    for m in 0..30 {
-        add(&mut d, "Subscriptions", "Photo Vault", on(2024, 6, 3).add_months(m), 1_200);
-    }
-    let fees: Vec<BillId> = [2024, 2025, 2026].map(|y| add(&mut d, "Subscriptions", "Photo Vault", on(y, 11, 20), 14_000)).into();
-    assert_eq!(listed(&d), [(vec![fees[0]], Reason::Payee)]);
-}
-
 /// One large bill doesn't make the next one ordinary. Two do.
 #[test]
 fn one_large_bill_does_not_hide_the_next() {
     let mut d = book();
     let b = monthly(&mut d, "Electricity", "City Power", &[10_000, 10_500, 9_800, 10_200, 39_000, 10_100, 9_900, 39_500, 10_000, 40_000]);
     assert_eq!(listed(&d), [(vec![b[7]], Reason::Payee), (vec![b[4]], Reason::Payee)]);
-}
-
-#[test]
-fn a_recurring_charge_that_went_up_is_told_apart() {
-    let mut d = book();
-    let b = monthly(&mut d, "Other", "Storage Unit", &[10_000, 10_000, 10_000, 10_000, 10_000, 10_000, 18_000, 18_000]);
-    let r = all(&d);
-    let [f] = r.to_review.as_slice() else { panic!("{:?}", r.to_review) };
-    assert_eq!((f.bill(), f.reason, f.usual, f.past.len()), (b[6], Reason::Recurring { every: 1 }, Money::from_cents(10_000), 6));
-    // The same when it is a saved subscription, and when it pays something else there too.
-    d.add_subscription("Storage Unit", 1, b[..3].to_vec(), Stage::Active);
-    assert_eq!(listed(&d), [(vec![b[6]], Reason::Recurring { every: 1 })]);
-    // Too far from the price to be one: a purchase.
-    d.bills.iter_mut().filter(|x| b[6..].contains(&x.id)).for_each(|x| x.amount = Money::from_cents(39_000));
-    assert_eq!(listed(&d), [(vec![b[7]], Reason::Payee), (vec![b[6]], Reason::Payee)]);
-}
-
-/// The plan's own charge came that day too, entered before the purchase or after it.
-#[test]
-fn a_purchase_on_a_charges_day_is_no_rise() {
-    for day in [[18_000, 10_000], [10_000, 18_000]] {
-        let mut d = book();
-        let b = monthly(&mut d, "Other", "Storage Unit", &[10_000; 6]);
-        let ids = day.map(|cents| add(&mut d, "Other", "Storage Unit", on(2026, 12, 12), cents));
-        let bought = ids[usize::from(day[0] == 10_000)];
-        assert_eq!(listed(&d), [(vec![bought], Reason::Payee)], "{day:?}");
-        d.add_subscription("Storage Unit", 1, b, Stage::Active);
-        assert_eq!(listed(&d), [(vec![bought], Reason::Payee)], "{day:?}");
-    }
-}
-
-#[test]
-fn a_rise_too_small_to_list_is_left_to_subscriptions() {
-    let mut d = book();
-    monthly(&mut d, "Subscriptions", "StreamFlix", &[999, 999, 999, 999, 999, 1_549, 1_549]);
-    monthly(&mut d, "Housing", "Maple Court", &[150_000, 150_000, 150_000, 150_000, 150_000, 172_000]);
-    assert_eq!(listed(&d), []);
 }
 
 #[test]
@@ -272,26 +228,6 @@ fn nothing_is_compared_with_a_bill_given_back() {
     d.delete_bill(winter);
     let later = add(&mut d, "Electricity", "City Power", on(2026, 11, 14), 39_000);
     assert_eq!(listed(&d), [(vec![later], Reason::Payee)]);
-}
-
-/// A yearly plan has too few charges for its payee's own median, and Subscriptions knows it.
-#[test]
-fn a_yearly_plan_that_doubled_is_a_recurring_charge() {
-    for saved in [true, false] {
-        for others in [0, 10] {
-            let mut d = book();
-            for i in 0..others {
-                add(&mut d, "Insurance", &format!("Insurer {i}"), on(2026, 1, 5).add_days(i * 9), 12_000 + i * 100);
-            }
-            let b: Vec<BillId> = [(2024, 60_000), (2025, 60_000), (2026, 120_000)].map(|(y, cents)| add(&mut d, "Insurance", "Roadway Annual", on(y, 6, 8), cents)).into();
-            if saved {
-                d.add_subscription("Roadway Annual", 12, b[..2].to_vec(), Stage::Active);
-            }
-            let r = all(&d);
-            let [f] = r.to_review.as_slice() else { panic!("{saved} {others}: {:?}", r.to_review) };
-            assert_eq!((f.bill(), f.reason, f.usual), (b[2], Reason::Recurring { every: 12 }, Money::from_cents(60_000)), "{saved} {others}");
-        }
-    }
 }
 
 /// Of two at one price, one given back leaves one, in whatever order a file had them.

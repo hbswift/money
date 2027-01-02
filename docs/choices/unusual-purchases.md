@@ -20,7 +20,7 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
 - **It checks every bill in the period.** All spending or Utilities only, tags, the category, the
   payee and the search don't narrow it, and wait as they were. With one on, the page says so. A
   filtered Spending would otherwise say "nothing unusual" of bills it never looked at.
-- **While a budget's or a Cash flow month's bills are shown** it checks those dates.
+- **While a budget's or a Cash flow month's bills are shown** it checks those dates, from Go to too.
 
 ## What is listed
 
@@ -101,7 +101,7 @@ rise, yearly insurance, clinics, trips) and plants bills in the third year:
 
 | Ordinary bills listed | A year |
 | --- | --- |
-| First year | 1.2 |
+| First year | 1.1 |
 | Second and third | 0.4 |
 
 | Planted bill | Found |
@@ -114,7 +114,7 @@ rise, yearly insurance, clinics, trips) and plants bills in the third year:
 
 Comparing with 6 or 12 bills instead of 8 changed these by a few points either way. Eight fit the
 chart with their amounts. Checking all of 10,000 bills takes 10 to 40 ms in an optimised build, and
-about 150 when they are all one payee's within a year with a hundred large ones among them.
+under 200 when they are all one payee's within a year with a hundred large ones among them.
 
 ## On the page
 
