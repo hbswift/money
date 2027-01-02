@@ -14,6 +14,13 @@ impl App {
 
     /// One of Net worth's tabs, at its start: any page open over it goes.
     pub fn set_networth_tab(&mut self, tab: super::Tab, tx: &mut rune::Tx) {
+        self.show_networth_tab(tab);
+        self.reset_networth_scroll(tx);
+    }
+
+    /// The same, for a handler that scrolls to something in the tab: a reset in the same
+    /// transaction would win over it.
+    pub fn show_networth_tab(&mut self, tab: super::Tab) {
         self.networth.tab = tab;
         self.networth.account = None;
         self.networth.portfolio.group = None;
@@ -22,7 +29,6 @@ impl App {
         self.networth.change_open.clear();
         self.networth.change_hover = None;
         self.networth.milestones.chosen.clear();
-        self.reset_networth_scroll(tx);
     }
 
     /// Opens Net worth › Saved vs grew › Breakdown for the snapshot pair `(from, to)`.

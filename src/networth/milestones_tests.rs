@@ -136,6 +136,58 @@ fn a_number_on_the_chart_goes_to_its_rows_and_escape_lets_them_go() {
 }
 
 #[test]
+fn a_number_or_a_save_brings_its_row_into_view_from_another_tab() {
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE, (2316.0, 1417.0)] {
+        let mut app = App::scene(with_milestones(household()), Route::NetWorth);
+        for i in 0..30 {
+            app.data.add_milestone(&MilestoneInput { name: format!("Day {i}"), date: Some(on(2026, 10, 2).add_days(i / 2)), note: String::new() });
+        }
+        let last = app.data.milestones_in_order().last().unwrap().id;
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        frames(&mut rt, 3);
+        assert_eq!(rt.state.networth.tab, Tab::Overview);
+        let in_view = |rt: &Runtime<App>, id: MilestoneId| {
+            let at = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(row(id).as_str())).unwrap().rect;
+            assert!(at[1] >= 0.0 && at[1] + at[3] <= size.1, "{size:?}: {at:?}");
+        };
+        rt.click("networth/chart-event-5");
+        frames(&mut rt, 3);
+        in_view(&rt, rt.state.networth.milestones.chosen[0]);
+        rt.update(|s, tx| {
+            s.set_networth_tab(Tab::Accounts, tx);
+            s.open_milestone_form(Some(last));
+        });
+        frames(&mut rt, 30);
+        rt.click("networth/milestones/form/submit");
+        frames(&mut rt, 30);
+        in_view(&rt, last);
+    }
+}
+
+#[test]
+fn removing_one_leaves_the_focus_on_the_row_that_takes_its_place() {
+    let mut rt = listed(with_milestones(household()));
+    let ids: Vec<MilestoneId> = rt.state.data.milestones_in_order().iter().map(|m| m.id).collect();
+    let mut remove = |id: MilestoneId, then: String| {
+        rt.update(move |_, tx| tx.focus(row(id), true));
+        frames(&mut rt, 1);
+        press(&mut rt, Key::Enter);
+        frames(&mut rt, 30);
+        rt.click("networth/milestones/remove");
+        frames(&mut rt, 30);
+        rt.click("networth/milestones/confirm/confirm");
+        frames(&mut rt, 30);
+        assert_eq!(focused_key(&rt), Some(then));
+    };
+    remove(ids[2], row(ids[3]));
+    remove(ids[4], row(ids[3]));
+    remove(ids[3], row(ids[1]));
+    remove(ids[0], row(ids[1]));
+    remove(ids[1], "networth/milestones/add".into());
+}
+
+#[test]
 fn a_milestone_between_snapshots_claims_no_balance() {
     let mut rt = listed(with_milestones(household()));
     let ids: Vec<MilestoneId> = rt.state.data.milestones.iter().map(|m| m.id).collect();
@@ -151,6 +203,14 @@ fn a_milestone_between_snapshots_claims_no_balance() {
     assert!(point(&rt, 3).contains("milestone 1 Emergency fund complete"));
     assert!((12..14).all(|i| !point(&rt, i).contains("milestone")), "{} {}", point(&rt, 12), point(&rt, 13));
     let (x, y) = rt.find("networth/chart-band-3").unwrap();
+    rt.pointer_move(x, y);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.networth.hover, Some(3));
+    // Going up to a number leaves the point, and back down finds it again.
+    let (number, above) = rt.find("networth/chart-event-1").unwrap();
+    rt.pointer_move(number, above);
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.networth.hover, None);
     rt.pointer_move(x, y);
     frames(&mut rt, 3);
     assert_eq!(rt.state.networth.hover, Some(3));
@@ -203,6 +263,10 @@ fn one_the_chart_cannot_show_says_where_it_is() {
         s.show_milestones(vec![ids[0]], tx);
     });
     assert_eq!(rt.state.networth.tab, Tab::Overview);
+    frames(&mut rt, 3);
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 3);
+    assert!(rt.state.networth.milestones.chosen.is_empty(), "Escape lets it go here too");
     rt.update(|s, _| s.data.accounts.clear());
     frames(&mut rt, 3);
     assert!(shows(&rt, "No accounts yet") && shows(&rt, "Retire"));

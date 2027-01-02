@@ -72,5 +72,7 @@ events draws with too. The [spec](../spec/net-worth.md) says what the page does.
   who records monthly always has a snapshot within about 15 days of any day in between.
 - **Pressing a row opens it**, with Remove inside, as in Life events. The question to remove has the name
   under its title, not in it: a title can't break a name that is one long word.
+- **After removing one** the focus is on the row that takes its place, or on Add milestone when it was the
+  last.
 - **While amounts are hidden** the figures are covered, and the names, notes and dates stay, as
   everywhere. The chart is covered with its markers.
