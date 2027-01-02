@@ -108,6 +108,8 @@ fn the_figures_the_chart_and_the_table_are_of_the_date_chosen() {
     assert!(shows(&rt, "\u{2212}$45,086") && shows(&rt, "8.9% below the Expected forecast saved on Nov 1, 2025"));
     assert!(shows(&rt, "Credit Union Savings can\u{2019}t be compared. The others are $35,794 behind the forecast."));
     assert!(shows(&rt, "Nov 1, 2026: Recorded $462K, Forecast $507K"));
+    // Cash is behind by the account left out of the sentence, which says it is of the rest.
+    assert!(shows(&rt, "\u{2212}$1,889") && shows(&rt, "The rest of Cash pulled the other way, at $7,403 more than forecast."));
     rt.click("projections/saved/chart-band-7");
     frames(&mut rt, 3);
     let tree = rt.accessibility_json();
@@ -241,7 +243,7 @@ fn every_state_says_what_it_is() {
         "6 accounts can\u{2019}t be compared. The others are $36,357 behind the forecast.", "High-Yield Savings has no balance on Nov 1, 2026.", "Credit Union Savings and Subaru Outback are archived, with no balance on Nov 1, 2026.",
         "Roth IRA is no longer in the book.", "Coins isn\u{2019}t in the forecast.", "Loan to a friend has moved between assets and debts.",
         "They can\u{2019}t be compared, so all that was forecast or recorded for them is in the difference. The others are $36,357 behind the forecast.",
-        "Among the accounts that can be compared, Investments and retirement set you back the most, at $37,427 less than forecast. Property and vehicles pulled the other way, at $1,846 more than forecast.",
+        "Among the accounts that can be compared, the rest of Investments and retirement set you back the most, at $37,427 less than forecast. The rest of Property and vehicles pulled the other way, at $1,846 more than forecast.",
     ]);
 }
 
@@ -327,15 +329,26 @@ fn while_amounts_are_hidden_ahead_and_behind_look_the_same() {
 }
 
 #[test]
+fn the_axis_names_a_month_once() {
+    let words = |to: Date| {
+        let from = on(2025, 11, 1);
+        super::saved::axis(from, to, crate::model::projection_saved::months_between(from, to), 900.0).into_iter().map(|(_, w)| w).collect::<Vec<_>>()
+    };
+    assert_eq!(words(on(2026, 2, 25)), ["Nov 2025", "Dec", "Jan 2026", "Feb"]);
+    assert_eq!(words(on(2026, 2, 1)), ["Nov 2025", "Dec", "Jan 2026", "Feb"]);
+    assert_eq!(words(on(2025, 11, 18)), ["Nov 1, 2025", "Nov 18, 2025"]);
+}
+
+#[test]
 fn the_sentence_is_right_either_way() {
     let part = |group, forecast, recorded| Part { group, forecast: Money::from_cents(forecast), recorded: Money::from_cents(recorded) };
-    let say = |story, partial| story_words(story, partial, MoneyFmt::visible("$"));
+    let say = |story, partial: bool| story_words(story, if partial { &[Group::Cash] } else { &[] }, MoneyFmt::visible("$"));
     let (cash, debts) = (part(Group::Cash, 100_000, 183_200), part(Group::Liabilities, 100_000, 173_000));
     assert_eq!(say(Story::Level, false), "Every group is level with its forecast.");
     assert_eq!(say(Story::One(debts), false), "All of the difference is in Liabilities, at $730 more owed than forecast.");
     assert_eq!(say(Story::Most(cash), false), "Cash put you furthest ahead, at $832 more than forecast.");
     assert_eq!(say(Story::Against { lead: cash, other: debts }, false), "Cash put you furthest ahead, at $832 more than forecast. Liabilities pulled the other way, at $730 more owed than forecast.");
-    assert_eq!(say(Story::Against { lead: debts, other: cash }, true), "Among the accounts that can be compared, Liabilities set you back the most, at $730 more owed than forecast. Cash pulled the other way, at $832 more than forecast.");
+    assert_eq!(say(Story::Against { lead: debts, other: cash }, true), "Among the accounts that can be compared, Liabilities set you back the most, at $730 more owed than forecast. The rest of Cash pulled the other way, at $832 more than forecast.");
     let paid = part(Group::Liabilities, 100_000, 99_970);
     assert_eq!(say(Story::Most(paid), false), "Liabilities put you furthest ahead, at $0.30 less owed than forecast.", "never $0");
     let down = part(Group::Property, 200_000, 116_800);
