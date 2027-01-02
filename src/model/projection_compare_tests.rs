@@ -109,19 +109,19 @@ fn an_account_edited_since_stays_where_it_was_forecast() {
 }
 
 #[test]
-fn an_account_only_on_the_list_when_saved_is_new_once_it_has_a_balance() {
+fn an_account_with_no_balance_when_saved_is_forecast_from_nothing() {
     let (mut d, [savings, ..], _) = book();
-    let empty = d.add_account("Empty", AccountCategory::Cash);
-    let plan = d.add_account("Plan", AccountCategory::Investment);
+    let [empty, plan] = ["Empty", "Plan"].map(|name| d.add_account(name, AccountCategory::Investment));
     d.set_assumption(d.scenarios[0].id, Assumption { account: plan, annual_rate_bp: 0, monthly: units(100) });
     let id = d.save_forecast(d.scenarios[0].id, 2, "", on(2025, 11, 2)).unwrap();
-    record(&mut d, on(2026, 11, 1), &[(savings, 16_000), (plan, 1_000)]);
-    let c = against(&d, id, on(2026, 11, 1));
-    assert!(c.rows.iter().all(|r| r.account != empty), "nothing on either side");
-    assert_eq!(c.rows.iter().find(|r| r.account == plan).map(|r| (r.side, r.forecast)), Some((Side::Both, Some(units(1_200)))), "deposits were forecast for it");
-    record(&mut d, on(2026, 11, 1), &[(savings, 16_000), (plan, 1_000), (empty, 50)]);
-    let c = against(&d, id, on(2026, 11, 1));
-    assert_eq!(c.rows.iter().find(|r| r.account == empty).map(|r| (r.side, r.forecast, r.recorded)), Some((Side::New, None, Some(units(50)))));
+    let day = on(2026, 11, 1);
+    let of = |d: &Data, account| against(d, id, day).rows.iter().find(|r| r.account == account).map(|r| (r.side, r.forecast, r.recorded));
+    record(&mut d, day, &[(savings, 16_000)]);
+    assert_eq!(of(&d, empty), Some((Side::Unrecorded, Some(Money::ZERO), None)), "a row whatever was to be paid in, or hiding amounts would tell");
+    assert_eq!(of(&d, plan), Some((Side::Unrecorded, Some(units(1_200)), None)));
+    record(&mut d, day, &[(savings, 15_950), (plan, 1_000), (empty, 50)]);
+    assert_eq!(of(&d, empty), Some((Side::Both, Some(Money::ZERO), Some(units(50)))));
+    assert_eq!(of(&d, plan), Some((Side::Both, Some(units(1_200)), Some(units(1_000)))));
 }
 
 #[test]

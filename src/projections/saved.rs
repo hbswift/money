@@ -295,14 +295,25 @@ fn plot(s: &App, k: &Kit, f: &SavedForecast, report: &Report, at: usize, layout:
     col().w_full().gap(8.0).child(head).child(chart.dated(dated).build(k))
 }
 
+/// What became of the snapshot the forecast starts from.
+fn start_note(s: &App, f: &SavedForecast) -> Option<String> {
+    let day = f.from.short();
+    match s.data.forecast_start(f) {
+        Start::AsSaved => None,
+        Start::Changed => Some(format!("The balances on {day} were changed after this was saved. The forecast still starts from the ones it was saved with.")),
+        Start::Gone => Some(format!("The snapshot of {day} was deleted after this was saved. The forecast still starts from its balances.")),
+    }
+}
+
+fn note(k: &Kit, i: usize, words: String) -> El {
+    row().key(format!("projections/saved/note-{i}")).w_full().gap(8.0).items_start()
+        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
+        .child(text(words).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
+}
+
 /// What to know about the two lines, under the chart.
 fn notes(s: &App, k: &Kit, f: &SavedForecast, report: &Report) -> Vec<El> {
-    let mut said = Vec::new();
-    match s.data.forecast_start(f) {
-        Start::AsSaved => {}
-        Start::Changed => said.push(format!("The balances on {} were changed after this was saved. The forecast still starts from the ones it was saved with.", f.from.short())),
-        Start::Gone => said.push(format!("The snapshot of {} was deleted after this was saved. The forecast still starts from its balances.", f.from.short())),
-    }
+    let mut said: Vec<String> = start_note(s, f).into_iter().collect();
     match report.gaps[..] {
         [] => {}
         [i] => said.push(format!("Nothing was recorded between {} and {}. The faint line only joins the two.", report.labels[i], report.labels[i + 1])),
@@ -314,9 +325,7 @@ fn notes(s: &App, k: &Kit, f: &SavedForecast, report: &Report) -> Vec<El> {
         1 => said.push(format!("This forecast ends on {}. A later snapshot isn\u{2019}t compared.", f.ends().short())),
         n => said.push(format!("This forecast ends on {}. The {n} later snapshots aren\u{2019}t compared.", f.ends().short())),
     }
-    said.into_iter().enumerate().map(|(i, words)| row().key(format!("projections/saved/note-{i}")).w_full().gap(8.0).items_start()
-        .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted))
-        .child(text(words).font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0))).collect()
+    said.into_iter().enumerate().map(|(i, words)| note(k, i, words)).collect()
 }
 
 /// Today's money, and which money the amounts are in.
@@ -340,16 +349,20 @@ pub(super) fn assumptions_link(k: &Kit) -> El {
 }
 
 /// Nothing to set the forecast beside yet, or ever.
-fn nothing_later(s: &App, k: &Kit, f: &SavedForecast) -> El {
+fn nothing_later(s: &App, k: &Kit, f: &SavedForecast) -> Vec<El> {
     let link = Some(row().pt(8.0).child(assumptions_link(k)));
-    if let Some(after) = s.data.snapshots.iter().find(|x| x.date > f.ends()) {
+    let empty = if let Some(after) = s.data.snapshots.iter().find(|x| x.date > f.ends()) {
         let words = format!("It ran from {} to {}, and the first balances after its start are from {}.", f.from.short(), f.ends().short(), after.date.short());
-        return EmptyState::new("Nothing was recorded while this forecast ran", words).icon(&icons::CALENDAR).below(link).build(k);
-    }
-    let end = f.net_worth(&f.path(), f64::from(f.horizon() * 12), None);
-    let words = format!("This forecast has your net worth at {} on {}. Record balances as you go, and this page shows how close they come.", end.format_whole(s.money_fmt()), f.ends().short());
-    EmptyState::new(format!("Nothing recorded since {}", f.from.short()), words).icon(&icons::CALENDAR)
-        .action("projections/saved/update", "Update balances", crate::menu::update_balances).below(link).build(k)
+        EmptyState::new("Nothing later was recorded while this forecast ran", words).icon(&icons::CALENDAR).below(link).build(k)
+    } else {
+        let money = s.forecast_money();
+        let end = f.net_worth(&f.path(), f64::from(f.horizon() * 12), money).format_whole(s.money_fmt());
+        let units = money.map_or(String::new(), |m| format!(", in {} money", m.month_year()));
+        let words = format!("This forecast has your net worth at {end} on {}{units}. Record balances as you go, and this page shows how close they come.", f.ends().short());
+        EmptyState::new(format!("Nothing recorded since {}", f.from.short()), words).icon(&icons::CALENDAR)
+            .action("projections/saved/update", "Update balances", crate::menu::update_balances).below(link).build(k)
+    };
+    std::iter::once(empty).chain(start_note(s, f).map(|words| note(k, 0, words))).collect()
 }
 
 /// The view with a forecast to show.
@@ -365,12 +378,12 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, layout: La
     }
     let report = s.forecast_report();
     let Some(report) = report.as_ref().as_ref().filter(|r| r.snapshots.last().is_some_and(|(_, date)| *date > f.from)) else {
-        return header.over(page(k, layout, "projections-saved", [nothing_later(s, k, f)]));
+        return header.over(page(k, layout, "projections-saved", nothing_later(s, k, f)));
     };
     let last = report.snapshots.len() - 1;
     let at = s.projections.saved.picked.and_then(|id| report.snapshots.iter().position(|(x, _)| *x == id)).unwrap_or(last);
     let beside = s.forecast_beside(f, &report.path, report.snapshots[at].0);
-    let Some(c) = beside.as_ref() else { return header.over(page(k, layout, "projections-saved", [nothing_later(s, k, f)])) };
+    let Some(c) = beside.as_ref() else { return header.over(page(k, layout, "projections-saved", nothing_later(s, k, f))) };
     let width = leading_width(layout);
     let first = col().key("projections/saved").w_full().gap(12.0)
         .child(top(s, k, layer, f, report, c, at, layout))

@@ -43,12 +43,6 @@ impl ForecastAccount {
     pub fn is_liability(&self) -> bool {
         self.category.kind() == AccountKind::Liability
     }
-
-    /// Whether anything was forecast for it: an account with no balance and nothing monthly was
-    /// only on the list.
-    pub fn expects(&self) -> bool {
-        self.start.is_some() || !self.monthly.is_zero()
-    }
 }
 
 /// A scenario's projection, kept.
@@ -160,13 +154,13 @@ impl Data {
         }
     }
 
-    /// Why `name` can't be a saved forecast's. An empty one can.
+    /// Why `name` can't be a saved forecast's: another goes by it. An empty one can.
     pub fn check_forecast_name(&self, name: &str, except: Option<SavedForecastId>) -> Option<String> {
         let name = name.trim();
         if name.chars().count() > MAX_FORECAST_NAME {
             return Some(format!("Use at most {MAX_FORECAST_NAME} characters."));
         }
-        let taken = !name.is_empty() && self.forecasts.iter().any(|f| Some(f.id) != except && f.name.to_lowercase() == name.to_lowercase());
+        let taken = !name.is_empty() && self.forecasts.iter().any(|f| Some(f.id) != except && self.forecast_title(f).to_lowercase() == name.to_lowercase());
         taken.then(|| "There\u{2019}s already a saved forecast with this name.".to_owned())
     }
 

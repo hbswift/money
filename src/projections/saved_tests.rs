@@ -8,6 +8,7 @@ use super::scenes_saved::one_sided;
 use crate::app::{App, Route};
 use crate::model::household::{household, with_life_events, with_saved_forecast};
 use crate::model::projection_compare::{Group, Part, Story};
+use crate::model::projection_saved::ForecastAccount;
 use crate::model::{AccountCategory, Data, Date, LEVEL, MASK, Money, MoneyFmt, demo};
 use crate::testutil::{TempDir, boxed_runtime_at, focused_key, frames, has_state, node, press, runtime, shows_text, store, type_text};
 
@@ -225,8 +226,9 @@ fn every_state_says_what_it_is() {
     says(Data::new_file(), &["No accounts to project"]);
     says(of(|d| d.snapshots.retain(|s| s.date <= on(2025, 11, 1))), &["Nothing recorded since Nov 1, 2025", "on Nov 1, 2035", "Update balances", "Saved assumptions"]);
     says(of(|d| d.snapshots.clear()), &["Nothing recorded since Nov 1, 2025"]);
+    says(of(|d| { d.snapshots.retain(|s| s.date <= on(2025, 11, 1)); if let Some(s) = d.snapshots.last_mut() { s.balances.pop(); } }), &["Nothing recorded since Nov 1, 2025", "The balances on Nov 1, 2025 were changed after this was saved."]);
     says(of(|d| { d.accounts.clear(); d.scenarios.clear() }), &["12 accounts can\u{2019}t be compared."]);
-    says(of(|d| (d.forecasts[0].years, d.forecasts[0].from) = (1, on(2023, 3, 1))), &["Nothing was recorded while this forecast ran", "Mar 1, 2023 to Mar 1, 2024"]);
+    says(of(|d| (d.forecasts[0].years, d.forecasts[0].from) = (1, on(2023, 3, 1))), &["Nothing later was recorded while this forecast ran", "Mar 1, 2023 to Mar 1, 2024"]);
     says(of(|d| (d.forecasts[0].years, d.forecasts[0].from) = (1, on(2025, 6, 1))), &["This forecast ends on Jun 1, 2026. The 5 later snapshots aren\u{2019}t compared.", "Jun 1, 2026"]);
     says(of(|d| d.snapshots.retain(|s| s.date != on(2025, 11, 1))), &["The snapshot of Nov 1, 2025 was deleted after this was saved."]);
     says(of(|d| d.snapshots.iter_mut().filter(|s| s.date == on(2025, 11, 1)).for_each(|s| s.balances.truncate(3))), &["The balances on Nov 1, 2025 were changed after this was saved."]);
@@ -264,12 +266,45 @@ fn todays_money_says_whose_and_keeps_the_latest_date_as_it_is() {
 }
 
 #[test]
+fn what_a_forecast_comes_to_is_in_the_money_the_page_is_in() {
+    let mut d = household();
+    d.save_forecast(d.expected_scenario().unwrap().id, 10, "", demo::today()).unwrap();
+    let mut app = App::scene(d, Route::Projections);
+    app.set_todays_money(true);
+    let mut rt = open(app);
+    // $1,551,563 less ten years of 3%.
+    assert!(shows(&rt, "$1,154,509 on Nov 1, 2036, in Nov 2026 money."));
+    rt.update(|s, _| s.set_todays_money(false));
+    frames(&mut rt, 2);
+    assert!(shows(&rt, "$1,551,563 on Nov 1, 2036. Record"));
+}
+
+#[test]
+fn beside_the_widest_sidebar_the_tabs_and_the_horizon_keep_one_line() {
+    let mut app = App::scene(with_life_events(with_saved_forecast(household())), Route::Projections);
+    app.sidebar.set_width(320.0);
+    let mut rt = boxed_runtime_at(app, (860.0, 560.0));
+    for view in [View::Scenarios, View::Life, View::Invest, View::Goals, View::Saved] {
+        rt.update(move |s, _| s.set_projections_view(view));
+        frames(&mut rt, 2);
+        let tree = rt.accessibility_json();
+        let bounds = |key: &str| node(&tree, key).unwrap()["bounds"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect::<Vec<_>>();
+        assert_eq!(bounds("projections/view-row")[3], 32.0, "{view:?}");
+        assert!(shows(&rt, "Saved"));
+    }
+}
+
+#[test]
 fn while_amounts_are_hidden_ahead_and_behind_look_the_same() {
-    // Two books alike but for the amounts: one ahead and one behind, one with an account at nothing.
+    // Two books alike but for the amounts: one ahead and one behind, one with an account at nothing,
+    // and one with something to be paid into an account never recorded.
     let drawn = |ahead: bool, difference: bool| {
         let mut d = with_saved_forecast(household());
         for b in d.snapshots.iter_mut().skip(6).flat_map(|s| &mut s.balances) { b.amount = Money::from_cents(if ahead { b.amount.cents() * 3 } else { b.amount.cents() / 7 }); }
         for a in &mut d.forecasts[0].accounts { if ahead && a.name == "Credit Union Savings" { a.start = Some(Money::ZERO); } }
+        let monthly = if ahead { Money::from_units(100) } else { Money::ZERO };
+        let plan = ForecastAccount { account: d.add_account("Plan", AccountCategory::OtherAsset), name: "Plan".into(), category: AccountCategory::OtherAsset, start: None, annual_rate_bp: 0, monthly };
+        d.forecasts[0].accounts.push(plan);
         if let Some(s) = d.snapshots.iter_mut().find(|s| s.date == on(2025, 11, 1)) { s.balances.truncate(2); }
         let mut app = App::scene(d, Route::Projections);
         app.hide_amounts = true;
@@ -286,7 +321,7 @@ fn while_amounts_are_hidden_ahead_and_behind_look_the_same() {
         let (a, b) = (drawn(true, difference), drawn(false, difference));
         assert_eq!(a.0, b.0);
         assert_eq!(a.1, b.1);
-        assert!(a.1.contains(MASK) && a.1.contains("Compared with forecast on") && a.1.contains("Credit Union Savings can\u{2019}t be compared."));
+        assert!(a.1.contains(MASK) && a.1.contains("Compared with forecast on") && a.1.contains("2 accounts can\u{2019}t be compared.") && a.1.contains("Credit Union Savings is archived"));
         for said in ["Ahead", "Behind", "ahead", "behind", "above", "below", "furthest", "0.9%"] { assert!(!a.1.contains(said), "{said}: {}", a.1); }
     }
 }
