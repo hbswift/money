@@ -178,7 +178,9 @@ pub fn on_privacy_shortcut(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+/// The View menu's screens, which end the monthly review even on the screen it opened.
 fn go(s: &mut App, route: Route) {
+    s.leave_review();
     s.navigate(route);
 }
 

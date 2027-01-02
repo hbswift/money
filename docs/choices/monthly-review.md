@@ -62,8 +62,6 @@ A row shows only where it applies. A book without loans, schedules, goals or acc
 - **A CSV draft is in each month its rows are in.** Rows already in the book, or skipped, don't count.
   Its dates are the statement's, so a file from September to November is in three reviews.
 
-Large purchases aren't pointed out: that was built once and the owner decided against it.
-
 ## Which two snapshots stand for a month
 
 The owner's question was what "last month" means after a while without updating balances. Settled on
@@ -75,13 +73,19 @@ The owner's question was what "last month" means after a while without updating 
   last**, before or after, each **at most 16 days away** (`NEAR_DAYS`). Updating on the 1st, at the end
   of each month or in the middle of it all work. Both dates are always with the figure.
 - **On a tie, the one inside the month.**
-- **They are two different snapshots.** Someone who updates on the 15th has Nov 15 nearest both ends of
-  November. It is kept for the first, so that November is Nov 15 to Dec 15. So it is the closest *pair*
-  that is looked for, which is the nearest to each day whenever those are two.
+- **They are at least 20 days apart** (`APART_DAYS`). Oct 1 and Oct 16 are each near an end of October,
+  and say what half of it did. So it is the closest *pair* that far apart that is looked for, which is the
+  nearest to each day whenever those are. Someone who updates on the 15th has Nov 15 nearest both ends of
+  November, and gets Nov 15 to Dec 15. Updating weekly, or once a month on any day, always has such a pair,
+  February included.
+- **Without a pair, a snapshot stands for an end only if the other end could still be 20 days from it.**
+  One from the middle of the month, the 13th to the 20th or so, stands for neither: balances for the 1st
+  before or after it would still not give a change, so the page asks for both. Balances never have a tick
+  there for a snapshot that the change says isn't near the end.
 - **With none that near one of them there is no change for the month**: no figure, no zero, and no
-  change over several months in its place. The page says which end has no balances, names the nearest
-  recorded on each side, and offers Update balances. "Why net worth fell" isn't there without them. The
-  rest is as usual, and the month can be finished.
+  change over several months in its place. The page says which day has no balances near it ("No balances
+  near Oct 1 or Oct 31"), names the nearest recorded on each side, and offers Update balances. "Why net
+  worth fell" isn't there without them. The rest is as usual, and the month can be finished.
 - **An account missing from one of the two** leaves the change incomplete, and it says so. It is Net
   worth's own figure for those snapshots, and a missing balance is never filled in.
 - Several snapshots in a month: the ones nearest its ends. Those between are where Saved vs grew has its
@@ -114,7 +118,9 @@ empty** and the balances before it beside them. What is left empty isn't recorde
   or an account opened since goes first.
 - **It sets aside that screen's own dates and filters**, and they are back on leaving, as with a Cash flow
   month's bills.
-- **The sidebar, the menu and Go to end it.** They go where they say, and ⌘1 is Overview itself.
+- **Reminders opens on the active ones**, whichever list was chosen there before, as those are what is open.
+- **The sidebar, the menu and Go to end it**, also when they name the screen it opened. They go where they
+  say, and ⌘1 is Overview itself.
 - **The way back from a CSV import is to the review**, not to Expenses, where the person didn't come from.
 
 ## The note
