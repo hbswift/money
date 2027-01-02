@@ -48,6 +48,19 @@ fn a_month_is_picked_with_return_and_the_form_stays() {
     assert_eq!(rt.state.projections.life.form.as_ref().unwrap().first, Some((2030, 3)));
     assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month"), "focus goes back to the field");
 
+    // At the first year offered the arrow goes off, and the other one has the focus.
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 30);
+    focus(&mut rt, "projections/life/first/year-less");
+    for _ in 0..4 {
+        press(&mut rt, Key::Enter);
+        frames(&mut rt, 3);
+    }
+    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().month, Some((End::First, (2026, 3))));
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/year-more"));
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+
     // Tab can leave the popover. Return in the form then goes back to it and saves nothing.
     press(&mut rt, Key::Enter);
     frames(&mut rt, 30);

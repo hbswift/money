@@ -83,17 +83,22 @@ impl MonthField<'_> {
         }
         // Return presses each button here; without it the form's own button would take the key and
         // save the form without the month.
-        let step = |glyph: &'static rune::Icon, name: &str, label: &str, to: i32, on: bool| {
+        let step = |glyph: &'static rune::Icon, name: &str, other: &str, label: &str, to: i32, on: bool| {
+            let (limit, other) = (to == first || to == last, format!("{key}/{other}"));
             rune_kit::IconButton::new(glyph).variant(rune_kit::IconButtonVariant::GhostMuted).control_size(rune_kit::ControlSize::Small)
                 .label(label.to_owned()).disabled(!on)
-                .on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Draft((to, month))))
+                .on_press(move |s: &mut App, tx: &mut Tx| {
+                    act(s, Pick::Draft((to, month)));
+                    // The arrow goes off at the last year: focus stays beside it, not on January.
+                    if limit { tx.focus(other.clone(), true); }
+                })
                 .build(k).key(format!("{key}/{name}")).press_on_return()
         };
         let years = row().w_full().items_center().label("Year")
             .child(text("Year").font(k.ty.small).color(k.c.text_muted).grow(1.0))
-            .child(step(&icons::CHEVRON_LEFT, "year-less", "One year earlier", year.saturating_sub(1), year > first))
+            .child(step(&icons::CHEVRON_LEFT, "year-less", "year-more", "One year earlier", year.saturating_sub(1), year > first))
             .child(text(year.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).w(52.0).align(Align::Center))
-            .child(step(&icons::CHEVRON_RIGHT, "year-more", "One year later", year.saturating_add(1), year < last));
+            .child(step(&icons::CHEVRON_RIGHT, "year-more", "year-less", "One year later", year.saturating_add(1), year < last));
         let clear = self.clear.then(|| Button::new("Clear month").variant(ButtonVariant::Neutral)
             .on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Clear)).build(k).key(format!("{key}/clear-month")).press_on_return());
         let body = col().w(232.0).gap(8.0)
