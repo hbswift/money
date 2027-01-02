@@ -130,7 +130,6 @@ impl Reminder {
         self.resolved.iter().any(|r| r.bill == Some(bill)) || self.earlier.iter().any(|r| r.bill == Some(bill))
     }
 
-
     /// Resumes at occurrence `from` of the original schedule: the occurrences missed while it
     /// was paused are recorded as skipped (never surfaced as due, never paid), and the
     /// anchor, with its day of the month, stays.
@@ -284,7 +283,7 @@ impl Data {
                     if d.first_of_month() > month || i > 10_000 {
                         return None;
                     }
-                    if d.first_of_month() == month && r.resolution(i).is_none() && !self.reminder_skips(r, d) {
+                    if d.first_of_month() == month && r.resolution(i).is_none() {
                         return Some((r.id, i, d));
                     }
                     i += 1;

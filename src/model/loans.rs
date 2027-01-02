@@ -152,11 +152,11 @@ impl Data {
     }
 
     /// Why the occurrence `i` of `r`, due in the month starting `month`, needs no bill that
-    /// month: inside its subscription's pause, skipped, or answered by an actual (positive, on or before `today`) bill dated in
+    /// month: skipped, or answered by an actual (positive, on or before `today`) bill dated in
     /// another month. An answer by a bill in its own month, a future bill or a refund excuses
     /// nothing: the month's own bills are what count ([`Data::paid_in`]).
     fn excused(&self, r: &super::reminders::Reminder, i: u32, month: Date, today: Date) -> Option<Unsure> {
-        let Some(res) = r.resolution(i) else { return self.reminder_skips(r, r.date_of(i)).then_some(Unsure::Paused) };
+        let res = r.resolution(i)?;
         let Some(id) = res.bill else { return Some(Unsure::Skipped) };
         let b = self.bills.iter().find(|b| b.id == id)?;
         (b.amount > Money::ZERO && b.date <= today && b.date.first_of_month() != month).then_some(Unsure::Elsewhere)

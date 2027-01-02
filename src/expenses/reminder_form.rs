@@ -124,8 +124,10 @@ impl App {
         {
             f.first.error = Some("Choose a reminder after the last bill.".into());
         }
+        let leaves = f.editing.filter(|id| self.data.reminder_leaves(*id, &payee, f.debt));
         // A date its subscription's pause covers is never due: it would say one date and mean another.
-        let pauses = self.data.subscriptions.iter().find(|s| f.subscription == Some(s.id) || f.editing.is_some() && s.reminder == f.editing).map(|s| s.pauses.as_slice());
+        let pauses = self.data.subscriptions.iter().filter(|_| leaves.is_none())
+            .find(|s| f.subscription == Some(s.id) || f.editing.is_some() && s.reminder == f.editing).map(|s| s.pauses.as_slice());
         if let Some(p) = first.and_then(|d| pauses.unwrap_or_default().iter().find(|p| p.covers(d))) {
             f.first.error = Some(format!("It\u{2019}s paused then. Choose {} or later.", p.until.short()));
         }
@@ -145,6 +147,7 @@ impl App {
             Some(id) => {
                 let resume = self.data.reminder(id).is_some_and(|r| r.paused) && !paused;
                 self.edit(|d| {
+                    if let Some(id) = leaves { d.unlink_reminder(id, first.max(today)); }
                     let Some((next, (from, proposed))) = d.reminder(id).map(|r| (d.reminder_next(r).1, d.reminder_resumes(r, today))) else { return };
                     let Some(r) = d.reminder_mut(id) else { return };
                     r.payee = payee;
@@ -264,12 +267,16 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         }
         dialog = dialog.field(field);
     }
-    if let Some(debt) = super::bill_form::debt_select(s, k, layer, f.debt, &f.debt_menu, true, "expenses/reminder/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| { let f = form(s); f.debt = id; f.debt_error = None; }) {
+    // A subscription's reminder pays no debt: one that does is never linked to it.
+    if f.subscription.is_none() && let Some(debt) = super::bill_form::debt_select(s, k, layer, f.debt, &f.debt_menu, true, "expenses/reminder/debt", |s: &mut App| &mut form(s).debt_menu, |s: &mut App, id| { let f = form(s); f.debt = id; f.debt_error = None; }) {
         dialog = dialog.field(col().w_full().gap(4.0)
             .child(row().gap(4.0).child(text("Pays debt").font(k.ty.ui_medium).color(k.c.text_base)).child(text("(optional)").font(k.ty.ui).color(k.c.text_muted)))
             .child(debt.w_full())
             .child(text("The link carries over to each bill you confirm.").font(k.ty.small).color(k.c.text_muted))
             .children(f.debt_error.clone().map(|e| text(e).font(k.ty.small).color(k.c.danger.fg).role("alert").wrap())));
+    }
+    if f.editing.is_some_and(|id| s.data.reminder_leaves(id, f.payee.value(), f.debt)) {
+        dialog = dialog.field(text("It won\u{2019}t pause or stop with its subscription any more.").key("expenses/reminder/leaves").font(k.ty.small).color(k.c.text_base).wrap());
     }
     let every: Vec<SelectOption> = EVERY.iter().map(|n| SelectOption::new(n.to_string(), every_choice(*n))).collect();
     let current = f.every.to_string();
@@ -319,6 +326,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         ).key("expenses/reminder/delete");
         // Paused with its subscription: that is where the pause is changed.
         let with = s.data.reminder(id).and_then(|r| match s.data.reminder_state(r, s.today) {
+            _ if s.data.reminder_leaves(id, f.payee.value(), f.debt) => None,
             ReminderState::PausedUntil(d) => Some(format!("Paused with its subscription until {}. Change that in Subscriptions.", d.short())),
             _ => None,
         });

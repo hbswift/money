@@ -47,7 +47,8 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, vi
     }
     let width = layout.width;
     if list.is_empty() {
-        sections.push(possible(s, k, &report, width, true));
+        let picker = list_picker(s, k, layer, &report, listed);
+        sections.push(possible(s, k, &report, width, Some(picker)));
         return header.over(page_gapped(k, layout, "expenses", layout.gap(), sections));
     }
     let beside = width >= 833.0;
@@ -56,7 +57,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, vi
     let main = if beside { width - gap - side } else { width };
     let table = table(s, k, layer, &report, (listed, list), main, beside);
     let card = s.expenses.subscriptions.selected(&report).map(|e| detail(s, k, e, side, layout));
-    let more = (!report.possible.is_empty() && listed == Listed::Active).then(|| possible(s, k, &report, if layout.wide() { main } else { width }, false));
+    let more = (!report.possible.is_empty() && listed == Listed::Active).then(|| possible(s, k, &report, if layout.wide() { main } else { width }, None));
     let head = headline(s, k, &report, main, layout);
     let prices = (!report.current.is_empty()).then(|| prices(s, k, &report));
     let pair = |a: El, b: Option<El>| row().w_full().gap(gap).items_start().child(a.w(main)).children(b.map(|b| b.w(side)));
@@ -132,7 +133,11 @@ fn headline(s: &App, k: &Kit, report: &Report, width: f32, layout: Layout) -> El
     let size = layout.size(40.0, 52.0);
     let figure = headline_label(k, Some(report.monthly), &report.monthly.format(sym), &report.monthly.format_compact(sym), width, size);
     let paused = if report.paused > 0 { format!("  \u{b7}  {} paused", report.paused) } else { String::new() };
-    let under = format!("{} confirmed{paused}  \u{b7}  {} a year at current prices", report.current.len(), MoneyText::new(report.yearly, sym).compact_if_huge().shown());
+    let quiet = match report.current.iter().filter(|e| e.quiet()).count() {
+        0 => String::new(),
+        n => format!("  \u{b7}  {n} with no recent bill"),
+    };
+    let under = format!("{} confirmed{paused}{quiet}  \u{b7}  {} a year at current prices", report.current.len(), MoneyText::new(report.yearly, sym).compact_if_huge().shown());
     col().key("expenses/subscriptions/headline").gap(4.0)
         .child(text("Monthly subscriptions").font(k.ty.ui_medium).color(k.c.text_muted))
         .child(row().h(layout.size(48.0, 64.0)).items_center().child(figure))
@@ -281,15 +286,18 @@ fn charges_words(t: &Track) -> String {
     }
 }
 
-/// Possible subscriptions, each with Dismiss and Review. `first`: nothing is confirmed yet.
-fn possible(s: &App, k: &Kit, report: &Report, width: f32, first: bool) -> El {
+/// Possible subscriptions, each with Dismiss and Review. `alone`: nothing is active, so it is the
+/// page, with the menu to the archived and dismissed ones if there are any.
+fn possible(s: &App, k: &Kit, report: &Report, width: f32, alone: Option<Option<El>>) -> El {
+    let first = alone.is_some();
     let one_line = width >= 682.0;
     let mut link = k.clone();
     link.c.text_base = k.c.text_accent;
     let title = row().w_full().gap(12.0).items_center()
         .child(text("Possible subscriptions").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(el().grow(1.0))
-        .children((!first).then(|| text("Excluded from the total until confirmed").font(k.ty.ui).color(k.c.text_muted).single_line()));
+        .children((!first).then(|| text("Excluded from the total until confirmed").font(k.ty.ui).color(k.c.text_muted).single_line()))
+        .children(alone.flatten());
     let mut list = col().key("expenses/subscriptions/possible").w_full().role("list").label("Possible subscriptions");
     for (i, t) in report.possible.iter().enumerate() {
         let Some(last) = t.last() else { continue };
@@ -324,10 +332,16 @@ fn possible(s: &App, k: &Kit, report: &Report, width: f32, first: bool) -> El {
 
 fn empty(s: &App, k: &Kit, report: &Report) -> El {
     let key = "expenses/subscriptions/empty";
-    if let Some(n) = Some(report.archived.len()).filter(|n| *n > 0) {
-        return EmptyState::new("No active subscriptions", format!("{} archived. Nothing else in your bills repeats.", if n == 1 { "One is".to_owned() } else { format!("{n} are") }))
+    let are = |n: usize| if n == 1 { "One is".to_owned() } else { format!("{n} are") };
+    let kept = match (report.archived.len(), report.dismissed.len()) {
+        (0, 0) => None,
+        (0, n) => Some((Listed::Dismissed, "Show dismissed", format!("{} dismissed.", are(n)))),
+        (n, _) => Some((Listed::Archived, "Show archived", format!("{} archived.", are(n)))),
+    };
+    if let Some((list, show, words)) = kept {
+        return EmptyState::new("No active subscriptions", format!("{words} Nothing else in your bills repeats."))
             .icon(&icons::EXPENSES)
-            .before_action("expenses/subscriptions/show-archived", "Show archived", |s: &mut App, _: &mut Tx| s.expenses.subscriptions.listed = Listed::Archived)
+            .before_action("expenses/subscriptions/show-kept", show, move |s: &mut App, _: &mut Tx| s.expenses.subscriptions.listed = list)
             .build(k).key(key);
     }
     let (title, words) = if s.data.bills.is_empty() {

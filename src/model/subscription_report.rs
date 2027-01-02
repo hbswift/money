@@ -109,6 +109,14 @@ pub fn per_month(year: Money) -> Money {
     Money::from_cents((year.cents() + year.cents().signum() * 6) / 12)
 }
 
+impl Entry {
+    /// Whether it may have stopped: more than one charge in a row without a bill (one, when it
+    /// comes twice a year or less). It counts in the totals until it is archived.
+    pub fn quiet(&self) -> bool {
+        self.missed > usize::from(self.track.every < 6)
+    }
+}
+
 impl Track {
     /// What the price is now less what it was a year ago (or when it started since).
     pub fn year_change(&self) -> Option<Money> {

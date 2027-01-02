@@ -176,7 +176,7 @@ fn pause(s: &App, k: &Kit, layer: &mut Vec<El>, f: &PauseForm, e: &Entry) {
     if let Some(until) = f.until(s.today) {
         d = d.field(line(format!("It resumes on {}.", until.short()), true).key("expenses/subscriptions/pause/until"));
     }
-    let reminder = match e.reminder.and_then(|r| s.data.reminder(r)).map(|r| s.data.reminder_state(r, s.today)) {
+    let reminder = match e.reminder.or(e.reminder_like).and_then(|r| s.data.reminder(r)).map(|r| s.data.reminder_state(r, s.today)) {
         None => "",
         Some(ReminderState::Paused) => " Its reminder stays paused until you resume it.",
         Some(_) => " Its reminder pauses and resumes with it.",
@@ -199,7 +199,7 @@ fn archive(s: &App, k: &Kit, layer: &mut Vec<El>, e: &Entry, ended: &DateDraft) 
     let mut words = if changing { "Bills dated after this day are pointed out.".to_owned() } else {
         "It leaves your total and moves to Archived. Its price history and bills stay, and you can restore it.".to_owned()
     };
-    if let Some(r) = e.reminder.and_then(|r| s.data.reminder(r)).filter(|_| !changing) {
+    if let Some(r) = e.reminder.or(e.reminder_like).and_then(|r| s.data.reminder(r)).filter(|_| !changing) {
         words.push_str(match s.data.reminder_state(r, s.today) {
             ReminderState::Paused => " Its reminder stays paused.",
             _ => " Its reminder stops too.",

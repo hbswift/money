@@ -488,6 +488,13 @@ fn ten_thousand_bills_are_quick() {
     let found = d.subscription_report(NOV()).possible;
     let took = started.elapsed();
     assert!(found.iter().any(|t| t.payee == "Tunes"));
-    println!("{took:?} for {} bills, {} suggested", d.bills.len(), found.len());
     assert!(took.as_millis() < 2_000, "{took:?}, unoptimised");
+    // Renaming and deleting one after another, with a subscription saved.
+    confirm(&mut d, NOV());
+    let started = std::time::Instant::now();
+    for id in d.bills.iter().rev().take(20).map(|b| b.id).collect::<Vec<_>>() {
+        rename(&mut d, id, "Renamed");
+        assert!(d.delete_bill(id));
+    }
+    assert!(started.elapsed().as_millis() < 10_000, "{:?}, unoptimised", started.elapsed());
 }
