@@ -302,9 +302,9 @@ What the owner decided, when, and what it replaced. Change none of it without as
 - **Monthly review on Overview** (the owner's calls, 2 January 2027, issue #26; the design is in
   [monthly review](choices/monthly-review.md)):
   1. **It is of a calendar month.** The net worth change is between the snapshots nearest the month's first
-     and last day, each at most 16 days off, with both dates shown. Without two such snapshots there is no
-     change for the month, and nothing stretched over several months is shown as one.
+     and last day, each at most 16 days off and the two at least 20 days apart, with both dates shown.
+     Without two such snapshots there is no change for the month: nothing over several months, or over
+     half of one, is shown as the month's.
   2. **Only a note and the day it was finished are saved.** Finishing locks and posts nothing, and can be
      taken back.
   3. **One quiet way in**, with no badge, count or reminder.
-  4. **No review of unusually large purchases**, here or anywhere. It was built and taken out.
