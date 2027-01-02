@@ -398,18 +398,25 @@ fn a_word_as_long_as_a_name_or_a_link_stays_inside_the_list_and_the_confirmation
 
 #[test]
 fn the_line_over_the_chart_fits_at_every_window_width() {
-    for width in (860..1200).step_by(20) {
-        let app = App::scene(with_milestones(household()), Route::NetWorth);
-        let mut rt = crate::testutil::boxed_runtime_at(app, (width as f32, 700.0));
-        rt.frame(0.0);
-        frames(&mut rt, 3);
-        rt.settle_all();
-        let all = rt.elements();
-        let at = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
-        let (add, lines, chart) = (at("networth/chart-milestone"), at("networth/chart-lines"), at("networth/chart"));
-        assert!(chart[0] <= add[0] + 0.5 && add[0] + add[2] <= lines[0] && lines[0] + lines[2] <= chart[0] + chart[2] + 0.5, "{width}: {chart:?} {add:?} {lines:?}");
-        if let Some(dates) = all.iter().find(|e| e.text.as_deref() == Some("Jun 2025 \u{2013} Nov 2026")) {
-            assert!(dates.text_size.unwrap()[0] <= dates.rect[2] + 0.5, "{width}: the dates are cut");
+    // Months apart, and two days of one month, which takes the longest words.
+    let mut one_month = household();
+    one_month.snapshots.drain(..one_month.snapshots.len() - 2);
+    for (x, day) in one_month.snapshots.iter_mut().zip([10, 30]) { x.date = on(2026, 9, day); }
+    for (d, range) in [(with_milestones(household()), "Jun 2025 \u{2013} Nov 2026"), (one_month, "Sep 10, 2026 \u{2013} Sep 30, 2026")] {
+        let mut shown = Vec::new();
+        for width in (860..1200).step_by(20) {
+            let mut rt = crate::testutil::boxed_runtime_at(App::scene(d.clone(), Route::NetWorth), (width as f32, 700.0));
+            rt.frame(0.0);
+            frames(&mut rt, 3);
+            rt.settle_all();
+            let all = rt.elements();
+            let at = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
+            let (add, lines, chart) = (at("networth/chart-milestone"), at("networth/chart-lines"), at("networth/chart"));
+            assert!(chart[0] <= add[0] + 0.5 && add[0] + add[2] <= lines[0] && lines[0] + lines[2] <= chart[0] + chart[2] + 0.5, "{width}: {chart:?} {add:?} {lines:?}");
+            let dates = all.iter().find(|e| e.text.as_deref() == Some(range));
+            assert!(dates.is_none_or(|e| !e.text_cut), "{width}: {range} is cut");
+            shown.push(dates.is_some());
         }
+        assert!(shown.is_sorted() && !shown[0] && shown[shown.len() - 1], "{range}: once there is room for it, it stays: {shown:?}");
     }
 }

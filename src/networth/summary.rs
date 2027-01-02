@@ -185,15 +185,20 @@ const FIRST_CHART: &str = "The chart starts with your second snapshot.";
 fn chart_head(s: &App, k: &Kit, width: f32) -> El {
     let snaps = &s.data.snapshots;
     let mut head = row().w_full().gap(8.0).items_center().justify_end().min_h(32.0);
-    let add = super::milestones::chart_action(s, k, width < 472.0);
-    if width >= 440.0 && let (Some(first), Some(last)) = (snaps.first(), snaps.last()) {
-        let title = plot::period(first.date, last.date);
-        head = head.child(text(title).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0).single_line().truncate());
-    }
     let labels = ["Net worth", "Assets & liabilities"];
+    let lines_w = theme::segments_width(k, &labels);
+    let (few, add_w) = if width < 472.0 { (true, 90.0) } else { (false, 115.0) };
+    let add = super::milestones::chart_action(s, k, few);
+    if let (Some(first), Some(last)) = (snaps.first(), snaps.last()) {
+        let title = plot::period(first.date, last.date);
+        // The button's room is kept on the one view without it, so the dates don't come and go.
+        if rune::text::measure(&title, &[], theme::TOOLBAR_SUBTITLE, None).0 <= width - lines_w - add_w - 16.0 {
+            head = head.child(text(title).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0).single_line().truncate());
+        }
+    }
     let toggle = SegmentedControl::new(&labels, Some(usize::from(s.networth.breakdown)))
         .label("Chart lines")
-        .width(Some(theme::segments_width(k, &labels)))
+        .width(Some(lines_w))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.networth.breakdown = i == 1)
         .build(&theme::segments(k))
         .key("networth/chart-lines");
