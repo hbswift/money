@@ -96,6 +96,22 @@ fn the_page_says_why_each_is_there() {
     assert!(rt.state.data.bill(storage).is_some() && !rt.state.is_dirty());
 }
 
+/// A plan that ended long ago isn't on the Subscriptions page, so its card doesn't lead there.
+#[test]
+fn a_rise_of_an_ended_plan_has_no_link() {
+    let mut app = scene("expenses-unusual");
+    let category = app.data.categories[0].id;
+    for (m, units) in [60, 60, 60, 60, 60, 99].into_iter().enumerate() {
+        let date = day(2025, 1, 6).add_months(m as i32);
+        app.data.add_bill(crate::model::expenses::BillInput { date, category, amount: Money::from_units(units), payee: "Old Gym".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+    }
+    app.set_spending_period(crate::model::periods::Choice::Year(2025));
+    app.expenses.unusual.page = Page::ToReview;
+    let mut rt = start(app);
+    pick(&mut rt, "Old Gym");
+    assert!(shows(&rt, "Recurring charge went up") && rt.find("expenses/unusual/subscription").is_none());
+}
+
 #[test]
 fn looks_right_hide_undo_and_taking_both_back() {
     let mut rt = open("expenses-unusual");
