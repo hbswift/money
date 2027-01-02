@@ -216,7 +216,7 @@ fn a_loan_payment_logged_from_the_page_settles_its_row() {
     assert!(rt.state.cashflow.review.is_none(), "nothing is left in Cash flow's review");
     assert_eq!((rt.state.review_shown(), focused_key(&rt).as_deref()), (Some(on(10, 1)), Some(Row::Loans.key())));
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Done. 3 payments logged") && shows_text(&tree, "1 of 5 done"), "{tree}");
+    assert!(shows_text(&tree, "Done. Payments logged for 3 loans") && shows_text(&tree, "1 of 5 done"), "{tree}");
     assert!(shows_text(&tree, "Kept: $5,022.15"), "and what was kept is known");
     // Cash flow's own dates are untouched once it is opened.
     click(&mut rt, "nav/cashflow");
@@ -448,7 +448,8 @@ fn drawn(mut d: Data, worse: bool) -> Vec<(String, String)> {
     if worse {
         // Other amounts, and the other way round: short, more spent, net worth up.
         d.bills.iter_mut().filter(|b| b.date >= on(10, 1)).for_each(|b| b.amount = Money::from_cents(b.amount.cents() * 7 + 3));
-        d.goals.iter_mut().for_each(|g| g.target = Money::from_cents(g.target.cents() * 3));
+        // Another goal is the nearest to its target.
+        d.goals[0].target = Money::from_cents(1);
         d.snapshots.iter_mut().filter(|s| s.date > on(10, 1)).flat_map(|s| &mut s.balances).for_each(|b| b.amount = Money::from_cents(b.amount.cents() * 2 + 1));
     }
     let mut app = review(d);

@@ -108,7 +108,7 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
         Item::Loans { gaps, paid, notes } => {
             let mut found = Vec::new();
             if !gaps.is_empty() { found.push(format!("No bill is linked to {}", debts(&mut gaps.iter().copied()))); }
-            if *paid > 0 { found.push(format!("{} logged", plural(*paid, "payment"))); }
+            if *paid > 0 { found.push(format!("Payments logged for {}", plural(*paid, "loan"))); }
             for (why, says) in [(Unsure::Skipped, "skipped"), (Unsure::Elsewhere, "paid in another month"), (Unsure::Paused, "paused"), (Unsure::NotYet, "not logged yet")] {
                 if notes.iter().any(|n| n.why == why) { found.push(format!("{} {says}", debts(&mut notes.iter().filter(|n| n.why == why).map(|n| n.debt)))); }
             }
@@ -160,7 +160,8 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
             let name = d.goal(*first).map_or("", |g| g.name.as_str());
             let more = if *count > 1 { format!(", and {} more", count - 1) } else { String::new() };
             let found = match stands {
-                _ if s.hide_amounts => format!("{name}{more}"),
+                // (The one that is named is the nearest to its target.)
+                _ if s.hide_amounts => plural(*count, "goal"),
                 Some(g) if g.reached => format!("{name} has reached its target as of {}{more}", day(g.as_of, year)),
                 Some(g) => format!("{name} is {} funded as of {}{more}", crate::projections::goals::percent_words(g.tenths, s.money_fmt()), day(g.as_of, year)),
                 None => format!("{name} needs a balance for every account{more}"),
