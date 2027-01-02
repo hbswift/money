@@ -262,6 +262,19 @@ fn before_a_first_snapshot_net_worths_tabs_go_to_net_worth() {
 }
 
 #[test]
+fn before_a_first_snapshot_milestones_goes_down_to_the_list() {
+    let mut d = crate::model::household::with_milestones(household());
+    d.snapshots.clear();
+    let mut rt = opened(App::scene(d, Route::Expenses));
+    type_text(&mut rt, "milestones");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 10);
+    assert_eq!(rt.state.route, Route::NetWorth);
+    let at = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("networth/milestones/add")).unwrap().rect;
+    assert!(at[1] + at[3] <= crate::shell::WINDOW_SIZE.1, "{at:?}");
+}
+
+#[test]
 fn it_waits_as_the_other_commands_do_and_holds_them_back() {
     let closed = |rt: &mut Runtime<App>, what: &str| {
         command_k(rt);
