@@ -43,8 +43,10 @@ pub mod places;
 pub mod portfolio;
 pub mod prices;
 pub mod projection;
+pub mod projection_compare;
 mod projection_edit;
 mod projection_rates;
+pub mod projection_saved;
 pub mod release;
 pub mod receipt_export;
 pub mod reminders;
@@ -88,7 +90,7 @@ pub use book::{BookColor, BookIcon, BookSummary};
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
 pub use splits::SplitLine;
-pub use ids::{AccountId, AttachmentId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, LifeEventId, ScenarioId, SnapshotId, SubscriptionId};
+pub use ids::{AccountId, AttachmentId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, LifeEventId, SavedForecastId, ScenarioId, SnapshotId, SubscriptionId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands, has_symbol};
 #[allow(unused_imports)]
@@ -106,8 +108,8 @@ pub const VERSION: u32 = 2;
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`);
 /// 3: split purchases (`Bill::splits` and CSV import draft splits), receipts (`Bill::files`),
-/// subscriptions (`Data::subscriptions`) and life events (`Data::life_events`), which came before
-/// any release had it.
+/// subscriptions (`Data::subscriptions`), life events (`Data::life_events`) and saved forecasts
+/// (`Data::forecasts`), which came before any release had it.
 pub const LEVEL: u32 = 3;
 
 /// The whole saved document.
@@ -165,6 +167,9 @@ pub struct Data {
     /// Dated deposits and withdrawals to try against the scenarios (`model::life_events`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub life_events: Vec<life_events::LifeEvent>,
+    /// Projections kept as they were, to compare with later balances (`model::projection_saved`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub forecasts: Vec<projection_saved::SavedForecast>,
     /// Projections in today's money and the inflation rate it uses (`model::inflation`).
     #[serde(skip_serializing_if = "inflation::Inflation::is_default")]
     pub inflation: inflation::Inflation,
@@ -240,6 +245,7 @@ impl Default for Data {
             paid_in: Vec::new(),
             goals: Vec::new(),
             life_events: Vec::new(),
+            forecasts: Vec::new(),
             inflation: Default::default(),
             import: csv_import::ImportData::default(),
             next_id: 1,
@@ -395,6 +401,7 @@ impl Data {
             .chain(self.goals.iter().map(|g| g.id.0))
             // The account too: a new one never takes the id of a deleted one an event still names.
             .chain(self.life_events.iter().flat_map(|e| [e.id.0, e.account.0]))
+            .chain(self.forecasts.iter().flat_map(|f| std::iter::once(f.id.0).chain(f.accounts.iter().map(|a| a.account.0))))
             .chain(self.pay.people.iter().flat_map(|p| {
                 std::iter::once(p.id.0).chain(p.lines.iter().map(|l| l.id.0)).chain(p.bonuses.iter().map(|b| b.id.0))
             }))

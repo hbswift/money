@@ -142,6 +142,17 @@ pub struct AccountStart {
 }
 
 impl AccountStart {
+    /// `assumption`'s account from `balance`, in the engine's units.
+    pub fn new(liability: bool, balance: Money, assumption: &Assumption) -> AccountStart {
+        AccountStart {
+            account: assumption.account,
+            liability,
+            balance: balance.to_units_f64(),
+            annual_rate: assumption.annual_rate(),
+            monthly: assumption.monthly.to_units_f64(),
+        }
+    }
+
     /// The balance a month after `balance`.
     ///
     /// - An asset grows (or shrinks, at a negative rate) by a twelfth of its annual rate, then
@@ -368,30 +379,23 @@ pub fn milestone_years(horizon: u32) -> Vec<u32> {
 }
 
 impl Data {
-    /// What a projection of `scenario` starts from: every active account's balance in the latest
-    /// snapshot (zero if that snapshot lacks it) with the scenario's assumption, then every
-    /// archived account that still has a balance there, held at it (0%, nothing monthly). So
-    /// the projection's "now" is the net worth Net worth shows. `None` before the first snapshot.
-    pub fn projection_starts(&self, scenario: &Scenario) -> Option<Vec<AccountStart>> {
+    /// What a projection of `scenario` is made of: every active account with its balance in the
+    /// latest snapshot (`None` if that snapshot lacks it) and the scenario's assumption, then
+    /// every archived account that still has a balance there, held at it (0%, nothing monthly).
+    /// So the projection's "now" is the net worth Net worth shows. `None` before the first
+    /// snapshot.
+    pub fn projection_accounts(&self, scenario: &Scenario) -> Option<Vec<(&Account, Option<Money>, Assumption)>> {
         let snapshot = self.latest_snapshot()?;
-        let active = self.active_accounts().map(|account| {
-            let a = scenario.assumption(account);
-            AccountStart {
-                account: account.id,
-                liability: account.is_liability(),
-                balance: snapshot.balance(account.id).unwrap_or(Money::ZERO).to_units_f64(),
-                annual_rate: a.annual_rate(),
-                monthly: a.monthly.to_units_f64(),
-            }
-        });
-        let held = self.held_accounts().map(|(account, balance)| AccountStart {
-            account: account.id,
-            liability: account.is_liability(),
-            balance: balance.to_units_f64(),
-            annual_rate: 0.0,
-            monthly: 0.0,
-        });
+        let active = self.active_accounts().map(|a| (a, snapshot.balance(a.id), scenario.assumption(a)));
+        let held = self.held_accounts().map(|(a, balance)| (a, Some(balance), Assumption { account: a.id, ..Assumption::default() }));
         Some(active.chain(held).collect())
+    }
+
+    /// [`Data::projection_accounts`] as the engine takes them: an account with no balance starts
+    /// at zero.
+    pub fn projection_starts(&self, scenario: &Scenario) -> Option<Vec<AccountStart>> {
+        let accounts = self.projection_accounts(scenario)?;
+        Some(accounts.into_iter().map(|(a, balance, assumption)| AccountStart::new(a.is_liability(), balance.unwrap_or_default(), &assumption)).collect())
     }
 
     /// Archived accounts with a non-zero balance in the latest snapshot, and that balance:
