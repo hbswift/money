@@ -366,6 +366,9 @@ fn a_hidden_payee_is_not_listed_and_is_counted() {
     let r = all(&d);
     assert_eq!((r.to_review.len(), r.reviewed.len(), r.hidden), (0, 0, 1));
     assert_eq!(d.unusual_review(Period::year(2020)).hidden, 0);
+    // One whose bills only pay a debt is hidden too.
+    d.bills.iter_mut().for_each(|b| b.debt = Some(crate::model::AccountId(9)));
+    assert_eq!(all(&d).hidden, 1);
 }
 
 #[test]
