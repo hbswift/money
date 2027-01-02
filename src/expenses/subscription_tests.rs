@@ -337,6 +337,18 @@ fn a_reminder_given_another_payee_leaves_the_pause() {
 }
 
 #[test]
+fn a_long_payee_can_have_a_reminder() {
+    let mut app = scene("expenses-subscriptions-long");
+    let stream = app.data.subscriptions.iter().find(|s| s.payee.starts_with("StreamFlix") && s.payee.chars().count() > 60).map(|s| s.id).unwrap_or_else(|| panic!());
+    let longer = "StreamFlix ".repeat(9);
+    app.data.bills.iter_mut().filter(|b| b.payee.starts_with("StreamFlix")).for_each(|b| b.payee = longer.clone());
+    app.data_revision += 1;
+    app.open_subscription_reminder(stream, &mut rune::Tx::default());
+    app.save_reminder();
+    assert!(app.expenses.reminder_form.is_none() && app.data.subscription(stream).is_some_and(|s| s.reminder.is_some()));
+}
+
+#[test]
 fn a_reminder_leaving_with_a_date_of_its_own_is_due_then() {
     let mut app = scene("expenses-subscriptions-edit-reminder");
     app.today = day(2027, 3, 10);

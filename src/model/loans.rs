@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 use super::expenses::Period;
-use super::{Account, AccountCategory, AccountId, Data, Date, Money};
+use super::{Account, AccountCategory, AccountId, BillId, Data, Date, Money};
 
 /// Pre-indexed debt-linked bills built in a single pass over `Data::bills`.
 struct LinkedBills {
@@ -143,6 +143,12 @@ impl Data {
     /// recorded: assumed owed).
     fn owing(&self, debt: AccountId, month: Date) -> bool {
         self.balance_at(debt, month.last_of_month()).is_none_or(|b| b > Money::ZERO)
+    }
+
+    /// Bill `id` pays `debt` from now on.
+    pub fn link_bill_to_debt(&mut self, id: BillId, debt: AccountId) {
+        self.keep_subscription_bills(id);
+        self.bills.iter_mut().filter(|b| b.id == id).for_each(|b| b.debt = Some(debt));
     }
 
     /// Whether a positive bill linked to `debt` is dated in the month starting `month`, on or

@@ -108,6 +108,13 @@ fn a_bill_made_a_debts_payment_leaves_the_rest() {
         d.update_bill(b.id, crate::model::expenses::BillInput { date: b.date, category: b.category, amount: b.amount, payee: b.payee, note: b.note, tags: b.tags, debt: Some(loan), splits: b.splits });
     }
     assert_eq!(entry(&d, id, NOV()).track.charges.len(), 2);
+    // Linked from Cash flow or a loan's reminder, all the same.
+    let mut d = Data::new_file();
+    monthly(&mut d, "Tunes", 19, 7..=9, 1_099);
+    let id = confirm(&mut d, day(2026, 9, 20));
+    monthly(&mut d, "Tunes", 19, 10..=11, 1_099);
+    d.bills.iter().take(3).map(|b| b.id).collect::<Vec<_>>().into_iter().for_each(|b| d.link_bill_to_debt(b, loan));
+    assert_eq!(entry(&d, id, NOV()).track.charges.len(), 2);
 }
 
 /// One plan ends while another goes on at the same payee: neither takes the other's bills.
@@ -129,6 +136,55 @@ fn a_plan_that_stops_doesnt_take_over_another() {
     monthly(&mut d, "Orchard", 9, 4..=11, 1_499);
     let t = d.subscription_report(NOV()).possible.remove(0);
     assert_eq!((t.charges.len(), t.price, t.changed), (8, Some(usd(1_499)), None));
+}
+
+/// The plan still active has the first choice of a new price, whichever was confirmed first.
+#[test]
+fn an_archived_plan_doesnt_take_an_active_ones_rise() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "Orchard", 8, 1..=6, 999);
+    monthly(&mut d, "Orchard", 10, 1..=6, 1_499);
+    let mut made = Vec::new();
+    for price in [999, 1_499] {
+        let t = d.subscription_report(day(2026, 6, 20)).possible.into_iter().find(|t| t.price == Some(usd(price))).unwrap_or_else(|| panic!("{price}"));
+        made.push(d.add_subscription(&t.payee, 1, t.charges.iter().map(|c| c.bill).collect(), Stage::Active));
+    }
+    assert!(d.step_subscription(made[0], Step::Archive { ended: day(2026, 6, 8) }, day(2026, 6, 20)));
+    monthly(&mut d, "Orchard", 10, 7..=11, 1_599);
+    let (ended, on) = (entry(&d, made[0], NOV()), entry(&d, made[1], NOV()));
+    assert_eq!((ended.track.charges.len(), ended.unexpected.len()), (6, 0));
+    assert_eq!((on.track.charges.len(), on.track.price, on.yearly), (11, Some(usd(1_599)), usd(19_188)));
+}
+
+#[test]
+fn a_bill_still_to_come_changes_no_price() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 1, 1..=3, 999);
+    let id = confirm(&mut d, day(2026, 3, 10));
+    bill(&mut d, "StreamFlix", day(2026, 4, 1), 1_299);
+    bill(&mut d, "StreamFlix", day(2026, 4, 4), 999);
+    assert_eq!(entry(&d, id, day(2026, 4, 2)).track.price, Some(usd(1_299)));
+}
+
+#[test]
+fn a_drifting_date_skips_no_month() {
+    let dates = [(1, 1), (2, 1), (3, 1), (4, 1), (5, 6), (6, 11)];
+    let mut d = book("StreamFlix", &dates.map(|(m, dd)| (m, dd, 999)));
+    let today = day(2026, 6, 20);
+    let id = confirm(&mut d, today);
+    assert!(entry(&d, id, today).next.is_some_and(|n| n.month() == 7));
+    assert!(d.step_subscription(id, Step::Pause { until: day(2026, 8, 1) }, today));
+    assert_eq!(entry(&d, id, today).yearly, usd(10_989));
+}
+
+#[test]
+fn three_deeply_discounted_months_are_part_of_the_suggestion() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 1, 6..=8, 99);
+    monthly(&mut d, "StreamFlix", 1, 9..=11, 999);
+    let id = confirm(&mut d, NOV());
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.charges.len(), t.price, t.changed), (6, Some(usd(999)), None));
 }
 
 #[test]

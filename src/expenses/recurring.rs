@@ -186,10 +186,8 @@ impl App {
             return;
         }
         let link = |d: &mut crate::model::Data| {
-            if b.debt.is_none() && r.debt.is_some()
-                && let Some(x) = d.bills.iter_mut().find(|x| x.id == bill)
-            {
-                x.debt = r.debt;
+            if b.debt.is_none() && let Some(debt) = r.debt {
+                d.link_bill_to_debt(bill, debt);
             }
         };
         // Linking the bill may replace an amount entered in Saved vs grew: asked first, as
