@@ -25,10 +25,10 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
   events can't change a result.
 - **A projection starts from the latest snapshot, not today.** The snapshot's month and every month
   before it are taken to be in the balances. An event wholly in them doesn't count, and the row says
-  why. One under way counts from the next month. A snapshot taken on the 1st may not have the rest of
+  why. One under way counts from the next month, and its row says so, off or on. A snapshot taken on the 1st may not have the rest of
   its month in it, but counting that month could count it twice; the form offers the next month on.
 - **Past the horizon** an event isn't counted, and says it starts after the projection ends. A
-  limited one that is cut short says through which month it counts.
+  limited one that is cut short says after which month.
 - **Amounts stay as entered in Today's money**, as monthly payments do. The results are converted. How
   far an account falls short is a result; what was overpaid on a debt is part of an amount entered.
 

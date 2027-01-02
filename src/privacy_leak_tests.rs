@@ -423,15 +423,15 @@ fn canary_book_has_no_leaks_on_any_screen_tab_or_dialog() {
     rt.update(|s, _| s.cashflow.form = None);
     frames(&mut rt, 2);
 
-    // 6. Projections: Forecast + Goals + Life events + Edit goal.
+    // 6. Projections: Forecast + Life events + Goals + Edit goal.
     rt.update(|s, tx| { s.navigate(Route::Projections); s.land_switch(tx); });
     frames(&mut rt, 2);
     assert_no_leaks("canary/projections/forecast", &rt, CANARY_TOKENS);
-    rt.update(|s, tx| { s.projections.view = crate::projections::View::Goals; s.land_switch(tx); });
-    frames(&mut rt, 2);
-    assert_no_leaks("canary/projections/goals", &rt, CANARY_TOKENS);
-    rt.update(|s, tx| { s.projections.view = crate::projections::View::Life; s.land_switch(tx); }); frames(&mut rt, 2);
-    assert_no_leaks("canary/projections/life-events", &rt, CANARY_TOKENS);
+    for (name, view) in [("life-events", crate::projections::View::Life), ("goals", crate::projections::View::Goals)] {
+        rt.update(move |s, tx| { s.projections.view = view; s.land_switch(tx); });
+        frames(&mut rt, 2);
+        assert_no_leaks(&format!("canary/projections/{name}"), &rt, CANARY_TOKENS);
+    }
     let first_goal = rt.state.data.goals.first().unwrap().id;
     rt.update(move |s, tx| { s.projections.goals.open = Some(first_goal); s.land_switch(tx); });
     frames(&mut rt, 2);

@@ -94,15 +94,8 @@ impl MonthField<'_> {
             .child(step(&icons::CHEVRON_LEFT, "year-less", "One year earlier", year.saturating_sub(1), year > first))
             .child(text(year.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).w(52.0).align(Align::Center))
             .child(step(&icons::CHEVRON_RIGHT, "year-more", "One year later", year.saturating_add(1), year < last));
-        let close = |pick: Pick| {
-            let field = format!("{key}/month");
-            move |s: &mut App, tx: &mut Tx| {
-                act(s, pick);
-                tx.focus(field.clone(), true);
-            }
-        };
         let clear = self.clear.then(|| Button::new("Clear month").variant(ButtonVariant::Neutral)
-            .on_press(close(Pick::Clear)).build(k).key(format!("{key}/clear-month")).press_on_return());
+            .on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Clear)).build(k).key(format!("{key}/clear-month")).press_on_return());
         let body = col().w(232.0).gap(8.0)
             .child(text("Month").font(k.ty.small).color(k.c.text_muted))
             .child(grid)
@@ -110,9 +103,9 @@ impl MonthField<'_> {
             .child(row().w_full().gap(8.0).pt(4.0).items_center()
                 .children(clear)
                 .child(el().grow(1.0))
-                .child(Button::new("Done").variant(ButtonVariant::Contrast).on_press(close(Pick::Done)).build(k).key(format!("{key}/month-done")).press_on_return()));
+                .child(Button::new("Done").variant(ButtonVariant::Contrast).on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Done)).build(k).key(format!("{key}/month-done")).press_on_return()));
         Popover::new(format!("{key}/month-picker")).trigger(trigger).label(self.label.to_owned()).open(true)
-            .placement(Placement::BottomStart).max_width(260.0).child(body)
+            .focus_return_key(format!("{key}/month")).placement(Placement::BottomStart).max_width(260.0).child(body)
             .on_close(move |s: &mut App| act(s, Pick::Close))
             .build(k, layer).w_full()
     }

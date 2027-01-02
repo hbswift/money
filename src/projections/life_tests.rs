@@ -182,9 +182,40 @@ fn a_month_is_picked_with_return_and_the_form_stays() {
     }
     assert_eq!(rt.state.projections.life.form.as_ref().unwrap().first, Some((2030, 3)));
     assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month"), "focus goes back to the field");
+
+    // Tab can leave the popover. Return in the form then goes back to it and saves nothing.
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 30);
+    focus(&mut rt, "projections/life/first/month-9");
+    press(&mut rt, Key::Enter);
+    focus(&mut rt, "projections/life/name");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().month, Some((super::life_form::End::First, (2030, 9))));
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month-done"));
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().first, Some((2030, 3)), "Escape leaves the month as it was");
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month"));
     press(&mut rt, Key::Escape);
     frames(&mut rt, 30);
     assert_eq!(rt.state.data.life_event(id).unwrap().when, When::Between { first: (2031, 7), last: (2031, 12) });
+}
+
+#[test]
+fn a_month_with_many_events_says_how_many_it_doesnt_name() {
+    for (events, said, missing) in [(5, "5  Gift 5", "more events"), (7, "3 more events", "5  Gift 5")] {
+        let mut d = household();
+        let on = account(&d, "Everyday Checking");
+        for i in 1..=events {
+            d.add_life_event(&EventInput { name: format!("Gift {i}"), account: Some(on), flow: Flow::Deposit, amount: Some(Money::from_units(100)), when: When::Once((2028, 5)) });
+        }
+        let mut app = App::scene(d, Route::Projections);
+        app.projections.hover = Some(18);
+        let rt = open(app);
+        let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(texts.iter().any(|t| t == said) && !texts.iter().any(|t| t.contains(missing)), "{events}: {texts:?}");
+    }
 }
 
 #[test]
@@ -205,7 +236,7 @@ fn the_page_answers_for_the_scenario_horizon_and_money_chosen() {
     // The shared horizon: 5 years end in Nov 2031, in the middle of the six months off.
     rt.click("projections/horizon-presets/segment1");
     frames(&mut rt, 2);
-    assert!(shows(&rt, "Net worth in Nov 2031") && shows(&rt, "Counts through Nov 2031, where this projection ends."));
+    assert!(shows(&rt, "Net worth in Nov 2031") && shows(&rt, "The months after Nov 2031 are past the end of this projection."));
     assert_eq!(name_of(&rt, "projections/life/milestone"), "First $1 million: Not within 5 years. Expected doesn\u{2019}t reach it either");
     rt.click("projections/horizon-presets/segment2");
     rt.update(|s, _| s.set_todays_money(true));

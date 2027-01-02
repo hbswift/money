@@ -74,6 +74,10 @@ impl App {
     pub fn save_event_form(&mut self) -> Option<&'static str> {
         let sym = self.currency_symbol().to_owned();
         let f = self.projections.life.form.as_mut()?;
+        // Tab can leave an open month popover: its month is taken or left before anything is saved.
+        if let Some((end, _)) = f.month {
+            return Some(match end { End::First => "projections/life/first/month-done", End::Last => "projections/life/last/month-done" });
+        }
         let typed = f.amount.parse(&sym, false);
         let blank = f.amount.edit.text.trim().is_empty();
         let first = f.first.unwrap_or_default();

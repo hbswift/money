@@ -69,8 +69,9 @@ fn note(s: &App, e: &LifeEvent, standing: Standing, snapshot: Date) -> Option<St
         Standing::Deleted => "Not counted. Its account was deleted. Choose another account.".to_owned(),
         Standing::Unusable => "Not counted. Its months or its amount can\u{2019}t be used. Open it to fix them.".to_owned(),
         Standing::Counts { started, cut, .. } => {
-            let from = started.then(|| format!("Counts from {}. The months before are in your balances on {}.", snapshot.add_months(1).month_year(), snapshot.short()));
-            let to = cut.then(|| format!("Counts through {end}, where this projection ends."));
+            // True of an event that is off too, so the row stays as tall when it is switched.
+            let from = started.then(|| format!("The months before {} are in your balances on {}.", snapshot.add_months(1).month_year(), snapshot.short()));
+            let to = cut.then(|| format!("The months after {end} are past the end of this projection."));
             let blank = s.data.latest_snapshot().is_some_and(|x| x.balance(e.account).is_none()).then(|| format!("{name} has no balance on {}, so it starts empty.", snapshot.short()));
             let all: Vec<String> = [from, to, blank].into_iter().flatten().collect();
             if all.is_empty() { return None }

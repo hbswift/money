@@ -18,6 +18,9 @@ use crate::ui::theme::{self, tabular};
 /// little more when there is a forecast).
 pub(super) const GUTTER: f32 = 163.0;
 
+/// The most lines the readout gives to the events of one month.
+const EVENTS_NAMED: usize = 5;
+
 pub(super) struct CachedPlanes {
     pub ticks: Vec<(f32, String)>,
     pub axis_w: f32,
@@ -221,8 +224,13 @@ impl Plot {
                     .single_line().min_w(0.0).grow(1.0).w(0.0).truncate())
                 .child(value.build(k)));
         }
-        for e in self.events.iter().filter(|e| e.at == i).take(5) {
+        let here: Vec<&super::Event> = self.events.iter().filter(|e| e.at == i).collect();
+        let named = if here.len() > EVENTS_NAMED { EVENTS_NAMED - 1 } else { here.len() };
+        for e in &here[..named] {
             rows = rows.child(text(format!("{}  {}", e.number, e.name)).font(k.ty.small_medium).color(e.color).single_line().truncate());
+        }
+        if here.len() > named {
+            rows = rows.child(text(format!("{} more events", here.len() - named)).font(k.ty.small).color(k.c.text_muted).single_line());
         }
         let slot = row().absolute(0.0, 0.0).w_full().px(4.0).items_start();
         if 2 * i < self.points() { slot.justify_end() } else { slot }.child(rows)
