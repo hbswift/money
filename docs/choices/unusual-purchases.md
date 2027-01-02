@@ -12,7 +12,7 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
   has the same button, for an import that added bills, without having looked.
 - **The button is in the view row**, before All spending / Utilities only, so it is in view wherever
   Spending is scrolled to. The bill list's toolbar has no room for it on one line at 1180 × 760. In a
-  window too narrow for it there (860 × 560) it is "Unusual purchases" over the bill list, beside the
+  window too narrow for it there (under about 1,055 points with the sidebar shown) it is "Unusual purchases" over the bill list, beside the
   count. Go to has the page too.
 - **An import never changes the period**, and neither does its button. Opened from there, the page
   says how many of the imported bills are dated outside the period, with one button that changes it to
@@ -43,7 +43,7 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
   nothing is when the category had about as much within the year.
 - **Recurring charges:** the subscriptions' own code says whether the bill continues one
   (`Data::charged_before`). Then it is compared with the price before, says "Recurring charge went
-  up" and leads to Subscriptions. Smaller rises are left to that page. Only the first bill at a new
+  up" and leads to Subscriptions, while the charge is on that page. Smaller rises are left to that page. Only the first bill at a new
   price is listed or not. Whether it stays is for later bills to say, so the words don't claim it.
 - **Refunds and zero bills** are neither listed nor compared with. A bill whose whole amount came
   back from the payee within 90 days isn't listed. That is the one way a later bill changes an old
@@ -63,9 +63,9 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
 Same payee, same amount, to the cent:
 
 - **On one day:** listed, unless two days of the past year had it twice as well. So two phones at one
-  price are listed in the first two months and no more. An amount under half a typical bill is
-  listed only for a charge that came before and always at least 20 days apart: StreamFlix twice, but
-  not two coffees.
+  price are listed in the first two months and no more. An amount under half a typical bill, or on
+  the book's first day when nothing says what is typical, is listed only for a charge that came on two
+  days before and always at least 20 days apart: StreamFlix twice, but not two coffees.
 - **Up to 5 days apart** (as far as CSV import looks, for a bill typed on the day and posted later):
   only when that amount hasn't come sooner than 20 days there in the past year. Round prices paid
   often aren't listed. The pair belongs to the later bill's period.

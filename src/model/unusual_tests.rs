@@ -312,6 +312,26 @@ fn two_coffees_two_plans_and_two_classes_are_no_nuisance() {
     assert_eq!(all(&d).to_review.iter().map(|f| f.date).collect::<Vec<_>>(), [on(2026, 6, 8), on(2026, 5, 8)]);
 }
 
+/// A small plan charged twice each month is listed as a large one is: two months, and no more.
+#[test]
+fn a_small_plan_charged_twice_is_listed_for_two_months() {
+    let mut d = book();
+    monthly(&mut d, "Subscriptions", "StreamFlix", &[1_549; 6]);
+    for m in 8..=11 {
+        add(&mut d, "Subscriptions", "StreamFlix", on(2026, m, 12), 1_549);
+    }
+    assert_eq!(all(&d).to_review.iter().map(|f| f.date).collect::<Vec<_>>(), [on(2026, 9, 12), on(2026, 8, 12)]);
+}
+
+#[test]
+fn two_coffees_on_a_books_first_day_are_not_listed() {
+    let mut d = Data::new_file();
+    for _ in 0..2 {
+        add(&mut d, "Other", "Bean Bar", on(2026, 11, 2), 475);
+    }
+    assert_eq!(listed(&d), []);
+}
+
 #[test]
 fn two_charges_days_apart() {
     let mut d = book();

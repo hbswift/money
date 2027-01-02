@@ -105,7 +105,7 @@ pub const VERSION: u32 = 2;
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`);
-/// 3: split purchases (`Bill::splits` and CSV import draft splits), receipts (`Bill::files`)
+/// 3: split purchases (`Bill::splits` and CSV import draft splits), receipts (`Bill::files`),
 /// subscriptions (`Data::subscriptions`) and what was settled in the review of unusual
 /// purchases (`Data::unusual`), which came before any release had it.
 pub const LEVEL: u32 = 3;
