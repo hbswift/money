@@ -101,7 +101,12 @@ impl App {
     pub fn back_step(&self) -> Option<Step> {
         let step = self.page_step();
         // What the review itself opened goes back to it in one press.
-        let opened = matches!(step, None | Some(Step::SpendingDrill | Step::IncomeDrill | Step::ImportReview));
+        // (A category's bills were opened from Budgets since, and go back there.)
+        let opened = match step {
+            None | Some(Step::IncomeDrill | Step::ImportReview) => true,
+            Some(Step::SpendingDrill) => self.expenses.drill.as_ref().is_some_and(|d| d.category.is_none()),
+            Some(_) => false,
+        };
         if self.review_waits() && opened { Some(Step::ReturnToReview) } else { step }
     }
 

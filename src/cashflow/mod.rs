@@ -339,10 +339,11 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     m.build(k, layer)
 }
 
-/// Link a bill, the months review, the income form and a held payment's choice, for the screens that
-/// open them (Saved vs grew, the Overview and its monthly review).
+/// The dialogs other screens open too: Saved vs grew, Overview and its monthly review.
 pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    [loans::dialogs as fn(&App, &Kit, &mut Vec<El>), receipt_form::dialogs, schedule_confirms::dialogs].iter().for_each(|d| d(s, k, layer));
+    loans::dialogs(s, k, layer);
+    receipt_form::dialogs(s, k, layer);
+    schedule_confirms::dialogs(s, k, layer);
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
@@ -355,7 +356,6 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         months::detail_dialog(s, k, layer);
     }
     months::dates_dialog(s, k, layer);
-
     let tab_labels = &["By month", "Income", "Schedules", "Calendar", "Next 12 months"];
     let tabs = SegmentedControl::new(tab_labels, Some(s.cashflow.view.index()))
         .label("Cash flow view").as_tabs().scrolls(false)

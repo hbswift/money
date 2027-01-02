@@ -97,6 +97,40 @@ fn the_dates_compared_before_are_back_after_a_breakdown() {
 }
 
 #[test]
+fn a_long_list_of_months_opens_at_the_one_shown() {
+    let mut d = full();
+    d.bills[0].date = crate::model::Date::new(2011, 1, 5).unwrap();
+    let mut rt = start(d);
+    rt.update(|s, tx| s.show_review_month(crate::model::Date::new(2017, 3, 1).unwrap(), tx));
+    frames(&mut rt, 3);
+    click(&mut rt, "overview/review/month-button");
+    let (_, y) = rt.find("overview/review/month-2017-03").unwrap();
+    assert!((60.0..crate::shell::MIN_WINDOW_SIZE.1).contains(&y), "{y}");
+    click(&mut rt, "overview/review/month-2017-02");
+    assert_eq!(rt.state.review_shown(), crate::model::Date::new(2017, 2, 1));
+}
+
+#[test]
+fn a_budgets_bills_go_back_to_budgets_first() {
+    let mut rt = start(full());
+    show(&mut rt, Row::Spending.key());
+    click(&mut rt, Row::Spending.key());
+    rt.update(|s, tx| { s.set_expenses_view(View::Budgets); s.land_switch(tx); });
+    frames(&mut rt, 3);
+    let gas = rt.state.data.categories.iter().find(|c| c.name == "Gas").unwrap().id;
+    let row = format!("expenses/budget-monthly-{gas}");
+    let key = row.clone();
+    rt.update(move |_, tx| tx.scroll_center_in_instant("expenses/page", key));
+    frames(&mut rt, 3);
+    click(&mut rt, &row);
+    assert!(rt.state.expenses.view == View::Spending && rt.state.review_waits());
+    press_key(&mut rt, Key::Escape);
+    assert!(rt.state.expenses.view == View::Budgets && rt.state.review_waits());
+    press_key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.review_shown(), Some(on(10, 1)));
+}
+
+#[test]
 fn a_draft_opens_on_all_its_rows_and_a_saved_one_comes_back() {
     let mut rt = start(unfinished());
     rt.state.import.filter.bucket = Some(crate::model::csv_import::RowBucket::Skipped);
