@@ -50,6 +50,15 @@ pub fn real_dir(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
+/// [`real_dir`], for what mustn't take "can't look" for "no folder".
+pub fn is_there(dir: &Path) -> io::Result<bool> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(m) => Ok(m.is_dir()),
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Whether something already stands where a new book's folder would: anything but an empty
 /// folder.
 pub fn occupied(dir: &Path) -> bool {
@@ -71,7 +80,7 @@ pub fn stored_in(dir: &Path) -> Vec<String> {
 
 /// [`stored_in`], for what has to know that it has seen every one.
 pub fn stored(dir: &Path) -> io::Result<Vec<String>> {
-    if !real_dir(dir) {
+    if !is_there(dir)? {
         return Ok(Vec::new());
     }
     let mut names = Vec::new();
@@ -325,7 +334,7 @@ pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a 
         let bytes = if twin.is_some() { seal_twin(name, &plain)? } else { plain.clone() };
         // (One from an earlier export is there already; another file under the name stays.)
         let written = std::fs::create_dir_all(to).and_then(|()| {
-            crate::backups::receipts::place(to, twin.as_ref().unwrap_or(name), &bytes, |b| twin.is_some() && is_twin(b, name, &plain))
+            crate::backups::in_extra::place(to, twin.as_ref().unwrap_or(name), &bytes, |b| twin.is_some() && is_twin(b, name, &plain))
         });
         match written {
             Ok(new) => made.extend(new),

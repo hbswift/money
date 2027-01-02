@@ -6,7 +6,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::receipts::{holds, open, real_dir};
+use super::receipts::{holds, is_there, open};
 use super::{crypt, receipts, write};
 use crate::model::Data;
 use crate::model::attachments::{FILE_DIGITS, FileKind, is_readable_name, is_stored_name, sniff};
@@ -41,7 +41,7 @@ pub fn in_disguise(path: &Path) -> io::Result<Option<FileKind>> {
 /// The strays in `dir`. An error when one can't be looked at: it may be one.
 pub fn list(dir: &Path) -> io::Result<Vec<Stray>> {
     let mut strays = Vec::new();
-    if !real_dir(dir) {
+    if !is_there(dir)? {
         return Ok(strays);
     }
     for e in std::fs::read_dir(dir)? {

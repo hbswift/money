@@ -75,7 +75,7 @@ pub fn remove(root: &Path, name: &str, today: NaiveDate) -> io::Result<(Left, Le
         }
     }
     for h in files {
-        if !needed.contains(&h.name) && receipts::stop_reading(&book, &h).is_ok() { gone.receipts += 1 } else { left.receipts += 1 }
+        if !needed.contains(&h.name) && receipts::stop_reading(&book, &h, false).is_ok() { gone.receipts += 1 } else { left.receipts += 1 }
     }
     Ok((gone, left))
 }

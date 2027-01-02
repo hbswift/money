@@ -431,7 +431,7 @@ impl Worker {
                     let asked = job.words();
                     let replies = match self.refusal(&job) {
                         Some(reply) => vec![reply],
-                        None => self.backup_job(job),
+                        None => self.carry_out(job),
                     };
                     // Every job and what it came to.
                     let said: Vec<String> = replies.iter().map(Reply::words).collect();

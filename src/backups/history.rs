@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
-use super::receipts;
+use super::{in_extra, receipts};
 pub use super::state::KeepFailed;
 use super::state::{Copy, Failure, Folder, History, State, Status};
 use crate::books::crypt::Lock;
@@ -245,7 +245,7 @@ impl Catalog {
                 // catalog can't point Money at Books or anywhere else).
                 c.books.retain(|b| plain_folder(&b.folder));
                 if let Some(x) = &mut c.extra {
-                    x.pending.retain(|p| plain_copy(p) || receipts::parts(p).is_some());
+                    x.pending.retain(|p| plain_copy(p) || in_extra::parts(p).is_some());
                 }
                 Ok(c)
             }
@@ -497,8 +497,8 @@ pub fn stage(root: &Path, name: &str, old: &[u8], files: Option<&BTreeSet<String
     let new = receipts::hold(&crate::books::receipts::dir(root, name), files, &dir, folder::is_encrypted_bytes(old), now);
     if let Some(extra) = &mut c.extra {
         // A copy's receipts go before it, so a copy there always has them.
-        for name in receipts::to_send(&dir, files, folder::is_encrypted_bytes(old), &new, &extra.receipts) {
-            extra.pending.push(receipts::waiting(&its_folder, &name));
+        for name in in_extra::to_send(&dir, files, folder::is_encrypted_bytes(old), &new, &extra.receipts) {
+            extra.pending.push(in_extra::waiting(&its_folder, &name));
             extra.receipts.push(name);
         }
         extra.pending.push(rel);

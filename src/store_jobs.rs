@@ -67,7 +67,6 @@ impl Worker {
             Job::UnlockWithTouchId { name } => self.open_book(name, How::TouchId),
             Job::Lock { name } => self.lock_book(name),
             Job::SecureSession { guard } => {
-                self.files.forget_keys(self.keys.open_path().as_deref());
                 self.keys.revoke();
                 self.vault.apply_guard(guard);
                 vec![self.listed(), Reply::WindowsCleared(guard)]
@@ -77,7 +76,6 @@ impl Worker {
                 self.vault.apply_guard(guard);
                 self.keys.change_duration(policy, at, self.vault.now());
                 self.expire_keys();
-                self.files.forget_keys(self.keys.open_path().as_deref());
                 self.checkpoint_windows();
                 vec![Reply::DurationApplied, self.listed()]
             }

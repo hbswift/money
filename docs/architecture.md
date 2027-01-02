@@ -376,7 +376,8 @@ src/settings/          this book (name, colour, icon, currency, password and Tou
                        unlocked, the log file)
 src/backups/           Backups: mod.rs (Ui), state.rs (what the store says: every book's copies, the
                        extra folder), history.rs (the history on this Mac and its catalog, on the
-                       store's thread), receipts.rs (receipts in it, each once), readable.rs
+                       store's thread), receipts.rs (receipts in it, each once), in_extra.rs (receipts on their way to the
+                       extra folder), readable.rs
                        (readable copies and receipts after a password), extra.rs (the extra folder), page.rs (the page),
                        settings_lines.rs (the two lines in Settings), dialogs.rs (choosing and stopping the folder, readable
                        copies after a password, the first-launch recovery list), restore.rs (the

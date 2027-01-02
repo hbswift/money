@@ -19,6 +19,7 @@ pub mod extra;
 pub mod history;
 pub mod readable;
 pub mod receipts;
+pub mod in_extra;
 pub mod state;
 mod actions;
 pub mod restore;
