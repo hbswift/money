@@ -7,7 +7,7 @@ use std::rc::Rc;
 use rune::Tx;
 
 use super::subscription_actions::Page as RecurringPage;
-use super::unusual::OPEN;
+use super::unusual::{AFTER_IMPORT, OPEN};
 use crate::app::App;
 use crate::model::expenses::Period;
 use crate::model::{BillId, Date};
@@ -100,12 +100,14 @@ impl App {
     pub fn close_unusual(&mut self, tx: &mut Tx) {
         let from = std::mem::take(&mut self.expenses.unusual).from;
         tx.scroll_to_instant("expenses/page", 0.0, 0.0);
-        if from != From::Button {
-            return;
-        }
-        tx.scroll_center_in_instant("expenses/page", OPEN);
+        let button = match from {
+            From::GoTo => return,
+            From::Button => OPEN,
+            From::Import => AFTER_IMPORT,
+        };
+        tx.scroll_center_in_instant("expenses/page", button);
         let by_keys = tx.by_keys();
-        tx.focus_when_shown(OPEN, by_keys);
+        tx.focus_when_shown(button, by_keys);
     }
 
     pub fn set_unusual_page(&mut self, page: Page) {
@@ -113,8 +115,9 @@ impl App {
         self.expenses.unusual = State { page, from, ..State::default() };
     }
 
-    /// Settles the suggestion known by `bill`, and shows the next one.
-    fn settle_unusual(&mut self, bill: BillId, settle: impl FnOnce(&mut App, &Finding) -> Said) {
+    /// Settles the suggestion known by `bill`, and shows the next one: its buttons too, where the
+    /// focus stays, when its card is taller than the last.
+    fn settle_unusual(&mut self, bill: BillId, tx: &mut Tx, settle: impl FnOnce(&mut App, &Finding) -> Said) {
         let review = self.unusual_review();
         let list = self.expenses.unusual.list(&review);
         let Some(i) = list.iter().position(|f| f.bill() == bill) else { return };
@@ -122,17 +125,18 @@ impl App {
         let said = settle(self, &list[i]);
         self.expenses.unusual.chosen = next;
         self.expenses.unusual.said = Some(said);
+        tx.scroll_into_view_in("expenses/page", "expenses/unusual/actions");
     }
 
-    pub fn unusual_looks_right(&mut self, bill: BillId) {
-        self.settle_unusual(bill, |s, f| {
+    pub fn unusual_looks_right(&mut self, bill: BillId, tx: &mut Tx) {
+        self.settle_unusual(bill, tx, |s, f| {
             s.edit(|d| d.mark_right(&f.bills));
             Said { words: format!("{} is under Reviewed.", s.unusual_name(f)), undo: Some(Undo::Right(f.bills.clone())) }
         });
     }
 
-    pub fn hide_unusual_payee(&mut self, bill: BillId) {
-        self.settle_unusual(bill, |s, f| {
+    pub fn hide_unusual_payee(&mut self, bill: BillId, tx: &mut Tx) {
+        self.settle_unusual(bill, tx, |s, f| {
             let payee = s.unusual_name(f);
             s.edit(|d| d.hide_unusual_payee(&payee));
             Said { words: format!("Bills from {payee} won\u{2019}t be listed."), undo: Some(Undo::Hidden(payee)) }
@@ -140,8 +144,8 @@ impl App {
     }
 
     /// Takes Looks right back.
-    pub fn review_unusual_again(&mut self, bill: BillId) {
-        self.settle_unusual(bill, |s, f| {
+    pub fn review_unusual_again(&mut self, bill: BillId, tx: &mut Tx) {
+        self.settle_unusual(bill, tx, |s, f| {
             s.edit(|d| d.unmark_right(&f.bills));
             Said { words: format!("{} is under To review again.", s.unusual_name(f)), undo: None }
         });

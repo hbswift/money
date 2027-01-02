@@ -116,12 +116,12 @@ fn actions(s: &App, k: &Kit, f: &Finding, name: &str) -> El {
     });
     let line = row().key("expenses/unusual/actions").w_full().gaps(8.0, 8.0).items_center().flex_wrap().children(edit_bill).child(rune::el().grow(1.0));
     if s.expenses.unusual.page == Page::Reviewed {
-        return line.child(buttons::secondary("Review again").on_press(move |s: &mut App, _: &mut Tx| s.review_unusual_again(bill)).build(k).key("expenses/unusual/again"));
+        return line.child(buttons::secondary("Review again").on_press(move |s: &mut App, tx: &mut Tx| s.review_unusual_again(bill, tx)).build(k).key("expenses/unusual/again"));
     }
     let has_payee = s.data.bill(bill).is_some_and(|b| !b.payee.trim().is_empty());
     let hide = has_payee.then(|| {
-        buttons::secondary("Hide for this payee").on_press(move |s: &mut App, _: &mut Tx| s.hide_unusual_payee(bill)).build(k)
+        buttons::secondary("Hide for this payee").on_press(move |s: &mut App, tx: &mut Tx| s.hide_unusual_payee(bill, tx)).build(k)
             .label(format!("Hide for this payee, {name}")).key("expenses/unusual/hide")
     });
-    line.children(hide).child(buttons::primary("Looks right").icon(&icons::CHECK).on_press(move |s: &mut App, _: &mut Tx| s.unusual_looks_right(bill)).build(k).key("expenses/unusual/right"))
+    line.children(hide).child(buttons::primary("Looks right").icon(&icons::CHECK).on_press(move |s: &mut App, tx: &mut Tx| s.unusual_looks_right(bill, tx)).build(k).key("expenses/unusual/right"))
 }

@@ -137,6 +137,25 @@ fn settling_by_keyboard_keeps_the_focus_for_the_next() {
     assert!(shows(&rt, "All 5 listed from Nov 1, 2026 through Nov 30, 2026 look right to you."));
 }
 
+/// In the smallest window the card is under the list: the button the focus stays on is in view.
+#[test]
+fn the_focused_button_stays_in_view() {
+    for key in ["expenses/unusual/right", "expenses/unusual/hide"] {
+        let mut rt = boxed_runtime_at(scene("expenses-unusual"), crate::shell::MIN_WINDOW_SIZE);
+        rt.frame(0.0);
+        frames(&mut rt, 10);
+        rt.update(move |_, tx| tx.focus(key, true));
+        frames(&mut rt, 60);
+        for _ in 0..3 {
+            press(&mut rt, Key::Text(" ".into()));
+            frames(&mut rt, 90);
+            assert_eq!(focused_key(&rt).as_deref(), Some(key));
+            let y = rt.find(key).unwrap_or_else(|| panic!("{key}")).1;
+            assert!((110.0..550.0).contains(&y), "{key}: {y}");
+        }
+    }
+}
+
 /// A pair is settled as one, and each of its bills can be opened.
 #[test]
 fn a_possible_duplicate_is_settled_together() {
@@ -278,8 +297,14 @@ fn another_view_or_screen_closes_it() {
 fn an_import_offers_it_without_having_looked() {
     let mut rt = open("import-spending-posted");
     assert!(worked_out(&rt) == 0 && shows(&rt, "Imported 7 entries"));
-    click(&mut rt, "import/post-banner/unusual");
+    rt.update(|_, tx| tx.focus("import/post-banner/unusual", true));
+    frames(&mut rt, 3);
+    press(&mut rt, Key::Text(" ".into()));
+    frames(&mut rt, 30);
     assert!(rt.state.expenses.unusual.page == Page::ToReview && worked_out(&rt) > 0);
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    assert_eq!(focused_key(&rt).as_deref(), Some("import/post-banner/unusual"));
     let mut app = scene("import-spending-posted");
     if let Some(out) = &mut app.import.last_post { out.bills = 0; }
     assert!(start(app).find("import/post-banner/unusual").is_none());
@@ -330,6 +355,10 @@ fn each_empty_page_says_which_it_is() {
     ] {
         assert!(shows(&open(name), words), "{name}: {words}");
     }
+    // All of them from a payee that is hidden: not a book with too little history.
+    let mut rt = open("expenses-unusual-imported");
+    click(&mut rt, "expenses/unusual/hide");
+    assert!(shows(&rt, "Nothing to compare") && !shows(&rt, "Too little history"));
     let mut rt = open("expenses-unusual-all-reviewed");
     click(&mut rt, "expenses/unusual/show-reviewed");
     assert!(listed(&rt, "StreamFlix").is_some());

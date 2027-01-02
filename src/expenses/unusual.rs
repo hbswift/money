@@ -27,6 +27,8 @@ use crate::ui::{EmptyState, Layout, MoneyText, Screen, TopBar, badges, buttons, 
 
 /// Spending's button.
 pub const OPEN: &str = "expenses/unusual/open";
+/// The one in the line after an import.
+pub const AFTER_IMPORT: &str = "import/post-banner/unusual";
 pub const ASK: &str = "Review unusual purchases";
 const ROW_H: f32 = 84.0;
 
@@ -37,7 +39,7 @@ pub fn open_button(k: &Kit, words: &str) -> El {
 
 /// The same after an import, in its line.
 pub fn after_import_button(k: &Kit) -> El {
-    buttons::section_action(ASK).on_press(switching(|s: &mut App, tx: &mut Tx| s.open_unusual(From::Import, tx))).build(k).key("import/post-banner/unusual")
+    buttons::section_action(ASK).on_press(switching(|s: &mut App, tx: &mut Tx| s.open_unusual(From::Import, tx))).build(k).key(AFTER_IMPORT)
 }
 
 /// Whether Spending's button fits between the tabs and the scope in a view row `width` wide. In
@@ -223,7 +225,7 @@ fn notes(k: &Kit, review: &Review, page: Page) -> Option<El> {
     let mut all = Vec::new();
     if review.more > 0 {
         let n = review.to_review.len();
-        all.push(format!("These {n} are the furthest from usual. {} more come up as you settle them.", review.more));
+        all.push(format!("These {n} are the furthest from usual. {} more {} up as you settle them.", review.more, if review.more == 1 { "comes" } else { "come" }));
     }
     if review.compared > 0 {
         all.push("Each bill is compared with earlier ones from the same payee, or in its category when the payee has too few.".to_owned());
@@ -286,6 +288,10 @@ fn empty(s: &App, k: &Kit, review: &Review) -> El {
         return state("All reviewed", words)
             .before_action("expenses/unusual/show-reviewed", "Show reviewed", switching(|s: &mut App, _: &mut Tx| s.set_unusual_page(Page::Reviewed)))
             .build(k).key(key);
+    }
+    if review.compared + review.uncompared == 0 {
+        let words = format!("The bills {within} are refunds, pay a debt or are from payees you hid. Those aren\u{2019}t compared with earlier ones.");
+        return state("Nothing to compare", words).build(k).key(key);
     }
     if review.compared == 0 {
         let why = "Money needs at least 4 earlier bills from the same payee, or 8 in the same category, within the last year or two.";
