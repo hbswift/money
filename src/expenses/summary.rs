@@ -42,12 +42,17 @@ pub fn bill_category_summary(d: &Data, b: &crate::model::Bill) -> String {
     if !b.is_split() {
         return category_label(d, b.category);
     }
-    let names: Vec<String> = b.parts().map(|(c, _)| category_label(d, c)).collect();
+    categories_summary(d, &b.parts().map(|(c, _)| c).collect::<Vec<_>>())
+}
+
+/// The same for the categories of a bill being typed; empty with none.
+pub fn categories_summary(d: &Data, categories: &[crate::model::CategoryId]) -> String {
+    let names: Vec<String> = categories.iter().map(|c| category_label(d, *c)).collect();
     match names.as_slice() {
-        [] => category_label(d, b.category),
+        [] => String::new(),
         [one] => one.clone(),
-        [a, b_name] => format!("{a}, {b_name}"),
-        [a, b_name, rest @ ..] => format!("{a}, {b_name} +{}", rest.len()),
+        [a, b] => format!("{a}, {b}"),
+        [a, b, rest @ ..] => format!("{a}, {b} +{}", rest.len()),
     }
 }
 

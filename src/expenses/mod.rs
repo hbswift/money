@@ -86,7 +86,7 @@ fn recurring_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 pub fn category_name(d: &Data, id: CategoryId) -> String {
     summary::category_label(d, id)
 }
-pub use summary::bill_category_summary;
+pub use summary::{bill_category_summary, categories_summary};
 pub use categories::{CategoriesDialog, CategoryForm};
 #[cfg(test)]
 pub use tables::Column;

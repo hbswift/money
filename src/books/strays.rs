@@ -38,7 +38,7 @@ pub fn in_disguise(path: &Path) -> io::Result<Option<FileKind>> {
     Ok(if crypt::is_sealed_file(&head) { None } else { sniff(&head) })
 }
 
-/// The strays in `dir`.
+/// The strays in `dir`. An error when one can't be looked at: it may be one.
 pub fn list(dir: &Path) -> io::Result<Vec<Stray>> {
     let mut strays = Vec::new();
     if !real_dir(dir) {
@@ -53,7 +53,7 @@ pub fn list(dir: &Path) -> io::Result<Vec<Stray>> {
                 let ending = name.split_once('.').map_or("", |(_, e)| e).to_owned();
                 strays.push(Stray { path: e.path(), name: Some(name), ending });
             }
-        } else if let Ok(Some(kind)) = in_disguise(&e.path()) {
+        } else if let Some(kind) = in_disguise(&e.path())? {
             strays.push(Stray { path: e.path(), name: None, ending: kind.ending().to_owned() });
         }
     }
@@ -98,7 +98,7 @@ pub fn put_back(renamed: &Renamed) {
 pub fn any_readable(dir: &Path) -> bool {
     match (receipts::stored(dir), list(dir)) {
         (Ok(stored), Ok(strays)) => {
-            !strays.is_empty() || receipts::any_temps(dir) || stored.iter().any(|n| is_readable_name(n) || in_disguise(&dir.join(n)).is_err())
+            !strays.is_empty() || receipts::any_temps(dir) || stored.iter().any(|n| is_readable_name(n))
         }
         _ => true,
     }

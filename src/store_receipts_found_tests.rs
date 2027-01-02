@@ -403,3 +403,40 @@ fn a_newer_moneys_book_and_a_refused_password_leave_every_name_as_it_was() {
     let Err(Some(why)) = b.password(None, Some("one")) else { panic!("a readable file would have stayed") };
     assert!(numbered.exists() && why.contains(&format!("{}.pdf 2", "e".repeat(32))), "{why}");
 }
+
+#[test]
+fn a_file_called_encrypted_that_cant_be_looked_at_stops_a_password_and_is_said_at_a_lock() {
+    let mut b = Bench::new("rj-closed");
+    let closed = b.live().join(format!("{}.enc", "b".repeat(32)));
+    std::fs::write(&closed, &*pdf(99)).unwrap();
+    mode(&closed, 0);
+    assert!(matches!(b.password(None, Some("one")), Err(Some(_))));
+    b.check(4);
+    mode(&closed, 0o600);
+    b.password(None, Some("one")).unwrap();
+    assert!(!closed.exists());
+    std::fs::write(&closed, &*pdf(99)).unwrap();
+    mode(&closed, 0);
+    let replies = b.ask(Job::Lock { name: "Home".into() });
+    assert!(replies.iter().any(|r| matches!(r, Reply::ReceiptsProtected { result: Err(_), .. })), "{replies:?}");
+}
+
+#[test]
+fn an_extra_folders_receipts_behind_a_link_arent_taken_to_be_there() {
+    let mut b = Bench::new("rj-link");
+    let (out, elsewhere) = (TempDir::new("rj-link-out"), TempDir::new("rj-link-elsewhere"));
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.edit_on(2);
+    b.ask(Job::RetryFolder);
+    let there = out.0.join("Home/Receipts");
+    std::fs::rename(&there, elsewhere.0.join("moved")).unwrap();
+    std::os::unix::fs::symlink(elsewhere.0.join("moved"), &there).unwrap();
+    b.edit_on(3);
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    let c = Catalog::load(b.root(), chrono::NaiveDate::from_ymd_opt(2027, 1, 3).unwrap()).unwrap();
+    assert!(c.extra.as_ref().unwrap().failure().is_some() && !c.extra.unwrap().pending.is_empty(), "it is said, and they wait");
+    std::fs::remove_file(&there).unwrap();
+    b.ask(Job::RetryFolder);
+    assert_eq!(brings(&TempDir::new("rj-link-other").0, &out.0.join("Home/2027-01-03 090000/Home.json"), None), 4);
+}
