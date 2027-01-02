@@ -307,7 +307,7 @@ impl Data {
         let ledger = Ledger::new(self, &keys);
         let mut out = Review { bills: self.bills.iter().filter(|b| period.contains(b.date)).count(), ..Review::default() };
         let hidden: HashSet<String> = self.unusual.hidden.iter().map(|h| payees::key(&h.payee)).collect();
-        out.hidden = hidden.iter().filter(|k| ledger.payees.get(*k).is_some_and(|v| v.iter().any(|b| period.contains(b.date)))).count();
+        out.hidden = self.bills.iter().zip(&keys).filter(|(b, k)| period.contains(b.date) && b.amount.is_positive() && hidden.contains(*k)).map(|(_, k)| k).collect::<HashSet<_>>().len();
         let mut found: Vec<Finding> = Vec::new();
 
         // Bills with no payee are one purchase only when they also say the same of it.
