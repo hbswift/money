@@ -15,7 +15,7 @@ pub struct Stray {
     pub path: PathBuf,
     /// The stored name to give it: the one it is another copy of, which a book or a backup may
     /// list. None for one under an encrypted file's name, which is another file's.
-    name: Option<String>,
+    pub name: Option<String>,
     ending: String,
 }
 

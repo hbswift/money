@@ -128,6 +128,8 @@ impl Worker {
         let as_it_is = self.revisions.get(path).ok_or_else(|| io::Error::other(crate::books::revision::CONFLICT)).and_then(|r| r.check(path)).map_err(|e| unwritten(&e))?;
         let listed = self.files_listed(path).ok_or("Money couldn\u{2019}t read which receipts the book lists")?;
         receipt_change::settle(&self.root, path, Some(&listed), &self.files.fresh, self.local_now());
+        // What was put back under a duplicate's name is given to the backups that list it first.
+        crate::backups::receipts::hold_strays(&self.root, &name_of(path), &receipts::dir_of(path), self.local_now());
         let change = receipt_change::prepare(path, data, lock.is_some(), &listed, &self.files.coming)?;
         let mut data = data.clone();
         data.refile(&change.refiled);
@@ -175,6 +177,9 @@ impl Worker {
         if !strays::any_readable(&receipts::dir_of(path)) {
             return;
         }
+        // This saves the book as it is on disk. What the app has and couldn't save isn't in it, and
+        // isn't removed for that.
+        let unsaved = std::mem::take(&mut self.files.was_listed);
         let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| {
             if d.is_newer() {
                 return Ok(Refile::default());
@@ -184,6 +189,7 @@ impl Worker {
             self.files.replaced.extend(r.changes.iter().filter_map(|c| Some((old(c)?, (path.to_owned(), c.clone())))));
             Ok(r)
         });
+        self.files.was_listed.extend(unsaved);
         let said = match &done {
             Ok(r) => format!("encrypted {} receipt(s) that had come back; {} readable file(s) still in the folder", r.changes.len(), r.left),
             Err(why) => format!("couldn\u{2019}t encrypt receipts that had come back: {why}"),

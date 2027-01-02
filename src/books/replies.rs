@@ -203,7 +203,7 @@ impl App {
                 }
                 self.books.exported = Some(result.map(|missing| match missing {
                     0 => dest.display().to_string(),
-                    n => format!("{}, without {} that couldn\u{2019}t be found", dest.display(), crate::model::book::plural(n, "receipt")),
+                    n => format!("{}, without {} that couldn\u{2019}t be found or opened", dest.display(), crate::model::book::plural(n, "receipt")),
                 }));
             }
             reply => self.receipt_reply(reply),

@@ -402,7 +402,7 @@ pub fn finish_rename(root: &Path) {
 
 /// The temp files a crash left in a receipts folder (never a stored file): of a receipt, or of the
 /// note of a password change.
-fn temps(dir: &Path) -> Vec<PathBuf> {
+pub fn temps(dir: &Path) -> Vec<PathBuf> {
     let entries = if real_dir(dir) { std::fs::read_dir(dir).ok() } else { None };
     // `.<stored name>.<process>-<n>.tmp` (`write::write_tmp`).
     let ours = |n: &str| n.ends_with(".tmp") && n.strip_prefix('.').and_then(|n| holds(&n[..n.match_indices('.').nth(1)?.0])).is_some() || write::is_temp_name(n);
