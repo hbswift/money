@@ -153,7 +153,7 @@ impl App {
 }
 
 /// The choice of forecast and what can be done with it, at the end of the view row in `room`
-/// points.
+/// points. With large text in a small window that is next to nothing, and it goes under the tabs.
 fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, room: f32) -> El {
     let options: Vec<SelectOption> = s.data.forecasts_in_order().into_iter().map(|f| {
         SelectOption::new(f.id.to_string(), format!("{}  \u{b7}  {}, {}", s.data.forecast_title(f), f.scenario, years_word(f.horizon())))
@@ -168,7 +168,7 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, room: f32) -
             if let Ok(n) = id.parse() { s.choose_forecast(SavedForecastId(n)); }
             s.land_switch(tx);
         })
-        .build(k, layer).h(32.0).px(8.0).gap(4.0).max_w((room - 32.0).min(320.0));
+        .build(k, layer).h(32.0).px(8.0).gap(4.0).max_w(if room < 120.0 { 320.0 } else { (room - 32.0).min(320.0) });
     let id = f.id;
     let dots = IconButton::new(&icons::DOTS).variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
         .label("Forecast actions").help("Rename or remove this forecast")

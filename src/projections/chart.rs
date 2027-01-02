@@ -149,7 +149,8 @@ pub(super) fn horizon(s: &App, k: &Kit, layer: &mut Vec<El>, room: f32) -> El {
     let years = s.projections.horizon;
     let least = theme::segments_width(k, &horizon_labels().iter().map(String::as_str).collect::<Vec<_>>());
     let presets = if least <= room { horizon_presets(s, k, room.min(320.0)) } else { horizon_list(s, k, layer) };
-    if !horizon_is_custom(s) { return presets; }
+    let scope = col().key("projections/horizon-scope").items_end().gap(4.0).child(presets);
+    if !horizon_is_custom(s) { return scope; }
     let nudge = |glyph: &'static rune::Icon, help: &str, key: &str, delta: i32, enabled: bool| {
         IconButton::new(glyph)
             .variant(IconButtonVariant::GhostMuted)
@@ -172,7 +173,7 @@ pub(super) fn horizon(s: &App, k: &Kit, layer: &mut Vec<El>, room: f32) -> El {
         .child(nudge(&icons::MINUS, "One year less", "projections/horizon-less", -1, years > 1))
         .child(readout)
         .child(nudge(&icons::PLUS, "One year more", "projections/horizon-more", 1, years < MAX_HORIZON_YEARS));
-    col().items_end().gap(4.0).child(presets).child(stepper)
+    scope.child(stepper)
 }
 
 fn horizon_is_custom(s: &App) -> bool {
@@ -211,7 +212,7 @@ fn horizon_list(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             pick_horizon(s, at, tx);
             tx.instant();
         })
-        .build(k, layer).h(32.0).w(96.0).px(8.0).justify_end()
+        .build(k, layer).h(32.0).w(k.text_size(96.0)).px(8.0).justify_end()
 }
 
 /// A nudge when the projection's starting balances are three months old or more.
