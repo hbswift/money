@@ -148,7 +148,7 @@ fn the_figures_are_cash_flows_and_net_worths_in_any_book() {
             assert_eq!(r.rate_tenths(), if gap { None } else { flow.rate_tenths() });
             // Nearest to each day, inside the month first, whenever those are far enough apart.
             let last = month.last_of_month();
-            let nearest = |day: Date| d.snapshots.iter().map(|s| (s.date.days_until(day).abs(), s.date < month || s.date > last, s.id))
+            let nearest = |day: Date| d.snapshots.iter().filter(|s| s.date <= today).map(|s| (s.date.days_until(day).abs(), s.date < month || s.date > last, s.id))
                 .filter(|(off, ..)| *off <= NEAR_DAYS).min_by_key(|(off, out, _)| (*off, *out)).map(|(.., id)| id);
             let (first, end) = (nearest(month), nearest(last));
             let on = |id: Option<SnapshotId>| d.snapshots.iter().find(|s| Some(s.id) == id).map(|s| s.date);
@@ -286,6 +286,20 @@ fn scheduled_income_waits_in_its_own_month_until_it_is_chosen() {
     assert_eq!((income(&d, 10).standing(), income(&d, 11).standing(), income(&d, 9).standing()), (Standing::Open, Standing::Settled, Standing::Look));
     d.resolve_pending_match(id, on(2026, 10, 15), PendingResolution::KeepOne, today);
     assert_eq!(income(&d, 10).standing(), Standing::Settled, "the entry typed by hand was kept for it");
+}
+
+#[test]
+fn a_scheduled_payment_moved_to_another_month_is_that_months() {
+    let mut d = Data::new_file();
+    let (due, moved) = (on(2026, 10, 31), on(2026, 11, 2));
+    let id = d.add_income_schedule(ScheduleInput { source: "Sam".into(), amount: cents(10_000), cadence: Cadence::Monthly { last_day: true }, first_date: due, end_date: None, pay_link: None });
+    assert!(d.set_occurrence_exception(id, due, Some(moved), None, String::new(), false).is_some());
+    let income = |d: &Data, m: u32, today: Date| d.month_review(on(2026, m, 1), today).items.into_iter().find(|i| matches!(i, Item::Income { .. })).unwrap().standing();
+    d.process_due_schedules(on(2026, 11, 1));
+    assert_eq!(income(&d, 10, on(2026, 11, 1)), Standing::Look, "nothing was due in October");
+    d.process_due_schedules(on(2026, 11, 3));
+    assert_eq!(d.receipts.iter().map(|r| r.date).collect::<Vec<_>>(), [moved]);
+    assert_eq!((income(&d, 10, on(2026, 11, 3)), income(&d, 11, on(2026, 11, 3))), (Standing::Look, Standing::Settled));
 }
 
 fn draft_row(date: Date, c: i64, payee: &str) -> ParsedRow {

@@ -33,6 +33,7 @@ use super::income::Flow;
 use super::loans::{Note, Unsure};
 use super::periods::{Choice, whole_month};
 use super::saved_change::ChangeBreakdown;
+use super::schedules::{IncomeSchedule, ScheduledOrigin};
 use super::spending::BillSelection;
 use super::tags::TagFilter;
 use super::{AccountId, Data, Date, GoalId, IncomeScheduleId, Money, ReminderId, Snapshot, SnapshotId, payees};
@@ -75,6 +76,7 @@ pub enum Item {
     /// Rows of the open CSV draft dated in the month and not yet in the book.
     Import { rows: usize, to_review: usize },
     Bills { logged: usize, open: Vec<(ReminderId, u32)>, answered: usize, skipped: usize },
+    /// `paid` loans have a payment logged in the month.
     Loans { gaps: Vec<AccountId>, paid: usize, notes: Vec<Note> },
     /// `held` wait for a choice; `unrecorded` are due and not recorded (a book opened read-only).
     Income { sources: Vec<(String, usize)>, held: Vec<(IncomeScheduleId, Date)>, unrecorded: usize, scheduled: bool },
@@ -240,21 +242,22 @@ impl Data {
 
     /// The snapshots that stand for `month`'s first and last day. Without two that do, one stands for a
     /// day only where balances from the other end of the month would be far enough from it.
-    fn month_ends<'a>(&'a self, month: Period) -> (Option<&'a Snapshot>, Option<&'a Snapshot>) {
+    fn month_ends(snapshots: &[Snapshot], month: Period) -> (Option<&Snapshot>, Option<&Snapshot>) {
         // How far from the day, and then whether it is outside the month.
-        let near = |day: Date| -> Vec<(i64, bool, &'a Snapshot)> {
-            self.snapshots.iter().map(|s| (s.date.days_until(day).abs(), !month.contains(s.date), s)).filter(|(off, ..)| *off <= NEAR_DAYS).collect()
+        let near = |day: Date| -> Vec<(i64, bool, &Snapshot)> {
+            snapshots.iter().map(|s| (s.date.days_until(day).abs(), !month.contains(s.date), s)).filter(|(off, ..)| *off <= NEAR_DAYS).collect()
         };
         let (starts, ends) = (near(month.from), near(month.to));
         let pairs = starts.iter().flat_map(|a| ends.iter().map(move |b| (a, b))).filter(|(a, b)| a.2.date.days_until(b.2.date) >= APART_DAYS);
         if let Some((a, b)) = pairs.min_by_key(|(a, b)| (a.0 + b.0, u8::from(a.1) + u8::from(b.1))) {
             return (Some(a.2), Some(b.2));
         }
-        let nearest = |all: &[(i64, bool, &'a Snapshot)], room: &dyn Fn(Date) -> i64| {
-            all.iter().filter(|(.., s)| room(s.date) >= APART_DAYS).min_by_key(|(off, out, _)| (*off, *out)).map(|(off, _, s)| (*off, *s))
+        let nearest = |mut all: Vec<(i64, bool, _)>, room: &dyn Fn(Date) -> i64| {
+            all.retain(|(.., s): &(i64, bool, &Snapshot)| room(s.date) >= APART_DAYS);
+            all.into_iter().min_by_key(|(off, out, _)| (*off, *out)).map(|(off, _, s)| (off, s))
         };
         // (A month's closing balances are those of the day after it.)
-        match (nearest(&starts, &|on| on.days_until(month.to.add_days(1))), nearest(&ends, &|on| month.from.days_until(on))) {
+        match (nearest(starts, &|on| on.days_until(month.to.add_days(1))), nearest(ends, &|on| month.from.days_until(on))) {
             (Some(a), Some(b)) => if a.0 <= b.0 { (Some(a.1), None) } else { (None, Some(b.1)) },
             (a, b) => (a.map(|a| a.1), b.map(|b| b.1)),
         }
@@ -268,7 +271,9 @@ impl Data {
         let flow = self.flow(period);
         let gaps: Vec<AccountId> = self.loan_gaps(period, today).into_iter().map(|g| g.debt).collect();
         let notes: Vec<Note> = self.loan_notes(period, today).into_iter().filter(Note::qualifies).collect();
-        let (from, to) = self.month_ends(whole);
+        // (None dated ahead: the Mac's clock was put back, or the file came from another one.)
+        let snapshots = &self.snapshots[..self.snapshots.partition_point(|s| s.date <= today)];
+        let (from, to) = Self::month_ends(snapshots, whole);
         let worth = from.zip(to).and_then(|(a, b)| self.change_breakdown(a.id, b.id)).map_or_else(|| {
             let (missing, day) = match (from, to) {
                 (Some(_), _) => (Ends::End, whole.to),
@@ -277,8 +282,8 @@ impl Data {
             };
             Worth::Unknown {
                 missing,
-                before: self.snapshots.iter().rev().map(|s| s.date).find(|d| *d <= day),
-                after: self.snapshots.iter().map(|s| s.date).find(|d| *d > day),
+                before: snapshots.iter().rev().map(|s| s.date).find(|d| *d <= day),
+                after: snapshots.iter().map(|s| s.date).find(|d| *d > day),
             }
         }, |change| Worth::Between(Box::new(change)));
 
@@ -291,7 +296,7 @@ impl Data {
             items.push(Item::Loans { gaps: gaps.clone(), paid, notes: notes.clone() });
         }
         items.extend(self.income_item(period, &calendar));
-        items.extend(self.balances_item(over, whole.to, to.map(|s| s.id), today).map(Item::Balances));
+        items.extend(self.balances_item(snapshots, over, whole.to, to.map(|s| s.id), today).map(Item::Balances));
         items.extend(self.spending_item(period, over, &flow, today));
         if month >= last_complete(today) {
             items.extend(self.goals_item());
@@ -347,21 +352,25 @@ impl Data {
             _ => None,
         }).collect();
         // A scheduled payment that was skipped, or settled by an entry typed by hand, leaves no
-        // receipt of its own; its date having come round does.
+        // receipt of its own; its date having come round does. One moved to another month is that month's.
+        let elsewhere = |s: &IncomeSchedule, nominal: Date| {
+            s.exception(nominal).is_some_and(|e| !period.contains(e.effective_date()))
+                || self.receipts.iter().any(|r| r.scheduled_origin == Some(ScheduledOrigin { schedule: s.id, nominal }) && !period.contains(r.date))
+        };
         let scheduled = calendar.recorded_income_count > 0
-            || self.income_schedules.iter().any(|s| !s.nominal_slots_in(period.from, period.to).is_empty());
+            || self.income_schedules.iter().any(|s| s.nominal_slots_in(period.from, period.to).into_iter().any(|d| !elsewhere(s, d)));
         Some(Item::Income {
             sources: sources.into_iter().map(|(_, name, n)| (name, n)).collect(),
             held, unrecorded: calendar.due_unrecorded_income_count, scheduled,
         })
     }
 
-    fn balances_item(&self, over: bool, end: Date, ends_on: Option<SnapshotId>, today: Date) -> Option<Balances> {
+    fn balances_item(&self, snapshots: &[Snapshot], over: bool, end: Date, ends_on: Option<SnapshotId>, today: Date) -> Option<Balances> {
         let active = self.active_accounts().next().is_some();
-        if !active && self.snapshots.is_empty() {
+        if !active && snapshots.is_empty() {
             return None;
         }
-        let last = self.snapshots.iter().rev().map(|s| s.date).find(|d| *d <= end);
+        let last = snapshots.iter().rev().map(|s| s.date).find(|d| *d <= end);
         if !over {
             return Some(Balances::SoFar { last });
         }
@@ -374,7 +383,7 @@ impl Data {
                 missing: f.rows.iter().filter(|r| !r.archived && r.status == BalanceOrigin::Missing && r.has_earlier_balance).count(),
             });
         }
-        match (last, self.snapshots.first()) {
+        match (last, snapshots.first()) {
             (None, Some(first)) => Some(Balances::BeforeFirst { first: first.date }),
             _ => active.then_some(Balances::Missing { last }),
         }

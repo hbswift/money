@@ -60,6 +60,15 @@ fn updating_once_a_month_on_any_day_or_every_week_always_gives_a_change() {
 }
 
 #[test]
+fn balances_dated_ahead_of_today_wait_for_their_day() {
+    let d = recorded(&[october(), on(2026, 11, 1)]);
+    let r = d.month_review(october(), on(2026, 10, 10));
+    assert_eq!((between(&r), balances(&r).0), (None, &Balances::SoFar { last: Some(october()) }));
+    assert_eq!(r.worth, Worth::Unknown { missing: Ends::End, before: Some(october()), after: None });
+    assert_eq!(between(&d.month_review(october(), on(2026, 11, 1))), Some((october(), on(2026, 11, 1))));
+}
+
+#[test]
 fn balances_near_an_end_are_at_least_twenty_days_from_those_near_the_other() {
     let today = on(2026, 12, 20);
     let of = |dates: &[Date]| between(&recorded(dates).month_review(october(), today));
@@ -77,6 +86,7 @@ fn recording_the_balances_it_asks_for_gives_the_change() {
     for (i, a) in days.iter().enumerate() {
         for b in &days[i..] {
             for today in [on(2026, 11, 2), on(2026, 11, 16), on(2026, 12, 20)] {
+                // (From none at all, where both are after today.)
                 let mut dates: Vec<Date> = [*a, *b].into_iter().filter(|d| *d <= today).collect();
                 dates.dedup();
                 let mut steps = 0;

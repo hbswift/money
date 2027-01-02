@@ -58,6 +58,7 @@ A row shows only where it applies. A book without loans, schedules, goals or acc
   September's reminder, and counts in October's spending, where it is dated.
 - **Paused reminders are never open**, by hand or with a subscription ([subscriptions](subscriptions.md)).
   A skipped one is answered.
+- **A scheduled payment moved to another month** is that month's. It doesn't tick the one it was moved from.
 - **A loan's reminder in a month its payment is missing** is only the loan's row, not two things to do.
 - **A CSV draft is in each month its rows are in.** Rows already in the book, or skipped, don't count.
   Its dates are the statement's, so a file from September to November is in three reviews.
@@ -88,6 +89,8 @@ The owner's question was what "last month" means after a while without updating 
   worth fell" isn't there without them. The rest is as usual, and the month can be finished.
 - **An account missing from one of the two** leaves the change incomplete, and it says so. It is Net
   worth's own figure for those snapshots, and a missing balance is never filled in.
+- **Balances dated after today wait for their day**, as after the clock is put back. This month is then the
+  latest that shows.
 - Several snapshots in a month: the ones nearest its ends. Those between are where Saved vs grew has its
   amounts.
 
@@ -95,7 +98,8 @@ The owner's question was what "last month" means after a while without updating 
 today's balances stand for the month's end. Later they wouldn't, and the form's usual amounts, the
 latest ones, aren't that day's. So it starts on the first day after the month (a snapshot is the
 opening of its date), or on the month's first day when that is what is missing, **with every amount
-empty** and the balances before it beside them. What is left empty isn't recorded.
+empty** and the balances before it beside them. What is left empty isn't recorded. The first balances of
+a book are asked for the same way.
 
 ## Why net worth moved
 
@@ -108,6 +112,7 @@ empty** and the balances before it beside them. What is left empty isn't recorde
 - **Spending changes** has the month before and the same month a year before. The second is what its
   button opens, as What changed? compares years. Without one the button opens that month's spending.
 - **Goals say where they stand now**, with the date, so they are only on this month and the last one.
+  While amounts are hidden it is only how many there are: the one that is named is the nearest to its target.
 
 ## Out and back
 
@@ -117,11 +122,12 @@ empty** and the balances before it beside them. What is left empty isn't recorde
 - **What the button opened goes back in one press**: the month's bills, its income, the import. A filter
   or an account opened since goes first.
 - **It sets aside that screen's own dates and filters**, and they are back on leaving, as with a Cash flow
-  month's bills.
-- **Reminders opens on the active ones**, whichever list was chosen there before, as those are what is open.
+  month's bills: the two dates compared on Net worth, and which reminders were listed, too. Reminders opens
+  on the active ones, as those are what is open. A CSV draft opens on all its rows, and stays on them.
 - **The sidebar, the menu and Go to end it**, also when they name the screen it opened. They go where they
   say, and ⌘1 is Overview itself.
 - **The way back from a CSV import is to the review**, not to Expenses, where the person didn't come from.
+  The same goes for the button of "Draft saved", which says so.
 
 ## The note
 

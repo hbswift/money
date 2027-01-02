@@ -208,7 +208,8 @@ are disabled in a read-only newer-format book and refused while a book is locked
   survive, and removing the last file of a filtered account resets the account filter.
 - **Import transactions (review page):** a screen of its own reached from Expenses (`‹ Expenses`,
   `Back to Expenses`, Escape, and Discard from review all land on Spending where the Saved draft
-  strip lives, and ⌘N leaves review to open the bill form on Spending), with `{n} files` and `Rules` in the toolbar, a fixed view row (**Transactions**
+  strip lives, and ⌘N leaves review to open the bill form on Spending; opened from Overview's
+  monthly review, all but Discard go back to that), with `{n} files` and `Rules` in the toolbar, a fixed view row (**Transactions**
   and **Merchants**) with an account filter at its trailing edge, status tabs (`All
   transactions`, `Ready`, `To review`, `Skipped`) with each count beside its label and an
   underline on the active filter. Counts follow the account filter. The page includes a
