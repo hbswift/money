@@ -107,13 +107,14 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
             };
             ("Bills and reminders", &icons::EXPENSES, found)
         }
-        Item::Loans { gaps, paid, notes } => {
+        Item::Loans { gaps, paid, notes, unlinked } => {
             let mut found = Vec::new();
             if !gaps.is_empty() { found.push(format!("No bill is linked to {}", debts(&mut gaps.iter().copied()))); }
             if *paid > 0 { found.push(format!("Payments logged for {}", plural(*paid, "loan"))); }
             for (why, says) in [(Unsure::Skipped, "skipped"), (Unsure::Elsewhere, "paid in another month"), (Unsure::Paused, "paused"), (Unsure::NotYet, "not logged yet")] {
                 if notes.iter().any(|n| n.why == why) { found.push(format!("{} {says}", debts(&mut notes.iter().filter(|n| n.why == why).map(|n| n.debt)))); }
             }
+            if !unlinked.is_empty() { found.push(format!("No bills are linked to {} yet", debts(&mut unlinked.iter().copied()))); }
             ("Loan payments", &icons::BOOK_HOUSE, found.join(". "))
         }
         Item::Income { sources, held, unrecorded, .. } => {

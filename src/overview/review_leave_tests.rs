@@ -158,6 +158,33 @@ fn reminders_say_how_many_were_answered_and_skipped() {
 }
 
 #[test]
+fn a_gap_between_the_two_snapshots_leaves_the_change_whole() {
+    let mut d = full();
+    let some = d.snapshot_on(on(10, 1)).unwrap().balances.iter().take(3).cloned().collect();
+    d.upsert_snapshot(on(10, 15), "", some);
+    let tree = start(d).accessibility_json();
+    assert!(shows_text(&tree, "3,517.31. Oct 1 to Nov 1") && !shows_text(&tree, "incomplete"), "{tree}");
+    assert!(shows_text(&tree, "8 accounts have no balance on a date between the two, so Money can\u{2019}t say why they changed."), "{tree}");
+}
+
+#[test]
+fn halfway_through_this_month_its_first_day_is_asked_for() {
+    for (today, asked) in [(on(11, 5), on(11, 5)), (on(11, 15), on(11, 1))] {
+        let mut d = full();
+        d.snapshots.retain(|s| s.date <= on(10, 1));
+        d.prune_paid_in();
+        let mut app = super::scenes_review::review(d);
+        app.today = today;
+        app.overview.review.month = Some(on(11, 1));
+        let mut rt = boxed_runtime_at(app, crate::shell::MIN_WINDOW_SIZE);
+        frames(&mut rt, 5);
+        show(&mut rt, Row::Worth.key());
+        click(&mut rt, Row::Worth.key());
+        assert_eq!(rt.state.networth.update.as_ref().unwrap().date.date(), Some(asked));
+    }
+}
+
+#[test]
 fn a_first_snapshot_is_asked_for_near_the_months_end() {
     let mut d = full();
     d.snapshots.clear();

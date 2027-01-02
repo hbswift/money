@@ -48,7 +48,7 @@ A row shows only where it applies. A book without loans, schedules, goals or acc
 | --- | --- | --- |
 | CSV import | the draft has rows dated in the month still to add or review | never: it goes once they are added or skipped |
 | Bills and reminders | a reminder due in the month isn't answered | those due in it are all answered or skipped |
-| Loan payments | a loan is known to be missing its payment, by Cash flow's rule | its payments are logged, or skipped, paused or paid in another month |
+| Loan payments | a loan is known to be missing its payment, by Cash flow's rule | its payments are logged, or skipped, paused or paid in another month, and no loan is without any linked bill |
 | Income | a scheduled payment may already be recorded, or wasn't recorded | every scheduled payment in it is settled |
 | Balances | none stand for the month's end, or an account recorded before is missing | the snapshot there has them all |
 
@@ -88,7 +88,8 @@ The owner's question was what "last month" means after a while without updating 
   near Oct 1 or Oct 31"), names the nearest recorded on each side, and offers Update balances. "Why net
   worth fell" isn't there without them. The rest is as usual, and the month can be finished.
 - **An account missing from one of the two** leaves the change incomplete, and it says so. It is Net
-  worth's own figure for those snapshots, and a missing balance is never filled in.
+  worth's own figure for those snapshots, and a missing balance is never filled in. One missing only from a
+  snapshot between them is in the change, so that is whole; only why it moved can't be said.
 - **Balances dated after today wait for their day**, as after the clock is put back. This month is then the
   latest that shows.
 - Several snapshots in a month: the ones nearest its ends. Those between are where Saved vs grew has its
@@ -120,7 +121,8 @@ a book are asked for the same way.
   review") before its title, and Escape as the last step. Either way the month, the place on the page
   and the focus are as they were. When the row has gone, as a posted draft's has, the focus is on the first.
 - **What the button opened goes back in one press**: the month's bills, its income, the import. A filter
-  or an account opened since goes first.
+  or an account opened since goes first, and so does the card of the draft's first transaction, which is
+  open from the start.
 - **It sets aside that screen's own dates and filters**, and they are back on leaving, as with a Cash flow
   month's bills: the two dates compared on Net worth, and which reminders and schedules were listed, too.
   A tab stays the one that was opened, as with Go to. Reminders opens

@@ -9,7 +9,7 @@ use rune::{Selector, TextEdit, Tx};
 use crate::app::{App, Route};
 use crate::cashflow::View;
 use crate::model::expenses::Period;
-use crate::model::monthly_review::{Balances, Ends, Item, MonthReview, NEAR_DAYS, Worth, last_complete};
+use crate::model::monthly_review::{APART_DAYS, Balances, Ends, Item, MonthReview, NEAR_DAYS, Worth, last_complete};
 use crate::model::{Date, IncomeScheduleId, ReminderId, SnapshotId};
 
 const PAGE: &str = "overview/review/page";
@@ -136,8 +136,11 @@ impl Opens {
     /// they would stand for it. After that they say what is true now, so the form is for the day
     /// itself (a snapshot is the opening of its date) and offers no amounts.
     pub fn balances_for(s: &App, r: &MonthReview, missing: Ends) -> Opens {
+        // Halfway through this month today's would stand for neither end.
+        let halfway = !r.over && s.today.days_until(r.period.from.last_of_month().add_days(1)) < APART_DAYS;
         match missing {
             Ends::Start => Opens::PastBalances(r.period.from),
+            Ends::Both if halfway => Opens::PastBalances(r.period.from),
             _ if !r.over || r.period.to.days_until(s.today) <= NEAR_DAYS => Opens::UpdateBalances,
             _ => Opens::PastBalances(r.period.to.add_days(1)),
         }

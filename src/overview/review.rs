@@ -156,7 +156,7 @@ fn figures(s: &App, k: &Kit, r: &MonthReview, layout: Layout) -> El {
         Worth::Between(change) => {
             let year = r.period.from.year();
             let mut dates = format!("{} to {}", day(change.from_date, year), day(change.to_date, year));
-            if change.missing_balance_count > 0 { dates.push_str(", incomplete"); }
+            if change.missing_balance_count > change.missing_between_balance_count { dates.push_str(", incomplete"); }
             (Some(change.change), dates)
         }
         Worth::Unknown { missing, .. } => (None, format!("No balances near {}", without_balances(r, *missing, "or"))),
@@ -277,9 +277,14 @@ fn why(s: &App, k: &Kit, r: &MonthReview) -> El {
         std::cmp::Ordering::Greater => "Why net worth rose",
     };
     let mut out = section.child(heading(k, title, Some((Row::Worth, "Breakdown", Opens::Breakdown(b.from, b.to)))));
-    if b.missing_balance_count > 0 {
-        let n = b.missing_balance_count;
-        out = out.child(said(k, format!("{} without a balance on every date between them, so the change is incomplete.", if n == 1 { "1 account is".to_owned() } else { format!("{n} accounts are") })).key("incomplete"));
+    // (Missing only from a snapshot in between, an account is in the change, but not in what explains it.)
+    let between = b.missing_between_balance_count;
+    let without = |n: usize| if n == 1 { "1 account has".to_owned() } else { format!("{n} accounts have") };
+    if b.missing_balance_count > between {
+        out = out.child(said(k, format!("{} no balance on one of the two dates, so the change is incomplete.", without(b.missing_balance_count - between))).key("incomplete"));
+    }
+    if between > 0 {
+        out = out.child(said(k, format!("{} no balance on a date between the two, so Money can\u{2019}t say why {} changed.", without(between), if between == 1 { "it" } else { "they" })).key("between"));
     }
     let known = b.explained_count > 0;
     let missing = b.missing_entry_count;
