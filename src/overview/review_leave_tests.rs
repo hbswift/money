@@ -181,6 +181,17 @@ fn halfway_through_this_month_its_first_day_is_asked_for() {
         show(&mut rt, Row::Worth.key());
         click(&mut rt, Row::Worth.key());
         assert_eq!(rt.state.networth.update.as_ref().unwrap().date.date(), Some(asked));
+        // Its end is still to come: nothing more to record there, and the focus goes to the first row.
+        click(&mut rt, "networth/update/submit");
+        if asked != today {
+            assert!(rt.state.networth.update.is_some(), "every amount is empty");
+            let key = format!("networth/update/amount-{}", rt.state.data.accounts[0].id);
+            rt.update(move |_, tx| tx.focus(key, true));
+            type_text(&mut rt, "6500");
+            click(&mut rt, "networth/update/submit");
+        }
+        assert!(rt.find(Row::Worth.key()).is_none() && rt.find(Row::Balances.key()).is_some());
+        assert_eq!(focused_key(&rt).as_deref(), Some(Row::Bills.key()));
     }
 }
 
@@ -208,6 +219,7 @@ fn a_clock_put_back_while_this_month_shows_moves_to_the_month_it_is() {
     frames(&mut rt, 3);
     assert_eq!(rt.state.review_shown(), Some(on(10, 1)));
     assert!(shows_text(&rt.accessibility_json(), "so far"));
+    assert!(rt.state.back_step() == Some(crate::back::Step::Review), "Escape is for the page, not a note that isn't on it");
     show(&mut rt, "overview/review/note/edit");
     click(&mut rt, "overview/review/note/edit");
     type_text(&mut rt, "October's");

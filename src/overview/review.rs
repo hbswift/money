@@ -149,8 +149,8 @@ fn figures(s: &App, k: &Kit, r: &MonthReview, layout: Layout) -> El {
     let bills = if f.bills == 0 { "No bills logged".to_owned() } else { crate::model::book::plural(f.bills, "bill") };
     let kept = match (r.kept(), r.rate_tenths()) {
         (Some(_), Some(t)) => format!("{} of income{}", sym.mask_text(crate::model::income::rate_words(t)), if r.logged_only { ", logged bills only" } else { "" }),
-        _ if f.receipts == 0 => "Needs income".into(),
-        _ => "A loan payment is missing".into(),
+        _ if f.receipts > 0 && r.gap => "A loan payment is missing".into(),
+        _ => "Needs income".into(),
     };
     let (change, dates) = match &r.worth {
         Worth::Between(change) => {
@@ -206,7 +206,7 @@ fn money_went(s: &App, k: &Kit, r: &MonthReview) -> El {
     let money = |m: Money| MoneyText::new(m, sym).style(k.ty.ui_medium).build(k);
     let (spent, green) = (theme::blue(k), crate::ui::gain(k));
     let Some(kept) = r.kept() else {
-        let why = if r.flow.receipts == 0 { "No income is recorded, so Money can\u{2019}t say what was kept." } else { "A loan payment is missing, so Money can\u{2019}t say what was kept." };
+        let why = if r.flow.receipts > 0 && r.gap { "A loan payment is missing, so Money can\u{2019}t say what was kept." } else { "No income is recorded, so Money can\u{2019}t say what was kept." };
         return body.child(amount_line(k, None, "Spent", money(r.flow.spent), false)).child(said(k, why));
     };
     if sym.is_hidden() {
@@ -255,8 +255,7 @@ fn no_change(s: &App, k: &Kit, r: &MonthReview, missing: Ends, nearest: [Option<
     };
     let nearest: Vec<String> = nearest.into_iter().flatten().map(Date::short).collect();
     if !nearest.is_empty() { words.push_str(&format!(" The nearest are from {}.", nearest.join(" and "))); }
-    let opens = Opens::balances_for(s, r, missing);
-    let update = s.data.active_accounts().next().is_some().then(|| {
+    let update = Opens::for_worth(s, r).map(|opens| {
         buttons::row_edit("Update balances").on_press(switching(move |s: &mut App, tx: &mut Tx| s.open_from_review(Row::Worth, opens, tx))).build(k).key(Row::Worth.key())
     });
     col().key("overview/review/no-change").w_full().gap(8.0).child(heading(k, "Net worth change", None)).child(said(k, words)).children(update.map(|b| row().child(b)))

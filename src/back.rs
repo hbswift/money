@@ -125,7 +125,10 @@ impl App {
                 goal.and_then(|id| self.data.goal(id)).map(|_| Step::Goal)
             }
             Route::Settings => self.backups.page.then_some(Step::Backups),
-            Route::Overview if self.review_shown().is_some() => Some(if self.overview.review.note.is_some() { Step::ReviewNote } else { Step::Review }),
+            Route::Overview if self.review_shown().is_some() => {
+                let writing = self.overview.review.note.as_ref().is_some_and(|n| n.month == self.review_month());
+                Some(if writing { Step::ReviewNote } else { Step::Review })
+            }
             Route::Overview | Route::Pay | Route::Retirement | Route::Widgets => None,
         }
     }
