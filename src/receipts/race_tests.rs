@@ -249,8 +249,8 @@ fn a_receipt_that_came_back_under_a_form_is_encrypted_as_money_quits() {
     assert!(rt.state.receipts.unprotected);
     assert!(rt.state.may_quit());
     rt.state.finish_quit();
-    drop(rt);
-    crate::books::migrate::startup(&dir.0, None);
+    // The app ends here without dropping anything, as Rune ends it on a Mac.
+    std::mem::forget(rt);
     assert_ne!(std::fs::read(file).ok(), Some(pdf("pages=3")));
 }
 
@@ -318,4 +318,16 @@ fn a_bill_is_saved_without_its_receipts_when_they_fail_as_the_book_locks() {
     let (d, _) = folder::read_with(&book_path(&dir.0, "Home"), folder::Access::Password("one")).unwrap();
     assert!(d.bill(bills[0]).unwrap().note.contains("typed") );
     assert!(rt.state.is_locked() && rt.state.notice.as_ref().is_some_and(|n| n.contains("without the receipts")));
+}
+
+#[test]
+fn quitting_waits_for_a_file_on_its_way_from_the_receipts_tab() {
+    let (dir, mut rt, bills) = home("rr-tab-quit");
+    rt.state.add_receipt_paths(Target::Bill(bills[0]), picked(&dir, &["a.pdf"]));
+    std::fs::write(receipts::dir(&dir.0, "Home"), "blocked").unwrap();
+    assert!(!rt.state.may_quit() && rt.state.receipts.problem.is_some(), "it stays to say so");
+    std::fs::remove_file(receipts::dir(&dir.0, "Home")).unwrap();
+    rt.state.add_receipt_paths(Target::Bill(bills[0]), picked(&dir, &["a.pdf"]));
+    assert!(rt.state.may_quit());
+    assert_eq!(saved(&dir.0, "Home").attachments().count(), 1);
 }

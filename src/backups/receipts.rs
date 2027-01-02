@@ -356,14 +356,19 @@ pub fn clear(book: &Path) {
 }
 
 /// At start: a history folder whose first copy was cut short by a crash holds receipts and no
-/// copy, so no book's history is found there. Nothing can need them.
-pub fn drop_unowned(book: &Path) {
-    if !matches!(span(book), Ok(None)) || held(book).is_empty() {
+/// copy, so no book's history is found there. What a book still has in its own folder goes; what
+/// none has stays (someone may have moved the copies away, and this be the only one).
+pub fn drop_unowned(root: &Path, book: &Path) {
+    let files = held(book);
+    if files.is_empty() || !matches!(span(book), Ok(None)) {
         return;
     }
-    clear(book);
+    let books = receipts::folders(root);
+    for h in files.iter().filter(|h| books.iter().any(|(_, live)| is_it(h, &h.name, &live.join(&h.name)))) {
+        std::fs::remove_file(&h.path).ok();
+    }
+    // (Only what is empty goes.)
     for made_for_it in std::fs::read_dir(book).into_iter().flatten().filter_map(Result::ok) {
-        // (Only what is empty goes.)
         std::fs::remove_dir(made_for_it.path()).ok();
     }
     std::fs::remove_dir(book).ok();

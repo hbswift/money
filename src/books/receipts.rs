@@ -82,12 +82,13 @@ pub fn stored(dir: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// The readable receipts in `dir` under a name numbered beside another (`… 2`), as Money leaves
-/// them in an export or an extra folder: no book's own, but receipts all the same.
+/// The readable receipts in `dir` under a name numbered beside another: `….pdf 2`, as Money
+/// leaves them in an export or an extra folder, or `… 2.pdf`, as Finder does. No book's own, but
+/// receipts all the same.
 pub fn numbered(dir: &Path) -> Vec<PathBuf> {
     let entries = if real_dir(dir) { std::fs::read_dir(dir).ok() } else { None };
     let files = entries.into_iter().flatten().filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_file()));
-    files.filter(|e| e.file_name().to_str().is_some_and(|n| !is_stored_name(n) && holds(n).is_some_and(is_readable_name))).map(|e| e.path()).collect()
+    files.filter(|e| e.file_name().to_str().is_some_and(|n| !is_stored_name(n) && (holds(n).is_some_and(is_readable_name) || finder_made(n).is_some_and(|n| is_readable_name(&n))))).map(|e| e.path()).collect()
 }
 
 /// What the file at `path` is, when it is called encrypted and is a receipt anyone can read: put
@@ -111,8 +112,8 @@ fn disguised(dir: &Path) -> Vec<PathBuf> {
 pub fn take_odd(dir: &Path) -> io::Result<()> {
     for path in [numbered(dir), disguised(dir)].concat() {
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let named = holds(&file).and_then(|n| n.split_once('.')).map_or("", |(_, ending)| ending);
-        let ending = in_disguise(&path).map_or(named, |k| k.ending());
+        let named = holds(&file).map(str::to_owned).or_else(|| finder_made(&file)).unwrap_or_default();
+        let ending = in_disguise(&path).map_or(named.split_once('.').map_or("", |(_, e)| e), |k| k.ending());
         let digits = crypt::file_digits().map_err(io::Error::other)?;
         write::move_no_clobber(&path, &dir.join(format!("{digits}.{ending}"))).map_err(io::Error::other)?;
     }
@@ -299,6 +300,14 @@ pub fn holds(file: &str) -> Option<&str> {
     is_stored_name(&file[..end]).then_some(&file[..end])
 }
 
+/// The stored name of a file Finder made from a stored one: `<digits> 2.pdf` (Keep Both),
+/// `<digits> copy.pdf` (Duplicate).
+fn finder_made(file: &str) -> Option<String> {
+    let (digits, rest) = file.split_at_checked(FILE_DIGITS)?;
+    let ending = rest.strip_prefix(' ')?.rsplit_once('.')?.1;
+    Some(format!("{digits}.{ending}")).filter(|n| is_stored_name(n))
+}
+
 impl Found {
     /// Looks beside `source`, then in the history or extra folder it came from, then in every
     /// receipts folder of this Mac.
@@ -315,8 +324,8 @@ impl Found {
         let mut found = Found::default();
         for dir in places.iter().filter(|d| real_dir(d)) {
             for path in subdirs(dir) {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()).and_then(holds) {
-                    found.0.entry(name.to_owned()).or_default().push(path.clone());
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()).and_then(|n| holds(n).map(str::to_owned).or_else(|| finder_made(n))) {
+                    found.0.entry(name).or_default().push(path.clone());
                 }
             }
         }

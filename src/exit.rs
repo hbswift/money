@@ -152,7 +152,14 @@ impl App {
         touch_id::stop_waiting();
         self.exit.securing |= matches!(self.books.busy, Some(Busy::Securing(_)));
         let saving = self.expenses.form.as_ref().is_some_and(|f| f.files.busy());
+        let attaching = self.receipts.attaching();
         let result = self.checked_save();
+        // A file on its way to a bill that couldn't be written: the Receipts tab says why.
+        if attaching && self.receipts.problem.is_some() {
+            self.exit.securing = false;
+            touch_id::resume();
+            return false;
+        }
         // A bill being saved as quitting was asked for, whose receipts couldn't be written: its
         // form says why, and holds what was typed.
         if saving && self.expenses.form.as_ref().is_some_and(|f| !f.files.problems.is_empty()) {

@@ -279,3 +279,34 @@ fn a_readable_receipt_called_encrypted_is_copied_nowhere_and_encrypted() {
     b.check(4);
     assert_eq!(b.readable(), Vec::<String>::new());
 }
+
+#[test]
+fn a_duplicate_finder_made_is_a_receipt_like_any_other() {
+    let mut b = Bench::new("rf-finder");
+    let a = b.data.attachments().next().unwrap().1.clone();
+    for name in [" 2", " copy", " copy 2"] {
+        std::fs::copy(b.live().join(a.stored_name().unwrap()), b.live().join(format!("{}{name}.pdf", a.file))).unwrap();
+    }
+    std::fs::write(b.live().join("My own notes.pdf"), "mine").unwrap();
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    b.check(4);
+    assert_eq!(b.readable(), Vec::<String>::new());
+    assert!(b.live().join("My own notes.pdf").exists(), "a file that was never Money's stays");
+}
+
+#[test]
+fn receipts_whose_backups_were_moved_away_stay_when_no_book_has_them() {
+    let mut b = Bench::new("rf-moved");
+    b.edit_on(2);
+    let book = b.kept().parent().unwrap().to_owned();
+    let away = b.root().join("moved");
+    std::fs::create_dir(&away).unwrap();
+    for e in std::fs::read_dir(&book).unwrap().map(|e| e.unwrap()).filter(|e| e.file_name() != "Receipts") {
+        std::fs::rename(e.path(), away.join(e.file_name())).unwrap();
+    }
+    std::fs::remove_dir_all(b.live()).unwrap();
+    b.store = None;
+    crate::books::migrate::startup(b.root(), None);
+    assert_eq!(brings(b.root(), &away.join("2027-01-02 090000/Home.json"), None), 4);
+}
