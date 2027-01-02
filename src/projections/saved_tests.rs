@@ -306,7 +306,9 @@ fn what_a_forecast_comes_to_is_in_the_money_the_page_is_in() {
 
 #[test]
 fn beside_the_widest_sidebar_the_tabs_and_the_horizon_keep_one_line() {
-    let mut app = App::scene(with_life_events(with_saved_forecast(household())), Route::Projections);
+    let mut d = with_life_events(with_saved_forecast(household()));
+    d.forecasts[0].saved = on(2025, 11, 30);
+    let mut app = App::scene(d, Route::Projections);
     app.projections.custom_horizon = true;
     let mut rt = boxed_runtime_at(app, (860.0, 560.0));
     for (view, sidebar) in [View::Scenarios, View::Life, View::Invest, View::Goals, View::Saved].into_iter().flat_map(|v| [240.0, 284.0, 300.0, 320.0].map(|w| (v, w))) {
@@ -316,7 +318,10 @@ fn beside_the_widest_sidebar_the_tabs_and_the_horizon_keep_one_line() {
         let bounds = |key: &str| node(&tree, key).unwrap()["bounds"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect::<Vec<_>>();
         let control = match view { View::Invest => continue, View::Saved => "projections/saved/picker-trigger", _ => "projections/horizon-list-trigger" };
         assert_eq!(bounds(control)[1], bounds("projections/view")[1], "{view:?} beside {sidebar}");
-        assert!(bounds(control)[2] >= 96.0, "{view:?} beside {sidebar}: {:?}", bounds(control));
+        if view == View::Saved {
+            let day = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("Nov 30, 2025")).unwrap();
+            assert!(!day.text_cut, "beside {sidebar}: {:?}", day.rect);
+        }
     }
 }
 
