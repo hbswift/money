@@ -83,6 +83,18 @@ fn a_very_steady_payee_still_needs_half_as_much_again() {
     assert_eq!(listed(&d), [(vec![b[6]], Reason::Payee)]);
 }
 
+/// Half as much again is enough to the cent, whatever the amounts.
+#[test]
+fn exactly_half_as_much_again_is_listed() {
+    for usual in [12_000, 20_000, 23_456, 99_998] {
+        let mut d = book();
+        let b = monthly(&mut d, "Other", "Storage Unit", &[usual, usual + 1, usual, usual - 1, usual / 2 * 3]);
+        assert_eq!(listed(&d), [(vec![b[4]], Reason::Payee)], "{usual}");
+        d.bills.last_mut().unwrap().amount = Money::from_cents(usual / 2 * 3 - 1);
+        assert_eq!(listed(&d), [], "{usual}");
+    }
+}
+
 #[test]
 fn a_payee_whose_amounts_vary_is_given_room() {
     let mut d = book();
@@ -107,6 +119,18 @@ fn a_first_visit_is_compared_with_its_category_and_only_its_size_lists_it() {
     add(&mut d, "Health", "Bright Dental", on(2026, 11, 25), 150_000);
     add(&mut d, "Health", "Another Dentist", on(2026, 11, 26), 120_000);
     assert_eq!(listed(&d), [(vec![visit], Reason::Category(health))]);
+}
+
+/// A second visit at the price of the first was compared, when the category has enough to compare with.
+#[test]
+fn a_bill_like_the_payees_last_counts_as_compared() {
+    let mut d = Data::new_file();
+    for i in 0..8 {
+        add(&mut d, "Health", &format!("Clinic {i}"), on(2026, 2, 3).add_months(i), 10_000);
+    }
+    add(&mut d, "Health", "Clinic 7", on(2026, 11, 5), 10_000);
+    let r = all(&d);
+    assert_eq!((r.to_review.len(), r.compared, r.uncompared), (0, 1, 8));
 }
 
 #[test]
@@ -181,6 +205,20 @@ fn a_recurring_charge_that_went_up_is_told_apart() {
     assert_eq!(listed(&d), [(vec![b[7]], Reason::Payee), (vec![b[6]], Reason::Payee)]);
 }
 
+/// The plan's own charge came that day too, entered before the purchase or after it.
+#[test]
+fn a_purchase_on_a_charges_day_is_no_rise() {
+    for day in [[18_000, 10_000], [10_000, 18_000]] {
+        let mut d = book();
+        let b = monthly(&mut d, "Other", "Storage Unit", &[10_000; 6]);
+        let ids = day.map(|cents| add(&mut d, "Other", "Storage Unit", on(2026, 12, 12), cents));
+        let bought = ids[usize::from(day[0] == 10_000)];
+        assert_eq!(listed(&d), [(vec![bought], Reason::Payee)], "{day:?}");
+        d.add_subscription("Storage Unit", 1, b, Stage::Active);
+        assert_eq!(listed(&d), [(vec![bought], Reason::Payee)], "{day:?}");
+    }
+}
+
 #[test]
 fn a_rise_too_small_to_list_is_left_to_subscriptions() {
     let mut d = book();
@@ -216,6 +254,18 @@ fn a_bill_given_back_in_full_is_settled() {
     assert_eq!(listed(&d).len(), 1);
     add(&mut d, "Electricity", "City Power", on(2026, 12, 1), -39_000);
     assert_eq!(listed(&d), []);
+}
+
+/// Of two at one price, one given back leaves one, in whatever order a file had them.
+#[test]
+fn a_refund_of_one_of_a_pair_leaves_no_pair() {
+    for order in [[-1, 1, 1], [1, -1, 1], [1, 1, -1]] {
+        let mut d = book();
+        for sign in order {
+            add(&mut d, "Other", "Harper & Lane", on(2026, 11, 11), sign * 39_000);
+        }
+        assert_eq!(listed(&d), [], "{order:?}");
+    }
 }
 
 #[test]
