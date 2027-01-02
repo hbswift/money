@@ -12,6 +12,9 @@ reason it matters in use. Take it out of this list when it no longer holds.
   look), and deleting one deletes both.
 - **Weekly and two-weekly charges aren't suggested as subscriptions.** Repeats are the ones
   reminders have: every 1, 2, 3, 6 or 12 months. A charge every 28 days reads as monthly.
+- **A subscription whose price and billing day change at once**, or whose price goes up more than two
+  and a half times after its first three charges, reads as one that stopped and another that began:
+  nothing else tells it from a purchase. The old one says it has no recent bill and can be archived.
 - **A snapshot inserted between two with amounts in Saved vs grew**, by Add account, a balance
   taken from holdings or a price refresh, asks nothing. The amounts stay in the book and come back
   if that snapshot is removed. A later change that would remove them asks first.

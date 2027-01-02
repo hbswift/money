@@ -110,12 +110,48 @@ fn a_bill_made_a_debts_payment_leaves_the_rest() {
     assert_eq!(entry(&d, id, NOV()).track.charges.len(), 2);
 }
 
-/// Every bill at one payee, at a few round prices.
+/// One plan ends while another goes on at the same payee: neither takes the other's bills.
 #[test]
-fn one_busy_payee_is_quick() {
+fn a_plan_that_stops_doesnt_take_over_another() {
+    for (first, other) in [(8, 8), (8, 10), (8, 6)] {
+        let mut d = Data::new_file();
+        monthly(&mut d, "Orchard", first, 1..=6, 999);
+        let id = confirm(&mut d, day(2026, 6, 20));
+        monthly(&mut d, "Orchard", other, 1..=11, 1_499);
+        let t = entry(&d, id, NOV()).track;
+        assert_eq!((t.charges.len(), t.price, possible(&d, NOV())), (6, Some(usd(999)), vec![("Orchard".into(), 1, 11)]), "{other}");
+        assert!(d.step_subscription(id, Step::Archive { ended: day(2026, 6, 8) }, NOV()));
+        assert_eq!(entry(&d, id, NOV()).unexpected.len(), 0, "{other}");
+    }
+    // And one that started before the other ended isn't a rise from it.
+    let mut d = Data::new_file();
+    monthly(&mut d, "Orchard", 8, 1..=6, 999);
+    monthly(&mut d, "Orchard", 9, 4..=11, 1_499);
+    let t = d.subscription_report(NOV()).possible.remove(0);
+    assert_eq!((t.charges.len(), t.price, t.changed), (8, Some(usd(1_499)), None));
+}
+
+#[test]
+fn a_second_rename_never_loses_it() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "Aaa", 8, 8..=11, 999);
+    let id = confirm(&mut d, NOV());
+    let ids: Vec<BillId> = d.bills.iter().map(|b| b.id).collect();
+    for name in ["Bbb", "Ccc"] {
+        for b in &ids {
+            rename(&mut d, *b, name);
+            assert!(entry(&d, id, NOV()).track.charges.len() >= 2, "{name}");
+        }
+        assert_eq!(entry(&d, id, NOV()).track.payee, name);
+    }
+}
+
+/// Ten years at a few shops, at round prices.
+#[test]
+fn busy_payees_are_quick() {
     let mut d = Data::new_file();
     for i in 0..4_000i64 {
-        bill(&mut d, "Corner Market", day(2026, 11, 19).add_days(-(i / 3)), 400 + 50 * (i * 7_919 % 200));
+        bill(&mut d, ["Corner Market", "Petrol Stop"][(i % 2) as usize], day(2026, 11, 19).add_days(-(i / 3)), 400 + 50 * (i * 7_919 % 200));
     }
     let started = std::time::Instant::now();
     d.subscription_report(NOV());
