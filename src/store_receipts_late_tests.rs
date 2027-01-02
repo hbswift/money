@@ -201,3 +201,67 @@ fn a_kept_file_that_cant_be_looked_at_leaves_the_question_of_readable_backups_op
     mode(&held, 0);
     assert!(matches!(&b.ask(Job::CheckReadable { name: "Home".into() })[0], Reply::ReadableBackups { count: None, .. }));
 }
+
+#[test]
+fn a_removed_receipt_that_couldnt_be_read_goes_with_a_later_save() {
+    let mut b = Bench::new("rk-again");
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    let out = TempDir::new("rk-again-out");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let file = b.live().join(a.stored_name().unwrap());
+    mode(&file, 0);
+    b.edit_on(2);
+    b.data.remove_attachment(a.id);
+    b.save();
+    assert!(file.exists(), "a backup lists it and the history couldn't take it");
+    mode(&file, 0o600);
+    b.edit_on(3);
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    assert!(!file.exists());
+    let copy = "Home/2027-01-02 090000/Home.json";
+    for from in [history::backups_dir(b.root()), out.0.clone()] {
+        assert_eq!(brings(&TempDir::new("rk-again-other").0, &from.join(copy), Some("one")), 4, "{}", from.display());
+    }
+}
+
+#[test]
+fn a_refused_delete_leaves_a_duplicate_as_it_was() {
+    let b = Bench::new("rk-refused");
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let file = b.live().join(a.stored_name().unwrap());
+    let duplicate = b.live().join(format!("{} 2.pdf", a.file));
+    std::fs::rename(&file, &duplicate).unwrap();
+    std::fs::write(&file, b"cut").unwrap();
+    std::fs::write(b.root().join("Books/.keep-folders"), "").unwrap();
+    b.ask(Job::Trash { name: "Home".into() });
+    assert!(duplicate.exists());
+    assert_eq!(brings(&TempDir::new("rk-refused-other").0, &book_path(b.root(), "Home"), None), 4);
+}
+
+#[test]
+fn a_late_receipt_reaches_the_encrypted_copy_outside_though_newer_ones_are_readable() {
+    let mut b = Bench::new("rk-outside");
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    let out = TempDir::new("rk-outside-out");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.edit_on(2);
+    b.attach(b.bills[3], 77);
+    b.save();
+    b.at(3, 9);
+    mode(&b.kept(), 0o500);
+    b.password(Some("one"), None).unwrap();
+    mode(&b.kept(), 0o700);
+    for day in [4, 5, 6] {
+        b.edit_on(day);
+        b.ask(Job::RetryFolder);
+        b.ask(Job::RetryFolder);
+    }
+    let copy = "Home/2027-01-03 090000/Home.json";
+    for from in [history::backups_dir(b.root()), out.0.clone()] {
+        assert_eq!(brings(&TempDir::new("rk-outside-other").0, &from.join(copy), Some("one")), 5, "{}", from.display());
+    }
+}
