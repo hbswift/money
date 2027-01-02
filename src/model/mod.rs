@@ -66,6 +66,9 @@ mod spending_bundle;
 pub mod spending_change;
 pub mod spending_trend;
 pub mod splits;
+pub mod subscription_charges;
+pub mod subscription_report;
+pub mod subscriptions;
 pub mod tags;
 pub mod tax_tables;
 pub mod tiers;
@@ -83,7 +86,7 @@ pub use book::{BookColor, BookIcon, BookSummary};
 pub use date::{Date, month_short};
 pub use expenses::{Bill, ExpenseCategory};
 pub use splits::SplitLine;
-pub use ids::{AccountId, AttachmentId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId};
+pub use ids::{AccountId, AttachmentId, BillId, BonusId, CategoryId, HoldingId, IncomeScheduleId, PayLineId, PersonId, ReceiptId, ReminderId, GoalId, ScenarioId, SnapshotId, SubscriptionId};
 #[allow(unused_imports)]
 pub use money::{MAX_CENTS, MINUS, Money, ParseMoneyError, group_thousands, has_symbol};
 #[allow(unused_imports)]
@@ -100,8 +103,8 @@ pub const VERSION: u32 = 2;
 /// above this build's opens read-only ([`Data::is_newer`]): this build would drop what it
 /// doesn't know, so it writes nothing. Adding a field means `#[serde(default)]` **and**
 /// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`);
-/// 3: split purchases (`Bill::splits` and CSV import draft splits) and receipts
-/// (`Bill::files`), which came before any release had it.
+/// 3: split purchases (`Bill::splits` and CSV import draft splits), receipts (`Bill::files`)
+/// and subscriptions (`Data::subscriptions`), which came before any release had it.
 pub const LEVEL: u32 = 3;
 
 /// The whole saved document.
@@ -141,6 +144,9 @@ pub struct Data {
     /// Recurring-bill reminders (`model::reminders`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reminders: Vec<reminders::Reminder>,
+    /// Confirmed, archived and dismissed recurring charges (`model::subscriptions`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub subscriptions: Vec<subscriptions::Subscription>,
     /// Income received (`model::income`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub receipts: Vec<income::Receipt>,
@@ -222,6 +228,7 @@ impl Default for Data {
             invest: invest::InvestPlan::default(),
             budgets: Vec::new(),
             reminders: Vec::new(),
+            subscriptions: Vec::new(),
             receipts: Vec::new(),
             income_schedules: Vec::new(),
             paid_in: Vec::new(),
@@ -350,6 +357,7 @@ impl Data {
             b.normalize_splits();
         }
         self.normalize_files();
+        self.normalize_subscriptions();
         self.import.normalize();
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }
@@ -372,6 +380,7 @@ impl Data {
             .chain(self.holdings.iter().map(|h| h.id.0))
             .chain(self.retire.incomes.iter().map(|i| i.id))
             .chain(self.reminders.iter().map(|r| r.id.0))
+            .chain(self.subscriptions.iter().map(|s| s.id.0))
             .chain(self.receipts.iter().map(|r| r.id.0))
             .chain(self.receipts.iter().filter_map(|r| r.scheduled_origin.map(|o| o.schedule.0)))
             .chain(self.income_schedules.iter().map(|s| s.id.0))

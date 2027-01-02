@@ -57,7 +57,7 @@ fn a_reminders_new_debt_starts_at_its_next_occurrence() {
     assert!(rt.state.data.reminder(ed).is_some_and(|r| r.resolves(bill)), "still the answer");
     assert!(rt.state.expenses.status.is_none(), "nothing reopened: {:?}", rt.state.expenses.status.as_ref().map(|s| s.words.clone()));
     // The next occurrence (Dec 15) is the new debt's.
-    let next = rt.state.data.reminder(ed).map(|r| r.next().1);
+    let next = rt.state.data.reminder(ed).map(|r| rt.state.data.reminder_next(r).1);
     assert_eq!(next, Some(day(2026, 12, 15)));
 }
 
@@ -206,7 +206,7 @@ fn a_debt_first_set_on_a_reminder_starts_at_its_next_occurrence() {
     }
     assert!(rt.state.submit_bill_form().is_some());
     assert!(rt.state.data.reminder(ed).is_some_and(|r| r.resolves(bill)), "linking an answer to the reminder's own debt opened it again");
-    assert_eq!(rt.state.data.reminder(ed).map(|r| r.next().1), Some(day(2026, 12, 15)));
+    assert_eq!(rt.state.data.reminder(ed).map(|r| rt.state.data.reminder_next(r).1), Some(day(2026, 12, 15)));
     // December's payment, missed, is a gap on the debt the reminder now pays.
     let later = crate::model::expenses::Period { from: day(2026, 1, 1), to: day(2026, 12, 20) };
     let gaps = rt.state.data.loan_gaps(later, day(2026, 12, 20));
@@ -239,7 +239,7 @@ fn use_existing_says_the_bill_will_be_linked_to_the_debt() {
         tags: Vec::new(),
         debt: Some(student), splits: Vec::new()
     });
-    let i = d.reminder(ed).map(|r| r.next().0).unwrap_or_else(|| panic!("reminder"));
+    let i = d.reminder(ed).map(|r| d.reminder_next(r).0).unwrap_or_else(|| panic!("reminder"));
     let mut app = App::scene(d, Route::Expenses);
     app.expenses.view = crate::expenses::View::Recurring;
     app.open_reminder_match(ed, i, true);

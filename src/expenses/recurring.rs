@@ -13,6 +13,7 @@ use super::bill_form::{BillForm, FIRST_FIELD};
 use super::summary::category_label;
 use crate::app::App;
 use crate::model::reminders::{Reminder, every_words};
+use crate::model::subscriptions::ReminderState;
 use crate::model::{AccountId, BillId, CategoryId, Date, Money, ReminderId, payees};
 use crate::ui::{EmptyState, Screen, TopBar, badges, buttons, icons, page_gapped, theme};
 
@@ -249,6 +250,7 @@ pub(super) fn status_line(k: &Kit, st: &Status) -> El {
 /// "Usually logged by now": one pending reminder in a tinted well, or what comes next.
 fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let pending = s.data.pending_reminders(s.today);
+    let state = |r: &Reminder| s.data.reminder_state(r, s.today);
     let mut head = row().w_full().min_h(28.0).gap(8.0).items_center()
         .child(text("Usually logged by now").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"));
     if pending.len() > 1 {
@@ -305,7 +307,7 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
             well.child(lead).child(actions)
         }
         None => {
-            let next = s.data.reminders.iter().filter(|r| !r.paused).map(|r| (r.next().1, r)).min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.payee.cmp(&b.1.payee)));
+            let next = s.data.reminders.iter().filter(|r| state(r) == ReminderState::Active).map(|r| (s.data.reminder_next(r).1, r)).min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.payee.cmp(&b.1.payee)));
             let mut lines = col().gap(4.0).child(text("Nothing to log today").font(k.ty.ui_medium).color(k.c.text_base));
             match next {
                 Some((d, r)) => lines = lines.child(text(format!("Next reminder \u{b7} {} on {}", r.payee, date_words(d, s.today))).font(k.ty.small).color(k.c.text_muted)),
@@ -322,8 +324,8 @@ fn due(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
 fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     let filter = s.expenses.reminder_filter;
     let shown: Vec<&Reminder> = s.data.reminders.iter().filter(|r| match filter {
-        Filter::Active => !r.paused,
-        Filter::Paused => r.paused,
+        Filter::Active => s.data.reminder_state(r, s.today) == ReminderState::Active,
+        Filter::Paused => s.data.reminder_state(r, s.today) != ReminderState::Active,
         Filter::All => true,
     }).collect();
     let options = [SelectOption::new("active", "Active"), SelectOption::new("paused", "Paused"), SelectOption::new("all", "All reminders")];
@@ -361,11 +363,16 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
     for (i, &r) in shown.iter().enumerate() {
         let name = category_label(&s.data, r.category);
         let last = s.data.last_logged(r);
-        let (_, next) = r.next();
-        let due = !r.paused && next <= s.today;
+        let (_, next) = s.data.reminder_next(r);
+        let state = s.data.reminder_state(r, s.today);
+        let due = state == ReminderState::Active && next <= s.today;
         let id = r.id;
         let font = k.ty.ui;
-        let next_words = if r.paused { "Paused".to_owned() } else { date_words(next, s.today) };
+        let next_words = match state {
+            ReminderState::Active => date_words(next, s.today),
+            ReminderState::Paused => "Paused".to_owned(),
+            ReminderState::PausedUntil(d) => format!("Paused until {}", date_words(d, s.today)),
+        };
         let mut line = row().key(format!("expenses/reminder-{}", r.id)).w_full().h(row_h).items_center()
             .role("button").focusable(true).press_on_return().cursor(rune::Cursor::Pointer).hover_fill(k.c.hover).press_fill(k.c.pressed)
             .label(format!("Edit reminder for {}", r.payee))
@@ -382,7 +389,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         line = line
             .child(cell(tracks[tracks.len() - 2], text(last.map_or_else(|| "\u{2014}".to_owned(), |b| b.amount.format(s.money_fmt()))).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).single_line(), true))
             .child(cell(tracks[tracks.len() - 1], text(next_words).font(theme::tabular(if due { k.ty.ui_medium } else { font }))
-                .color(if due { k.c.text_accent } else if r.paused { k.c.text_muted } else { k.c.text_base }).single_line().align(Align::End), true))
+                .color(if due { k.c.text_accent } else if state != ReminderState::Active { k.c.text_muted } else { k.c.text_base }).single_line().align(Align::End), true))
             .child(row().w(chevron).justify_end().child(icon(&icons::CHEVRON_RIGHT, 12.0).color(k.c.icon_muted)));
         body = body.child(theme::row_rule(k, k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0), i + 1 == shown.len()));
     }

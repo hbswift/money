@@ -261,8 +261,8 @@ pub const SCENES: &[Scene] = &[
     }),
     ("expenses-recurring-upcoming", |s| {
         recurring_scene(s);
-        for r in &mut s.data.reminders {
-            if r.next().1 <= Date::new(2026, 11, 20).unwrap_or(r.anchor) {
+        for (id, _, _) in s.data.pending_reminders(s.today) {
+            if let Some(r) = s.data.reminder_mut(id) {
                 r.anchor = r.anchor.add_months(1);
             }
         }
@@ -306,7 +306,7 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(d, crate::app::Route::Expenses);
         s.set_expenses_view(View::Recurring);
         if let Some(id) = reminder_of(s, "EdLoan Services") {
-            let i = s.data.reminder(id).map_or(0, |r| r.next().0);
+            let i = s.data.reminder(id).map_or(0, |r| s.data.reminder_next(r).0);
             s.open_reminder_match(id, i, true);
             if let Some(m) = &mut s.expenses.matching {
                 m.search = rune::TextEdit::new("EdLoan");
@@ -331,7 +331,7 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(d, crate::app::Route::Expenses);
         s.set_expenses_view(View::Recurring);
         if let Some(id) = reminder_of(s, "EdLoan Services") {
-            let i = s.data.reminder(id).map_or(0, |r| r.next().0);
+            let i = s.data.reminder(id).map_or(0, |r| s.data.reminder_next(r).0);
             s.open_reminder_match(id, i, true);
             if let Some(m) = &mut s.expenses.matching {
                 m.chosen = chosen;
@@ -397,7 +397,7 @@ pub const SCENES: &[Scene] = &[
         s.set_expenses_view(View::Recurring);
         if let Some(id) = reminder_of(s, "EdLoan Services") {
             s.expenses.pending_pick = Some(id);
-            let i = s.data.reminder(id).map(|r| r.next().0).unwrap_or(0);
+            let i = s.data.reminder(id).map(|r| s.data.reminder_next(r).0).unwrap_or(0);
             s.open_reminder_match(id, i, false);
         }
     }),
@@ -405,7 +405,7 @@ pub const SCENES: &[Scene] = &[
         *s = App::scene(crate::model::household::missing_student_loan(), Route::Expenses);
         s.set_expenses_view(View::Recurring);
         if let Some(id) = reminder_of(s, "EdLoan Services") {
-            let i = s.data.reminder(id).map(|r| r.next().0).unwrap_or(0);
+            let i = s.data.reminder(id).map(|r| s.data.reminder_next(r).0).unwrap_or(0);
             let mut tx = rune::Tx::default();
             s.open_reminder_bill(id, i, &mut tx);
             if let Some(f) = &mut s.expenses.form {

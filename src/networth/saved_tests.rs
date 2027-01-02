@@ -18,7 +18,7 @@ fn a_loan_bill_logged_from_its_reminder_shows_up_without_any_entry() {
     let (e, l) = (app.data.snapshot_on(day(2026, 10, 1)).map(|s| s.id).unwrap_or_default(), app.data.snapshot_on(day(2026, 11, 1)).map(|s| s.id).unwrap_or_default());
     assert_eq!(app.data.paid_pair(student, e, l).amount, None, "nothing for October yet");
     // Phase 2's flow: Log bill from the EdLoan reminder's open October occurrence.
-    let r = app.data.reminders.iter().find(|r| r.payee == "EdLoan Services").map(|r| (r.id, r.next().0)).unwrap_or_else(|| panic!("reminder"));
+    let r = app.data.reminders.iter().find(|r| r.payee == "EdLoan Services").map(|r| (r.id, app.data.reminder_next(r).0)).unwrap_or_else(|| panic!("reminder"));
     let mut tx = rune::Tx::default();
     app.open_reminder_bill(r.0, r.1, &mut tx);
     assert_eq!(app.expenses.form.as_ref().and_then(|f| f.debt), Some(student));

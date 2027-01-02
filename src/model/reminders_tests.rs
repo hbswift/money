@@ -32,7 +32,7 @@ fn logging_skipping_and_reopening() {
     let category = d.reminder(water).map(|r| r.category).unwrap_or_default();
     let bill = d.add_bill(crate::model::expenses::BillInput { date: today, category, amount: Money::from_cents(4_768), payee: "Municipal Water".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     assert!(d.resolve_reminder(water, 0, Some(bill)));
-    assert_eq!(d.reminder(water).map(|r| r.next().1), Some(date(2026, 12, 20)));
+    assert_eq!(d.reminder(water).map(|r| d.reminder_next(r).1), Some(date(2026, 12, 20)));
     // The same bill can't answer another occurrence.
     assert!(!d.resolve_reminder(water, 1, Some(bill)));
     // Deleting it opens the occurrence again.
@@ -66,10 +66,10 @@ fn a_new_schedule_keeps_every_answer_and_changes_only_what_is_unanswered() {
         r.resolved.push(Resolution { occurrence: i, bill: Some(BillId(b)) });
     }
     r.resolved.retain(|x| x.bill != Some(BillId(102)));
-    assert_eq!(r.next(), (1, date(2026, 2, 10)));
+    assert_eq!(r.next_outside(&[]), (1, date(2026, 2, 10)));
     // The owner moves the next reminder to Feb 15.
     r.reschedule(1, date(2026, 2, 15));
-    assert_eq!(r.next(), (0, date(2026, 2, 15)), "the date chosen, exactly");
+    assert_eq!(r.next_outside(&[]), (0, date(2026, 2, 15)), "the date chosen, exactly");
     // March stays answered by its bill, as the new schedule's March; January is kept with its date.
     assert_eq!(r.resolution(1).and_then(|x| x.bill), Some(BillId(103)));
     assert_eq!(r.earlier, vec![Answered { date: date(2026, 1, 10), bill: Some(BillId(101)) }]);
@@ -77,7 +77,7 @@ fn a_new_schedule_keeps_every_answer_and_changes_only_what_is_unanswered() {
     assert!(r.resolves(BillId(101)) && r.resolves(BillId(103)));
     // After February, the next is April.
     r.resolved.push(Resolution { occurrence: 0, bill: None });
-    assert_eq!(r.next().1, date(2026, 4, 15));
+    assert_eq!(r.next_outside(&[]).1, date(2026, 4, 15));
 }
 
 #[test]
@@ -85,9 +85,9 @@ fn a_next_date_at_the_end_of_a_month_is_kept_as_chosen() {
     let mut r = monthly(date(2026, 2, 28));
     r.resolved.push(Resolution { occurrence: 0, bill: Some(BillId(7)) });
     r.reschedule(1, date(2026, 3, 31));
-    assert_eq!(r.next().1, date(2026, 3, 31), "not Mar 28 from an anchor worked back to Feb 28");
-    assert_eq!(r.date_of(r.next().0 + 1), date(2026, 4, 30));
-    assert_eq!(r.date_of(r.next().0 + 2), date(2026, 5, 31));
+    assert_eq!(r.next_outside(&[]).1, date(2026, 3, 31), "not Mar 28 from an anchor worked back to Feb 28");
+    assert_eq!(r.date_of(r.next_outside(&[]).0 + 1), date(2026, 4, 30));
+    assert_eq!(r.date_of(r.next_outside(&[]).0 + 2), date(2026, 5, 31));
     assert!(r.resolves(BillId(7)));
 }
 
@@ -101,7 +101,7 @@ fn a_new_cadence_keeps_answers_its_months_dont_have_with_their_dates() {
     r.reschedule(2, date(2026, 2, 5));
     assert_eq!(r.resolved, vec![Resolution { occurrence: 0, bill: Some(BillId(201)) }, Resolution { occurrence: 1, bill: Some(BillId(203)) }]);
     assert_eq!(r.earlier.iter().map(|x| x.date).collect::<Vec<_>>(), vec![date(2026, 1, 5), date(2026, 3, 5)]);
-    assert_eq!(r.next().1, date(2026, 6, 5));
+    assert_eq!(r.next_outside(&[]).1, date(2026, 6, 5));
     // Deleting an earlier answer's bill opens nothing (that occurrence is no longer scheduled)
     // and frees the bill's link.
     let mut d = Data::new_file();
@@ -130,12 +130,12 @@ fn a_schedule_coming_back_finds_its_earlier_answers() {
     for i in 0..11 {
         r.resolved.push(Resolution { occurrence: i, bill: Some(BillId(300 + u64::from(i))) });
     }
-    assert_eq!(r.next().1, date(2026, 12, 15));
+    assert_eq!(r.next_outside(&[]).1, date(2026, 12, 15));
     r.reschedule(2, date(2026, 12, 15));
     assert_eq!(r.earlier.len(), 11);
     r.reschedule(1, date(2026, 11, 15));
     assert_eq!(r.resolution(0).and_then(|x| x.bill), Some(BillId(310)), "November's answer is November's again");
-    assert_eq!(r.next().1, date(2026, 12, 15));
+    assert_eq!(r.next_outside(&[]).1, date(2026, 12, 15));
     assert_eq!(r.earlier.len(), 10);
 }
 

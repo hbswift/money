@@ -88,7 +88,7 @@ impl App {
             category: Some(r.category),
             debt: r.debt,
             every: r.every,
-            first: DateDraft::new(r.next().1),
+            first: DateDraft::new(self.data.reminder_next(&r).1),
             fill: r.fill_amount,
             paused: r.paused,
             ..ReminderForm::default()
@@ -128,7 +128,7 @@ impl App {
         let (editing, debt, every, fill, paused, seed) = (f.editing, f.debt, f.every, f.fill, f.paused, f.seed);
         // The same payee, category, repeat and date as an active reminder: never merged.
         let dup = self.data.reminders.iter().find(|r| Some(r.id) != editing && !r.paused && payees::key(&r.payee) == payees::key(&payee)
-            && r.category == category && r.every == every && r.next().1 == first).map(|r| (r.id, first));
+            && r.category == category && r.every == every && self.data.reminder_next(r).1 == first).map(|r| (r.id, first));
         if dup.is_some() {
             if let Some(f) = &mut self.expenses.reminder_form { f.duplicate = dup; }
             return;
@@ -137,6 +137,7 @@ impl App {
             Some(id) => {
                 let resume = self.data.reminder(id).is_some_and(|r| r.paused) && !paused;
                 self.edit(|d| {
+                    let Some((next, (from, proposed))) = d.reminder(id).map(|r| (d.reminder_next(r).1, d.reminder_resumes(r, today))) else { return };
                     let Some(r) = d.reminder_mut(id) else { return };
                     r.payee = payee;
                     r.category = category;
@@ -146,14 +147,12 @@ impl App {
                     // Resumed on the date proposed (the original schedule's first on or after
                     // today): the schedule and its day of the month stay, the months paused are
                     // passed over (`Reminder::resume_at`).
-                    let (from, proposed) = r.resume_from(today);
                     if resume && r.every == every && first == proposed {
                         r.resume_at(from);
                         return;
                     }
                     // A new repeat or next date changes the unanswered occurrences only
                     // (`Reminder::reschedule`): every answer is kept with its bill.
-                    let next = r.next().1;
                     if r.every != every || next != first || resume {
                         let anchor = if resume && first < today { first_on_or_after(first, every, today) } else { first };
                         r.reschedule(every, anchor);
@@ -183,7 +182,7 @@ impl App {
     /// Delete reminder, confirmed.
     pub fn confirm_delete_reminder(&mut self) {
         if let Some(id) = self.expenses.delete_reminder.take() {
-            self.edit(|d| d.reminders.retain(|r| r.id != id));
+            self.edit(|d| d.delete_reminder(id));
             self.expenses.reminder_form = None;
         }
     }
@@ -296,7 +295,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 // Resuming proposes the first date of the original schedule on or after today,
                 // shown in Next reminder before Save.
                 let today = s.today;
-                let proposal = s.expenses.reminder_form.as_ref().and_then(|f| f.editing).and_then(|id| s.data.reminder(id)).map(|r| r.resume_from(today).1);
+                let proposal = s.expenses.reminder_form.as_ref().and_then(|f| f.editing).and_then(|id| s.data.reminder(id)).map(|r| s.data.reminder_resumes(r, today).1);
                 let f = form(s);
                 f.paused = !f.paused;
                 if !f.paused && let Some(d) = proposal {

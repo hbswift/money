@@ -29,7 +29,7 @@ fn logging_the_water_bill_answers_its_reminder_once() {
     assert_eq!(app.data.bills.len(), before + 1);
     let r = app.data.reminder(water).unwrap_or_else(|| panic!("reminder"));
     assert!(r.resolves(id));
-    assert_eq!(r.next().1, day(2026, 12, 20));
+    assert_eq!(app.data.reminder_next(r).1, day(2026, 12, 20));
     let year = crate::model::expenses::Period::year(2026);
     assert_eq!(app.data.total(crate::model::expenses::Period { from: year.from, to: app.today }, crate::model::expenses::Scope::All), Money::from_cents(5_965_105));
 }
@@ -91,7 +91,7 @@ fn skip_onces_undo_checks_the_date_after_the_schedule_moved() {
 fn a_refund_logged_from_a_reminder_leaves_it_open() {
     let mut app = App::scene(missing_student_loan(), Route::Expenses);
     let ed = reminder(&app, "EdLoan Services");
-    let (i, _) = app.data.reminder(ed).map(|r| r.next()).unwrap_or_else(|| panic!("next"));
+    let (i, _) = app.data.reminder(ed).map(|r| app.data.reminder_next(r)).unwrap_or_else(|| panic!("next"));
     let mut tx = rune::Tx::default();
     app.open_reminder_bill(ed, i, &mut tx);
     if let Some(f) = &mut app.expenses.form {
@@ -119,7 +119,7 @@ fn using_a_bill_already_logged_links_it_to_the_loan_and_changes_no_spending() {
     let other = app.data.categories.iter().find(|c| c.name == "Other").map(|c| c.id).unwrap_or_default();
     let bill = app.data.add_bill(crate::model::expenses::BillInput { date: day(2026, 11, 15), category: other, amount: Money::from_cents(31_000), payee: "EdLoan Services".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
     let ed = reminder(&app, "EdLoan Services");
-    let (i, _) = app.data.reminder(ed).map(|r| r.next()).unwrap_or_else(|| panic!("next"));
+    let (i, _) = app.data.reminder(ed).map(|r| app.data.reminder_next(r)).unwrap_or_else(|| panic!("next"));
     let total = app.data.bills.iter().map(|b| b.amount).sum::<Money>();
     app.open_reminder_match(ed, i, false);
     assert_eq!(app.expenses.matching.as_ref().and_then(|m| m.chosen), Some(bill), "the one candidate is chosen");
@@ -171,7 +171,7 @@ fn editing_a_reminder_keeps_its_answers_and_the_date_chosen() {
     app.save_reminder();
     assert!(app.expenses.reminder_form.is_none(), "saved");
     let r = app.data.reminder(cedar).unwrap_or_else(|| panic!("reminder"));
-    assert_eq!(r.next().1, day(2026, 12, 31));
+    assert_eq!(app.data.reminder_next(r).1, day(2026, 12, 31));
     assert!(answered.iter().all(|b| r.resolves(*b)), "every bill still answers it");
 }
 
@@ -209,7 +209,7 @@ fn a_resumed_reminder_keeps_its_day_of_the_month() {
         d.reminders.push(crate::model::reminders::Reminder { id, payee: "Gym".into(), category: cat, debt: None, seed: None, every: 1, anchor: day(2027, 1, 31), paused: true, fill_amount: true, resolved: vec![crate::model::reminders::Resolution { occurrence: 0, bill: None }], earlier: Vec::new() });
         id
     });
-    assert_eq!(app.data.reminder(id).map(|r| r.next().1), Some(day(2027, 2, 28)));
+    assert_eq!(app.data.reminder(id).map(|r| app.data.reminder_next(r).1), Some(day(2027, 2, 28)));
     app.set_expenses_view(super::View::Recurring);
     let mut tx = rune::Tx::default();
     app.open_edit_reminder(id, &mut tx);
@@ -223,9 +223,9 @@ fn a_resumed_reminder_keeps_its_day_of_the_month() {
     rt.update(|s, _| s.save_reminder());
     let r = rt.state.data.reminder(id).cloned().unwrap_or_else(|| panic!("reminder"));
     assert!(!r.paused);
-    assert_eq!(r.next().1, day(2027, 3, 31));
-    assert_eq!(r.pending(day(2027, 3, 10)), None, "nothing missed while paused is due");
-    assert_eq!((r.date_of(r.next().0 + 1), r.date_of(r.next().0 + 2)), (day(2027, 4, 30), day(2027, 5, 31)));
+    assert_eq!(rt.state.data.reminder_next(&r).1, day(2027, 3, 31));
+    assert_eq!(rt.state.data.pending_reminders(day(2027, 3, 10)).iter().find(|p| p.0 == r.id), None, "nothing missed while paused is due");
+    assert_eq!((r.date_of(rt.state.data.reminder_next(&r).0 + 1), r.date_of(rt.state.data.reminder_next(&r).0 + 2)), (day(2027, 4, 30), day(2027, 5, 31)));
 }
 
 /// Astra round 2, 6 (B3 workflow 10): deleting a bill that answered a reminder says first that

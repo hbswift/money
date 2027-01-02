@@ -434,14 +434,12 @@ impl Data {
         YearOverYear { cmp, rows, total, has_last: self.has_bills(cmp.last, scope) }
     }
 
-    /// Ids of the bills in `year` and `scope` (and `category`, if given), newest first; bills on
-    /// the same date newest-logged first.
+    /// Ids of the bills in `year` and `scope` (and `category`, if given), newest and newest-logged first.
     pub fn bill_list(&self, year: i32, scope: Scope, category: Option<CategoryId>) -> Vec<BillId> {
         self.matching_bills(year, scope, category, "")
     }
 
-    /// Search only within the visible bill list. Summaries and the monthly
-    /// grid still describe the entire year, scope and active tag filter.
+    /// Search only within the visible bill list: everything else still describes the whole year.
     pub fn matching_bills(&self, year: i32, scope: Scope, category: Option<CategoryId>, search: &str) -> Vec<BillId> {
         self.matching_in(Period::year(year), scope, category, search)
     }
@@ -458,6 +456,7 @@ impl Data {
 
     /// Replaces bill `id`'s fields. False when there is no such bill.
     pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
+        if self.bill(id).is_some_and(|b| b.payee != input.payee) { self.keep_subscription_bills(id); }
         let tags = self.tag_spellings(input.tags);
         let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
         *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits, files: std::mem::take(&mut b.files) };
@@ -467,6 +466,7 @@ impl Data {
 
     /// Removes bill `id`. False when there is no such bill.
     pub fn delete_bill(&mut self, id: BillId) -> bool {
+        self.keep_subscription_bills(id);
         let before = self.bills.len();
         self.bills.retain(|b| b.id != id);
         self.bills.len() != before
