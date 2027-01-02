@@ -43,7 +43,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     let screens: Vec<&str> = PLACES.iter().filter(|p| p.page.is_none()).map(|p| p.name).collect();
     assert_eq!(screens, ["Overview", "Net worth", "Expenses", "Cash flow", "Projections", "Pay", "Retirement", "Settings"]);
     let of = |page: &str| PLACES.iter().filter(|p| p.page == Some(page)).map(|p| p.name).collect::<Vec<_>>();
-    assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
+    assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Milestones", "Saved vs grew", "Holdings"]);
     assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Receipts", "Budgets", "Recurring bills", "Subscriptions", "What changed?", "Trends", "Import transactions"]);
     assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Calendar", "Next 12 months"]);
     assert_eq!(of("Projections"), ["Scenarios", "Life events", "Regular investment", "Goals", "Saved forecasts"]);
@@ -59,8 +59,8 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
         frames(&mut rt, 3);
         let tree = rt.accessibility_json();
         for name in of(page) {
-            // (A page of its own, and a page of Recurring bills.)
-            if name == "Import transactions" || name == "Subscriptions" {
+            // (A page of its own, a page of Recurring bills, and a view of Snapshots.)
+            if ["Import transactions", "Subscriptions", "Milestones"].contains(&name) {
                 continue;
             }
             assert!(crate::testutil::find(&tree, &|n| n["role"] == "tab" && n["name"] == name).is_some(), "{page} has a tab named {name}");
@@ -179,6 +179,7 @@ fn showing(s: &App) -> &'static str {
         Route::NetWorth => match s.networth.tab {
             Tab::Overview => "networth-overview",
             Tab::Accounts => "networth-accounts",
+            Tab::Snapshots if s.networth.history_view == crate::networth::HistoryView::Milestones => "networth-milestones",
             Tab::Snapshots => "networth-snapshots",
             Tab::Saved => "networth-saved",
             Tab::Holdings => "networth-holdings",

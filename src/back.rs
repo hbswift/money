@@ -18,7 +18,8 @@
 //! 2. what brought the person there: a budget's bills or a Cash flow month's, a month's
 //!    receipts, the just recorded payments, a month opened from Next 12 months. Each ends as
 //!    its own chip or back button ends it and puts back what it set aside. Whatever a drill
-//!    itself chose (a budget's category, linked loan bills only) goes with it;
+//!    itself chose (a budget's category, linked loan bills only) goes with it.
+//!    The milestones a press on Net worth's chart chose are let go the same way;
 //! 3. a page over a tab, by its own back button: an account, a holding, a page under Net
 //!    worth › Overview, a goal, what a saved forecast assumed, Backups. (A filter behind such a page waits until it is seen.)
 //!
@@ -62,6 +63,7 @@ pub enum Step {
     Account,
     FreshnessFilter,
     ChangeParts,
+    Milestones,
     Holding,
     OverviewPage,
     HoldingKind,
@@ -134,6 +136,9 @@ impl App {
         }
         if crate::networth::change::has_open_parts(self) {
             return Some(Step::ChangeParts);
+        }
+        if crate::networth::milestones::any_chosen(self) {
+            return Some(Step::Milestones);
         }
         (ui.tab == Tab::Holdings && ui.portfolio.kind.is_some() && self.data.has_portfolio()).then_some(Step::HoldingKind)
     }
@@ -267,6 +272,7 @@ impl App {
             Step::Account => self.close_account(),
             Step::FreshnessFilter => self.clear_freshness_filter(),
             Step::ChangeParts => self.close_change_parts(),
+            Step::Milestones => self.networth.milestones.chosen.clear(),
             Step::Holding => self.close_holding_group(),
             Step::OverviewPage => self.close_overview_page(),
             Step::HoldingKind => self.clear_holding_kind(),

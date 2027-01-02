@@ -77,6 +77,7 @@ fn scenes() -> Vec<Scene> {
     all.extend_from_slice(networth::scenes_saved::SCENES);
     all.extend_from_slice(networth::scenes_holdings::SCENES);
     all.extend_from_slice(networth::scenes_credit::SCENES);
+    all.extend_from_slice(networth::scenes_milestones::SCENES);
     all.extend_from_slice(csv::SCENES);
     all.extend_from_slice(import::scenes::SCENES);
     all.extend_from_slice(projections::SCENES);

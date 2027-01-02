@@ -446,3 +446,23 @@ fn saved_forecasts_switch_at_once() {
     assert!(!rt.state.projections.saved.assumptions);
     assert_lands(&mut rt, "back to Saved forecasts");
 }
+
+#[test]
+fn milestones_switch_at_once() {
+    use crate::networth::{HistoryView, Tab};
+    let mut rt = start_with(App::scene(crate::model::household::with_milestones(crate::model::household::household()), Route::NetWorth));
+    click_then_release(&mut rt, "networth/chart-event-3");
+    assert_eq!((rt.state.networth.tab, rt.state.networth.history_view), (Tab::Snapshots, HistoryView::Milestones));
+    assert_lands(&mut rt, "a milestone pressed on the chart");
+    for (segment, view) in [(0, HistoryView::Snapshots), (1, HistoryView::Milestones)] {
+        let key = format!("networth/history-mode/segment{segment}");
+        click_then_release(&mut rt, &key);
+        assert_eq!(rt.state.networth.history_view, view);
+        assert_lands(&mut rt, &key);
+    }
+    for hidden in [true, false] {
+        click_then_release(&mut rt, "networth/milestones/show");
+        assert_eq!(rt.state.networth.milestones.hidden, hidden);
+        assert_lands(&mut rt, "Show on chart");
+    }
+}

@@ -15,7 +15,7 @@ const LONG: &str = "of the long and winding kind";
 
 /// Every view with a list beside something else.
 const SCENES: &[&str] = &[
-    "overview-month", "networth-overview", "networth-cards-partial", "networth-compare-year", "networth-balance-dates", "networth-balance-dates-mixed", "networth-places", "networth-snapshots", "networth-saved", "networth-change", "networth-change-open", "networth-change-partial",
+    "overview-month", "networth-overview", "networth-cards-partial", "networth-compare-year", "networth-balance-dates", "networth-balance-dates-mixed", "networth-places", "networth-snapshots", "networth-milestones", "networth-saved", "networth-change", "networth-change-open", "networth-change-partial",
     "networth-holdings", "networth-holdings-kind", "networth-holdings-metals", "expenses-spending", "expenses-flow", "expenses-payees",
     "expenses-what-changed", "expenses-what-changed-percent", "expenses-what-changed-utilities",
     "expenses-trends", "expenses-trends-payee", "expenses-trends-utilities",
@@ -44,6 +44,7 @@ fn long_names(d: &mut Data) {
     d.holdings.iter_mut().for_each(|c| longer(&mut c.name));
     d.income_schedules.iter_mut().for_each(|c| longer(&mut c.source));
     d.snapshots.iter_mut().for_each(|c| longer(&mut c.note));
+    d.milestones.iter_mut().for_each(|m| longer(&mut m.name));
     d.retire.incomes.iter_mut().for_each(|c| longer(&mut c.name));
     for p in &mut d.pay.people {
         p.lines.iter_mut().for_each(|l| longer(&mut l.name));
