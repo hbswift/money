@@ -352,3 +352,21 @@ fn typing_a_resume_date() {
     let fiber = id(&rt, "Fiberlink");
     assert!(matches!(phase(&rt, fiber), Some(Phase::Paused(p)) if p.until == day(2027, 4, 1)), "{:?}", phase(&rt, fiber));
 }
+
+/// Choosing a row moves nothing when its card is beside the table, and brings the card into view
+/// when it is under it.
+#[test]
+fn choosing_a_row_shows_its_card() {
+    for (size, moves) in [(crate::shell::WINDOW_SIZE, false), (crate::shell::MIN_WINDOW_SIZE, true)] {
+        let mut rt = boxed_runtime_at(scene("expenses-subscriptions"), size);
+        rt.frame(0.0);
+        frames(&mut rt, 10);
+        let fiber = id(&rt, "Fiberlink");
+        let key = format!("expenses/subscriptions/row-{fiber}");
+        let before = rt.find(&key);
+        rt.click(&key);
+        frames(&mut rt, 90);
+        assert_eq!(rt.state.expenses.subscriptions.chosen, Some(fiber));
+        assert_eq!(rt.find(&key) != before, moves, "{size:?}");
+    }
+}

@@ -37,7 +37,8 @@ and opening an entry launches the existing receipt, schedule, payment-change, bi
 bill-edit or match-review dialog in place without losing the month, filter or selection (showing
 any payment-change undo or reminder-status strip right on Calendar rather than leaking it to
 another tab). Skipped, moved, recorded and matched occurrences come straight from the
-existing schedule and reminder rules so a recorded item replaces its estimate once (shown in
+existing schedule and reminder rules (a reminder paused with its subscription has no entry on the
+dates inside the pause) so a recorded item replaces its estimate once (shown in
 the grid as a quiet outlined pill with a check mark so part-recorded months read at a glance);
 unlogged reminders on or before today stay on their date marked `Usually logged by now`
 (matching Recurring bills and Overview); one-off receipts and bills

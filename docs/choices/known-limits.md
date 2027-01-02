@@ -10,6 +10,8 @@ reason it matters in use. Take it out of this list when it no longer holds.
   not full Unicode folding: `µMart` with a micro sign and with a Greek mu are two payees.
 - **Two bills with one id** in a hand-edited file are kept as they are (`Data::normalize` doesn't
   look), and deleting one deletes both.
+- **Weekly and two-weekly charges aren't suggested as subscriptions.** Repeats are the ones
+  reminders have: every 1, 2, 3, 6 or 12 months. A charge every 28 days reads as monthly.
 - **A snapshot inserted between two with amounts in Saved vs grew**, by Add account, a balance
   taken from holdings or a price refresh, asks nothing. The amounts stay in the book and come back
   if that snapshot is removed. A later change that would remove them asks first.

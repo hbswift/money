@@ -17,7 +17,7 @@ use crate::model::book::plural;
 use crate::model::reminders::{every_choice, every_words};
 use crate::model::subscription_report::{Entry, Report, Track, per_month, per_year};
 use crate::model::subscriptions::{Phase, Stage};
-use crate::model::{Money, SubscriptionId};
+use crate::model::Money;
 use crate::ui::layout::{text_width, tracks, widest_figure};
 use crate::ui::{Banner, EmptyState, Layout, MoneyText, Screen, TopBar, badges, buttons, edits, headline_label, icons, page_gapped, theme};
 
@@ -54,7 +54,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, vi
     let gap = if beside { theme::SECTION_GAP.max(layout.gap()) } else { 16.0 };
     let side = if beside { ((width - gap) * 0.37).round() } else { width };
     let main = if beside { width - gap - side } else { width };
-    let table = table(s, k, layer, &report, (listed, list), main);
+    let table = table(s, k, layer, &report, (listed, list), main, beside);
     let card = s.expenses.subscriptions.selected(&report).map(|e| detail(s, k, e, side, layout));
     let more = (!report.possible.is_empty() && listed == Listed::Active).then(|| possible(s, k, &report, if layout.wide() { main } else { width }, false));
     let head = headline(s, k, &report, main, layout);
@@ -194,7 +194,7 @@ fn list_picker(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Report, listed: L
         .build(&quiet, layer).mr(-4.0))
 }
 
-fn table(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Report, (listed, list): (Listed, &[Entry]), width: f32) -> El {
+fn table(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Report, (listed, list): (Listed, &[Entry]), width: f32, beside: bool) -> El {
     let sym = s.money_fmt();
     let mixed = list.iter().any(|e| e.track.every != list[0].track.every);
     // What a row says under its name, in every row once one needs it.
@@ -246,7 +246,13 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Report, (listed, list):
         let mut line = row().key(format!("expenses/subscriptions/row-{id}")).w_full().h(row_h).px(8.0).items_center()
             .role("button").a11y_selected(on).focusable(true).press_on_return().cursor(rune::Cursor::Pointer)
             .label(format!("Price history of {name}"))
-            .on_press(move |s: &mut App, tx: &mut Tx| choose(s, id, tx))
+            .on_press(move |s: &mut App, tx: &mut Tx| {
+                s.expenses.subscriptions.chosen = Some(id);
+                // Its card is under the table: brought into view. Beside it, nothing moves.
+                if !beside {
+                    tx.scroll_into_view_in("expenses/page", "expenses/subscriptions/detail");
+                }
+            })
             .child(cell(0, row().w_full().gap(12.0).items_center().min_w(0.0)
                 .child(badges::bill(&inks, &category_label(&s.data, e.track.category), &name).disc(24.0))
                 .child(col().min_w(0.0).shrink().pr(8.0)
@@ -261,11 +267,6 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, report: &Report, (listed, list):
         body = body.child(theme::row_rule(k, k.focus_ring(crate::ui::describe_row(line), 2.0, -2.0), i + 1 == list.len()));
     }
     col().gap(8.0).child(head).child(body)
-}
-
-fn choose(s: &mut App, id: SubscriptionId, tx: &mut Tx) {
-    s.expenses.subscriptions.chosen = Some(id);
-    tx.scroll_into_view_in("expenses/page", "expenses/subscriptions/detail");
 }
 
 /// `3 monthly charges`, `2 annual charges`, `4 charges every 3 months`.
