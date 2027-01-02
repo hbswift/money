@@ -9,7 +9,8 @@ use super::recurring::date_words;
 use super::summary::category_label;
 use crate::app::App;
 use crate::model::reminders::{EVERY, Reminder, every_choice};
-use crate::model::{AccountId, BillId, CategoryId, Date, ReminderId, payees};
+use crate::model::subscriptions::ReminderState;
+use crate::model::{AccountId, BillId, CategoryId, Date, ReminderId, SubscriptionId, payees};
 use crate::ui::{ConfirmDialog, DateDraft, DateInput, FormDialog, LabeledInput, TextDraft, badges, theme};
 
 /// The reminder form's state.
@@ -18,6 +19,8 @@ pub struct ReminderForm {
     pub editing: Option<ReminderId>,
     /// The bill it repeats (Repeat), shown as the summary.
     pub seed: Option<BillId>,
+    /// The subscription a new one is for (Add reminder there): saving links them.
+    pub subscription: Option<SubscriptionId>,
     pub payee: TextDraft,
     pub category: Option<CategoryId>,
     pub category_menu: SelectState,
@@ -121,11 +124,16 @@ impl App {
         {
             f.first.error = Some("Choose a reminder after the last bill.".into());
         }
+        // A date its subscription's pause covers is never due: it would say one date and mean another.
+        let pauses = self.data.subscriptions.iter().find(|s| f.subscription == Some(s.id) || f.editing.is_some() && s.reminder == f.editing).map(|s| s.pauses.as_slice());
+        if let Some(p) = first.and_then(|d| pauses.unwrap_or_default().iter().find(|p| p.covers(d))) {
+            f.first.error = Some(format!("It\u{2019}s paused then. Choose {} or later.", p.until.short()));
+        }
         if f.payee.error.is_some() || f.category_error.is_some() || f.first.error.is_some() || f.debt_error.is_some() {
             return;
         }
         let (Some(category), Some(first)) = (category, first) else { return };
-        let (editing, debt, every, fill, paused, seed) = (f.editing, f.debt, f.every, f.fill, f.paused, f.seed);
+        let (editing, debt, every, fill, paused, seed, subscription) = (f.editing, f.debt, f.every, f.fill, f.paused, f.seed, f.subscription);
         // The same payee, category, repeat and date as an active reminder: never merged.
         let dup = self.data.reminders.iter().find(|r| Some(r.id) != editing && !r.paused && payees::key(&r.payee) == payees::key(&payee)
             && r.category == category && r.every == every && self.data.reminder_next(r).1 == first).map(|r| (r.id, first));
@@ -163,6 +171,7 @@ impl App {
                 self.edit(|d| {
                     let id = ReminderId(d.new_id());
                     d.reminders.push(Reminder { id, payee, category, debt, seed, every, anchor: first, paused: false, fill_amount: fill, resolved: Vec::new(), earlier: Vec::new() });
+                    if let Some(s) = subscription { d.link_subscription_reminder(s, id); }
                 });
             }
         }
@@ -308,7 +317,15 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 .on_press(move |s: &mut App, _: &mut Tx| s.expenses.delete_reminder = Some(id)),
             k,
         ).key("expenses/reminder/delete");
-        dialog = dialog.field(row().w_full().gap(8.0).child(pause).child(delete));
+        // Paused with its subscription: that is where the pause is changed.
+        let with = s.data.reminder(id).and_then(|r| match s.data.reminder_state(r, s.today) {
+            ReminderState::PausedUntil(d) => Some(format!("Paused with its subscription until {}. Change that in Subscriptions.", d.short())),
+            _ => None,
+        });
+        dialog = dialog.field(row().w_full().gap(8.0).items_center().child(match with {
+            Some(words) => text(words).key("expenses/reminder/paused-with").font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0),
+            None => pause,
+        }).child(delete));
     }
     dialog = dialog.field(text("This date is a reminder to log the bill. Money never adds a bill automatically.").font(k.ty.small).color(k.c.text_muted).wrap());
     dialog.submit(if editing { "Save changes" } else { "Save reminder" }, |s: &mut App, tx: &mut Tx| {

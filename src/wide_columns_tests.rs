@@ -19,6 +19,7 @@ const SCENES: &[&str] = &[
     "networth-holdings", "networth-holdings-kind", "networth-holdings-metals", "expenses-spending", "expenses-flow", "expenses-payees",
     "expenses-what-changed", "expenses-what-changed-percent", "expenses-what-changed-utilities",
     "expenses-trends", "expenses-trends-payee", "expenses-trends-utilities",
+    "expenses-subscriptions", "expenses-subscriptions-mixed", "expenses-subscriptions-archived",
     "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "pay", "retirement-couple",
 ];
 
@@ -37,6 +38,7 @@ fn long_names(d: &mut Data) {
         if !a.place.is_empty() { longer(&mut a.place); }
     });
     d.bills.iter_mut().for_each(|b| longer(&mut b.payee));
+    d.subscriptions.iter_mut().for_each(|s| longer(&mut s.payee));
     d.categories.iter_mut().for_each(|c| longer(&mut c.name));
     d.scenarios.iter_mut().for_each(|c| longer(&mut c.name));
     d.holdings.iter_mut().for_each(|c| longer(&mut c.name));

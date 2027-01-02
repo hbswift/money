@@ -191,6 +191,7 @@ fn showing(s: &App) -> &'static str {
                 crate::expenses::Lower::Receipts => "expenses-receipts",
             },
             E::Budgets => "expenses-budgets",
+            E::Recurring if s.expenses.subscriptions.page == crate::expenses::RecurringPage::Subscriptions => "expenses-subscriptions",
             E::Recurring => "expenses-recurring",
             E::WhatChanged => "expenses-what-changed",
             E::Trends => "expenses-trends",
