@@ -64,8 +64,13 @@ events draws with too. The [spec](../spec/net-worth.md) says what the page does.
 
 ## What a row says of net worth
 
-- **The recorded figure on a day with a snapshot.** On any other, "Nothing recorded that day" and the
-  nearest snapshot's figure with its own date: the earlier of two as near. Nothing is worked out between them.
-- **Pressing a row opens it**, with Remove inside, as in Life events.
+- **The recorded figure on a day with a snapshot.** On any other, "Nothing recorded that day", and the
+  nearest snapshot's figure with its own date if it is **at most 30 days away** (`NEAR_DAYS`): the
+  earlier of two as near. Nothing is worked out between them.
+- **Further than 30 days it gives no figure.** What was recorded in 2025 says nothing of a home bought in
+  2019. Thirty days is also how old a balance may be before Balance dates asks to review it, and someone
+  who records monthly always has a snapshot within about 15 days of any day in between.
+- **Pressing a row opens it**, with Remove inside, as in Life events. The question to remove has the name
+  under its title, not in it: a title can't break a name that is one long word.
 - **While amounts are hidden** the figures are covered, and the names, notes and dates stay, as
   everywhere. The chart is covered with its markers.

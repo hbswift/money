@@ -144,7 +144,7 @@ fn off_chart(place: Place) -> Option<&'static str> {
     }
 }
 
-/// Net worth recorded that day, or that nothing was, with the nearest figure and its own date.
+/// Net worth recorded that day; or that nothing was, and a near snapshot's figure with its own date.
 fn recorded(s: &App, k: &Kit, history: &[HistoryEntry], date: Date, beside: bool) -> El {
     if date > s.today {
         return el();
@@ -255,8 +255,12 @@ pub(super) fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
         d.build(k, layer);
     }
     if let Some(m) = s.networth.milestones.removing.and_then(|id| s.data.milestone(id)) {
-        ConfirmDialog::new("networth/milestones/confirm", format!("Remove \u{201c}{}\u{201d}?", m.name), "Only this milestone goes. Your snapshots and balances stay as they are.")
-            .width(420.0).open(true).cancel_is_default()
+        // Under the title, which can't break a name that is one long word.
+        let which = col().w_full().gap(4.0)
+            .child(text(m.name.clone()).font(k.ty.ui_medium).color(k.c.text_base).wrap_anywhere())
+            .child(text(m.date.short()).font(k.ty.small).color(k.c.text_muted));
+        ConfirmDialog::new("networth/milestones/confirm", "Remove this milestone?", "Your snapshots and balances stay as they are.")
+            .width(420.0).open(true).cancel_is_default().body(which)
             .confirm("Remove milestone", switching(|s: &mut App, _: &mut Tx| s.remove_milestone_now()))
             .on_cancel(|s: &mut App, _: &mut Tx| s.networth.milestones.removing = None)
             .build(k, layer);

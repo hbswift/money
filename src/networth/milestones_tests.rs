@@ -102,7 +102,7 @@ fn one_is_added_beside_the_chart_edited_and_removed_and_nothing_else_changes() {
         }
         rt.click("networth/milestones/remove");
         frames(&mut rt, 30);
-        assert!(shows(&rt, "Remove \u{201c}Paid off the car\u{201d}?"));
+        assert!(shows(&rt, "Remove this milestone?") && shows(&rt, "Jun 12, 2026"));
         rt.click(key);
         frames(&mut rt, 30);
         assert_eq!(rt.state.data.milestones.len(), left, "{key}");
@@ -182,14 +182,16 @@ fn one_the_chart_cannot_show_says_where_it_is() {
     let ids: Vec<MilestoneId> = d.milestones.iter().map(|m| m.id).collect();
     let mut rt = listed(d);
     assert!(labels(&rt).is_empty());
-    assert!(said(&rt, &row(ids[0])).contains("Before your first snapshot"));
+    let years_before = said(&rt, &row(ids[0]));
+    assert!(years_before.contains("Before your first snapshot") && years_before.contains("Nothing recorded that day"), "{years_before}");
+    assert!(!years_before.contains("Nearest") && !years_before.contains('$'), "a figure from years away says nothing of it: {years_before}");
     assert!(said(&rt, &row(ids[1])).contains("After your latest snapshot"));
     let ahead = said(&rt, &row(ids[2]));
     assert!(ahead.contains("hasn\u{2019}t come yet") && !ahead.contains('$') && !ahead.contains("recorded"), "{ahead}");
     // One snapshot, then none: no chart, and the list stays, with nothing said of a chart.
     rt.update(|s, _| s.data.snapshots.drain(1..).for_each(drop));
     frames(&mut rt, 3);
-    assert!(said(&rt, &row(ids[0])).contains("on Jun 1, 2025") && !shows(&rt, "on the chart."));
+    assert!(said(&rt, &row(ids[0])).contains("Nothing recorded that day") && !shows(&rt, "on the chart."));
     rt.update(|s, _| s.data.snapshots.clear());
     frames(&mut rt, 3);
     assert!(shows(&rt, "Record your first balances"));
@@ -280,7 +282,7 @@ fn a_crowd_of_numbers_never_overlaps_and_stands_for_every_one() {
 }
 
 #[test]
-fn a_word_as_long_as_a_name_or_a_link_stays_inside_the_list() {
+fn a_word_as_long_as_a_name_or_a_link_stays_inside_the_list_and_the_confirmation() {
     for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE, (2316.0, 1417.0)] {
         let mut app = App::scene(household(), Route::NetWorth);
         app.data.add_milestone(&MilestoneInput { name: "W".repeat(60), date: Some(on(2026, 6, 12)), note: "m".repeat(200) });
@@ -289,8 +291,14 @@ fn a_word_as_long_as_a_name_or_a_link_stays_inside_the_list() {
         rt.frame(0.0);
         frames(&mut rt, 3);
         rt.settle_all();
-        let words: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains("milestone-row-") && e.text.is_some()).collect();
+        let mut words: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains("milestone-row-") && e.text.is_some()).collect();
         assert!(words.len() >= 6, "{size:?}");
+        rt.update(|s, _| s.networth.milestones.removing = s.data.milestones.first().map(|m| m.id));
+        frames(&mut rt, 3);
+        rt.settle_all();
+        let asked: Vec<_> = rt.elements().into_iter().filter(|e| e.path.contains("confirm") && e.text.is_some()).collect();
+        assert!(asked.iter().any(|e| e.text == Some("W".repeat(60))), "{size:?}: {asked:?}");
+        words.extend(asked);
         for e in words {
             assert!(e.text_size.unwrap()[0] <= e.rect[2] + 0.5, "{:?} at {size:?}: {:?} in {:?}", e.text, e.text_size, e.rect);
         }

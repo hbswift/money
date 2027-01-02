@@ -22,6 +22,18 @@ fn add(d: &mut Data, name: &str, (year, month, day): (i32, u32, u32), note: &str
     d.add_milestone(&MilestoneInput { name: name.into(), date: Date::new(year, month, day), note: note.into() });
 }
 
+/// Words as long as they can be, the second name without a space, beside the largest amounts.
+fn long(s: &mut App) {
+    let mut d = demo::extreme();
+    let (name, note) = ("Everything we ever owed on the house and both cars, paid off", "The last of the payments left the joint account that morning, a little over nineteen years after the first. We kept the letter from the bank, and the lender sent the title of the newer car in the same week.");
+    add(&mut d, name, (2025, 6, 1), note);
+    add(&mut d, &"W".repeat(60), (2026, 2, 3), note);
+    if let Some(latest) = d.snapshots.iter().rev().find(|x| x.date <= demo::today()).map(|x| x.date) {
+        d.add_milestone(&MilestoneInput { name: name.into(), date: Some(latest), note: note.into() });
+    }
+    open(s, d);
+}
+
 pub const SCENES: &[Scene] = &[
     ("networth-milestones", listed),
     ("networth-milestones-chosen", |s| {
@@ -79,15 +91,17 @@ pub const SCENES: &[Scene] = &[
         d.snapshots.clear();
         open(s, d);
     }),
-    ("networth-milestones-long", |s| {
-        let mut d = demo::extreme();
-        let (name, note) = ("Everything we ever owed on the house and both cars, paid off", "The last of the payments left the joint account that morning, a little over nineteen years after the first. We kept the letter from the bank, and the lender sent the title of the newer car in the same week.");
-        add(&mut d, name, (2025, 6, 1), note);
-        add(&mut d, &"W".repeat(60), (2026, 2, 3), note);
-        if let Some(latest) = d.snapshots.iter().rev().find(|x| x.date <= demo::today()).map(|x| x.date) {
-            d.add_milestone(&MilestoneInput { name: name.into(), date: Some(latest), note: note.into() });
-        }
-        open(s, d);
+    ("networth-milestones-long", long),
+    ("networth-milestones-long-edit", |s| {
+        long(s);
+        let id = s.data.milestones.get(1).map(|m| m.id);
+        s.open_milestone_form(id);
+    }),
+    ("networth-milestones-long-remove", |s| {
+        long(s);
+        let id = s.data.milestones.get(1).map(|m| m.id);
+        s.open_milestone_form(id);
+        s.networth.milestones.removing = id;
     }),
     ("networth-milestones-newer", |s| {
         listed(s);
