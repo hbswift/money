@@ -33,10 +33,16 @@ pub(super) struct Known {
     was_listed: BTreeSet<String>,
     /// What took the place of each readable file encrypted unasked, by the old stored name. The
     /// app is told, but a save can be on its way with the old names already.
-    replaced: HashMap<String, Refiled>,
+    replaced: HashMap<String, (PathBuf, Refiled)>,
 }
 
 impl Known {
+    /// Books have locked, all but the one at `open`: no key of their receipts is kept. (That one
+    /// can have a save on its way still.)
+    pub(super) fn forget_keys(&mut self, open: Option<&Path>) {
+        self.replaced.retain(|_, (book, _)| Some(book.as_path()) == open);
+    }
+
     /// Gives `data`, as the app handed it over for the book at `target`, the names of the files
     /// that are there now.
     pub(super) fn follow(&self, target: &Path, data: &mut Data) {
@@ -47,7 +53,7 @@ impl Known {
         let there = |n: &str| std::fs::symlink_metadata(dir.join(n)).is_ok();
         let now: Vec<Refiled> = data.attachments().filter_map(|(_, a)| {
             let old = a.stored_name()?;
-            let new = self.replaced.get(&old).filter(|_| !there(&old))?;
+            let (_, new) = self.replaced.get(&old).filter(|_| !there(&old))?;
             Some(Refiled { id: a.id, ..new.clone() })
         }).filter(|r| there(&receipts::name_for(&r.file, FileKind::Pdf, r.key.is_some()))).collect();
         data.refile(&now);
@@ -174,7 +180,7 @@ impl Worker {
             }
             let r = self.save_in_form(path, &d, Some(&lock), false)?;
             let old = |c: &Refiled| d.attachment(c.id).and_then(|(_, a)| a.stored_name());
-            self.files.replaced.extend(r.changes.iter().filter_map(|c| Some((old(c)?, c.clone()))));
+            self.files.replaced.extend(r.changes.iter().filter_map(|c| Some((old(c)?, (path.to_owned(), c.clone())))));
             Ok(r)
         });
         let said = match &done {

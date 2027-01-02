@@ -68,6 +68,8 @@ pub struct Change {
     pub missing: usize,
     path: PathBuf,
     note: Note,
+    /// Readable files given a stored file's name for it.
+    renamed: strays::Renamed,
 }
 
 impl Change {
@@ -102,6 +104,7 @@ impl Change {
             // (Should the note not take it, the one there says the same of them.)
             Note { before: self.note.before.clone(), new, earlier, ..Note::default() }.write(&dir).ok();
         }
+        strays::put_back(&self.renamed);
     }
 }
 
@@ -109,6 +112,43 @@ impl Change {
 /// (`sealed`) or readable. `listed`: what the book on disk lists. `coming`: files written for a
 /// bill and not in the book yet. On an error what was written goes, and the words say why.
 pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>, coming: &BTreeSet<String>) -> Result<Change, String> {
+    let dir = receipts::dir_of(path);
+    let mut renamed = strays::Renamed::new();
+    if sealed {
+        receipts::sweep_temps(&dir);
+        if receipts::any_temps(&dir) {
+            return Err("Money couldn\u{2019}t remove a half-written receipt from the receipts folder, so the book can\u{2019}t be protected. Check the folder\u{2019}s permissions".into());
+        }
+        for s in strays::list(&dir).map_err(|_| unread(sealed))? {
+            receipts::raw(&s.path).map_err(|why| refused(why, &s.path.file_name().unwrap_or_default().to_string_lossy(), sealed))?;
+        }
+        renamed = strays::take(&dir, data).map_err(|_| unread(sealed))?;
+    }
+    match write_again(path, data, sealed, listed, coming) {
+        Ok(change) => Ok(Change { renamed, ..change }),
+        Err(why) => {
+            strays::put_back(&renamed);
+            Err(why)
+        }
+    }
+}
+
+fn unread(sealed: bool) -> String {
+    format!("Money couldn\u{2019}t read one of the book\u{2019}s receipts, {}. Check the receipts folder\u{2019}s permissions", so(sealed))
+}
+
+fn refused(why: Lost, name: &str, sealed: bool) -> String {
+    match why {
+        Lost::Damaged => format!("One of the book\u{2019}s receipts isn\u{2019}t the file that was added: it is larger than a receipt can be, {}. Move {name} out of the receipts folder", so(sealed)),
+        _ => unread(sealed),
+    }
+}
+
+fn so(sealed: bool) -> &'static str {
+    if sealed { "so it can\u{2019}t be protected" } else { "so it would stay encrypted" }
+}
+
+fn write_again(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>, coming: &BTreeSet<String>) -> Result<Change, String> {
     let dir = receipts::dir_of(path);
     // Removing a password touches only what is encrypted; setting one gives every file a new
     // key (one left from before is in readable backups of the book). A book that has one
@@ -119,22 +159,10 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     if !receipts::real_dir(&dir) {
         return Ok(Change { missing: files.len(), path: path.to_owned(), ..Change::default() });
     }
-    let so = if sealed { "so it can\u{2019}t be protected" } else { "so it would stay encrypted" };
-    let unread = || format!("Money couldn\u{2019}t read one of the book\u{2019}s receipts, {so}. Check the receipts folder\u{2019}s permissions");
-    let refused = |why: Lost, name: &str| match why {
-        Lost::Damaged => format!("One of the book\u{2019}s receipts isn\u{2019}t the file that was added: it is larger than a receipt can be, {so}. Move {name} out of the receipts folder"),
-        _ => unread(),
-    };
     let unwritten = |e: &dyn std::fmt::Display| format!("Money couldn\u{2019}t write the book\u{2019}s receipts again ({e})");
     // What an earlier change couldn't take away is carried over, and a book with a password
     // leaves no readable file behind, listed or not.
-    if sealed {
-        for s in strays::list(&dir).map_err(|_| unread())? {
-            receipts::raw(&s.path).map_err(|why| refused(why, &s.path.file_name().unwrap_or_default().to_string_lossy()))?;
-        }
-        strays::take(&dir).map_err(|_| unread())?;
-    }
-    let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();
+    let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread(sealed))?.into_iter().collect();
     let before: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither, n.earlier].concat().into_iter().collect()).unwrap_or_default();
     let ours = data.stored_files();
     let (earlier, others): (Vec<String>, Vec<String>) = there.into_iter().filter(|n| !listed.contains(n) && !ours.contains(n) && !coming.contains(n)).partition(|n| before.contains(n));
@@ -145,7 +173,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     // (One Money can't read may be just that, so it stops the change like any other.)
     let mut sums: HashMap<String, String> = HashMap::new();
     for n in &neither {
-        sums.insert(n.clone(), receipts::checksum(&receipts::raw(&dir.join(n)).map_err(|why| refused(why, n))?));
+        sums.insert(n.clone(), receipts::checksum(&receipts::raw(&dir.join(n)).map_err(|why| refused(why, n, sealed))?));
     }
     neither.retain(|n| {
         let sum = &sums[n];
@@ -170,7 +198,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
             }
             Err(why) => {
                 change.undo();
-                return Err(refused(why, &name));
+                return Err(refused(why, &name, sealed));
             }
         };
         // A damaged readable file is carried over as it is: it must not stay readable, and it

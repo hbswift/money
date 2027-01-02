@@ -86,7 +86,7 @@ can't be removed are said at once and tried again at every save, when the book o
   before the password, is compared with the receipts that are missing or damaged: one with the very
   same bytes is encrypted as that receipt, and it shows again. One Money can't read stops the change,
   since it may be just that. A numbered file (`….pdf 2` from an export, `… 2.pdf` or `… copy.pdf` from Finder) gets back the name it is a copy of, which a
-  backup may list, or a new one when that is taken, and is then taken like any other. So is a readable
+  backup may list (a damaged file there makes way for it), or a new one when that is taken, and is then taken like any other. So is a readable
   one put there under the name of an encrypted one. Neither history nor export takes that one as it is.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
@@ -135,8 +135,9 @@ the history's copy gets the file's date, and is compared when either has another
 - A first backup cut short by a crash leaves receipts in a history folder without a copy, which is no
   book's. The next start removes those a book still has in its own folder, and leaves the rest: the
   backups may have been moved away by hand, and these be the only ones.
-- A file the history takes late, as it leaves the book's folder, waits for the extra folder too (but
-  never a readable one when the newest copy there is encrypted).
+- A file the history takes late, as it leaves the book's folder, waits for the extra folder too, when
+  the newest copy lists it or is encrypted and can't say. While the newest copy is encrypted the
+  history takes files as twins, also once the password is gone.
 - **A deleted book**: every file in its folder is held first (one that can't be is said in the log,
   and is in the Trash with the book), then frozen with its backups for 60
   days and removed with them.

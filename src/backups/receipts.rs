@@ -259,9 +259,10 @@ pub fn release(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, no
     Released { removed: go.len() - left, left: left + stay.iter().filter(there).count() }
 }
 
-/// Whether the book called `name` has a password, from its file.
-fn is_sealed(root: &Path, name: &str) -> bool {
-    folder::may_be_encrypted(&folder::book_path(root, name))
+/// Whether the book called `name` has a password, or had one as its newest copy in the history
+/// folder `book` was made: then a twin is what that copy needs, and all its disks may get.
+fn is_sealed(root: &Path, name: &str, book: &Path) -> bool {
+    folder::may_be_encrypted(&folder::book_path(root, name)) || history::copies_in(book).last().is_some_and(|(_, copy)| folder::may_be_encrypted(copy))
 }
 
 /// Makes sure the history has what its copies may need of `gone`: which of them it hasn't got
@@ -271,7 +272,7 @@ fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path
     let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return Ok(BTreeSet::new()) };
     let book = backups_dir(root).join(&folder);
     let copies = span(&book)?;
-    let sealed = is_sealed(root, name);
+    let sealed = is_sealed(root, name, &book);
     let (mut stuck, mut late) = (BTreeSet::new(), Vec::new());
     if copies.is_some() {
         let here = held(&book);
@@ -298,12 +299,18 @@ fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path
     Ok(stuck)
 }
 
+/// The names a readable copy's receipts are held under; `None` for one under a password.
+pub fn listed_by(copy: &[u8]) -> Option<BTreeSet<String>> {
+    folder::parse_with(copy, folder::Access::None).ok().map(|(d, _)| with_twins(&d.stored_files()))
+}
+
 /// Receipts the history folder `folder` took only now: the copies in the extra folder that list
 /// them (the newest was made at `newest`) need them there too.
 fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDateTime>, mut late: Vec<String>) {
-    // An encrypted copy has no use for a readable file, and where it is none may come.
-    let encrypted = history::copies_in(&backups_dir(root).join(folder)).last().is_some_and(|(_, copy)| crate::books::folder::may_be_encrypted(copy));
-    late.retain(|n| !(encrypted && is_readable_name(n)));
+    // Only what that copy lists, where it can be read.
+    if let Some(listed) = history::copies_in(&backups_dir(root).join(folder)).last().and_then(|(_, copy)| std::fs::read(copy).ok()).and_then(|bytes| listed_by(&bytes)) {
+        late.retain(|n| listed.contains(n));
+    }
     let Some(x) = c.extra.as_mut().filter(|x| !late.is_empty() && newest.is_some_and(|at| history::stamp_of(at) >= x.since)) else { return };
     x.pending.extend(late.iter().map(|n| waiting(folder, n)));
     x.receipts.extend(late);
@@ -322,7 +329,7 @@ pub fn hold_all(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> usi
         let Some((newest, _)) = span(&book)? else { return Ok(0) };
         let here = held(&book);
         let new = files.iter().filter(|n| !here.iter().any(|h| is_it(h, n, &live.join(n))));
-        let sealed = is_sealed(root, name);
+        let sealed = is_sealed(root, name, &book);
         let put: Vec<io::Result<String>> = new.map(|n| put(live, n, &book, sealed)).collect();
         let failed = put.iter().filter(|p| p.is_err()).count();
         send_late(root, &mut c, &folder, Some(newest), put.into_iter().flatten().collect());
@@ -379,7 +386,7 @@ pub fn drop_unowned(root: &Path, book: &Path) {
 
 /// The receipts in the history folder `book` anyone can read.
 pub fn readable(book: &Path) -> io::Result<Vec<Held>> {
-    Ok(every_held(book)?.into_iter().filter(|h| is_readable_name(&h.name)).collect())
+    Ok(every_held(book)?.into_iter().filter(|h| is_readable_name(&h.name) || matches!(strays::in_disguise(&h.path), Ok(Some(_)))).collect())
 }
 
 /// The held receipts of `files` the extra folder hasn't been given (`sent`), and the `new` ones

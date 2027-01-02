@@ -400,19 +400,22 @@ pub fn finish_rename(root: &Path) {
     std::fs::remove_file(&note).ok();
 }
 
-/// At start: temp files a crash left in the receipts folders (never a stored file): of a
-/// receipt, or of the note of a password change.
-pub fn sweep_temps(dir: &Path) -> usize {
-    if !real_dir(dir) {
-        return 0;
-    }
-    let entries = std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok);
+/// The temp files a crash left in a receipts folder (never a stored file): of a receipt, or of the
+/// note of a password change.
+fn temps(dir: &Path) -> Vec<PathBuf> {
+    let entries = if real_dir(dir) { std::fs::read_dir(dir).ok() } else { None };
     // `.<stored name>.<process>-<n>.tmp` (`write::write_tmp`).
     let ours = |n: &str| n.ends_with(".tmp") && n.strip_prefix('.').and_then(|n| holds(&n[..n.match_indices('.').nth(1)?.0])).is_some() || write::is_temp_name(n);
-    entries
-        .filter(|e| e.file_name().to_str().is_some_and(ours))
-        .filter(|e| std::fs::remove_file(e.path()).is_ok())
-        .count()
+    entries.into_iter().flatten().filter_map(Result::ok).filter(|e| e.file_name().to_str().is_some_and(ours)).map(|e| e.path()).collect()
+}
+
+/// At start, and before a book gets a password: they go. How many did.
+pub fn sweep_temps(dir: &Path) -> usize {
+    temps(dir).iter().filter(|p| std::fs::remove_file(p).is_ok()).count()
+}
+
+pub fn any_temps(dir: &Path) -> bool {
+    !temps(dir).is_empty()
 }
 
 /// The receipts folders in Books.
