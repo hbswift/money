@@ -146,6 +146,16 @@ impl Opens {
         }
     }
 
+    /// What is beside why net worth moved: its breakdown, or the balances it needs. While the month
+    /// isn't over its end has none to record yet, and today's are offered by the row of balances.
+    pub fn for_worth(s: &App, r: &MonthReview) -> Option<Opens> {
+        match &r.worth {
+            Worth::Between(b) => Some(Opens::Breakdown(b.from, b.to)),
+            Worth::Unknown { missing: Ends::End, .. } if !r.over => None,
+            Worth::Unknown { missing, .. } => s.data.active_accounts().next().map(|_| Opens::balances_for(s, r, *missing)),
+        }
+    }
+
     /// Whether it opens over the page.
     pub fn is_form(self) -> bool {
         matches!(self, Opens::Reminder(..) | Opens::AddBill(_) | Opens::MissingLoans(_) | Opens::HeldIncome(..)
@@ -384,7 +394,7 @@ impl App {
         let rows: Vec<Row> = review.items.iter().map(Row::of).collect();
         let stays = match row {
             Row::CashFlow => true,
-            Row::Worth => matches!(review.worth, Worth::Between(_)) || self.data.active_accounts().next().is_some(),
+            Row::Worth => Opens::for_worth(self, &review).is_some(),
             row => rows.contains(&row),
         };
         let key = if stays { row.key() } else { rows.first().map_or(Row::CashFlow.key(), |r| r.key()) };

@@ -100,7 +100,9 @@ today's balances stand for the month's end. Later they wouldn't, and the form's 
 latest ones, aren't that day's. So it starts on the first day after the month (a snapshot is the
 opening of its date), or on the month's first day when that is what is missing, **with every amount
 empty** and the balances before it beside them. What is left empty isn't recorded. The first balances of
-a book are asked for the same way.
+a book are asked for the same way. Halfway
+through this month today's would stand for neither end, so its first day is asked for. Once that has
+balances there is no button there: the end is still to come.
 
 ## Why net worth moved
 
