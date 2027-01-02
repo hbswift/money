@@ -75,6 +75,9 @@ pub(super) fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add:
     let has = bundle.has_bills;
     if !has {
         sections.extend(crate::import::draft_strip(s, k));
+        // The period has bills the filters leave out, and the review checks them all.
+        let hidden = s.data.bills_in(w.full, Scope::All).next().is_some();
+        sections.extend(unusual::narrow_button(k, layout).filter(|_| hidden).map(|b| row().w_full().justify_end().child(b)));
     }
     if (ui.tags.is_active() && ui.lower != Lower::Receipts || !has)
         && let Some(menu) = tags::menu(s, k, layer, w)

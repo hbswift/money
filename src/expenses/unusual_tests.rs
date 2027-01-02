@@ -241,6 +241,28 @@ fn the_button_is_easy_to_find() {
     }
 }
 
+/// In the smallest window it is there on every tab, and when the filters leave out every bill the period has.
+#[test]
+fn the_narrow_button_is_never_lost() {
+    for lower in super::Lower::ALL {
+        let mut app = scene("expenses-spending");
+        app.expenses.lower = lower;
+        let mut rt = boxed_runtime_at(app, crate::shell::MIN_WINDOW_SIZE);
+        rt.frame(0.0);
+        frames(&mut rt, 5);
+        assert!(rt.find("expenses/unusual/open").is_some(), "{lower:?}");
+    }
+    let mut app = scene("expenses-spending");
+    let utilities = app.data.utility_id_set();
+    app.data.bills.retain(|b| !utilities.contains(&b.category));
+    app.set_expense_scope(crate::model::expenses::Scope::Utilities);
+    let mut rt = boxed_runtime_at(app, crate::shell::MIN_WINDOW_SIZE);
+    rt.frame(0.0);
+    frames(&mut rt, 5);
+    click(&mut rt, "expenses/unusual/open");
+    assert!(rt.state.expenses.unusual.page == Page::ToReview);
+}
+
 /// The period stays as it was; what it leaves out of the import is said, with a way to it.
 #[test]
 fn an_import_outside_the_period_says_so() {
