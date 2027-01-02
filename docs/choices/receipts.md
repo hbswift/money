@@ -206,6 +206,8 @@ Small gaps, known and accepted:
   backups are asked.
 - A readable backup that was kept, and its receipts, still waiting for an extra folder that is away
   when a password is set, go there as they are.
+- A receipt removed while the history couldn't take it, and left as Money quit, stays in the book's folder
+  and in the history after its backups have gone. No bill shows it.
 - A duplicate (`… copy.pdf`) taken as a password is being set goes to an extra folder as it is, when a
   readable backup there lists it.
 - A book renamed in the moment its copy is going to the extra folder: what was found missing there is
