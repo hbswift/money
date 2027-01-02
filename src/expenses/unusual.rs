@@ -295,12 +295,17 @@ fn empty(s: &App, k: &Kit, review: &Review) -> El {
             .build(k).key(key);
     }
     if review.compared + review.uncompared == 0 {
-        let words = format!("The bills {within} are refunds, were given back, pay a debt or are from payees you hid. Those aren\u{2019}t compared with earlier ones.");
+        let words = if review.bills == 1 {
+            format!("The one bill {within} is a refund, was given back, pays a debt or is from a payee you hid. It isn\u{2019}t compared with earlier ones.")
+        } else {
+            format!("The bills {within} are refunds, were given back, pay a debt or are from payees you hid. Those aren\u{2019}t compared with earlier ones.")
+        };
         return state("Nothing to compare", words).build(k).key(key);
     }
     if review.compared == 0 {
+        let could = if review.bills == 1 { format!("The one bill {within} couldn\u{2019}t be compared.") } else { format!("None of the bills {within} could be compared.") };
         let why = "Money needs at least 4 earlier bills from the same payee, or 8 in the same category, within the last year or two.";
-        return state("Too little history to compare", format!("None of the bills {within} could be compared. {why} No possible duplicates were found."))
+        return state("Too little history to compare", format!("{could} {why} No possible duplicates were found."))
             .before_action("expenses/period-empty-choose", "Choose dates", |s: &mut App, _: &mut Tx| s.open_choose_dates())
             .build(k).key(key);
     }

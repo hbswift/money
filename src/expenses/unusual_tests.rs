@@ -422,7 +422,7 @@ fn each_empty_page_says_which_it_is() {
     // All of them from a payee that is hidden: not a book with too little history.
     let mut rt = open("expenses-unusual-imported");
     click(&mut rt, "expenses/unusual/hide");
-    assert!(shows(&rt, "Nothing to compare") && !shows(&rt, "Too little history"));
+    assert!(shows(&rt, "The one bill on Nov 18, 2026 is a refund") && !shows(&rt, "Too little history"));
     let mut rt = open("expenses-unusual-all-reviewed");
     click(&mut rt, "expenses/unusual/show-reviewed");
     assert!(listed(&rt, "StreamFlix").is_some());
