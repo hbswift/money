@@ -8,12 +8,12 @@ fn mode(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
-fn holds_readable(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn holds_readable(dir: &Path) -> Vec<PathBuf> {
     walk(dir).into_iter().filter(|p| std::fs::read(p).is_ok_and(|b| b.windows(MARK.len()).any(|w| w == MARK))).collect()
 }
 
 /// A protected book whose first receipt was away when its password was set, and is back.
-fn returned(tag: &str) -> Bench {
+pub(super) fn returned(tag: &str) -> Bench {
     let mut b = Bench::new(tag);
     let (file, away) = (b.live().join(b.data.attachments().next().unwrap().1.stored_name().unwrap()), b.root().join("away"));
     std::fs::rename(&file, &away).unwrap();
@@ -23,13 +23,13 @@ fn returned(tag: &str) -> Bench {
     b
 }
 
-fn protect(b: &mut Bench) {
+pub(super) fn protect(b: &mut Bench) {
     let Some(Reply::ReceiptsProtected { result: Ok(r), .. }) = b.ask(Job::ProtectReceipts { name: "Home".into(), data: Box::new(b.data.clone()) }).into_iter().next() else { panic!("not protected") };
     b.data.refile(&r.changes);
 }
 
 /// How many of the receipts in the book file `source` an import under `password` brings along.
-fn brings(root: &Path, source: &Path, password: Option<&str>) -> usize {
+pub(super) fn brings(root: &Path, source: &Path, password: Option<&str>) -> usize {
     let (_, path, d, ..) = folder::import_with(root, "Brought", source, password).unwrap();
     d.attachments().filter(|(_, a)| receipts::read(&receipts::dir_of(&path), a).is_ok()).count()
 }
@@ -324,7 +324,7 @@ fn readable_receipts_of_an_earlier_copy_are_said_and_a_differing_file_blocks_not
     let other = TempDir::new("rz-again-other");
     assert_eq!(brings(&other.0, &dest, None), 4);
     b.password(None, Some("one")).unwrap();
-    assert_eq!(export(&b), (0, 4), "nothing there is removed, and it is said");
+    assert_eq!(export(&b), (0, 5), "nothing there is removed, and it is said");
 }
 
 #[test]
@@ -443,10 +443,12 @@ fn a_receipt_attached_and_removed_around_a_failed_save_leaves_the_folder() {
 
 #[test]
 fn a_book_left_with_a_returned_receipt_still_readable_is_left_encrypted() {
-    for leaves in ["locked", "another made", "another opened"] {
-        let b = returned(&format!("rz-left-{}", leaves.len()));
+    for leaves in ["locked", "another made", "another opened", "quit"] {
+        let mut b = returned(&format!("rz-left-{}", leaves.len()));
         if leaves == "locked" {
             b.ask(Job::Lock { name: "Home".into() });
+        } else if leaves == "quit" {
+            b.store = None;
         } else if leaves == "another made" {
             b.ask(Job::Create { name: "Cabin".into(), data: Box::new(Data::new_file()), password: None });
         } else {

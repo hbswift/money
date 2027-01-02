@@ -58,6 +58,7 @@ pub fn sweep_temps(root: &Path) -> usize {
     let mut n = crate::books::write::sweep_temps(&dir);
     let subdirs = |d: &Path| std::fs::read_dir(d).into_iter().flatten().filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect::<Vec<_>>();
     for book in subdirs(&dir) {
+        receipts::drop_unowned(&book);
         for copy in subdirs(&book) {
             n += crate::books::write::sweep_temps(&copy) + crate::books::receipts::sweep_temps(&copy);
         }

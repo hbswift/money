@@ -423,3 +423,5 @@ mod trips;
 mod safety;
 #[path = "store_receipts_sealed_tests.rs"]
 mod sealed;
+#[path = "store_receipts_found_tests.rs"]
+mod found_again;

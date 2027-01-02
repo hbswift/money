@@ -370,7 +370,10 @@ impl App {
                 self.receipts.previews.read(&file, &result, &self.receipt_system, wake);
             }
             Reply::ReceiptsProtected { name, result } => {
-                self.books.busy = None;
+                // (A book being left is looked after by the store, unasked.)
+                if matches!(self.books.busy, Some(crate::books::Busy::Securing(_))) {
+                    self.books.busy = None;
+                }
                 match result {
                     Ok(r) => self.receipts_refiled(&name, true, r),
                     Err(why) => self.notice = Some(format!("Some receipts of \u{201c}{name}\u{201d} can be read without its password: {why}.")),

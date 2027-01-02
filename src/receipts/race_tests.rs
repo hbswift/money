@@ -137,8 +137,6 @@ fn a_readable_file_that_cant_go_isnt_tried_without_end() {
     rt.update(|s, _| s.remove_receipt(c.id));
     rt.state.flush();
     settle(&mut rt);
-    std::fs::create_dir_all(&live).unwrap();
-    std::fs::rename(away.join(c.stored_name().unwrap()), live.join(c.stored_name().unwrap())).unwrap();
     // A backup may list it and the history can't take it.
     let kept = crate::backups::history::backups_dir(&dir.0).join("Home/Receipts");
     std::fs::remove_dir_all(&kept).ok();
@@ -147,6 +145,8 @@ fn a_readable_file_that_cant_go_isnt_tried_without_end() {
     std::fs::copy(book_path(&dir.0, "Home"), copy.join("Home.json")).unwrap();
     std::fs::write(&kept, "in the way").unwrap();
     drop(rt);
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::rename(away.join(c.stored_name().unwrap()), live.join(c.stored_name().unwrap())).unwrap();
     let mut rt = open(&dir.0);
     rt.update(|s, _| {
         s.books.locked.as_mut().unwrap().password.edit = rune::TextEdit::new("one");
@@ -229,4 +229,44 @@ fn a_receipt_looked_at_while_its_form_saves_closes_with_it() {
     assert!(rt.state.expenses.form.is_none());
     assert_eq!(saved(&dir.0, "Home").attachments().count(), 2);
     assert!(!crate::menu::dialog_open(&rt.state), "viewer {:?} outlived form", rt.state.receipts.viewer.is_some());
+}
+
+#[test]
+fn a_receipt_that_came_back_under_a_form_is_encrypted_as_money_quits() {
+    let (dir, mut rt, bills) = home("rv3-quit");
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    save(&mut rt);
+    let live = receipts::dir(&dir.0, "Home");
+    let away = dir.0.join("away");
+    let file = live.join(rt.state.data.attachments().next().unwrap().1.stored_name().unwrap());
+    std::fs::rename(&live, &away).unwrap();
+    protect(&mut rt);
+    edit(&mut rt, bills[0]);
+    std::fs::rename(&away, &live).unwrap();
+    rt.update(|s, tx| { crate::activity::window_event(s, &rune::WindowEvent::Focused(true), tx); });
+    draw(&mut rt);
+    assert!(rt.state.receipts.unprotected);
+    assert!(rt.state.may_quit());
+    rt.state.finish_quit();
+    drop(rt);
+    crate::books::migrate::startup(&dir.0, None);
+    assert_ne!(std::fs::read(file).ok(), Some(pdf("pages=3")));
+}
+
+#[test]
+fn quitting_waits_for_a_bill_whose_receipts_couldnt_be_written() {
+    let (dir, mut rt, bills) = home("rv3-refused");
+    edit(&mut rt, bills[0]);
+    rt.update(|_, tx| tx.focus("expenses/bill/note", true));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "typed");
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    std::fs::write(receipts::dir(&dir.0, "Home"), "blocked").unwrap();
+    rt.state.submit_bill_form();
+    assert!(rt.state.books_busy());
+    let allow = rt.state.may_quit();
+    let f = rt.state.expenses.form.as_ref().unwrap();
+    assert!(f.note.edit.text.contains("typed") && !f.files.problems.is_empty());
+    assert!(!allow);
 }

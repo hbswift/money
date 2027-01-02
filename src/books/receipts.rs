@@ -82,6 +82,29 @@ pub fn stored(dir: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
+/// The readable receipts in `dir` under a name numbered beside another (`… 2`), as Money leaves
+/// them in an export or an extra folder: no book's own, but receipts all the same.
+pub fn numbered(dir: &Path) -> Vec<PathBuf> {
+    let entries = if real_dir(dir) { std::fs::read_dir(dir).ok() } else { None };
+    let files = entries.into_iter().flatten().filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_file()));
+    files.filter(|e| e.file_name().to_str().is_some_and(|n| !is_stored_name(n) && holds(n).is_some_and(is_readable_name))).map(|e| e.path()).collect()
+}
+
+/// Gives each of them a stored file's name of its own, so that it is looked after like any other.
+pub fn take_numbered(dir: &Path) -> io::Result<()> {
+    for path in numbered(dir) {
+        let ending = path.file_name().and_then(|n| holds(n.to_str()?)?.split_once('.')).map_or("", |(_, e)| e).to_owned();
+        let digits = crypt::file_digits().map_err(io::Error::other)?;
+        write::move_no_clobber(&path, &dir.join(format!("{digits}.{ending}"))).map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+/// Whether anyone can read a receipt in `dir`.
+pub fn any_readable(dir: &Path) -> bool {
+    stored_in(dir).iter().any(|n| is_readable_name(n)) || !numbered(dir).is_empty()
+}
+
 /// SHA-256 in hex, as the book keeps it.
 pub fn checksum(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()

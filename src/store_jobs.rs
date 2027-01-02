@@ -17,6 +17,8 @@ impl Worker {
         // Without the book's file there is nothing to delete, and its receipts aren't touched.
         let folder = receipts::real_dir(&dir) && path.is_file();
         if folder {
+            // (In the Trash no more than in Books.)
+            self.protect_returned(path);
             let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
             if unheld > 0 {
                 self.log().line("receipts", format!("{unheld} receipt(s) of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups; they are in the Trash"));

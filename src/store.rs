@@ -466,7 +466,7 @@ impl Worker {
                 }
                 Ok(Msg::Stop) => {
                     self.write_pending(&mut pending);
-                    self.checkpoint_windows();
+                    self.leave_for_good();
                     self.log_unsynced();
                     return;
                 }
