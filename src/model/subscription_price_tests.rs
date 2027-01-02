@@ -96,3 +96,28 @@ fn another_plans_reminder_is_never_taken() {
         assert_eq!(d.subscription(made).and_then(|s| s.reminder), linked, "{price}");
     }
 }
+
+#[test]
+fn a_bill_made_a_debts_payment_leaves_the_rest() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "Tunes", 19, 7..=9, 1_099);
+    let id = confirm(&mut d, day(2026, 9, 20));
+    monthly(&mut d, "Tunes", 19, 10..=11, 1_099);
+    let loan = d.add_account("Store Card", crate::model::AccountCategory::CreditCard);
+    for b in d.bills.iter().take(3).cloned().collect::<Vec<_>>() {
+        d.update_bill(b.id, crate::model::expenses::BillInput { date: b.date, category: b.category, amount: b.amount, payee: b.payee, note: b.note, tags: b.tags, debt: Some(loan), splits: b.splits });
+    }
+    assert_eq!(entry(&d, id, NOV()).track.charges.len(), 2);
+}
+
+/// Every bill at one payee, at a few round prices.
+#[test]
+fn one_busy_payee_is_quick() {
+    let mut d = Data::new_file();
+    for i in 0..4_000i64 {
+        bill(&mut d, "Corner Market", day(2026, 11, 19).add_days(-(i / 3)), 400 + 50 * (i * 7_919 % 200));
+    }
+    let started = std::time::Instant::now();
+    d.subscription_report(NOV());
+    assert!(started.elapsed().as_secs() < 10, "{:?}, unoptimised", started.elapsed());
+}

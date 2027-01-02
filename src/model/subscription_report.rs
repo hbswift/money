@@ -250,7 +250,7 @@ impl Data {
         }
     }
 
-    /// Before bill `bill` is renamed or deleted: the subscription it belongs to notes every
+    /// Before bill `bill` is renamed, deleted or made no charge (a refund, a debt's payment): the subscription it belongs to notes every
     /// bill found for it so far, and the name they all have, so what is left of them, or that
     /// name once none is, still says what it is.
     pub(super) fn keep_subscription_bills(&mut self, bill: BillId) {
