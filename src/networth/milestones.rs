@@ -29,9 +29,10 @@ pub enum HistoryView {
 pub struct State {
     /// The chart is without them. For this session, as the chart's lines are.
     pub hidden: bool,
-    pub form: Option<MilestoneForm>,
+    /// Boxed, as the next one is: each test's stack holds the whole `App`, more than once.
+    pub form: Option<Box<MilestoneForm>>,
     /// What a field writes to once its form is closed: the date writes again as it loses the focus.
-    closed: MilestoneForm,
+    closed: Box<MilestoneForm>,
     pub removing: Option<MilestoneId>,
     /// The ones pressed on the chart, or just saved.
     pub chosen: Vec<MilestoneId>,
@@ -49,12 +50,12 @@ impl App {
     /// Add milestone (`None`) or Edit milestone.
     pub fn open_milestone_form(&mut self, editing: Option<MilestoneId>) {
         let was = editing.and_then(|id| self.data.milestone(id));
-        self.networth.milestones.form = Some(MilestoneForm {
+        self.networth.milestones.form = Some(Box::new(MilestoneForm {
             editing: was.map(|m| m.id),
             name: TextDraft::new(was.map_or("", |m| &m.name)),
             date: DateDraft::new(was.map_or(self.today, |m| m.date)),
             note: TextDraft::new(was.map_or("", |m| &m.note)),
-        });
+        }));
     }
 
     /// Saves the form and shows the milestone in the list, which says where it is when the chart
