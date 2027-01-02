@@ -12,7 +12,7 @@ use crate::books::lock_tests::{launch, with_private};
 use crate::books::vault::Vault;
 use crate::expenses::View;
 use crate::model::csv_import::ReviewAction;
-use crate::model::Data;
+use crate::model::{Data, Money};
 use crate::testutil::{DT, TempDir, boxed_runtime_at, focused_key, frames, saved, settle, shows_text, type_text};
 
 fn command(rt: &mut Runtime<App>, c: char) {
@@ -203,6 +203,20 @@ fn halfway_through_this_month_its_first_day_is_asked_for() {
 }
 
 #[test]
+fn spending_the_same_as_before_reads_as_one_sentence() {
+    let (october, september) = (Money::from_cents(5_000), Money::from_cents(7_000));
+    for (now, words) in [(october, "$20.00 less than September, the same as October 2025"), (september, "The same as September, $20.00 more than October 2025")] {
+        let mut d = Data::new_file();
+        let category = d.categories[0].id;
+        for (date, amount) in [(on(10, 3), now), (on(9, 3), september), (crate::model::Date::new(2025, 10, 3).unwrap(), october)] {
+            d.add_bill(crate::model::expenses::BillInput { date, category, amount, payee: "Bakery".into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() });
+        }
+        let tree = start(d).accessibility_json();
+        assert!(shows_text(&tree, words), "{words}: {tree}");
+    }
+}
+
+#[test]
 fn a_first_snapshot_is_asked_for_near_the_months_end() {
     let mut d = full();
     d.snapshots.clear();
@@ -238,7 +252,7 @@ fn a_clock_put_back_while_this_month_shows_moves_to_the_month_it_is() {
 /// The sentence under "Why net worth…" for one account with `paid` in and `growth`, in cents.
 #[test]
 fn the_sentence_says_no_more_than_the_two_sums() {
-    use crate::model::{AccountCategory, Balance, Money};
+    use crate::model::{AccountCategory, Balance};
     for (paid, growth, words) in [
         (100, -100, "Deposits and payments added as much as growth and costs took away."),
         (-100, 100, "Growth after costs added as much as was taken out."),

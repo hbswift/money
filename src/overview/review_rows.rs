@@ -73,7 +73,7 @@ fn listed(names: &[String]) -> String {
 /// `$49.69 less than September`.
 fn against(diff: Money, than: &str, sym: MoneyFmt<'_>) -> String {
     match diff {
-        d if d.is_zero() => format!("The same as {than}"),
+        d if d.is_zero() => format!("the same as {than}"),
         d => format!("{} {} than {than}", d.abs().format(sym), if d.is_positive() { "more" } else { "less" }),
     }
 }
@@ -96,9 +96,7 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
                 ([], 0) => format!("{} logged", plural(*logged, "bill")),
                 ([], _) => match (*answered, *skipped) {
                     (0, n) => format!("{} skipped", plural(n, "reminder")),
-                    (1, 0) => "1 reminder answered".to_owned(),
-                    (n, 0) if r.over => format!("All {n} reminders answered"),
-                    (n, 0) => format!("{n} reminders answered"),
+                    (n, 0) => format!("{} answered", plural(n, "reminder")),
                     (n, m) => format!("{} answered, {m} skipped", plural(n, "reminder")),
                 },
                 (many, _) => {
@@ -156,7 +154,8 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
             let found = if sym.is_hidden() {
                 format!("Compared with {}", listed(&all.into_iter().map(|(_, than)| than).collect::<Vec<_>>()))
             } else {
-                all.iter().map(|(diff, than)| against(*diff, than, sym)).collect::<Vec<_>>().join(", ")
+                let all = all.iter().map(|(diff, than)| against(*diff, than, sym)).collect::<Vec<_>>().join(", ");
+                all.strip_prefix("the same").map_or(all.clone(), |rest| format!("The same{rest}"))
             };
             ("Spending changes", &icons::UP_DOWN, found)
         }
@@ -165,7 +164,7 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
             let more = if *count > 1 { format!(", and {} more", count - 1) } else { String::new() };
             let found = match stands {
                 // (The one that is named is the nearest to its target.)
-                _ if s.hide_amounts => plural(*count, "goal"),
+                _ if s.money_fmt().is_hidden() => plural(*count, "goal"),
                 Some(g) if g.reached => format!("{name} has reached its target as of {}{more}", day(g.as_of, year)),
                 Some(g) => format!("{name} is {} funded as of {}{more}", crate::projections::goals::percent_words(g.tenths, s.money_fmt()), day(g.as_of, year)),
                 None => format!("{name} needs a balance for every account{more}"),
