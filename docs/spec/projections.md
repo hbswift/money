@@ -6,7 +6,8 @@ for assets, payment for liabilities). Monthly compounding; a liability stops at 
 are named sets of these assumptions (defaults: Conservative, Expected, Optimistic); the user can
 add, rename, duplicate and delete them and edit any account's assumptions per scenario. Choose a
 horizon (1–40 years): a chart draws every scenario's net worth as its own line, and a table gives
-each scenario's projected net worth at milestone years, with assets and liabilities.
+each scenario's projected net worth at milestone years, with assets and liabilities (**Projected
+milestones**, in words of their own because Net worth's Milestones are dates gone by).
 The scenario summary highlights the row whose assumptions are open for editing.
 If a prerequisite is missing, one message in the page body offers the relevant next
 step, Add account, Update balances or Add default scenarios. The view tabs stay available.

@@ -52,8 +52,8 @@ pub fn summary(s: &App, k: &Kit, projections: &[Projection], start: Date) -> El 
     let Some(sc) = s.edited_scenario() else { return el() };
     let Some(selected) = projections.iter().find(|p| p.scenario == sc.id) else { return el() };
     let by_year = s.projections.by_year;
-    let title = if by_year { "Year by year" } else { "Milestones" };
-    let label = if by_year { "Milestones" } else { "Year by year" };
+    let title = if by_year { "Year by year" } else { "Projected milestones" };
+    let label = if by_year { "Projected milestones" } else { "Year by year" };
     let toggle = row().key("projections/by-year").items_center().gap(4.0)
         .role("button").label(label).focusable(true).press_on_return()
         .cursor(rune::Cursor::Pointer).radius(k.radius.sm).hover_fill(k.c.hover)
