@@ -33,7 +33,8 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
   half year or year at a price was a price. If the first bill in the book is the only one at the
   old price, a real rise reads as a starting price.
 - **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at
-  the same price, then new prices.
+  the same price, then new prices. A price already charged twice beside a plan is another plan's,
+  so one that ends doesn't take over the other's bills.
 - **A split bill** is one charge at its full amount.
 
 ## What is suggested
