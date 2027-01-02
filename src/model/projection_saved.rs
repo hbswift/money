@@ -168,7 +168,12 @@ impl Data {
     /// with nothing to project.
     pub fn save_forecast(&mut self, scenario: ScenarioId, years: u32, name: &str, today: Date) -> Option<SavedForecastId> {
         let sc = self.scenario(scenario)?;
-        let accounts = self.projection_accounts(sc)?.into_iter().map(|(a, start, assumption)| ForecastAccount {
+        let snapshot = self.latest_snapshot()?;
+        // A projection leaves an archived account at zero out. Here that would tell, while amounts
+        // are hidden, that it was at zero.
+        let closed = self.accounts.iter().filter(|a| a.archived && snapshot.balance(a.id) == Some(Money::ZERO))
+            .map(|a| (a, Some(Money::ZERO), Assumption { account: a.id, ..Assumption::default() }));
+        let accounts = self.projection_accounts(sc)?.into_iter().chain(closed).map(|(a, start, assumption)| ForecastAccount {
             account: a.id,
             name: a.name.clone(),
             category: a.category,
@@ -180,7 +185,7 @@ impl Data {
             id: SavedForecastId::default(),
             name: name.trim().to_owned(),
             saved: today,
-            from: self.latest_snapshot()?.date,
+            from: snapshot.date,
             scenario: sc.name.clone(),
             years: years.clamp(1, MAX_HORIZON_YEARS),
             inflation_bp: self.inflation_bp(),

@@ -198,8 +198,8 @@ fn horizon_presets(s: &App, k: &Kit, width: f32) -> El {
     presets.build(&theme::segments(k)).key("projections/horizon-presets")
 }
 
-/// How wide the list of horizons is.
-pub(super) const HORIZON_LIST: f32 = 96.0;
+/// The room the list of horizons needs, with the stepper under it.
+pub(super) const HORIZON_ROOM: f32 = 124.0;
 
 fn horizon_list(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let options: Vec<SelectOption> = HORIZONS.iter().map(|y| SelectOption::new(y.to_string(), years_word(*y))).chain([SelectOption::new("custom", "Custom")]).collect();
@@ -211,7 +211,7 @@ fn horizon_list(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             pick_horizon(s, at, tx);
             tx.instant();
         })
-        .build(k, layer).h(32.0).w(HORIZON_LIST).px(8.0).justify_end()
+        .build(k, layer).h(32.0).w(96.0).px(8.0).justify_end()
 }
 
 /// A nudge when the projection's starting balances are three months old or more.
