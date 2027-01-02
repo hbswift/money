@@ -50,6 +50,8 @@ id_type! {
     ReceiptId,
     /// A [`super::goals::Goal`].
     GoalId,
+    /// A [`super::life_events::LifeEvent`].
+    LifeEventId,
     /// A [`super::schedules::IncomeSchedule`].
     IncomeScheduleId,
 }

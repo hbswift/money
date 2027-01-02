@@ -150,18 +150,30 @@ impl AccountStart {
     /// - A liability accrues a twelfth of its rate in interest, then the payment comes off; it
     ///   stops at zero, and once at zero (or with nothing owed) stays there: the payment stops.
     pub fn step(&self, balance: f64) -> f64 {
+        self.step_with(balance, 0.0)
+    }
+
+    /// [`AccountStart::step`] in a month with `extra` besides the monthly amount (life events,
+    /// `model::life_events`): above zero it is a deposit, or a payment off a debt; below zero a
+    /// withdrawal, or more borrowed. It lands with the monthly amount, after the month's growth
+    /// or interest.
+    ///
+    /// - A withdrawal counts in full, so an asset can go below zero; it doesn't compound there.
+    /// - With nothing owed a payment does nothing, and borrowing adds to the debt: the monthly
+    ///   payment starts again the month after.
+    pub fn step_with(&self, balance: f64, extra: f64) -> f64 {
         let r = self.annual_rate / 12.0;
         if self.liability {
             if balance <= 0.0 {
-                return balance;
+                return balance - extra.min(0.0);
             }
             // Only the final balance has a half-cent cutoff. Even a fraction of
             // a cent paid off the principal changes next month's interest.
-            let owed = balance + (balance * r - self.monthly);
+            let owed = balance + (balance * r - self.monthly) - extra;
             if owed < DUST { 0.0 } else { owed }
         } else {
             let grown = if balance > 0.0 { (balance * (1.0 + r)).max(0.0) } else { balance };
-            grown + self.monthly
+            grown + self.monthly + extra
         }
     }
 
@@ -213,7 +225,7 @@ pub struct AccountProjection {
     pub start: Money,
     /// The balance at the end of the horizon.
     pub end: Money,
-    /// Liabilities only.
+    /// Liabilities only, and not worked out for one that life events change.
     pub payoff: Option<Payoff>,
 }
 
@@ -264,6 +276,13 @@ impl Projection {
 /// Steps every account `years × 12` months. Totals are summed in `f64` and rounded to cents
 /// once per point; net worth is assets minus liabilities in cents.
 pub fn simulate(scenario: ScenarioId, starts: &[AccountStart], years: u32) -> Projection {
+    simulate_with(scenario, starts, &[], years, |_, _, _, _| {})
+}
+
+/// [`simulate`] with something extra in some months: `extras[i][m]` is account `i`'s in month
+/// `m` ([`AccountStart::step_with`]), and an account with none has an empty list or none.
+/// `each(i, m, before, after)` hears every account's balance around every month.
+pub fn simulate_with(scenario: ScenarioId, starts: &[AccountStart], extras: &[Vec<f64>], years: u32, mut each: impl FnMut(usize, u32, f64, f64)) -> Projection {
     let months = years.clamp(1, MAX_HORIZON_YEARS) * 12;
     let mut balances: Vec<f64> = starts.iter().map(|a| a.balance).collect();
     let mut payoffs: Vec<Option<Payoff>> = starts.iter()
@@ -281,10 +300,12 @@ pub fn simulate(scenario: ScenarioId, starts: &[AccountStart], years: u32) -> Pr
     points.push(sum(assets, liabilities));
     for m in 1..=months {
         let (mut assets, mut liabilities) = (0.0, 0.0);
-        for ((a, b), payoff) in starts.iter().zip(balances.iter_mut()).zip(payoffs.iter_mut()) {
+        for (i, ((a, b), payoff)) in starts.iter().zip(balances.iter_mut()).zip(payoffs.iter_mut()).enumerate() {
             let prev = *b;
-            let next = a.step(prev);
+            let extra = extras.get(i).and_then(|e| e.get(m as usize)).copied().unwrap_or(0.0);
+            let next = a.step_with(prev, extra);
             *b = next;
+            each(i, m, prev, next);
             if a.liability {
                 liabilities += next;
                 if payoff.is_none() {
@@ -304,8 +325,11 @@ pub fn simulate(scenario: ScenarioId, starts: &[AccountStart], years: u32) -> Pr
         .iter()
         .zip(&balances)
         .zip(payoffs)
-        .map(|((a, end), mut payoff)| {
-            if a.liability && payoff.is_none() {
+        .enumerate()
+        .map(|(i, ((a, end), mut payoff))| {
+            if extras.get(i).is_some_and(|e| !e.is_empty()) {
+                payoff = None;
+            } else if a.liability && payoff.is_none() {
                 let mut b = *end;
                 for m in (months + 1)..=PAYOFF_SEARCH_MONTHS {
                     let next = a.step(b);
