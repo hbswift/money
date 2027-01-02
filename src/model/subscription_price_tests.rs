@@ -18,6 +18,46 @@ fn the_old_price_on_another_day_doesnt_undo_a_rise() {
 }
 
 #[test]
+fn purchases_at_either_price_dont_hide_a_rise() {
+    // The new price was paid twice before, for something else.
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 14, 1..=7, 999);
+    let id = confirm(&mut d, day(2026, 7, 20));
+    bill(&mut d, "StreamFlix", day(2026, 2, 3), 1_299);
+    bill(&mut d, "StreamFlix", day(2026, 5, 27), 1_299);
+    monthly(&mut d, "StreamFlix", 14, 8..=11, 1_299);
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.charges.len(), t.price, possible(&d, NOV())), (11, Some(usd(1_299)), vec![]));
+    // The old price is paid once more, near the day.
+    for dd in [10, 13, 14, 15, 19] {
+        let mut d = Data::new_file();
+        monthly(&mut d, "StreamFlix", 14, 1..=4, 999);
+        let id = confirm(&mut d, day(2026, 4, 20));
+        monthly(&mut d, "StreamFlix", 14, 5..=11, 1_299);
+        bill(&mut d, "StreamFlix", day(2026, 11, dd), 999);
+        let t = entry(&d, id, NOV()).track;
+        assert_eq!((t.charges.len(), t.price, t.others), (11, Some(usd(1_299)), 1), "{dd}");
+    }
+    // A real fall back to it, and a gap, still read as they are.
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 14, 1..=4, 999);
+    let id = confirm(&mut d, day(2026, 4, 20));
+    monthly(&mut d, "StreamFlix", 14, 5..=7, 1_299);
+    monthly(&mut d, "StreamFlix", 14, 10..=11, 999);
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.charges.len(), t.price, t.changed.map(|c| c.from)), (9, Some(usd(999)), Some(usd(1_299))));
+}
+
+#[test]
+fn a_yearly_pair_over_a_months_edge_is_suggested() {
+    let mut d = Data::new_file();
+    bill(&mut d, "Photo Vault", day(2025, 11, 1), 3_999);
+    bill(&mut d, "Photo Vault", day(2026, 3, 9), 500);
+    bill(&mut d, "Photo Vault", day(2026, 10, 30), 3_999);
+    assert_eq!(possible(&d, NOV()), vec![("Photo Vault".into(), 12, 2)]);
+}
+
+#[test]
 fn a_new_billing_day_is_followed_and_a_price_after_it() {
     let mut d = Data::new_file();
     monthly(&mut d, "StreamFlix", 3, 1..=5, 999);
@@ -26,6 +66,8 @@ fn a_new_billing_day_is_followed_and_a_price_after_it() {
     monthly(&mut d, "StreamFlix", 18, 9..=11, 1_199);
     let e = entry(&d, id, NOV());
     assert_eq!((e.track.charges.len(), e.track.price, e.next), (11, Some(usd(1_199)), Some(day(2026, 12, 18))));
+    // The first charge at the new price already says so.
+    assert_eq!(entry(&d, id, day(2026, 9, 20)).track.price, Some(usd(1_199)));
 }
 
 #[test]
@@ -149,6 +191,11 @@ fn an_archived_plan_doesnt_take_an_active_ones_rise() {
         let t = d.subscription_report(day(2026, 6, 20)).possible.into_iter().find(|t| t.price == Some(usd(price))).unwrap_or_else(|| panic!("{price}"));
         made.push(d.add_subscription(&t.payee, 1, t.charges.iter().map(|c| c.bill).collect(), Stage::Active));
     }
+    // Ended and not archived yet, with the other going on: the same.
+    let mut quiet = d.clone();
+    monthly(&mut quiet, "Orchard", 10, 7..=7, 1_499);
+    monthly(&mut quiet, "Orchard", 10, 8..=11, 1_699);
+    assert_eq!((entry(&quiet, made[0], NOV()).track.price, entry(&quiet, made[1], NOV()).track.price), (Some(usd(999)), Some(usd(1_699))));
     assert!(d.step_subscription(made[0], Step::Archive { ended: day(2026, 6, 8) }, day(2026, 6, 20)));
     monthly(&mut d, "Orchard", 10, 7..=11, 1_599);
     let (ended, on) = (entry(&d, made[0], NOV()), entry(&d, made[1], NOV()));

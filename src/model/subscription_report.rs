@@ -311,10 +311,14 @@ impl<'a> Book<'a> {
             }
             names.push(name);
         }
-        // One that goes on has the first choice, before those archived or dismissed.
-        let mut order: Vec<usize> = (0..subscriptions.len()).collect();
-        order.sort_by_key(|i| subscriptions[*i].stage != Stage::Active);
-        for reach in [Reach::SamePrice, Reach::NewPrice, Reach::AnyDate] {
+        // New prices once more at the end: bills taken on another date no longer look like
+        // purchases.
+        for reach in [Reach::SamePrice, Reach::NewPrice, Reach::AnyDate, Reach::NewPrice] {
+            let mut last: Vec<Option<Date>> = vec![None; subscriptions.len()];
+            owner.iter().filter_map(|(id, i)| Some((self.by_id.get(id)?.date, *i))).for_each(|(d, i)| last[i] = last[i].max(Some(d)));
+            // One that goes on has the first choice: the active, then the latest charged.
+            let mut order: Vec<usize> = (0..subscriptions.len()).collect();
+            order.sort_by_key(|i| (subscriptions[*i].stage != Stage::Active, std::cmp::Reverse(last[*i])));
             for i in order.iter().copied() {
                 let s = &subscriptions[i];
                 let run = self.run(s, &names[i], i, &owner, reach);
