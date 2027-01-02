@@ -66,7 +66,7 @@ starts at today and can't be later ("For a target still ahead, add a goal in Pro
 one itself, and they never change a snapshot, a balance or an account.
 The chart marks each with a dashed line and its number, and a dot on the net worth line on a day with a
 snapshot; between snapshots there is no dot, as nothing was recorded there. Close numbers share a label.
-Pressing a number goes to the list with its milestones chosen; Escape lets them go.
+Pressing a number goes to the list with its milestones chosen; Escape or leaving Net worth lets them go.
 The list goes by date with the chart's numbers. A row has the date, the name, the note and the net worth
 recorded that day, or "Nothing recorded that day" and, if one is within 30 days, the nearest snapshot's
 figure with its date. One
