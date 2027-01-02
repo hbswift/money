@@ -296,12 +296,6 @@ pub fn plural(n: usize, word: &str) -> String {
     if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") }
 }
 
-/// `One`, `Two`, up to `Twelve`, then the figure: a count that starts a sentence.
-pub fn count_word(n: usize) -> String {
-    ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
-        .get(n).map_or_else(|| n.to_string(), |w| (*w).to_owned())
-}
-
 #[cfg(test)]
 #[path = "book_tests.rs"]
 mod tests;

@@ -55,16 +55,7 @@ mod subscription_detail;
 mod subscription_dialogs;
 #[cfg(test)] mod subscription_tests;
 mod subscriptions;
-mod unusual;
-mod unusual_actions;
-mod unusual_chart;
-mod unusual_detail;
-#[cfg(test)] mod unusual_nav_tests;
-#[cfg(test)] mod unusual_tests;
-pub mod scenes_unusual;
 pub use subscription_actions::Page as RecurringPage;
-pub use unusual_actions::{From as UnusualFrom, Page as UnusualPage};
-pub(crate) use unusual::after_import_button as unusual_button;
 mod summary;
 mod spending;
 pub mod scenes_subscriptions;
@@ -179,8 +170,6 @@ pub struct Ui {
     pub delete_reminder: Option<crate::model::ReminderId>,
     /// Recurring bills' other page.
     pub subscriptions: subscription_actions::State,
-    /// Spending's review of unusual purchases.
-    pub unusual: unusual_actions::State,
     /// The bill list narrowed to bills linked to a loan (from Cash flow's month detail).
     pub linked_only: bool,
     /// A bill just added on a date the period shown leaves out (B10 workflow 7).
@@ -278,7 +267,6 @@ impl Default for Ui {
             matching: None,
             delete_reminder: None,
             subscriptions: Default::default(),
-            unusual: Default::default(),
             linked_only: false,
             outside: None,
             suggest_search: Default::default(),
@@ -337,7 +325,6 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .build(k)
         .key("expenses/add-bill");
     match s.expenses.view {
-        View::Spending if s.expenses.unusual.page != UnusualPage::Closed => unusual::view(s, cx, k, layer, add(true)),
         View::Spending => spending::view(s, cx, k, layer, add(true)),
         View::Budgets => budgets::view(s, cx, k, layer, add(!s.data.has_targets(s.budget_place().year)), |scope| view_row(s, k, scope)),
         View::Recurring if s.expenses.subscriptions.page == RecurringPage::Subscriptions => {
@@ -351,17 +338,16 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     }
 }
 
-const VIEWS: [&str; 5] = ["Spending", "Budgets", "Recurring bills", "What changed?", "Trends"];
-
 /// The fixed row under the toolbar: the view switch at the leading edge and the view's own
 /// scope at the trailing edge.
 fn view_row(s: &App, k: &Kit, scope: Option<El>) -> El {
+    let labels = ["Spending", "Budgets", "Recurring bills", "What changed?", "Trends"];
     let index = match s.expenses.view { View::Spending => 0, View::Budgets => 1, View::Recurring => 2, View::WhatChanged => 3, View::Trends => 4 };
-    let switch = SegmentedControl::new(&VIEWS, Some(index))
+    let switch = SegmentedControl::new(&labels, Some(index))
         .label("Expenses view")
         .as_tabs()
         .scrolls(false)
-        .width(Some(crate::ui::theme::segments_width(k, &VIEWS)))
+        .width(Some(crate::ui::theme::segments_width(k, &labels)))
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.set_expenses_view(match i { 1 => View::Budgets, 2 => View::Recurring, 3 => View::WhatChanged, 4 => View::Trends, _ => View::Spending }))
         .build(&crate::ui::theme::segments(k))
         .key("expenses/view");

@@ -457,7 +457,6 @@ impl Data {
     /// Replaces bill `id`'s fields. False when there is no such bill.
     pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
         if self.bill(id).is_some_and(|b| b.payee != input.payee || b.debt != input.debt || b.amount.is_positive() != input.amount.is_positive()) { self.keep_subscription_bills(id, (input.debt.is_none() && input.amount.is_positive()).then_some(&*input.payee)); }
-        self.unusual_bill_changing(id, Some(&input));
         let tags = self.tag_spellings(input.tags);
         let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
         *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits, files: std::mem::take(&mut b.files) };
@@ -468,8 +467,9 @@ impl Data {
     /// Removes bill `id`. False when there is no such bill.
     pub fn delete_bill(&mut self, id: BillId) -> bool {
         self.keep_subscription_bills(id, None);
-        self.unusual_bill_changing(id, None);
-        self.bills.extract_if(.., |b| b.id == id).count() > 0
+        let before = self.bills.len();
+        self.bills.retain(|b| b.id != id);
+        self.bills.len() != before
     }
 
     /// Whether another category (archived ones included) already has this name, ignoring case

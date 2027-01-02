@@ -44,7 +44,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     assert_eq!(screens, ["Overview", "Net worth", "Expenses", "Cash flow", "Projections", "Pay", "Retirement", "Settings"]);
     let of = |page: &str| PLACES.iter().filter(|p| p.page == Some(page)).map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
-    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Receipts", "Unusual purchases", "Budgets", "Recurring bills", "Subscriptions", "What changed?", "Trends", "Import transactions"]);
+    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Receipts", "Budgets", "Recurring bills", "Subscriptions", "What changed?", "Trends", "Import transactions"]);
     assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Calendar", "Next 12 months"]);
     assert_eq!(of("Projections"), ["Scenarios", "Life events", "Regular investment", "Goals"]);
     assert_eq!(of("Settings"), ["Backups"]);
@@ -59,8 +59,8 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
         frames(&mut rt, 3);
         let tree = rt.accessibility_json();
         for name in of(page) {
-            // (Pages of their own, and a page of Recurring bills.)
-            if ["Import transactions", "Unusual purchases", "Subscriptions"].contains(&name) {
+            // (A page of its own, and a page of Recurring bills.)
+            if name == "Import transactions" || name == "Subscriptions" {
                 continue;
             }
             assert!(crate::testutil::find(&tree, &|n| n["role"] == "tab" && n["name"] == name).is_some(), "{page} has a tab named {name}");
@@ -185,7 +185,6 @@ fn showing(s: &App) -> &'static str {
         },
         Route::Expenses if s.import.open || s.import.picker.is_some() => "expenses-import",
         Route::Expenses => match s.expenses.view {
-            E::Spending if s.expenses.unusual.page != crate::expenses::UnusualPage::Closed => "expenses-unusual",
             E::Spending => match s.expenses.lower {
                 crate::expenses::Lower::Bills => "expenses-bills",
                 crate::expenses::Lower::Grid => "expenses-months",

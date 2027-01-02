@@ -40,13 +40,6 @@ pub struct Charge {
     pub kind: Kind,
 }
 
-/// A recurring charge as it stood before one of its bills ([`Data::charged_before`]).
-pub(super) struct Charged<'a> {
-    pub every: u8,
-    pub price: Money,
-    pub before: Vec<&'a Bill>,
-}
-
 /// The last time the price changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PriceChange {
@@ -267,25 +260,6 @@ impl Data {
         }
     }
 
-    /// What `bill` is a charge of, going by `bills` alone (one payee's through its day, oldest
-    /// first): the recurring charge it continues, saved or not. `None` when it isn't one.
-    pub(super) fn charged_before<'a>(&self, bills: &[&'a Bill], bill: BillId) -> Option<Charged<'a>> {
-        let book = Book::of(bills.iter().copied());
-        let (runs, owner, _) = book.runs(&self.subscriptions);
-        let run = match owner.get(&bill) {
-            Some(i) => runs.into_iter().nth(*i)?,
-            None => {
-                let free: Vec<&Bill> = bills.iter().filter(|b| !owner.contains_key(&b.id)).copied().collect();
-                find(&free, None).into_iter().find(|r| r.charges().iter().any(|b| b.id == bill))?
-            }
-        };
-        let mut before = run.charges();
-        before.retain(|b| b.id != bill);
-        let amounts: Vec<Money> = before.iter().map(|b| b.amount).collect();
-        let price = amounts.iter().zip(kinds(&amounts, run.every)).rev().find(|(_, kind)| *kind == Kind::Regular).map(|(a, _)| *a)?;
-        Some(Charged { every: run.every, price, before })
-    }
-
     /// Before bill `bill` is renamed (`renamed`), deleted or made no charge (a refund, a debt's
     /// payment): the subscription it belongs to notes every bill found for it so far, and the
     /// name once they all have one, so what is left of them, or that name once none is, still
@@ -321,13 +295,9 @@ struct Book<'a> {
 
 impl<'a> Book<'a> {
     fn new(d: &'a Data, until: Option<Date>) -> Book<'a> {
-        Book::of(d.bills.iter().filter(|b| until.is_none_or(|d| b.date <= d)))
-    }
-
-    fn of(bills: impl Iterator<Item = &'a Bill>) -> Book<'a> {
         let mut by_payee: HashMap<String, Vec<&Bill>> = HashMap::new();
-        let mut by_id = HashMap::new();
-        for b in bills.filter(|b| b.amount.is_positive() && b.debt.is_none()) {
+        let mut by_id = HashMap::with_capacity(d.bills.len());
+        for b in d.bills.iter().filter(|b| b.amount.is_positive() && b.debt.is_none() && until.is_none_or(|d| b.date <= d)) {
             by_id.insert(b.id, b);
             by_payee.entry(payees::key(&b.payee)).or_default().push(b);
         }

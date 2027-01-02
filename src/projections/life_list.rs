@@ -6,7 +6,6 @@ use rune_kit::{Kit, Switch};
 
 use super::life::{event_ink, included};
 use crate::app::App;
-use crate::model::book::count_word;
 use crate::model::life_events::{Flow, LifeEvent, Standing, When, YearMonth};
 use crate::model::{Date, MINUS, Money, MoneyFmt};
 use crate::ui::theme::{self, tabular};
@@ -15,6 +14,12 @@ use crate::ui::{badges, icons};
 /// `May 2028`. A hand-edited month that isn't one is written as it is.
 fn month_words((year, month): YearMonth) -> String {
     Date::new(year, month, 1).map_or_else(|| format!("{year}-{month}"), |d| d.month_year())
+}
+
+/// `One`, `Two`, up to `Twelve`, then the figure: a count that starts a sentence.
+fn count_word(n: usize) -> String {
+    ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]
+        .get(n).map_or_else(|| n.to_string(), |w| (*w).to_owned())
 }
 
 /// `One withdrawal from High-Yield Savings`, `Extra deposits into Brokerage`, `Six extra

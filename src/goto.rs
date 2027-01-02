@@ -60,13 +60,6 @@ pub const PLACES: &[Place] = &[
     tab("expenses-months", "Month by category", &EXPENSES, |s, tx| lower(s, 1, tx)),
     tab("expenses-payees", "Payees", &EXPENSES, |s, tx| lower(s, 2, tx)),
     tab("expenses-receipts", "Receipts", &EXPENSES, |s, tx| lower(s, 3, tx)),
-    tab("expenses-unusual", "Unusual purchases", &EXPENSES, |s, tx| {
-        // From Spending it reviews the dates Spending shows, a budget's or a month's too.
-        if s.route != Route::Expenses || s.expenses.view != expenses::View::Spending || s.import.open {
-            s.navigate(Route::Expenses);
-        }
-        s.open_unusual(expenses::UnusualFrom::GoTo, tx);
-    }),
     tab("expenses-budgets", "Budgets", &EXPENSES, |s, _| {
         s.navigate(Route::Expenses);
         s.set_expenses_view(expenses::View::Budgets);

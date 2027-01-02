@@ -168,9 +168,6 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
                        `reminder_next`, `reminder_skips`)
   subscription_charges.rs  which of a payee's bills are one charge, and what to suggest
   subscription_report.rs   the Subscriptions page: charges, prices, next dates, totals, suggestions
-  unusual.rs           Review unusual purchases (issue #38): larger bills and possible duplicates of a
-                       period, from the bills before them (with `unusual_recurring_tests.rs` and `unusual_simulation_tests.rs`)
-  unusual_settled.rs   what it remembers: Looks right and hidden payees, through edits
   loans.rs             which debts a bill may pay, loan gaps, unlinked loans          (cash flow)
   income.rs            receipts (with optional `scheduled_origin`), Flow (income, spent,
                        linked), the savings rate, duplicate checks and source suggestions (cash flow)
@@ -293,10 +290,7 @@ src/expenses/          five views under a fixed row (mod.rs: View, the switch, t
                        (subscriptions.rs: the switch, headline, table, suggestions, empty states;
                        subscription_detail.rs: the price history card; subscription_dialogs.rs:
                        Review, bills, Pause, Archive; subscription_actions.rs: state and handlers;
-                       scenes_subscriptions.rs; subscription_tests.rs); Spending's review of
-                       unusual purchases (unusual.rs: the button, lists, notes, empty states;
-                       unusual_detail.rs: the card; unusual_chart.rs: its bars; unusual_actions.rs:
-                       state and handlers; scenes_unusual.rs; unusual_tests.rs, unusual_nav_tests.rs); What changed? (change.rs:
+                       scenes_subscriptions.rs; subscription_tests.rs); What changed? (change.rs:
                        headline, period/tag filters, no-prior/empty states; change_actions.rs:
                        selection pinning, stacked-layout reveal and stale-state pruning;
                        change_chart.rs: diverging bar chart and Amount/Percent toggle;

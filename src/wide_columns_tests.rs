@@ -20,7 +20,6 @@ const SCENES: &[&str] = &[
     "expenses-what-changed", "expenses-what-changed-percent", "expenses-what-changed-utilities",
     "expenses-trends", "expenses-trends-payee", "expenses-trends-utilities",
     "expenses-subscriptions", "expenses-subscriptions-mixed", "expenses-subscriptions-archived",
-    "expenses-unusual", "expenses-unusual-twice", "expenses-unusual-imported", "expenses-unusual-category", "expenses-unusual-recurring", "expenses-unusual-settled", "expenses-unusual-reviewed",
     "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "projections-life", "projections-life-not-counted", "pay", "retirement-couple",
 ];
 

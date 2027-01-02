@@ -287,7 +287,6 @@ impl App {
                 self.import.last_post_unread = unread;
                 self.route = Route::Expenses;
                 self.expenses.view = crate::expenses::View::Spending;
-                self.expenses.unusual = Default::default();
                 self.land_switch(tx);
             }
             Ok(PostResult::NeedsReview(_)) => {
