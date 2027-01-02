@@ -259,7 +259,7 @@ fn no_change(s: &App, k: &Kit, r: &MonthReview, missing: Ends, nearest: [Option<
     let update = s.data.active_accounts().next().is_some().then(|| {
         buttons::row_edit("Update balances").on_press(switching(move |s: &mut App, tx: &mut Tx| s.open_from_review(Row::Worth, opens, tx))).build(k).key(Row::Worth.key())
     });
-    col().w_full().gap(8.0).child(heading(k, "Net worth change", None)).child(said(k, words)).children(update.map(|b| row().child(b)))
+    col().key("overview/review/no-change").w_full().gap(8.0).child(heading(k, "Net worth change", None)).child(said(k, words)).children(update.map(|b| row().child(b)))
 }
 
 fn why(s: &App, k: &Kit, r: &MonthReview) -> El {
@@ -268,7 +268,7 @@ fn why(s: &App, k: &Kit, r: &MonthReview) -> El {
     let section = col().key("overview/review/why").w_full().gap(8.0);
     let b = match &r.worth {
         Worth::Between(change) => change,
-        Worth::Unknown { missing, before, after } => return section.child(no_change(s, k, r, *missing, [*before, *after])),
+        Worth::Unknown { missing, before, after } => return no_change(s, k, r, *missing, [*before, *after]),
     };
     let title = match b.change.cmp(&Money::ZERO) {
         _ if sym.is_hidden() => "Why net worth changed",
@@ -279,16 +279,16 @@ fn why(s: &App, k: &Kit, r: &MonthReview) -> El {
     let mut out = section.child(heading(k, title, Some((Row::Worth, "Breakdown", Opens::Breakdown(b.from, b.to)))));
     if b.missing_balance_count > 0 {
         let n = b.missing_balance_count;
-        out = out.child(said(k, format!("{} without a balance on every date between them, so the change is incomplete.", if n == 1 { "1 account is".to_owned() } else { format!("{n} accounts are") })));
+        out = out.child(said(k, format!("{} without a balance on every date between them, so the change is incomplete.", if n == 1 { "1 account is".to_owned() } else { format!("{n} accounts are") })).key("incomplete"));
     }
     let known = b.explained_count > 0;
     let missing = b.missing_entry_count;
     if missing > 0 {
         let which = if known { format!("Money in and out isn\u{2019}t entered for {}.", crate::model::book::plural(missing, "account")) }
             else { "Money in and out isn\u{2019}t entered for these dates, so Money can\u{2019}t say why.".to_owned() };
-        out = out.child(said(k, which));
+        out = out.child(said(k, which).key("not-entered"));
     } else if known && b.unexplained_count == 0 && !sym.is_hidden() {
-        out = out.child(said(k, because(b)));
+        out = out.child(said(k, because(b)).key("because"));
     }
     let change = |m: Money, strong: bool| MoneyText::new(m, sym).change().style(if strong { k.ty.ui_medium } else { k.ty.ui }).build(k);
     let mut sums = Vec::new();
@@ -301,10 +301,10 @@ fn why(s: &App, k: &Kit, r: &MonthReview) -> El {
     }
     sums.push(theme::divider(k));
     sums.push(amount_line(k, None, "Net change", change(b.change, true), true));
-    out = out.child(lines(sums));
+    out = out.child(lines(sums).key("sums"));
     if r.kept().is_some() {
         let year = r.period.from.year();
-        out = out.child(text(format!("Kept is {month}\u{2019}s income less its bills. Net worth compares the balances on {} and {}, so the two can differ.", day(b.from_date, year), day(b.to_date, year))).font(k.ty.small).color(k.c.text_muted).wrap());
+        out = out.child(text(format!("Kept is {month}\u{2019}s income less its bills. Net worth compares the balances on {} and {}, so the two can differ.", day(b.from_date, year), day(b.to_date, year))).font(k.ty.small).color(k.c.text_muted).wrap().key("kept"));
     }
     out
 }

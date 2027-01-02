@@ -146,6 +146,18 @@ fn a_draft_opens_on_all_its_rows_and_a_saved_one_comes_back() {
 }
 
 #[test]
+fn reminders_say_how_many_were_answered_and_skipped() {
+    let mut d = full();
+    let due: Vec<_> = d.reminders.iter().flat_map(|r| r.resolved.iter().chain(&[]).map(|x| (r.id, x.occurrence, r.date_of(x.occurrence)))).filter(|(.., on)| on.month() == 10 && on.year() == 2026).collect();
+    assert_eq!(due.len(), 3);
+    for (i, words) in ["Done. 2 reminders answered, 1 skipped", "Done. 1 reminder answered, 2 skipped", "Done. 3 reminders skipped"].iter().enumerate() {
+        let (id, occurrence, _) = due[i];
+        d.reminders.iter_mut().find(|r| r.id == id).unwrap().resolved.iter_mut().find(|x| x.occurrence == occurrence).unwrap().bill = None;
+        assert!(shows_text(&start(d.clone()).accessibility_json(), words), "{words}");
+    }
+}
+
+#[test]
 fn a_first_snapshot_is_asked_for_near_the_months_end() {
     let mut d = full();
     d.snapshots.clear();

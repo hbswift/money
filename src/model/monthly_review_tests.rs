@@ -300,6 +300,11 @@ fn a_scheduled_payment_moved_to_another_month_is_that_months() {
     d.process_due_schedules(on(2026, 11, 3));
     assert_eq!(d.receipts.iter().map(|r| r.date).collect::<Vec<_>>(), [moved]);
     assert_eq!((income(&d, 10, on(2026, 11, 3)), income(&d, 11, on(2026, 11, 3))), (Standing::Look, Standing::Settled));
+    // Two schedules with one id, in a hand-edited file, record nothing, so nothing is settled.
+    let mut twice = d.income_schedules[0].clone();
+    twice.source = "Alex".into();
+    d.income_schedules.push(twice);
+    assert_eq!(income(&d, 12, on(2027, 1, 5)), Standing::Look);
 }
 
 fn draft_row(date: Date, c: i64, payee: &str) -> ParsedRow {

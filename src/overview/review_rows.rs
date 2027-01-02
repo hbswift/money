@@ -27,7 +27,7 @@ pub(super) fn checklist(s: &App, k: &Kit, r: &MonthReview, month: Date) -> El {
     // (How many are done isn't an amount: it shows while amounts are hidden.)
     let bar = (all > 0).then(|| {
         let done = settled as f32 / all as f32;
-        row().w_full().h(8.0).radius(4.0).clip_rounded(4.0).fill(theme::group(k)).a11y_hidden()
+        row().key("progress").w_full().h(8.0).radius(4.0).clip_rounded(4.0).fill(theme::group(k)).a11y_hidden()
             .child(el().w_frac(done).h_full().radius(4.0).fill(k.c.bg_accent))
     });
     let n = r.items.len();
@@ -37,7 +37,7 @@ pub(super) fn checklist(s: &App, k: &Kit, r: &MonthReview, month: Date) -> El {
     } else {
         col().w_full().children(rows)
     };
-    col().key("overview/review/checklist").w_full().gap(8.0).child(head).children(bar).child(list)
+    col().key("overview/review/checklist").w_full().gap(8.0).child(head).children(bar).child(list.key("rows"))
 }
 
 fn line(s: &App, k: &Kit, r: &MonthReview, item: &Item) -> El {
@@ -93,11 +93,13 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
             let found = match (open.as_slice(), answered + skipped) {
                 ([(id, _)], _) => format!("{} is usually logged by now", d.reminder(*id).map_or("A bill", |x| x.payee.as_str())),
                 ([], 0) if *logged == 0 => format!("No bills logged in {month}"),
-                ([], 0) => format!("{} logged, no reminders this month", plural(*logged, "bill")),
-                ([], n) => {
-                    let all = if n == 1 { "1 reminder".to_owned() } else { format!("All {n} reminders") };
-                    format!("{all} answered{}", if *skipped > 0 { format!(", {skipped} by skipping it") } else { String::new() })
-                }
+                ([], 0) => format!("{} logged", plural(*logged, "bill")),
+                ([], _) => match (*answered, *skipped) {
+                    (0, n) => format!("{} skipped", plural(n, "reminder")),
+                    (1, 0) => "1 reminder answered".to_owned(),
+                    (n, 0) => format!("All {n} reminders answered"),
+                    (n, m) => format!("{} answered, {m} skipped", plural(n, "reminder")),
+                },
                 (many, _) => {
                     let names: Vec<String> = many.iter().filter_map(|(id, _)| d.reminder(*id)).map(|x| x.payee.clone()).collect();
                     format!("{} are usually logged by now", listed(&names))
