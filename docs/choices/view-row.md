@@ -17,7 +17,8 @@
   goal selects `Accounts`).
 - Cash flow moves **By month / Income** out of the toolbar into the fixed row.
 - Projections (which has had **Life events** after Scenarios since January 2027, and says
-  "Investment" in a narrow page) moves **Scenarios / Regular investment / Goals** out of the toolbar into the
+  "Investment" in a narrow page, and **Saved forecasts** last) moves **Scenarios / Regular investment / Goals** out of the toolbar into the
   fixed row, with the shared horizon (`1Y`–`40Y`, `Custom`) at the row's trailing edge on
-  Scenarios and Goals; the custom stepper wraps under the presets without shifting the tabs.
+  Scenarios and Goals; the custom stepper wraps under the presets without shifting the tabs. Where the presets
+  don't fit beside five tabs they are a list ("10 years"), with the same choices.
   A goal's page keeps the row with `Goals` selected.
