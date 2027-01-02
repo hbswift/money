@@ -45,7 +45,7 @@ fn pay_offers_the_designs_take_home_per_payday() {
 #[test]
 fn the_reminders_are_next_due_as_designed() {
     let d = household();
-    let next: Vec<(String, Date)> = d.reminders.iter().map(|r| (r.payee.clone(), r.next().1)).collect();
+    let next: Vec<(String, Date)> = d.reminders.iter().map(|r| (r.payee.clone(), d.reminder_next(r).1)).collect();
     assert_eq!(
         next,
         vec![
@@ -111,7 +111,7 @@ fn loan_months_that_are_neither_paid_nor_a_gap_qualify_the_rate() {
     assert!(household().loan_notes(nov, today).is_empty(), "the household's November is complete");
     // Skipped.
     let mut d = missing_student_loan();
-    let (rid, i) = d.reminder(edloan(&d)).map(|r| (r.id, r.next().0)).unwrap_or_else(|| panic!());
+    let (rid, i) = d.reminder(edloan(&d)).map(|r| (r.id, d.reminder_next(r).0)).unwrap_or_else(|| panic!());
     d.resolve_reminder(rid, i, None);
     assert!(d.loan_gaps(nov, today).is_empty());
     assert_eq!(d.loan_notes(nov, today).iter().map(|n| (n.debt, n.why)).collect::<Vec<_>>(), [(student(&d), Unsure::Skipped)]);

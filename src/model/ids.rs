@@ -44,6 +44,8 @@ id_type! {
     BonusId,
     /// A [`super::reminders::Reminder`].
     ReminderId,
+    /// A [`super::subscriptions::Subscription`].
+    SubscriptionId,
     /// A [`super::income::Receipt`].
     ReceiptId,
     /// A [`super::goals::Goal`].

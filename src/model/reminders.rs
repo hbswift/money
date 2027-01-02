@@ -20,6 +20,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::expenses::Bill;
+use super::subscriptions::{Pause, ReminderState};
 use super::{AccountId, BillId, CategoryId, Data, Date, ReminderId, payees};
 
 /// How often a reminder comes round, in months.
@@ -41,6 +42,8 @@ pub struct Reminder {
     pub every: u8,
     /// Occurrence zero's date.
     pub anchor: Date,
+    /// Paused by hand, until resumed by hand. A subscription's pause isn't here: ask
+    /// [`Data::reminder_state`], [`Data::reminder_next`] and [`Data::reminder_skips`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
     /// Fill in the last amount when a bill is logged from it.
@@ -103,19 +106,22 @@ impl Reminder {
         self.resolved.iter().find(|r| r.occurrence == i)
     }
 
-    /// The earliest occurrence neither resolved nor skipped, and its date.
-    pub fn next(&self) -> (u32, Date) {
-        let mut i = 0;
-        while self.resolution(i).is_some() && i < 100_000 {
-            i += 1;
-        }
-        (i, self.date_of(i))
+    /// The earliest occurrence neither resolved nor skipped, nor inside one of `pauses`, and its
+    /// date. [`Data::reminder_next`] knows a reminder's pauses.
+    pub(super) fn next_outside(&self, pauses: &[Pause]) -> (u32, Date) {
+        self.first_open(0, pauses, |_| true)
     }
 
-    /// The occurrence due on or before `today`, if it is active.
-    pub fn pending(&self, today: Date) -> Option<(u32, Date)> {
-        let (i, d) = self.next();
-        (!self.paused && d <= today).then_some((i, d))
+    /// The first occurrence from `i` on that is open and dated as `wanted`.
+    fn first_open(&self, mut i: u32, pauses: &[Pause], wanted: impl Fn(Date) -> bool) -> (u32, Date) {
+        loop {
+            let d = self.date_of(i);
+            let open = self.resolution(i).is_none() && wanted(d) && !pauses.iter().any(|p| p.covers(d));
+            if open || i >= 100_000 {
+                return (i, d);
+            }
+            i += 1;
+        }
     }
 
     /// Whether `bill` resolves one of this reminder's occurrences, now or under an earlier
@@ -124,16 +130,6 @@ impl Reminder {
         self.resolved.iter().any(|r| r.bill == Some(bill)) || self.earlier.iter().any(|r| r.bill == Some(bill))
     }
 
-    /// Resuming on `today` (B3 workflow 9): the first occurrence of the original schedule on
-    /// or after today, and its date. Counted from the anchor, so a 31st stays the 31st where
-    /// the month has one.
-    pub fn resume_from(&self, today: Date) -> (u32, Date) {
-        let (mut i, _) = self.next();
-        while self.date_of(i) < today && i < 100_000 {
-            i += 1;
-        }
-        (i, self.date_of(i))
-    }
 
     /// Resumes at occurrence `from` of the original schedule: the occurrences missed while it
     /// was paused are recorded as skipped (never surfaced as due, never paid), and the
@@ -176,6 +172,14 @@ impl Reminder {
 }
 
 impl Data {
+    /// Resuming `r` on `today` (B3 workflow 9): the first occurrence of the original schedule on
+    /// or after today (after the pause of its subscription, if that is paused), and its date.
+    /// Counted from the anchor, so a 31st stays the 31st where the month has one.
+    pub fn reminder_resumes(&self, r: &Reminder, today: Date) -> (u32, Date) {
+        let (i, _) = self.reminder_next(r);
+        r.first_open(i, self.reminder_pauses(r), |d| d >= today)
+    }
+
     pub fn reminder(&self, id: ReminderId) -> Option<&Reminder> {
         self.reminders.iter().find(|r| r.id == id)
     }
@@ -237,7 +241,11 @@ impl Data {
     /// The pending occurrences, earliest first, then by payee.
     pub fn pending_reminders(&self, today: Date) -> Vec<(ReminderId, u32, Date)> {
         let mut v: Vec<(ReminderId, u32, Date, String)> =
-            self.reminders.iter().filter_map(|r| r.pending(today).map(|(i, d)| (r.id, i, d, r.payee.to_lowercase()))).collect();
+            self.reminders.iter().filter(|r| self.reminder_state(r, today) == ReminderState::Active)
+                .map(|r| (r, self.reminder_next(r)))
+                .filter(|(_, (_, d))| *d <= today)
+                .map(|(r, (i, d))| (r.id, i, d, r.payee.to_lowercase()))
+                .collect();
         v.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.3.cmp(&b.3)));
         v.into_iter().map(|(id, i, d, _)| (id, i, d)).collect()
     }
@@ -276,7 +284,7 @@ impl Data {
                     if d.first_of_month() > month || i > 10_000 {
                         return None;
                     }
-                    if d.first_of_month() == month && r.resolution(i).is_none() {
+                    if d.first_of_month() == month && r.resolution(i).is_none() && !self.reminder_skips(r, d) {
                         return Some((r.id, i, d));
                     }
                     i += 1;
