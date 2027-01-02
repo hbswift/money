@@ -47,6 +47,12 @@ pub fn real(nominal: Money, t: u32, bp: u32) -> Money {
     Money::from_units_f64(nominal.to_units_f64() / d)
 }
 
+/// `amount` in the money of `years` later (earlier if negative) at `bp` hundredths of a percent
+/// a year: what a past amount would have to be to buy the same.
+pub fn restated(amount: Money, years: f64, bp: u32) -> Money {
+    Money::from_units_f64(amount.to_units_f64() * (1.0 + f64::from(bp) / 10_000.0).powf(years))
+}
+
 impl Projection {
     /// The same projection in today's money at `bp`: every month's assets, liabilities and
     /// net worth each converted once, and each account's end balance at the horizon. The
