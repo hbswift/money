@@ -156,6 +156,7 @@ impl App {
         // A skip's Undo goes on leaving Recurring bills, not on choosing it again.
         if view != super::View::Recurring {
             self.forget_skip_undo();
+            self.expenses.subscriptions.said = None;
         }
         self.expenses.view = view;
         self.expenses.linked_only = false;

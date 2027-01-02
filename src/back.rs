@@ -14,7 +14,7 @@
 //!
 //! 1. what narrows the list in front, narrowest first: on Spending the bill or payee search,
 //!    the payee, the category, then the tags (they narrow the whole page); on Recurring bills
-//!    the payee search or the reminder status; on Cash flow the income or the scheduled source;
+//!    the payee search, the reminder status or the archived subscriptions; on Cash flow the income or the scheduled source;
 //! 2. what brought the person there: a budget's bills or a Cash flow month's, a month's
 //!    receipts, the just recorded payments, a month opened from Next 12 months. Each ends as
 //!    its own chip or back button ends it and puts back what it set aside. Whatever a drill
@@ -51,6 +51,7 @@ pub enum Step {
     ImportReview,
     ReminderSearch,
     ReminderStatus,
+    SubscriptionList,
     IncomeSource,
     IncomeDrill,
     RecordedReview,
@@ -157,6 +158,9 @@ impl App {
         match ui.view {
             View::Spending => self.spending_step(),
             View::Budgets => None,
+            View::Recurring if ui.subscriptions.page == crate::expenses::RecurringPage::Subscriptions => {
+                (ui.subscriptions.shown(&self.subscriptions()).0 != Default::default()).then_some(Step::SubscriptionList)
+            }
             // The payee search is over the bills to repeat: with no bill it isn't there.
             View::Recurring if self.data.reminders.is_empty() => (!ui.suggest_search.text.is_empty() && !self.data.bills.is_empty()).then_some(Step::ReminderSearch),
             View::Recurring => (ui.reminder_filter != Filter::Active).then_some(Step::ReminderStatus),
@@ -246,6 +250,7 @@ impl App {
             Step::ImportReview => self.leave_import_draft(),
             Step::ReminderSearch => self.expenses.suggest_search = Default::default(),
             Step::ReminderStatus => self.expenses.reminder_filter = Default::default(),
+            Step::SubscriptionList => self.expenses.subscriptions.listed = Default::default(),
             Step::IncomeSource => self.show_all_income_sources(),
             Step::IncomeDrill => self.end_income_drill(),
             Step::RecordedReview => self.end_recorded_review(None),

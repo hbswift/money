@@ -213,14 +213,14 @@ impl App {
 }
 
 /// The Recurring bills view.
-pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, row_of: impl Fn(Option<El>) -> El) -> Screen {
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, view_row: El) -> Screen {
     super::reminder_form::dialogs(s, k, layer, cx.window_size().1 < 700.0);
     let header = TopBar::new("Expenses").action(add);
     let layout = crate::ui::Layout::new(s, cx);
     let sidebar = if s.sidebar.is_open() { s.sidebar.width() } else { 0.0 };
     let compact = crate::ui::page_width(cx.window_size().0, sidebar) < 682.0;
     if s.data.reminders.is_empty() {
-        return header.fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", theme::SECTION_GAP, empty(s, k)));
+        return header.fixed_row(view_row).over(page_gapped(k, layout, "expenses", theme::SECTION_GAP, empty(s, k)));
     }
     let new = buttons::primary("New reminder").icon(&icons::PLUS)
         .on_press(|s: &mut App, tx: &mut Tx| s.open_new_reminder(tx))
@@ -235,7 +235,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El, ro
         .child(icon(&icons::INFO, 16.0).color(k.c.icon_muted).a11y_hidden())
         .child(text("Only a bill you confirm counts toward spending. Select a reminder to edit or pause it. Skipping once leaves the next reminder in place.")
             .font(k.ty.small).color(k.c.text_muted).wrap().grow(1.0).w(0.0)));
-    header.action(new).fixed_row(row_of(None)).over(page_gapped(k, layout, "expenses", if compact { 16.0 } else { theme::SECTION_GAP }, sections))
+    header.action(new).fixed_row(view_row).over(page_gapped(k, layout, "expenses", if compact { 16.0 } else { theme::SECTION_GAP }, sections))
 }
 
 pub(super) fn status_line(k: &Kit, st: &Status) -> El {
@@ -371,6 +371,7 @@ fn table(s: &App, k: &Kit, layer: &mut Vec<El>, compact: bool) -> El {
         let next_words = match state {
             ReminderState::Active => date_words(next, s.today),
             ReminderState::Paused => "Paused".to_owned(),
+            ReminderState::PausedUntil(d) if compact => format!("Until {}", date_words(d, s.today)),
             ReminderState::PausedUntil(d) => format!("Paused until {}", date_words(d, s.today)),
         };
         let mut line = row().key(format!("expenses/reminder-{}", r.id)).w_full().h(row_h).items_center()

@@ -323,6 +323,21 @@ fn expenses_what_changed_and_unit_switches_land_at_once() {
 }
 
 #[test]
+fn recurring_bills_reminders_and_subscriptions_switch_at_once() {
+    use crate::expenses::RecurringPage;
+    let mut rt = start_with(App::scene(crate::model::household::household(), Route::Expenses));
+    click_then_release(&mut rt, "expenses/view/segment2");
+    assert_eq!(rt.state.expenses.subscriptions.page, RecurringPage::Reminders);
+    assert_lands(&mut rt, "Spending to Recurring bills");
+    click_then_release(&mut rt, "expenses/recurring-page/segment1");
+    assert_eq!(rt.state.expenses.subscriptions.page, RecurringPage::Subscriptions);
+    assert_lands(&mut rt, "Reminders to Subscriptions");
+    click_then_release(&mut rt, "expenses/recurring-page/segment0");
+    assert_eq!(rt.state.expenses.subscriptions.page, RecurringPage::Reminders);
+    assert_lands(&mut rt, "Subscriptions to Reminders");
+}
+
+#[test]
 fn cashflow_calendar_switches_land_at_once() {
     let app = App::scene(crate::model::household::household(), Route::CashFlow);
     let mut rt = start_with(app);

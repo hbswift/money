@@ -50,8 +50,15 @@ pub mod scenes_trends;
 #[cfg(test)] mod flow_tests;
 #[cfg(test)] mod flow_nav_tests;
 #[cfg(test)] mod flow_scroll_tests;
+mod subscription_actions;
+mod subscription_detail;
+mod subscription_dialogs;
+#[cfg(test)] mod subscription_tests;
+mod subscriptions;
+pub use subscription_actions::Page as RecurringPage;
 mod summary;
 mod spending;
+pub mod scenes_subscriptions;
 mod split_draft;
 pub(crate) mod split_editor;
 mod tables;
@@ -79,7 +86,7 @@ pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
 }
 
 fn recurring_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    // Off Expenses only a match review opens (never Use an existing bill's list).
+    // Away from Reminders only a match review opens (never Use an existing bill's list).
     reminder_form::dialogs(s, k, layer, false);
 }
 
@@ -161,6 +168,8 @@ pub struct Ui {
     pub reminder_form: Option<reminder_form::ReminderForm>,
     pub matching: Option<reminder_form::Matching>,
     pub delete_reminder: Option<crate::model::ReminderId>,
+    /// Recurring bills' other page.
+    pub subscriptions: subscription_actions::State,
     /// The bill list narrowed to bills linked to a loan (from Cash flow's month detail).
     pub linked_only: bool,
     /// A bill just added on a date the period shown leaves out (B10 workflow 7).
@@ -257,6 +266,7 @@ impl Default for Ui {
             reminder_form: None,
             matching: None,
             delete_reminder: None,
+            subscriptions: Default::default(),
             linked_only: false,
             outside: None,
             suggest_search: Default::default(),
@@ -317,7 +327,12 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     match s.expenses.view {
         View::Spending => spending::view(s, cx, k, layer, add(true)),
         View::Budgets => budgets::view(s, cx, k, layer, add(!s.data.has_targets(s.budget_place().year)), |scope| view_row(s, k, scope)),
-        View::Recurring => recurring::view(s, cx, k, layer, add(false), |scope| view_row(s, k, scope)),
+        View::Recurring if s.expenses.subscriptions.page == RecurringPage::Subscriptions => {
+            // The reminder form opens here too (Add reminder, Edit reminder).
+            recurring_dialogs(s, k, layer);
+            subscriptions::view(s, cx, k, layer, add(true), view_row(s, k, Some(subscriptions::switch(s, k))))
+        }
+        View::Recurring => recurring::view(s, cx, k, layer, add(false), view_row(s, k, Some(subscriptions::switch(s, k)))),
         View::WhatChanged => change::view(s, cx, k, layer, add(true), |scope| view_row(s, k, scope)),
         View::Trends => trends::view(s, cx, k, layer, add(true), |scope| view_row(s, k, scope)),
     }
@@ -352,6 +367,6 @@ impl Ui {
     pub fn dialog_open(&self) -> bool {
         self.form.is_some() || self.delete.is_some() || self.categories.is_some() || self.tags_dialog.is_some()
             || self.budget_editor.is_some() || self.dates.is_some() || self.reminder_form.is_some() || self.matching.is_some()
-            || self.delete_reminder.is_some()
+            || self.delete_reminder.is_some() || self.subscriptions.dialog.is_some()
     }
 }
