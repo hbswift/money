@@ -218,3 +218,41 @@ fn many_changes_in_a_row_lose_nothing_here_or_in_the_extra_folder() {
         }
     }
 }
+
+#[test]
+fn another_password_encrypts_a_returned_receipt_and_rewrites_no_other() {
+    let mut b = returned("rh-change");
+    let before: BTreeSet<String> = receipts::stored_in(&b.live()).into_iter().filter(|n| n.ends_with(".enc")).collect();
+    b.password(Some("one"), Some("two")).unwrap();
+    b.check(4);
+    assert_eq!(b.readable(), Vec::<String>::new());
+    assert!(before.len() == 3 && before.iter().all(|n| b.live().join(n).exists()));
+}
+
+#[test]
+fn a_crash_while_a_stray_is_taken_away_is_finished_at_the_next_start() {
+    let mut b = Bench::new("rh-stray-crash");
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    b.store = None;
+    std::fs::write(b.live().join(format!("{}.pdf", "a".repeat(32))), &*pdf(77)).unwrap();
+    let listed = b.data.stored_files();
+    receipt_change::prepare(&book_path(b.root(), "Home"), &b.data, true, &listed, &BTreeSet::new()).unwrap();
+    crate::books::migrate::startup(b.root(), None);
+    assert_eq!(b.readable(), Vec::<String>::new(), "still locked");
+    b.reopen(Some("one"));
+    b.check(4);
+}
+
+#[test]
+fn a_link_that_leads_nowhere_in_the_extra_folder_is_written_beside() {
+    let mut b = Bench::new("rh-dangling");
+    let out = TempDir::new("rh-dangling-out");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    let there = out.0.join("Home/Receipts");
+    std::fs::create_dir_all(&there).unwrap();
+    std::os::unix::fs::symlink("/nonexistent/target", there.join(b.data.attachments().next().unwrap().1.stored_name().unwrap())).unwrap();
+    b.edit_on(2);
+    b.ask(Job::RetryFolder);
+    assert_eq!(brings(&TempDir::new("rh-dangling-other").0, &out.0.join("Home/2027-01-02 090000/Home.json"), None), 4);
+}
