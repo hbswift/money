@@ -52,7 +52,7 @@ impl App {
     /// Add event (`None`) or Edit event.
     pub fn open_event_form(&mut self, editing: Option<LifeEventId>) {
         // A new event starts next month, or the first month the projection has.
-        let first = self.data.life_event_months().map(|(earliest, _)| earliest.max(self.today.first_of_month().add_months(1)));
+        let first = self.data.life_event_months().map(|(earliest, latest)| self.today.first_of_month().add_months(1).clamp(earliest, latest));
         let mut f = EventForm { editing, first: first.map(|d| (d.year(), d.month())), ..EventForm::default() };
         if let Some(e) = editing.and_then(|id| self.data.life_event(id)) {
             f.name = TextDraft::new(&e.name);

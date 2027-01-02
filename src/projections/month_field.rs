@@ -43,16 +43,21 @@ pub struct MonthField<'a> {
 impl MonthField<'_> {
     pub fn build(self, k: &Kit, layer: &mut Vec<El>, act: impl Fn(&mut App, Pick) + Copy + 'static) -> El {
         let key = self.key;
-        let words = self.value.and_then(|(y, m)| Date::new(y, m, 1)).map_or(self.none.to_owned(), |d| d.month_year());
+        let value = self.value.and_then(|(y, m)| Date::new(y, m, 1));
+        let words = value.map_or(self.none.to_owned(), |d| d.month_year());
+        let off = crate::ui::edits::locked();
         let height = k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).height;
         let trigger = row().key(format!("{key}/month")).w_full().h(height).px(12.0).gap(8.0).items_center().radius(k.radius.md)
-            .border(1.0, k.c.border_base).fill(k.c.bg_base).hover(k.c.hover).press(k.c.pressed).role("button").focusable(true).press_on_return()
-            .label(format!("{}, {words}", self.label)).cursor(rune::Cursor::Pointer)
-            .on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Toggle))
+            .border(1.0, k.c.border_base).fill(k.c.bg_base).role("button").focusable(!off).disabled(off)
+            .label(format!("{}, {words}", self.label))
             .child(icon(&icons::CALENDAR, 16.0).color(k.c.icon_muted))
-            .child(text(words).font(theme::tabular(k.ty.ui)).color(if self.value.is_some() { k.c.text_base } else { k.c.text_muted }).grow(1.0))
+            .child(text(words).font(theme::tabular(k.ty.ui)).color(if value.is_some() { k.c.text_base } else { k.c.text_muted }).grow(1.0))
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(k.c.icon_muted));
-        let trigger = k.focus_ring(trigger, 2.0, 2.0);
+        let trigger = if off { trigger } else {
+            trigger.hover(k.c.hover).press(k.c.pressed).press_on_return().cursor(rune::Cursor::Pointer)
+                .on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Toggle))
+        };
+        let trigger = k.disabled_dim(k.focus_ring(trigger, 2.0, 2.0), off);
         let Some((year, month)) = self.draft else { return trigger };
         let (first, last) = self.years;
         let mut grid = col().w_full().gap(4.0).role("radiogroup").label("Month");
@@ -84,9 +89,9 @@ impl MonthField<'_> {
         };
         let years = row().w_full().items_center().label("Year")
             .child(text("Year").font(k.ty.small).color(k.c.text_muted).grow(1.0))
-            .child(step(&icons::CHEVRON_LEFT, "year-less", "One year earlier", year - 1, year > first))
+            .child(step(&icons::CHEVRON_LEFT, "year-less", "One year earlier", year.saturating_sub(1), year > first))
             .child(text(year.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).w(52.0).align(Align::Center))
-            .child(step(&icons::CHEVRON_RIGHT, "year-more", "One year later", year + 1, year < last));
+            .child(step(&icons::CHEVRON_RIGHT, "year-more", "One year later", year.saturating_add(1), year < last));
         let clear = self.clear.then(|| Button::new("Clear month").variant(ButtonVariant::Neutral)
             .on_press(move |s: &mut App, _: &mut Tx| act(s, Pick::Clear)).build(k).key(format!("{key}/clear-month")));
         let body = col().w(232.0).gap(8.0)

@@ -316,6 +316,20 @@ fn an_account_only_an_older_snapshot_has_starts_empty_and_says_so() {
 }
 
 #[test]
+fn the_readout_is_the_same_with_every_event_off() {
+    let size = |on: bool| {
+        let mut d = with_life_events(household());
+        d.life_events.iter_mut().for_each(|e| e.on = on);
+        let mut app = App::scene(d, Route::Projections);
+        app.projections.hover = Some(17);
+        let rt = open(app);
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("readout")).map(|e| e.rect)
+    };
+    assert!(size(true).is_some());
+    assert_eq!(size(true), size(false));
+}
+
+#[test]
 fn a_month_no_calendar_has_can_be_put_right() {
     let mut d = with_life_events(household());
     d.life_events[0].when = When::Once((i32::MAX, 5));
@@ -345,7 +359,10 @@ fn a_newer_moneys_book_shows_its_events_and_changes_none() {
     rt.click("projections/life/shows/segment1");
     click(&mut rt, &format!("projections/life/event-{id}"));
     frames(&mut rt, 30);
-    assert!(rt.state.projections.life.form.is_some() && off(&rt, "projections/life/form/submit"));
+    assert!(rt.state.projections.life.form.is_some() && off(&rt, "projections/life/form/submit") && off(&rt, "projections/life/first/month"));
+    rt.click("projections/life/first/month");
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().month, None);
     assert!(!rt.state.is_dirty());
 }
 
@@ -423,4 +440,7 @@ fn a_new_event_starts_after_both_today_and_the_latest_snapshot() {
     app.today = on(2026, 2, 1);
     app.open_event_form(None);
     assert_eq!(app.projections.life.form.as_ref().unwrap().first, Some((2026, 4)));
+    app.today = on(2070, 2, 1);
+    app.open_event_form(None);
+    assert_eq!(app.projections.life.form.as_ref().unwrap().first, Some((2066, 3)), "the last month there is");
 }

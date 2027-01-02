@@ -427,7 +427,7 @@ impl Plot {
                 None => band,
             });
         }
-        let forecast_tip = (self.forecast.is_some() || self.phases.is_some() || !self.events.is_empty()) && self.lines.len() <= 6;
+        let forecast_tip = (self.forecast.is_some() || self.phases.is_some() || self.events_width > 0.0) && self.lines.len() <= 6;
         if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
             plot = plot.child(self.forecast_readout(k, i));
         }
