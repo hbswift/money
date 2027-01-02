@@ -1,7 +1,7 @@
 //! Receipts that were late for something: a save that failed, a backup already made, a history
 //! that refused them once.
 
-use super::sealed::{brings, returned};
+use super::sealed::{brings, holds_readable, protect, returned};
 use super::*;
 use std::os::unix::fs::PermissionsExt as _;
 
@@ -147,4 +147,57 @@ fn a_half_written_readable_receipt_beside_an_encrypted_copy_is_counted() {
     assert!(folder::is_encrypted(&dest));
     assert_eq!(std::fs::read(temp).unwrap(), bytes);
     assert!(matches!(replies[0],Reply::Exported{result:Ok(0),readable:1,..}),"{replies:?}");
+}
+
+#[test]
+fn the_only_copies_of_receipts_outlive_the_making_of_the_backup_that_lists_them() {
+    let mut b = Bench::new("rk-only");
+    b.edit_on(2);
+    std::fs::remove_dir_all(b.live()).unwrap();
+    b.password(None, Some("one")).unwrap();
+    // Its copies were moved away by hand; what is left is all there is.
+    for e in std::fs::read_dir(b.kept().parent().unwrap()).unwrap().map(|e| e.unwrap()).filter(|e| e.file_name() != "Receipts") {
+        std::fs::remove_dir_all(e.path()).unwrap();
+    }
+    b.edit_on(3);
+    let copy = b.kept().parent().unwrap().join("2027-01-03 090000/Home.json");
+    assert_eq!(brings(&TempDir::new("rk-only-other").0, &copy, Some("one")), 4);
+    assert_eq!(b.readable(), Vec::<String>::new());
+}
+
+#[test]
+fn a_history_that_cant_be_entered_for_a_moment_forgets_nothing_that_waits() {
+    let mut b = returned("rk-entered");
+    let file = holds_readable(&b.live()).pop().unwrap();
+    let (away, out) = (b.root().join("away"), TempDir::new("rk-entered-out"));
+    std::fs::rename(&file, &away).unwrap();
+    let (drive, unplugged) = (out.0.join("Drive"), out.0.join("unplugged"));
+    std::fs::create_dir(&drive).unwrap();
+    b.ask(Job::SetFolder { path: Some(drive.clone()) });
+    b.edit_on(3);
+    b.ask(Job::RetryFolder);
+    std::fs::rename(&drive, &unplugged).unwrap();
+    std::fs::rename(&away, &file).unwrap();
+    protect(&mut b);
+    std::fs::rename(&unplugged, &drive).unwrap();
+    let book = b.kept().parent().unwrap().to_owned();
+    mode(&book, 0);
+    b.ask(Job::RetryFolder);
+    mode(&book, 0o700);
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    assert_eq!(brings(&TempDir::new("rk-entered-other").0, &drive.join("Home/2027-01-03 090000/Home.json"), Some("one")), 4);
+}
+
+#[test]
+fn a_kept_file_that_cant_be_looked_at_leaves_the_question_of_readable_backups_open() {
+    let mut b = Bench::new("rk-question");
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    b.edit_on(2);
+    let held = b.kept().join(b.data.attachments().next().unwrap().1.stored_name().unwrap());
+    std::fs::remove_file(&held).unwrap();
+    std::fs::write(&held, pdf(1)).unwrap();
+    mode(&held, 0);
+    assert!(matches!(&b.ask(Job::CheckReadable { name: "Home".into() })[0], Reply::ReadableBackups { count: None, .. }));
 }

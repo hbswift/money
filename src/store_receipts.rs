@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use super::{Exported, Job, Picked, PickedFile, ReceiptSource, Refile, Reply, Worker};
 use crate::books::crypt::Lock;
+use crate::books::vault::Keys;
 use crate::books::receipts::{self, Lost};
 use crate::books::{folder, receipt_change, strays, write};
 use crate::model::Data;
@@ -37,10 +38,10 @@ pub(super) struct Known {
 }
 
 impl Known {
-    /// Books have locked, all but the one at `open`: no key of their receipts is kept. (That one
-    /// can have a save on its way still.)
-    pub(super) fn forget_keys(&mut self, open: Option<&Path>) {
-        self.replaced.retain(|_, (book, _)| Some(book.as_path()) == open);
+    /// No key of a receipt is kept longer than its book's, however that went: locked, by itself or
+    /// not, or deleted.
+    pub(super) fn forget_keys(&mut self, keys: &Keys) {
+        self.replaced.retain(|_, (book, _)| keys.get(book).is_some());
     }
 
     /// Gives `data`, as the app handed it over for the book at `target`, the names of the files
@@ -145,10 +146,11 @@ impl Worker {
         } else {
             // Only readable files no bill lists: nothing in the book changes for them, so the
             // book as it is counts as the new one.
-            change.note(&[], &as_it_is).map_err(|e| format!("Money couldn\u{2019}t look after the book\u{2019}s receipts ({e})"))?;
+            change.note(&[], &as_it_is).inspect_err(|_| change.undo()).map_err(|e| format!("Money couldn\u{2019}t look after the book\u{2019}s receipts ({e})"))?;
         }
         let now = self.files_listed(path);
         let left = receipt_change::settle(&self.root, path, now.as_ref(), &self.files.fresh, self.local_now());
+        self.send_copies();
         Ok(Refile { changes: change.refiled, missing: change.missing, left })
     }
 

@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
 
+use super::in_extra;
 use super::history::{self, Catalog, STAMP, backups_dir, copy_entries};
 use crate::books::{folder, receipts, strays, write};
-use crate::model::attachments::{is_readable_name, is_stored_name};
+use crate::model::attachments::is_readable_name;
 
 /// The folder in a book's history.
 pub const DIR: &str = "Receipts";
@@ -47,9 +48,9 @@ pub fn held(book: &Path) -> Vec<Held> {
 }
 
 /// [`held`], for what has to know that it has seen every one.
-fn every_held(book: &Path) -> io::Result<Vec<Held>> {
+pub(super) fn every_held(book: &Path) -> io::Result<Vec<Held>> {
     let dir = book.join(DIR);
-    if !receipts::real_dir(book) || !receipts::real_dir(&dir) {
+    if !receipts::is_there(book)? || !receipts::is_there(&dir)? {
         return Ok(Vec::new());
     }
     let one = |e: std::fs::DirEntry| {
@@ -146,7 +147,7 @@ fn free(book: &Path, name: &str) -> io::Result<PathBuf> {
     free.map(|n| book.join(DIR).join(n)).ok_or_else(|| io::Error::other("no free name"))
 }
 
-fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
     write::create_external_checked(to, bytes, |tmp| if std::fs::read(tmp)? == bytes { Ok(()) } else { Err(io::Error::other("the receipt didn't read back the same")) }).map_err(io::Error::other)
 }
 
@@ -235,7 +236,8 @@ pub fn hold(live: &Path, files: Option<&BTreeSet<String>>, book: &Path, sealed: 
     // One held since before the password goes on to the extra folder only as its twin.
     if sealed {
         for h in held(book).iter().filter(|h| is_readable_name(&h.name) && files.contains(&h.name)) {
-            stop_reading(book, h).ok();
+            // (The copy that needs its twin is only being made.)
+            stop_reading(book, h, true).ok();
         }
     }
     new
@@ -317,7 +319,7 @@ fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDat
     let copies = history::copies_in(&backups_dir(root).join(folder)).into_iter().filter(|(at, _)| history::stamp_of(*at) >= x.since);
     let lists: Vec<Option<BTreeSet<String>>> = copies.map(|(_, copy)| std::fs::read(copy).ok().and_then(|bytes| listed_by(&bytes))).collect();
     late.retain(|n| lists.iter().any(|l| l.as_ref().map_or(!is_readable_name(n), |l| l.contains(n))));
-    x.pending.extend(late.iter().map(|n| waiting(folder, n)));
+    x.pending.extend(late.iter().map(|n| in_extra::waiting(folder, n)));
     x.receipts.extend(late);
     c.save(root).ok();
 }
@@ -410,86 +412,23 @@ pub fn drop_unowned(root: &Path, book: &Path) {
 
 /// The receipts in the history folder `book` anyone can read.
 pub fn readable(book: &Path) -> io::Result<Vec<Held>> {
-    Ok(every_held(book)?.into_iter().filter(|h| is_readable_name(&h.name) || matches!(strays::in_disguise(&h.path), Ok(Some(_)))).collect())
+    let mut readable = Vec::new();
+    for h in every_held(book)? {
+        if is_readable_name(&h.name) || strays::in_disguise(&h.path)?.is_some() {
+            readable.push(h);
+        }
+    }
+    Ok(readable)
 }
 
-/// The held receipts of `files` the extra folder hasn't been given (`sent`), and the `new` ones
-/// in any case. `sealed`: the copy that lists them is encrypted, so never a readable file.
-pub fn to_send(book: &Path, files: Option<&BTreeSet<String>>, sealed: bool, new: &[String], sent: &[String]) -> BTreeSet<String> {
-    let needed = files.map(with_twins);
-    let held = held(book).into_iter().filter(|h| h.removed.is_none() && !(sealed && is_readable_name(&h.name)));
-    held.map(|h| h.name).filter(|n| needed.as_ref().is_none_or(|f| f.contains(n)) && (new.contains(n) || !sent.contains(n))).collect()
-}
-
-/// What a copy made at `at` needs in the extra folder, by its name here and its size. `sealed`:
-/// the copy is encrypted, so never a readable file. An error when that can't be told now.
-pub fn needed_there(book: &Path, at: NaiveDateTime, sealed: bool) -> io::Result<Vec<(String, u64)>> {
-    let needed = every_held(book)?.into_iter().filter(|h| h.removed.is_none_or(|t| t >= at) && !(sealed && is_readable_name(&h.name)));
-    needed.map(|h| Ok((h.name, std::fs::metadata(&h.path)?.len()))).collect()
-}
-
-/// The receipts in the extra folder `dest`, whichever of its books' folders they are in.
-pub fn all_there(dest: &Path) -> BTreeSet<(String, u64)> {
-    let books = std::fs::read_dir(dest).into_iter().flatten().filter_map(Result::ok).map(|b| b.path().join(DIR)).filter(|d| receipts::real_dir(d));
-    let files = books.filter_map(|d| std::fs::read_dir(d).ok()).flatten().filter_map(Result::ok);
-    files.filter_map(|f| Some((receipts::holds(f.file_name().to_str()?)?.to_owned(), f.metadata().ok()?.len()))).collect()
-}
-
-/// Removes the readable receipt `h` from the history folder `book`. While copies are left, which
-/// may list it, its twin takes its place for as long.
-pub fn stop_reading(book: &Path, h: &Held) -> io::Result<()> {
-    if span(book)?.is_some() && let Some(twin) = receipts::twin_name(&h.name) {
+/// Removes the readable receipt `h` from the history folder `book`. While copies are left, or one
+/// is `coming`, which may list it, its twin takes its place for as long.
+pub fn stop_reading(book: &Path, h: &Held, coming: bool) -> io::Result<()> {
+    if (coming || span(book)?.is_some()) && let Some(twin) = receipts::twin_name(&h.name) {
         let plain = receipts::raw(&h.path).map_err(|_| io::Error::other("the receipt couldn't be read"))?;
         let to = free(book, &twin)?;
         let when = h.removed.map(|t| format!("{REMOVED}{}", t.format(STAMP))).unwrap_or_default();
         write_new(&to.with_file_name(format!("{}{when}", to.file_name().unwrap_or_default().to_string_lossy())), &receipts::seal_twin(&h.name, &plain)?)?;
     }
     std::fs::remove_file(&h.path)
-}
-
-// ---- The extra folder ----
-
-/// How a receipt is named in the extra folder's waiting list: `<Book's folder>/Receipts/<name>`.
-pub fn waiting(folder: &str, name: &str) -> String {
-    format!("{folder}/{DIR}/{name}")
-}
-
-/// The book's folder and the stored name of such an entry.
-pub fn parts(rel: &str) -> Option<(&str, &str)> {
-    match rel.split('/').collect::<Vec<_>>().as_slice() {
-        [book, DIR, name] if history::plain_folder(book) && is_stored_name(name) => Some((book, name)),
-        _ => None,
-    }
-}
-
-/// The files in the history now that the receipt `rel` waits for, removed since or not: more
-/// than one when one of them is damaged. An error when that can't be told.
-pub fn waiting_at(root: &Path, rel: &str) -> io::Result<Vec<PathBuf>> {
-    let Some((book, name)) = parts(rel) else { return Ok(Vec::new()) };
-    Ok(every_held(&backups_dir(root).join(book))?.into_iter().filter(|h| h.name == name).map(|h| h.path).collect())
-}
-
-/// Writes a receipt into `to` unless it is there already (`same`, or the same bytes). What is
-/// there under its name with other bytes (cut short by a crash) is left, and it goes beside it.
-/// Where it was written, if it had to be.
-pub fn place(to: &Path, name: &str, bytes: &[u8], same: impl Fn(&[u8]) -> bool) -> io::Result<Option<PathBuf>> {
-    // (Nothing is written through a link in its place.)
-    if !receipts::real_dir(to) && std::fs::symlink_metadata(to).is_ok() {
-        return Err(io::Error::other(format!("{} isn\u{2019}t a folder", to.display())));
-    }
-    for n in 1..10 {
-        let path = to.join(if n == 1 { name.to_owned() } else { format!("{name} {n}") });
-        // (A link to the very file isn't one of its own.)
-        if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
-            continue;
-        }
-        match std::fs::read(&path) {
-            Ok(there) if there == bytes || same(&there) => return Ok(None),
-            Ok(_) => continue,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
-        return write_new(&path, bytes).map(|()| Some(path));
-    }
-    Err(io::Error::other("no free name"))
 }

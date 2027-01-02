@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::NaiveDateTime;
 
-use super::receipts;
+use super::{in_extra, receipts};
 use super::history::{Catalog, Extra, backups_dir};
 use crate::books::{folder, write};
 
@@ -206,7 +206,7 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
                 if current.now() != era {
                     break;
                 }
-                let receipt = receipts::parts(&rel).map(|(_, name)| receipts::place(&dest.join(&book).join(receipts::DIR), name, &bytes, |_| false).map(|_| ()));
+                let receipt = in_extra::parts(&rel).map(|(_, name)| in_extra::place(&dest.join(&book).join(receipts::DIR), name, &bytes, |_| false).map(|_| ()));
                 let written = receipt.unwrap_or_else(|| target(&dest, &rel).ok_or_else(|| std::io::Error::other("no free name")).and_then(|to| {
                     write::create_external_checked(&to, &bytes, |copy| {
                         if std::fs::read(copy)? != bytes {
@@ -238,8 +238,8 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
             done.retain(|r| !refused.contains(r));
             // Of every copy that is there now, whatever became of the others.
             let needs: Vec<(String, u64)> = needs.into_iter().filter(|(rel, _)| done.contains(rel)).flat_map(|(_, its)| its).collect();
-            let there = if needs.is_empty() { Default::default() } else { receipts::all_there(&dest) };
-            let is_there = |rel: &str, size: u64| receipts::parts(rel).is_some_and(|(_, name)| there.contains(&(name.to_owned(), size)));
+            let there = if needs.is_empty() { Default::default() } else { in_extra::all_there(&dest) };
+            let is_there = |rel: &str, size: u64| in_extra::parts(rel).is_some_and(|(_, name)| there.contains(&(name.to_owned(), size)));
             let lacking = needs.into_iter().filter(|(rel, size)| !is_there(rel, *size)).map(|(rel, _)| rel).collect();
             Answer::Copied { dest, tried, done, lacking, failure, now, era }
         }
@@ -251,8 +251,8 @@ fn copy_needs(root: &Path, rel: &str, bytes: &[u8]) -> std::io::Result<Vec<(Stri
     let mut parts = rel.split('/');
     let (Some(book), Some(at)) = (parts.next(), parts.next().and_then(|s| NaiveDateTime::parse_from_str(s, super::history::STAMP).ok())) else { return Ok(Vec::new()) };
     let listed = receipts::listed_by(bytes);
-    let needed = receipts::needed_there(&backups_dir(root).join(book), at, folder::is_encrypted_bytes(bytes))?;
-    Ok(needed.into_iter().filter(|(name, _)| listed.as_ref().is_none_or(|l| l.contains(name))).map(|(name, size)| (receipts::waiting(book, &name), size)).collect())
+    let needed = in_extra::needed_there(&backups_dir(root).join(book), at, folder::is_encrypted_bytes(bytes))?;
+    Ok(needed.into_iter().filter(|(name, _)| listed.as_ref().is_none_or(|l| l.contains(name))).map(|(name, size)| (in_extra::waiting(book, &name), size)).collect())
 }
 
 /// On the store's thread: what waits for the extra folder and isn't already being copied
@@ -269,9 +269,9 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
         if items.iter().map(|i| i.bytes.len()).sum::<usize>() > BATCH {
             break;
         }
-        let receipt = receipts::parts(rel).map(|(folder, _)| folder);
+        let receipt = in_extra::parts(rel).map(|(folder, _)| folder);
         // (One that can't be looked for now stays waiting.)
-        let Ok(paths) = (if receipt.is_some() { receipts::waiting_at(root, rel) } else { Ok(vec![backups_dir(root).join(rel)]) }) else { continue };
+        let Ok(paths) = (if receipt.is_some() { in_extra::waiting_at(root, rel) } else { Ok(vec![backups_dir(root).join(rel)]) }) else { continue };
         // A copy is read only where it is a file under Backups, never through a link, and a
         // readable receipt called encrypted goes nowhere.
         let paths: Vec<PathBuf> = paths.into_iter().filter(|p| !(receipt.is_some() && rel.ends_with(".enc") && matches!(crate::books::strays::in_disguise(p), Ok(Some(_))))).collect();
@@ -297,7 +297,7 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
     if !gone.is_empty() {
         extra.pending.retain(|r| !gone.contains(r));
         // A receipt that never got there goes with the next copy that lists it.
-        extra.receipts.retain(|n| !gone.iter().filter_map(|g| receipts::parts(g)).any(|(_, name)| name == n));
+        extra.receipts.retain(|n| !gone.iter().filter_map(|g| in_extra::parts(g)).any(|(_, name)| name == n));
         c.save(root)?;
     }
     Ok((!items.is_empty()).then_some(Ask::Copy { dest, items, now, era }))
