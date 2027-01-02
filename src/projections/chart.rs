@@ -199,9 +199,6 @@ fn horizon_presets(s: &App, k: &Kit, width: f32) -> El {
     presets.build(&theme::segments(k)).key("projections/horizon-presets")
 }
 
-/// The room the list of horizons needs, with the stepper under it.
-pub(super) const HORIZON_ROOM: f32 = 124.0;
-
 fn horizon_list(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let options: Vec<SelectOption> = HORIZONS.iter().map(|y| SelectOption::new(y.to_string(), years_word(*y))).chain([SelectOption::new("custom", "Custom")]).collect();
     let current = if horizon_is_custom(s) { "custom".to_owned() } else { s.projections.horizon.to_string() };
