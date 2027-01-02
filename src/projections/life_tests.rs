@@ -166,6 +166,28 @@ fn escape_closes_the_month_before_the_form() {
 }
 
 #[test]
+fn a_month_is_picked_with_return_and_the_form_stays() {
+    let mut rt = scene(with_life_events(household()));
+    let id = event_id(&rt, "Take six months off");
+    click(&mut rt, &format!("projections/life/event-{id}"));
+    frames(&mut rt, 30);
+    focus(&mut rt, "projections/life/first/month");
+    press(&mut rt, Key::Enter);
+    frames(&mut rt, 30);
+    for key in ["projections/life/first/month-3", "projections/life/first/year-less", "projections/life/first/month-done"] {
+        focus(&mut rt, key);
+        press(&mut rt, Key::Enter);
+        frames(&mut rt, 30);
+        assert!(rt.state.projections.life.form.is_some(), "Return on {key} leaves the form open");
+    }
+    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().first, Some((2030, 3)));
+    assert_eq!(focused_key(&rt).as_deref(), Some("projections/life/first/month"), "focus goes back to the field");
+    press(&mut rt, Key::Escape);
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.data.life_event(id).unwrap().when, When::Between { first: (2031, 7), last: (2031, 12) });
+}
+
+#[test]
 fn the_page_answers_for_the_scenario_horizon_and_money_chosen() {
     let mut rt = scene(with_life_events(household()));
     assert!(shows(&rt, "$1,555,932") && shows(&rt, "+$4,369"));

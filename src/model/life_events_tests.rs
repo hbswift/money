@@ -54,6 +54,11 @@ fn standing(d: &Data, id: LifeEventId, years: u32) -> Standing {
     d.life_event_standing(d.life_event(id).unwrap(), years).unwrap()
 }
 
+/// Each account that runs short: since when, and where it is furthest in future amounts.
+fn shorts(o: &Outlook) -> Vec<(AccountId, u32, Depth)> {
+    o.strains.iter().filter_map(|x| match *x { Strain::Short { account, from, furthest, .. } => Some((account, from, furthest)), Strain::Cleared { .. } => None }).collect()
+}
+
 fn worth(p: &Projection, month: u32) -> Money {
     p.at_month(month).net_worth
 }
@@ -175,7 +180,20 @@ fn an_overdrawn_account_recovers_and_grows_again() {
     assert_eq!(cents(&o.projection.points, |t| t.assets), [
         200_000, 211_000, 72_055, -67_585, -207_585, -197_585, -187_585, -177_585, -167_585, 442_415, 454_627, 466_900, 479_235,
     ]);
-    assert_eq!(o.strains, [Strain::Short { account: account(&d, SAVINGS), from: 3, at: 4, below: Money::from_cents(207_585) }]);
+    assert_eq!(shorts(&o), [(account(&d, SAVINGS), 3, Depth { at: 4, below: Money::from_cents(207_585) })]);
+}
+
+#[test]
+fn todays_money_has_a_furthest_month_of_its_own() {
+    // 30,000 with 50 a month going out; 90,000 withdrawn in month 18 leaves 60,900 missing, and
+    // 66,000 by month 120. At 3% a year that is 58,258.79 and then 49,110.20 in today's money.
+    let mut d = book(&[(SAVINGS, AccountCategory::Cash, 30_000, 0, -50)]);
+    event(&mut d, SAVINGS, Flow::Withdrawal, 90_000, When::Once((2028, 5)));
+    assert_eq!(outlook(&d, 10).strains, [Strain::Short {
+        account: account(&d, SAVINGS), from: 18,
+        furthest: Depth { at: 120, below: units(66_000) },
+        furthest_today: Depth { at: 18, below: Money::from_cents(5_825_879) },
+    }]);
 }
 
 #[test]
@@ -195,7 +213,7 @@ fn a_withdrawal_counts_in_full_and_says_the_account_runs_short() {
     // 1,000 × 1.01 − 600 = 410; × 1.01 − 600 = −185.90; then nothing grows below zero.
     let held: Vec<i64> = o.projection.points.iter().map(|t| t.assets.cents()).collect();
     assert_eq!(held[..8], [100_000, 41_000, -18_590, -78_590, -138_590, -138_590, -138_590, 361_410]);
-    assert_eq!(o.strains, [Strain::Short { account: account(&d, SAVINGS), from: 2, at: 4, below: Money::from_cents(138_590) }]);
+    assert_eq!(shorts(&o), [(account(&d, SAVINGS), 2, Depth { at: 4, below: Money::from_cents(138_590) })]);
 
     // Exactly everything is not short, and an account that began overdrawn isn't put down to a deposit.
     let mut d = book(&[(SAVINGS, AccountCategory::Cash, 600, 0, 0), ("Checking", AccountCategory::Cash, -25, 0, 0)]);
@@ -203,7 +221,7 @@ fn a_withdrawal_counts_in_full_and_says_the_account_runs_short() {
     event(&mut d, "Checking", Flow::Deposit, 10, When::Once((2027, 1)));
     assert!(outlook(&d, 1).strains.is_empty());
     event(&mut d, "Checking", Flow::Withdrawal, 100, When::Once((2027, 3)));
-    assert_eq!(outlook(&d, 1).strains, [Strain::Short { account: account(&d, "Checking"), from: 4, at: 4, below: units(115) }]);
+    assert_eq!(shorts(&outlook(&d, 1)), [(account(&d, "Checking"), 4, Depth { at: 4, below: units(115) })]);
 }
 
 #[test]
@@ -260,7 +278,7 @@ fn an_account_that_cant_take_an_event_says_so_and_keeps_it() {
     let fresh = d.add_account("Car fund", AccountCategory::Cash);
     let on_fresh = event(&mut d, "Car fund", Flow::Withdrawal, 300, When::Once((2027, 2)));
     d.switch_life_event(id, false);
-    assert_eq!(outlook(&d, 1).strains, [Strain::Short { account: fresh, from: 3, at: 3, below: units(300) }]);
+    assert_eq!(shorts(&outlook(&d, 1)), [(fresh, 3, Depth { at: 3, below: units(300) })]);
 
     // Deleted for good: the event stays, counts for nothing, and no new account takes its place.
     assert!(!d.delete_account(fresh));

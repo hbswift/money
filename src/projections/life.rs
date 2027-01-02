@@ -15,7 +15,7 @@ use super::milestones;
 use super::{chart, years_word};
 use crate::app::App;
 use crate::instant::PickNow;
-use crate::model::life_events::{LifeEvent, Outlook, Standing, Strain};
+use crate::model::life_events::{Depth, LifeEvent, Outlook, Standing, Strain};
 use crate::model::projection::Projection;
 use crate::model::{Date, LifeEventId, MASK, Money, Scenario};
 use crate::ui::plot::{Event, Plot};
@@ -179,8 +179,8 @@ fn strain_words(s: &App, strain: Strain, snapshot: Date) -> String {
     let on = |m: u32| snapshot.add_months(m as i32).month_year();
     let amount = |m: Money| super::goals::gap_amount(m, sym);
     match strain {
-        Strain::Short { account, from, at, below } => {
-            let below = if s.todays_money() { crate::model::inflation::real(below, at, s.data.inflation_bp()) } else { below };
+        Strain::Short { account, from, furthest, furthest_today } => {
+            let Depth { at, below } = if s.todays_money() { furthest_today } else { furthest };
             let name = account_name(s, account);
             let rest = "The withdrawals still count in full, with no interest on what is missing.";
             if from == at { format!("{name} is {} short in {}. {rest}", amount(below), on(at)) }
@@ -201,14 +201,17 @@ fn short_line(s: &App, k: &Kit, strains: &[Strain], snapshot: Date) -> El {
     let short: Vec<(crate::model::AccountId, u32)> = strains.iter()
         .filter_map(|x| match x { Strain::Short { account, from, .. } => Some((*account, *from)), Strain::Cleared { .. } => None }).collect();
     let line = row().key("projections/life/short").w_full().h(16.0).gap(4.0).items_center();
-    let words = match short[..] {
+    // A name too long for the line is cut short, never what is said of it.
+    let (who, what) = match short[..] {
         _ if s.hide_amounts => return line,
         [] => return line,
-        [(account, from)] => format!("{} runs short in {}", account_name(s, account), snapshot.add_months(from as i32).month_year()),
-        _ => format!("{} accounts run short", short.len()),
+        [(account, from)] => (account_name(s, account), format!("runs short in {}", snapshot.add_months(from as i32).month_year())),
+        _ => (format!("{} accounts", short.len()), "run short".to_owned()),
     };
-    line.role("status").child(icon(&icons::WARNING, 12.0).color(k.c.warning.fg))
-        .child(text(words).font(k.ty.small_medium).color(k.c.warning.fg).single_line().truncate().shrink().min_w(0.0))
+    let said = format!("{who} {what}");
+    let words = |t: String| text(t).font(k.ty.small_medium).color(k.c.warning.fg).single_line();
+    line.role("status").label(said).child(icon(&icons::WARNING, 12.0).color(k.c.warning.fg))
+        .child(words(who).truncate().shrink().min_w(0.0)).child(words(what).shrink_by(0.0))
 }
 
 fn strains(s: &App, k: &Kit, strains: &[Strain], snapshot: Date) -> Option<El> {

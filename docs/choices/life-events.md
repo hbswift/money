@@ -38,7 +38,8 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
   grows nothing there, so there is no debt at a savings rate. Stopping at zero would make a plan that
   can't be paid for look like one that can. Taking the rest from another account would be a guess.
 - **The page says so** under the headline figure (which account, and the first month) and under the
-  list (how far below zero, and when that is furthest). An account already overdrawn is only
+  list (how far below zero, and when that is furthest, which in Today's money can be an earlier
+  month). An account already overdrawn is only
   mentioned once a withdrawal event has come out of it.
 
 ## Debts
