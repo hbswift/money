@@ -90,7 +90,7 @@ can't be removed are said at once and tried again at every save, when the book o
   one put there under the name of an encrypted one. Neither history nor export takes that one as it is.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
-- Changing a password rewrites no file.
+- Changing a password rewrites no file, but for a readable one that came back.
 
 ## A readable receipt in a book with a password
 

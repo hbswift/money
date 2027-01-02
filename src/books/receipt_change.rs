@@ -214,7 +214,8 @@ pub fn settle(root: &Path, path: &Path, listed: Option<&BTreeSet<String>>, fresh
     let now_is = digest(path);
     let as_before = after.is_none() || now_is.as_ref() == Some(&before);
     let mut fresh = fresh.clone();
-    let go = if as_before || listed.is_some_and(|l| old.iter().any(|n| l.contains(n))) {
+    let strays = neither.clone();
+    let mut go = if as_before || listed.is_some_and(|l| old.iter().any(|n| l.contains(n))) {
         // Before the exchange or not, the book from before never listed what an earlier change left.
         [new.as_slice(), if listed.is_some() || now_is.as_ref() == Some(&before) { &earlier } else { &[] }].concat()
     } else if listed.is_some() || now_is == after {
@@ -222,6 +223,11 @@ pub fn settle(root: &Path, path: &Path, listed: Option<&BTreeSet<String>>, fresh
     } else {
         return 0;
     };
+    // A readable file no bill lists, found in a book that had its password already, goes whether
+    // or not its removal was reached.
+    if as_before && now_is.as_ref() == Some(&before) && folder::is_encrypted(path) {
+        go.extend(strays);
+    }
     if as_before {
         // No book file ever listed these, so no copy does.
         fresh.extend(new);

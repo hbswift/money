@@ -176,7 +176,11 @@ fn files_can_be_dropped_on_the_form_and_pasted_in_and_out_of_a_field() {
     rt.paste_content(ClipboardContent::new("").with_image(rune::ClipboardImage::from_png(png(41, 40)).unwrap()));
     settle(&mut rt);
     assert_eq!(drafts(&rt), ["a.pdf", "Screenshot.png", "Screenshot 2.png"]);
-    for field in ["expenses/bill/payee", "expenses/bill/note", "expenses/bill/tags", "expenses/bill/amount"] {
+    for field in ["expenses/bill/payee", "expenses/bill/note", "expenses/bill/tags", "expenses/bill/amount", "expenses/bill/date", "expenses/bill/split/amt-1"] {
+        if field.contains("split") {
+            rt.update(|s, tx| s.start_bill_split(tx));
+            frames(&mut rt, 3);
+        }
         rt.update(|s, tx| {
             s.expenses.form.as_mut().unwrap().files.files.truncate(1);
             tx.focus(field, true);
@@ -189,6 +193,7 @@ fn files_can_be_dropped_on_the_form_and_pasted_in_and_out_of_a_field() {
     }
     // Words, and a cell from a spreadsheet with its picture, are text in a field.
     rt.update(|s, tx| {
+        s.expenses.form.as_mut().unwrap().splits = None;
         s.expenses.form.as_mut().unwrap().payee = Default::default();
         tx.focus("expenses/bill/payee", true);
     });

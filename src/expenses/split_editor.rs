@@ -139,7 +139,7 @@ pub fn editor(
             .select_all_on_focus()
             .placeholder("0.00")
             .key(amt_key)
-            .build_with_change(
+            .build_taking_paste(
                 k,
                 move |s: &mut App| lens(s).line_amount_mut(lid),
                 move |s: &mut App| {
@@ -149,6 +149,7 @@ pub fn editor(
                         l.amount_wrong_sign = false;
                     }
                 },
+                matches!(mode, EditorMode::BillForm).then_some(crate::receipts::form::paste_in_field),
             )
             .w(140.0);
 

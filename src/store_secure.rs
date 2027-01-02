@@ -202,17 +202,9 @@ impl Worker {
         // book, and no half-written one in either direction.
         // A change of password replaces the file like any save: the day's first keeps the
         // file as it was (with its old password, or readable) in the history.
-        // The receipts are written again in the same form, unless only the password changes:
-        // their keys are inside the book.
-        let refile = if old.is_some() && lock.is_some() {
-            let kept = self.replace_book(&path, data, lock.as_ref(), true, None).map_err(|e| Some(format!("Money couldn't rewrite the book's file ({e})")))?;
-            if kept {
-                self.after_keep();
-            }
-            Refile::default()
-        } else {
-            self.save_in_form(&path, data, lock.as_ref(), true).map_err(Some)?
-        };
+        // The receipts are written again in the same form. When only the password changes that is
+        // none of them, their keys being inside the book, but for a readable one that came back.
+        let refile = self.save_in_form(&path, data, lock.as_ref(), true).map_err(Some)?;
         // The file is rewritten: the old key opens nothing from now on, so both its Keychain
         // items go.
         if let Some(old) = old {
