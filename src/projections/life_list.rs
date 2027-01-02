@@ -113,7 +113,7 @@ fn event_row(s: &App, k: &Kit, number: usize, e: &LifeEvent, snapshot: Date) -> 
     let on = e.on;
     let switch = Switch::new(on).label(format!("Include event {number}, {}", e.name)).hide_label().disabled(crate::ui::edits::locked())
         .on_toggle_tx(move |s: &mut App, tx: &mut Tx| {
-            s.edit(|d| d.switch_life_event(id, !on));
+            s.switch_event(id, !on);
             tx.instant();
         })
         .build(k).key(format!("projections/life/switch-{id}"));

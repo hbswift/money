@@ -239,6 +239,32 @@ fn switching_an_event_moves_nothing_above_its_switch() {
 }
 
 #[test]
+fn a_switch_stays_under_the_pointer_at_the_end_of_the_page() {
+    let mut d = with_life_events(household());
+    let on = account(&d, "High-Yield Savings");
+    let id = d.add_life_event(&EventInput { name: "New roof".into(), account: Some(on), flow: Flow::Withdrawal, amount: Some(Money::from_units(90_000)), when: When::Once((2032, 5)) }).unwrap();
+    for size in [crate::shell::MIN_WINDOW_SIZE, crate::shell::WINDOW_SIZE] {
+        let mut app = App::scene(d.clone(), Route::Projections);
+        app.projections.view = View::Life;
+        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt.wheel(size.0 - 300.0, size.1 - 100.0, -5_000.0);
+        frames(&mut rt, 60);
+        let key = format!("projections/life/switch-{id}");
+        let (x, y) = rt.find(&key).unwrap();
+        for on in [false, true, false] {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            frames(&mut rt, 60);
+            let now: Vec<bool> = rt.state.data.life_events.iter().map(|e| e.on).collect();
+            assert_eq!(now, [true, true, true, on], "at {size:?}");
+            assert_eq!(rt.find(&key), Some((x, y)), "at {size:?}");
+            assert_eq!(shows(&rt, "The withdrawals still count in full"), on);
+        }
+    }
+}
+
+#[test]
 fn a_shortfall_and_a_cleared_debt_are_said_in_words() {
     let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == "projections-life-short").unwrap();
     let mut app = App::scene(household(), Route::Projections);

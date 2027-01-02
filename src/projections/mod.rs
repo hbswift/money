@@ -312,6 +312,7 @@ fn life_view(s: &App, k: &Kit, layer: &mut Vec<El>, header: TopBar, nominal: &[c
 impl App {
     /// Scenarios, Life events, Regular investment or Goals (its list).
     pub fn set_projections_view(&mut self, view: View) {
+        self.projections.life.room.clear();
         self.finish_forecast_inputs();
         self.projections.goals.open = None;
         self.projections.view = view;

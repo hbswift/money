@@ -85,7 +85,9 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
   is the first and last number, so one between them may be off; it has no line. Each month keeps its own line and
   dot, and the readout names what happens in it.
 - **Nothing above an event moves when it is switched.** The line for an account that runs short and the
-  space for the numbers are kept when they are empty, and the full sentences are under the list.
+  space for the numbers are kept when they are empty, and the full sentences are under the list. The
+  room those took stays until the view is left, or at the end of the page a switch would slip from
+  under the pointer and a second press would switch another event.
 - **Pressing an event opens it**, with Delete inside, as a goal's form has. There is no Edit button in
   the row.
 - **The tabs say "Investment"** for Regular investment where the page is too narrow for four tabs and

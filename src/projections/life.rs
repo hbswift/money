@@ -37,6 +37,9 @@ pub struct State {
     pub shows: Shows,
     pub form: Option<super::life_form::EventForm>,
     pub deleting: Option<LifeEventId>,
+    /// The most that was said of the accounts since the view opened, whose room stays: at the
+    /// end of the page, losing it would put another event's switch under the pointer.
+    pub room: Vec<Strain>,
     cache: rune::Selector<Option<Outlook>>,
 }
 
@@ -55,6 +58,14 @@ impl App {
         let scenario = self.edited_scenario();
         let stamp = (self.forecast_stamp(), self.data.life_events.len(), scenario.map(|sc| sc.id));
         self.projections.life.cache.get_or_compute(stamp, || self.data.life_events_outlook(scenario?, years))
+    }
+
+    pub(super) fn switch_event(&mut self, id: LifeEventId, on: bool) {
+        let said = self.life_outlook().as_ref().as_ref().map_or_else(Vec::new, |o| o.strains.clone());
+        if said.len() > self.projections.life.room.len() {
+            self.projections.life.room = said;
+        }
+        self.edit(|d| d.switch_life_event(id, on));
     }
 }
 
@@ -214,8 +225,22 @@ fn short_line(s: &App, k: &Kit, strains: &[Strain], snapshot: Date) -> El {
         .child(words(who).truncate().shrink().min_w(0.0)).child(words(what).shrink_by(0.0))
 }
 
+/// What an account can't do, with the room of what was said before ([`State::room`]).
 fn strains(s: &App, k: &Kit, strains: &[Strain], snapshot: Date) -> Option<El> {
-    if strains.is_empty() || s.hide_amounts {
+    let room = &s.projections.life.room;
+    if s.hide_amounts {
+        return None;
+    }
+    let said = strain_card(s, k, strains, snapshot).map(|card| card.key("projections/life/strains"));
+    if room.len() <= strains.len() {
+        return said;
+    }
+    let before = strain_card(s, k, room, snapshot)?.key("projections/life/room").opacity(0.0).a11y_hidden();
+    Some(el().w_full().child(before).children(said.map(|card| card.absolute(0.0, 0.0))))
+}
+
+fn strain_card(s: &App, k: &Kit, strains: &[Strain], snapshot: Date) -> Option<El> {
+    if strains.is_empty() {
         return None;
     }
     let lines = strains.iter().map(|x| {
@@ -223,7 +248,7 @@ fn strains(s: &App, k: &Kit, strains: &[Strain], snapshot: Date) -> Option<El> {
         row().w_full().gap(8.0).items_start().child(icon(glyph, 16.0).color(ink))
             .child(text(strain_words(s, *x, snapshot)).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
     });
-    Some(col().key("projections/life/strains").w_full().padding(12.0).gap(12.0).radius(k.radius.lg).fill(theme::tint(k)).children(lines))
+    Some(col().w_full().padding(12.0).gap(12.0).radius(k.radius.lg).fill(theme::tint(k)).children(lines))
 }
 
 /// The view's sections: what the events come to, and the list.
