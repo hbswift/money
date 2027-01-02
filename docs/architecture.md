@@ -239,6 +239,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   goals.rs             goals (B6): fixed targets on asset accounts, B(t), first reaches, the
                        target month, the list's order, Overview's nearest       (projections)
   month.rs             Overview's month section (B3, B2, B6): the four signals and their order (overview)
+  monthly_review.rs    Overview's monthly review: a month's figures, its rows and what each can claim, the two
+                       snapshots that stand for it, the saved note and finish                       (overview)
   grouping.rs          thousands grouping drawn as a number is typed: which digits a comma
                        follows (`comma_after`), the drawn text (`drawn`); none once the text
                        holds a comma; a pasted grouping's commas taken out
@@ -259,7 +261,9 @@ src/ui/                shared widgets (see docs/ui.md), theme, icons, buttons, t
                        (`Layout`: wide from a window of 1850, expansive 1760, at most 1378 or 2200), and columns
                        measured to their figures (`tracks`, `widest_figure`, `words_under`)
 src/overview/          the landing dashboard (net_worth, tiles, month = this month's section,
-                       lists, welcome = a new empty book)
+                       lists, welcome = a new empty book); the monthly review: review.rs (the page, and the
+                       way back other screens show), review_rows.rs (the rows' words), review_actions.rs (state,
+                       what each button opens, leaving and coming back), scenes_review.rs, review_tests.rs
 src/networth/          summary block + chart (summary.rs), Overview tab (overview.rs,
                        overview_breakdown.rs: figures, two rings + shared table, compact mode),
                        Overview subpages (overview_pages.rs: tier calculation;

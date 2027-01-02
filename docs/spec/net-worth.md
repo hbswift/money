@@ -5,6 +5,7 @@ liabilities (mortgage, loan, credit card, other). "Update balances" opens a form
 active account, prefilled with its latest balance, with a date (default today) and optional note.
 Errors sit below their fields so each account stays level with the amount being edited.
 Saving with an invalid date or amount focuses the first one and brings its row and error into view.
+Opened from Overview's monthly review for a day gone by, no amount is filled in.
 Saving records a **snapshot**. One snapshot per date: saving again on the same date replaces it.
 A balance may be below zero wherever one is typed (Add account's opening balance as well as
 Update balances): an overdrawn account, or a debt in credit (a card paid over). A liability
