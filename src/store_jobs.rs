@@ -26,7 +26,9 @@ impl Worker {
                 return Err(format!("a receipt in its folder can be read without its password, or Money can\u{2019}t look. {first} take the file out of \u{201c}{inside}\u{201d}"));
             }
             // A receipt there as a duplicate is kept under the name its backups list.
-            crate::backups::receipts::hold_strays(&self.root, name, &dir, self.local_now());
+            if let Err(e) = crate::backups::receipts::hold_strays(&self.root, name, &dir, self.local_now()) {
+                self.log().line("receipts", format!("a duplicate receipt of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups ({e}); it is in the Trash"));
+            }
             let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
             if unheld > 0 {
                 self.log().line("receipts", format!("{unheld} receipt(s) of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups; they are in the Trash"));

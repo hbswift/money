@@ -13,6 +13,8 @@ mod heic;
 mod picture;
 pub mod scenes;
 #[cfg(test)]
+mod leaving_tests;
+#[cfg(test)]
 mod race_tests;
 #[cfg(test)]
 mod tests;

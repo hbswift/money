@@ -300,7 +300,10 @@ impl Worker {
             }
             Job::CheckReadable { name } => vec![self.readable_left(name), self.backups()],
             Job::RemoveReadable { name } => {
-                let reply = match readable::remove(&self.root, &name, now.date()) {
+                let path = folder::book_path(&self.root, &name);
+                let live = crate::books::receipts::dir_of(&path);
+                let lost = self.files_listed(&path).map(|l| l.into_iter().filter(|n| std::fs::symlink_metadata(live.join(n)).is_err()).collect());
+                let reply = match readable::remove(&self.root, &name, lost.as_ref(), now.date()) {
                     Ok((removed, failed)) => Reply::ReadableRemoved { name, removed, failed },
                     Err(_) => Reply::ReadableBackups { name, count: None },
                 };

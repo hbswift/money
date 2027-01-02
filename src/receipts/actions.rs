@@ -184,7 +184,8 @@ impl App {
                 // the book is about to lock: what was typed is saved, and what wasn't is said.)
                 if d.then.is_some() && !d.problems.is_empty() {
                     if locking {
-                        self.notice = Some(format!("A bill was saved without some of its receipts, as the book had to lock. {}", d.problems.join(" ")));
+                        // (Seen on the lock screen, so no file is named.)
+                        self.notice = Some(format!("A bill was saved as the book had to lock. {} couldn\u{2019}t be attached to it.", crate::model::book::plural(d.problems.len(), "file")));
                     } else {
                         d.then = None;
                     }

@@ -224,9 +224,10 @@ impl App {
 
     pub fn save_receipt_copy(&mut self, tx: &mut Tx) {
         let Some(x) = self.shown_receipt() else { return };
-        let from = match x.source {
-            super::draw::Source::Book(a) => ReceiptSource::Book(a),
-            super::draw::Source::Form(_, bytes) => ReceiptSource::Form(bytes),
+        // The dialog can outlast the book: it holds neither the file nor its key.
+        let from = match &x.source {
+            super::draw::Source::Book(a) => Ok(a.id),
+            super::draw::Source::Form(_, bytes) => Err(std::sync::Arc::downgrade(bytes)),
         };
         let mut options = FileDialogOptions::new().confirm_label("Save");
         options.title = "Save a copy".into();
@@ -237,9 +238,13 @@ impl App {
                 return;
             }
             let book = s.book_name().to_owned();
-            let said = match (result, &s.store) {
-                (Ok(None), _) => return,
-                (Ok(Some(dest)), Some(store)) => {
+            let from = match &from {
+                Ok(id) => s.data.attachment(*id).map(|(_, a)| ReceiptSource::Book(Box::new(a.clone()))),
+                Err(bytes) => bytes.upgrade().map(ReceiptSource::Form),
+            };
+            let said = match (result, &s.store, from) {
+                (Ok(None), ..) => return,
+                (Ok(Some(dest)), Some(store), Some(from)) => {
                     store.run(Job::SaveReceipt { book, from, dest });
                     return;
                 }
