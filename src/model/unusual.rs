@@ -261,9 +261,13 @@ impl<'a> Ledger<'a> {
             let bills: Vec<Entry> = near.into_iter().flatten().chain(*day).copied().collect();
             let first = bills[0].date;
             let before = between(same, first.add_months(-12), first);
-            let apart = before.iter().map(|b| b.date).chain([first]).collect::<Vec<Date>>().windows(2).all(|d| d[0].days_until(d[1]) >= MONTHLY_DAYS);
-            let monthly = before.len() > 1 && apart;
-            let matters = amount >= self.floor(first);
+            let mut dates: Vec<Date> = before.iter().map(|b| b.date).chain([first]).collect();
+            dates.dedup();
+            let apart = dates.windows(2).all(|d| d[0].days_until(d[1]) >= MONTHLY_DAYS);
+            let monthly = dates.len() > 2 && apart;
+            // On the book's first day nothing says yet what a typical bill is.
+            let floor = self.floor(first);
+            let matters = floor.is_positive() && amount >= floor;
             let doubles = before.chunk_by(|a, b| a.date == b.date).filter(|d| d.len() > 1).count();
             let listed = if near.is_some() { apart && (matters || monthly) } else { doubles < 2 && (matters || monthly) };
             if listed {
