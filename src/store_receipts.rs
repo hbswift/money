@@ -51,9 +51,10 @@ impl Known {
         }
         let dir = receipts::dir_of(target);
         let there = |n: &str| std::fs::symlink_metadata(dir.join(n)).is_ok();
+        // (Also while the old file is still there: it waits only to be taken away.)
         let now: Vec<Refiled> = data.attachments().filter_map(|(_, a)| {
             let old = a.stored_name()?;
-            let (_, new) = self.replaced.get(&old).filter(|_| !there(&old))?;
+            let (_, new) = self.replaced.get(&old)?;
             Some(Refiled { id: a.id, ..new.clone() })
         }).filter(|r| there(&receipts::name_for(&r.file, FileKind::Pdf, r.key.is_some()))).collect();
         data.refile(&now);

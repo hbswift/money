@@ -398,10 +398,10 @@ pub fn to_send(book: &Path, files: Option<&BTreeSet<String>>, sealed: bool, new:
 }
 
 /// What a copy made at `at` needs in the extra folder, by its name here and its size. `sealed`:
-/// the copy is encrypted, so never a readable file.
-pub fn needed_there(book: &Path, at: NaiveDateTime, sealed: bool) -> Vec<(String, u64)> {
-    let needed = held(book).into_iter().filter(|h| h.removed.is_none_or(|t| t >= at) && !(sealed && is_readable_name(&h.name)));
-    needed.filter_map(|h| Some((h.name, std::fs::metadata(&h.path).ok()?.len()))).collect()
+/// the copy is encrypted, so never a readable file. An error when that can't be told now.
+pub fn needed_there(book: &Path, at: NaiveDateTime, sealed: bool) -> io::Result<Vec<(String, u64)>> {
+    let needed = every_held(book)?.into_iter().filter(|h| h.removed.is_none_or(|t| t >= at) && !(sealed && is_readable_name(&h.name)));
+    needed.map(|h| Ok((h.name, std::fs::metadata(&h.path)?.len()))).collect()
 }
 
 /// The receipts in the extra folder `dest`, whichever of its books' folders they are in.
