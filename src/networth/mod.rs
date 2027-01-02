@@ -107,7 +107,7 @@ pub use freshness::{AccountsView, FreshnessFilter};
 pub use holding_form::HoldingForm;
 pub use milestones::HistoryView;
 pub use scenes::SCENES;
-pub use update::UpdateBalances;
+pub use update::{UpdateBalances, dialog as update_dialog};
 
 use crate::instant::PickNow;
 use crate::app::App;

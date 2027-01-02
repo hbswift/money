@@ -287,6 +287,12 @@ impl App {
         self.networth.update = Some(UpdateBalances::new(&self.data, editing, self.today));
     }
 
+    /// Opens the balances form for a day gone by with no snapshot, without any amounts: the
+    /// latest ones aren't that day's.
+    pub fn open_past_balances(&mut self, on: crate::model::Date) {
+        self.networth.update = Some(UpdateBalances::past(&self.data, on));
+    }
+
     /// Opens the balances form focused on a set of accounts needing review (from Balance dates).
     pub fn open_update_balances_review(&mut self, review: Vec<AccountId>, label: &'static str) {
         self.networth.update = Some(UpdateBalances::review(&self.data, self.today, review, label));
