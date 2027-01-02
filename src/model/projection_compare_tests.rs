@@ -238,6 +238,7 @@ fn a_share_is_given_only_where_it_says_something() {
     assert_eq!(c(-100, 50), None, "from less than nothing");
     assert_eq!(c(100, -50), None);
     assert_eq!(c(3, 5_000), None, "1,666 times");
+    assert_eq!((c(100, 999), c(100, 1_000)), (Some(8.99), None), "up to ten times");
 }
 
 #[test]

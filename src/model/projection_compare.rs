@@ -169,7 +169,7 @@ impl Comparison {
         if forecast.is_negative() || recorded.is_negative() {
             return None;
         }
-        forecast.change_ratio(recorded).filter(|r| r.abs() < 10.0)
+        forecast.change_ratio(recorded).filter(|r| r.abs() < 9.0)
     }
 
     /// The accounts on one side only.

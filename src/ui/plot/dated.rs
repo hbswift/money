@@ -58,6 +58,11 @@ impl Plot {
     }
 }
 
+/// Whether point `i` of `n` has a gap, or nothing, on both sides of it.
+fn alone(gaps: &[usize], i: usize, n: usize) -> bool {
+    !gaps.is_empty() && (i + 1 == n || gaps.contains(&i)) && (i == 0 || gaps.contains(&(i - 1)))
+}
+
 impl Dated {
     /// Draws the line with the index `line`, through `points`.
     pub(super) fn paint(&self, k: &Kit, (mut under, mut lines): (Shape, Shape), line: usize, points: &[[f32; 2]], ink: rune::Color, y: &dyn Fn(Money) -> f32) -> (Shape, Shape) {
@@ -77,7 +82,7 @@ impl Dated {
             lines = lines.stroke_styled(forecast, false, 2.0, StrokeStyle::new().with_dash_array([6.0, 4.0]), ink);
         }
         // A snapshot between two gaps has no line of its own to be seen by.
-        for (i, p) in points.iter().enumerate().filter(|(i, _)| line == 0 && self.gaps.contains(i) && (*i == 0 || self.gaps.contains(&(i - 1)))) {
+        for (i, p) in points.iter().enumerate().filter(|(i, _)| line == 0 && alone(&self.gaps, *i, points.len())) {
             if i != self.picked { lines = dot(lines, *p, 4.0, ink); }
         }
         (under, lines)
@@ -106,5 +111,18 @@ impl Dated {
         let places = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         (places(&self.at), &self.gaps, self.picked).hash(h);
         for (x, v) in &self.forecast { (x.to_bits(), v).hash(h); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_with_gaps_around_it_gets_a_dot() {
+        let dots = |gaps: &[usize], n: usize| (0..n).filter(|i| alone(gaps, *i, n)).collect::<Vec<_>>();
+        assert_eq!(dots(&[1, 3], 5), [4], "the last, after a gap");
+        assert_eq!(dots(&[0, 2, 3], 5), [0, 3, 4]);
+        assert!(dots(&[], 1).is_empty() && dots(&[1], 4).is_empty());
     }
 }
