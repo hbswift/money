@@ -28,7 +28,7 @@ mod phases;
 use phases::Phases;
 
 pub use dated::Dated;
-pub use events::Event;
+pub use events::{Event, event_ink};
 pub use history::{Range, dates, period};
 pub use labels::{clear_cache, every_nth};
 #[cfg(test)]
@@ -47,6 +47,7 @@ const VIEW: f32 = 100.0;
 
 type Hover = Rc<dyn Fn(El, Option<usize>) -> El>;
 type Pick = Rc<dyn Fn(El, usize) -> El>;
+type EventPress = (&'static str, Rc<dyn Fn(El, Vec<usize>) -> El>);
 
 struct Line {
     name: String,
@@ -80,6 +81,7 @@ pub struct Plot {
     marks: Vec<usize>,
     events: Vec<Event>,
     events_width: f32,
+    event_press: Option<EventPress>,
     x_labels: Vec<(usize, String)>,
     height: f32,
     zero: bool,
@@ -114,6 +116,7 @@ impl Plot {
             marks: Vec::new(),
             events: Vec::new(),
             events_width: 0.0,
+            event_press: None,
             x_labels: Vec::new(),
             height: 160.0,
             zero: false,
@@ -437,7 +440,7 @@ impl Plot {
                 None => band,
             });
         }
-        let forecast_tip = (self.forecast.is_some() || self.phases.is_some() || self.events_width > 0.0 || self.dated.is_some()) && self.lines.len() <= 6;
+        let forecast_tip = (self.forecast.is_some() || self.phases.is_some() || self.events_width > 0.0 || self.dated.is_some()) && self.lines.len() <= 6 && !self.area;
         if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
             plot = plot.child(self.forecast_readout(k, i));
         }

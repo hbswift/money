@@ -18,7 +18,7 @@ use crate::instant::PickNow;
 use crate::model::life_events::{Depth, LifeEvent, Outlook, Standing, Strain};
 use crate::model::projection::Projection;
 use crate::model::{Date, LifeEventId, MASK, Money, Scenario};
-use crate::ui::plot::{Event, Plot};
+use crate::ui::plot::{Event, Plot, event_ink};
 use crate::ui::{EmptyState, Layout, MoneyText, headline, icons, theme};
 
 /// What the chart draws.
@@ -41,14 +41,6 @@ pub struct State {
     /// end of the page, losing it would put another event's switch under the pointer.
     pub room: Vec<Strain>,
     cache: rune::Selector<Option<Outlook>>,
-}
-
-/// An event's colour, by its number in the list. Its number is always written beside it. None is
-/// the blue of the plan or a grey, which is the scenario and an event that doesn't count.
-pub(super) fn event_ink(k: &Kit, number: usize) -> rune::Color {
-    let inks = [("#975300", "#ffb352"), ("#03686f", "#4bd2d4"), ("#6a3cc2", "#c3a6ff"), ("#b02a61", "#ff94b9")];
-    let (light, dark) = inks[number.saturating_sub(1) % inks.len()];
-    theme::pair(k, light, dark)
 }
 
 impl App {
@@ -160,7 +152,7 @@ fn plot(s: &App, k: &Kit, layer: &mut Vec<El>, against: &Against, with: &Project
     };
     let marks = s.data.life_events_in_order().into_iter().enumerate()
         .filter_map(|(i, e)| match s.data.life_event_standing(e, years) {
-            Some(Standing::Counts { from, .. }) if e.on => Some(Event { at: from as usize, number: i + 1, name: e.name.clone(), color: event_ink(k, i + 1) }),
+            Some(Standing::Counts { from, .. }) if e.on => Some(Event { at: from as usize, past: 0.0, number: i + 1, name: e.name.clone(), color: event_ink(k, i + 1) }),
             _ => None,
         }).collect();
     let chart = Plot::new("projections/life/chart", s.money_fmt())

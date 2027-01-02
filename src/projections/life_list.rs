@@ -4,10 +4,11 @@
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Kit, Switch};
 
-use super::life::{event_ink, included};
+use super::life::included;
 use crate::app::App;
 use crate::model::life_events::{Flow, LifeEvent, Standing, When, YearMonth};
 use crate::model::{Date, MINUS, Money, MoneyFmt};
+use crate::ui::plot::event_ink;
 use crate::ui::theme::{self, tabular};
 use crate::ui::{badges, icons};
 
