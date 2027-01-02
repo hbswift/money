@@ -54,11 +54,16 @@ pub fn way_back(s: &App, k: &Kit, layout: Layout) -> El {
     buttons::back(k, &label, App::return_to_review).label("Back to the monthly review").key("review/return")
 }
 
+fn month_row(m: Date) -> String {
+    format!("overview/review/month-{}-{:02}", m.year(), m.month())
+}
+
 fn month_picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let shown = s.review_month();
     let name = format!("{} {}", shown.month_long(), shown.year());
-    let trigger = crate::expenses::period::trigger(k, &name, |s: &mut App, _: &mut Tx| {
+    let trigger = crate::expenses::period::trigger(k, &name, |s: &mut App, tx: &mut Tx| {
         s.overview.review.month_menu = !s.overview.review.month_menu;
+        tx.scroll_center_in_instant("overview/review/month-scroll-area", month_row(s.review_month()));
     }).key("overview/review/month-button").label(format!("Month to review, {name}"));
     let open = s.overview.review.month_menu;
     let mut menu = Menu::new("overview/review/month").trigger(trigger).open(open).min_width(217.0).max_width(217.0)
@@ -69,7 +74,7 @@ fn month_picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         for m in s.data.review_months(s.today) {
             let so_far = if m == this { ", so far" } else { "" };
             menu = menu.item(MenuItem::new(format!("{} {}{so_far}", m.month_long(), m.year()))
-                .key(format!("overview/review/month-{}-{:02}", m.year(), m.month())).checked(m == shown)
+                .key(month_row(m)).checked(m == shown)
                 .on_select_tx(move |s: &mut App, tx: &mut Tx| s.show_review_month(m, tx)));
         }
     }
