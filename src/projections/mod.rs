@@ -187,7 +187,7 @@ pub(super) fn view_row(s: &App, k: &Kit, width: f32, scope: impl FnOnce(f32) -> 
     // What each set of names leaves room for beside it: every horizon, or the list of them.
     let sets = [
         (["Scenarios", "Life events", "Regular investment", "Goals", "Saved forecasts"], 320.0),
-        (["Scenarios", "Life events", "Investment", "Goals", "Saved forecasts"], chart::HORIZON_ROOM),
+        (["Scenarios", "Life events", "Investment", "Goals", "Saved forecasts"], k.text_size(chart::HORIZON_ROOM)),
         (["Scenarios", "Life events", "Investment", "Goals", "Saved"], 0.0),
     ];
     let fits = |(labels, beside): &([&str; 5], f32)| theme::segments_width(k, labels) + GAP + beside <= width;

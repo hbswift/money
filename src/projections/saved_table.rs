@@ -49,7 +49,7 @@ fn others_words(c: &Comparison, sym: MoneyFmt<'_>) -> Option<String> {
 /// the headline: another date moves nothing on the chart.
 pub(super) fn one_sided_line(s: &App, k: &Kit, c: &Comparison) -> El {
     let rows = one_sided(s, c);
-    let line = row().key("projections/saved/one-sided").w_full().h(16.0).gap(4.0).items_center();
+    let line = row().key("projections/saved/one-sided").w_full().h(k.text_size(16.0)).gap(4.0).items_center();
     let who = match &rows[..] {
         [] => return line,
         [one] => one.name.clone(),
@@ -58,9 +58,11 @@ pub(super) fn one_sided_line(s: &App, k: &Kit, c: &Comparison) -> El {
     let others = others_words(c, s.money_fmt());
     let said = format!("{who} can\u{2019}t be compared.{}", others.as_ref().map_or(String::new(), |o| format!(" {o}")));
     let words = |t: String, ink| text(t).font(k.ty.small_medium).color(ink).single_line();
+    // A long name gives way first, and then the others' figure, which the note under the table has too.
+    let least = rune::text::measure(&who, &[], k.ty.small_medium, None).0.ceil().min(80.0);
     line.role("status").label(said).child(icon(&icons::WARNING, 12.0).color(k.c.warning.fg))
-        .child(words(who, k.c.warning.fg).truncate().shrink().min_w(0.0)).child(words("can\u{2019}t be compared.".to_owned(), k.c.warning.fg).shrink_by(0.0))
-        .children(others.map(|o| words(o, k.c.text_base).shrink_by(0.0)))
+        .child(words(who, k.c.warning.fg).truncate().shrink_by(1_000.0).min_w(least)).child(words("can\u{2019}t be compared.".to_owned(), k.c.warning.fg).shrink_by(0.0))
+        .children(others.map(|o| words(o, k.c.text_base).truncate().shrink().min_w(0.0)))
 }
 
 /// Why an account is on one side, or what became of it.
