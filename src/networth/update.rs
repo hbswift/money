@@ -72,6 +72,8 @@ pub struct UpdateBalances {
     pub review_label: &'static str,
     pub review_date: Option<Date>,
     pub review_only: bool,
+    /// For a day gone by: no amount is offered on a date without a snapshot.
+    past: bool,
 }
 
 /// A snapshot as Update balances would save it: its date and every balance in it.
@@ -105,9 +107,14 @@ impl UpdateBalances {
             source: snap.map(|s| s.id),
             date: DateDraft::new(snap.map_or(today, |s| s.date)),
             note: TextDraft::new(snap.map_or("", |s| s.note.as_str())),
-            lines: Self::rows(data, snap),
+            lines: Self::rows(data, snap, false),
             ..Self::default()
         }
+    }
+
+    /// A new snapshot for a day gone by, with nothing filled in.
+    pub fn past(data: &Data, on: Date) -> UpdateBalances {
+        Self { date: DateDraft::new(on), lines: Self::rows(data, None, true), past: true, ..Self::default() }
     }
 
     /// Update balances opened from Balance dates' "Review N balances" button, focused on
@@ -144,9 +151,9 @@ impl UpdateBalances {
         !self.review_only || !self.review_active() || self.review_ids.contains(&l.account) || !untouched(&l.amount.edit, &l.offered)
     }
 
-    fn rows(data: &Data, snap: Option<&Snapshot>) -> Vec<BalanceLine> {
+    fn rows(data: &Data, snap: Option<&Snapshot>, past: bool) -> Vec<BalanceLine> {
         data.balance_form(snap.map(|s| s.id)).into_iter().map(|(id, amount)| {
-            BalanceLine::new(id, amount, snap.and_then(|s| s.by(id)).unwrap_or(By::Kept))
+            BalanceLine::new(id, amount.filter(|_| snap.is_some() || !past), snap.and_then(|s| s.by(id)).unwrap_or(By::Kept))
         }).collect()
     }
 
@@ -166,7 +173,7 @@ impl UpdateBalances {
         if untouched(&self.note.edit, old.map_or("", |s| s.note.as_str())) {
             self.note = TextDraft::new(snap.map_or("", |s| s.note.as_str()));
         }
-        let mut rows = Self::rows(data, snap);
+        let mut rows = Self::rows(data, snap, self.past);
         for line in self.lines.drain(..).filter(|l| !untouched(&l.amount.edit, &l.offered)) {
             if let Some(row) = rows.iter_mut().find(|r| r.account == line.account) {
                 *row = line;
@@ -338,6 +345,8 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
         .width(780.0).field(top).preview(preview(s, k, f, before));
     if let Some(r) = replaced {
         dialog = dialog.field(replace_warning(k, r.date));
+    } else if f.past {
+        dialog = dialog.description("Enter what each account held that day. Leave out any you don\u{2019}t know.");
     }
     let active_review = f.active_review_count();
     if f.review_active() && active_review > 0 {
@@ -364,18 +373,10 @@ pub fn dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
 
 /// "Saving replaces the snapshot already on this date", shown before the user saves.
 fn replace_warning(k: &Kit, on: Date) -> El {
-    let ink = k.c.warning.fg;
+    let words = format!("There's already a snapshot on {}. Saving replaces its balances and note.", on.short());
     crate::ui::Banner::Warning.row(k, true).key("networth/update/replaces")
-        .child(icon(&icons::WARNING, 16.0).color(ink))
-        .child(
-            text(format!("There's already a snapshot on {}. Saving replaces its balances and note.", on.short()))
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .wrap()
-                .grow(1.0)
-                .shrink()
-                .min_w(0.0),
-        )
+        .child(icon(&icons::WARNING, 16.0).color(k.c.warning.fg))
+        .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).shrink().min_w(0.0))
 }
 
 const AS_OF_WIDTH: f32 = 152.0;
