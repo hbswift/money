@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use rustix::fs::OFlags;
 use sha2::{Digest, Sha256};
 
-use super::{crypt, folder, write};
-use crate::model::attachments::{Attachment, FILE_DIGITS, FileKey, FileKind, MAX_BYTES, Refiled, SEALED_EXTRA, is_readable_name, is_stored_name, sniff};
+use super::{crypt, folder, strays, write};
+use crate::model::attachments::{Attachment, FILE_DIGITS, FileKey, FileKind, MAX_BYTES, Refiled, SEALED_EXTRA, is_readable_name, is_stored_name};
 use crate::model::Data;
 
 /// What follows the book's name in its folder's.
@@ -82,54 +82,6 @@ pub fn stored(dir: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// The readable receipts in `dir` under a name numbered beside another: `….pdf 2`, as Money
-/// leaves them in an export or an extra folder, or `… 2.pdf`, as Finder does. No book's own, but
-/// receipts all the same.
-pub fn numbered(dir: &Path) -> Vec<PathBuf> {
-    let entries = if real_dir(dir) { std::fs::read_dir(dir).ok() } else { None };
-    let files = entries.into_iter().flatten().filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_file()));
-    files.filter(|e| e.file_name().to_str().is_some_and(|n| !is_stored_name(n) && (holds(n).is_some_and(is_readable_name) || finder_made(n).is_some_and(|n| is_readable_name(&n))))).map(|e| e.path()).collect()
-}
-
-/// What the file at `path` is, when it is called encrypted and is a receipt anyone can read: put
-/// there by hand under the name of one that was lost.
-pub fn in_disguise(path: &Path) -> Option<FileKind> {
-    use std::io::Read as _;
-    if !path.file_name()?.to_str()?.ends_with(".enc") {
-        return None;
-    }
-    let mut head = Vec::new();
-    open(path).ok()?.take(1_024).read_to_end(&mut head).ok()?;
-    if crypt::is_sealed_file(&head) { None } else { sniff(&head) }
-}
-
-fn disguised(dir: &Path) -> Vec<PathBuf> {
-    stored_in(dir).iter().map(|n| dir.join(n)).filter(|p| in_disguise(p).is_some()).collect()
-}
-
-/// Gives a readable receipt under a name that isn't a readable stored file's one of its own, so
-/// that it is looked after like any other.
-pub fn take_odd(dir: &Path) -> io::Result<()> {
-    for path in odd(dir) {
-        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let named = holds(&file).map(str::to_owned).or_else(|| finder_made(&file)).unwrap_or_default();
-        let ending = in_disguise(&path).map_or(named.split_once('.').map_or("", |(_, e)| e), |k| k.ending());
-        let digits = crypt::file_digits().map_err(io::Error::other)?;
-        write::move_no_clobber(&path, &dir.join(format!("{digits}.{ending}"))).map_err(io::Error::other)?;
-    }
-    Ok(())
-}
-
-/// Whether anyone can read a receipt in `dir`.
-pub fn any_readable(dir: &Path) -> bool {
-    stored_in(dir).iter().any(|n| is_readable_name(n)) || !odd(dir).is_empty()
-}
-
-/// The readable receipts in `dir` whose names don't say so.
-pub fn odd(dir: &Path) -> Vec<PathBuf> {
-    [numbered(dir), disguised(dir)].concat()
-}
-
 /// SHA-256 in hex, as the book keeps it.
 pub fn checksum(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
@@ -156,7 +108,7 @@ pub fn look_at(path: &Path, size: u64) -> Result<(), Lost> {
     if m.len() == size { Ok(()) } else { Err(Lost::Damaged) }
 }
 
-fn open(path: &Path) -> io::Result<std::fs::File> {
+pub(super) fn open(path: &Path) -> io::Result<std::fs::File> {
     let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
     std::fs::File::options().read(true).custom_flags(flags.bits() as i32).open(path)
 }
@@ -300,14 +252,6 @@ pub fn holds(file: &str) -> Option<&str> {
     is_stored_name(&file[..end]).then_some(&file[..end])
 }
 
-/// The stored name of a file Finder made from a stored one: `<digits> 2.pdf` (Keep Both),
-/// `<digits> copy.pdf` (Duplicate).
-fn finder_made(file: &str) -> Option<String> {
-    let (digits, rest) = file.split_at_checked(FILE_DIGITS)?;
-    let ending = rest.strip_prefix(' ')?.rsplit_once('.')?.1;
-    Some(format!("{digits}.{ending}")).filter(|n| is_stored_name(n))
-}
-
 impl Found {
     /// Looks beside `source`, then in the history or extra folder it came from, then in every
     /// receipts folder of this Mac.
@@ -324,7 +268,7 @@ impl Found {
         let mut found = Found::default();
         for dir in places.iter().filter(|d| real_dir(d)) {
             for path in subdirs(dir) {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()).and_then(|n| holds(n).map(str::to_owned).or_else(|| finder_made(n))) {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()).and_then(strays::stored_name_of) {
                     found.0.entry(name).or_default().push(path.clone());
                 }
             }
@@ -375,7 +319,7 @@ pub fn copy_in(dir: &Path, found: &Found, data: &mut Data, sealed: bool) -> io::
 pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a String>, sealed: bool) -> io::Result<BTreeSet<String>> {
     let mut made: Vec<PathBuf> = Vec::new();
     let mut there = BTreeSet::new();
-    for name in names.into_iter().filter(|n| is_stored_name(n) && in_disguise(&from.join(n)).is_none()) {
+    for name in names.into_iter().filter(|n| is_stored_name(n) && !(n.ends_with(".enc") && matches!(strays::in_disguise(&from.join(n)), Ok(Some(_))))) {
         let Ok(plain) = raw(&from.join(name)) else { continue };
         let twin = if sealed { twin_name(name) } else { None };
         let bytes = if twin.is_some() { seal_twin(name, &plain)? } else { plain.clone() };

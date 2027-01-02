@@ -43,7 +43,8 @@ safe as the book is.
    must not stay readable: setting the password takes it along (below), and so does the next look
    at the folder.
 
-**Not knowing what a book lists never counts as "nothing".** What the book on disk lists is taken
+**Not knowing never counts as "no".** A book file, a folder or a receipt Money can't look at may be
+protected, may hold a readable file, may be the only copy. What the book on disk lists is taken
 from the bytes being replaced, or from opening it, and is forgotten when another file is opened in
 its place. Without it nothing is removed from a folder and nothing in the history is marked.
 
@@ -84,7 +85,8 @@ can't be removed are said at once and tried again at every save, when the book o
 - A **readable file put back under a name the book doesn't know**, from a copy of the folder made
   before the password, is compared with the receipts that are missing or damaged: one with the very
   same bytes is encrypted as that receipt, and it shows again. One Money can't read stops the change,
-  since it may be just that. A numbered file (`….pdf 2` from an export, `… 2.pdf` or `… copy.pdf` from Finder) is taken like any other, and so is a readable
+  since it may be just that. A numbered file (`….pdf 2` from an export, `… 2.pdf` or `… copy.pdf` from Finder) gets back the name it is a copy of, which a
+  backup may list, or a new one when that is taken, and is then taken like any other. So is a readable
   one put there under the name of an encrypted one. Neither history nor export takes that one as it is.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
@@ -132,7 +134,8 @@ the history's copy gets the file's date, and is compared when either has another
 - A first backup cut short by a crash leaves receipts in a history folder without a copy, which is no
   book's. The next start removes those a book still has in its own folder, and leaves the rest: the
   backups may have been moved away by hand, and these be the only ones.
-- A file the history takes late, as it leaves the book's folder, waits for the extra folder too.
+- A file the history takes late, as it leaves the book's folder, waits for the extra folder too (but
+  never a readable one when the newest copy there is encrypted).
 - **A deleted book**: every file in its folder is held first (one that can't be is said in the log,
   and is in the Trash with the book), then frozen with its backups for 60
   days and removed with them.

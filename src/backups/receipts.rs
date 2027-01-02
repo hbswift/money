@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveDateTime;
 
 use super::history::{self, Catalog, STAMP, backups_dir, copy_entries};
-use crate::books::{folder, receipts, write};
+use crate::books::{folder, receipts, strays, write};
 use crate::model::attachments::{is_readable_name, is_stored_name};
 
 /// The folder in a book's history.
@@ -155,7 +155,8 @@ fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
 /// readable file, so a readable one goes in as its twin.
 fn put(live: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String> {
     let (from, dir) = (live.join(name), book.join(DIR));
-    if receipts::in_disguise(&from).is_some() {
+    // (Not being able to look isn't "no".)
+    if name.ends_with(".enc") && strays::in_disguise(&from)?.is_some() {
         return Err(io::Error::other("the receipt can be read, though it says it is encrypted"));
     }
     if !receipts::real_dir(live) || !std::fs::symlink_metadata(&from)?.is_file() {
@@ -260,7 +261,7 @@ pub fn release(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path, no
 
 /// Whether the book called `name` has a password, from its file.
 fn is_sealed(root: &Path, name: &str) -> bool {
-    folder::is_encrypted(&folder::book_path(root, name))
+    folder::may_be_encrypted(&folder::book_path(root, name))
 }
 
 /// Makes sure the history has what its copies may need of `gone`: which of them it hasn't got
@@ -289,18 +290,20 @@ fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path
         }
     }
     send_late(root, &mut c, &folder, copies.map(|(newest, _)| newest), late);
-    // One that is there goes now, whatever an earlier removal says here (it was put back since,
-    // and that couldn't be noted).
-    let needed = with_twins(&gone.iter().filter(|n| std::fs::symlink_metadata(live.join(n)).is_ok()).cloned().collect());
-    let unmarked = with_twins(gone);
-    held(&book).iter().filter(|h| needed.contains(&h.name) || h.removed.is_none() && unmarked.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
+    // It is removed now, whatever an earlier removal says here (the book listed it again since, and
+    // that couldn't be noted).
+    let needed = with_twins(gone);
+    held(&book).iter().filter(|h| needed.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
     prune(&book);
     Ok(stuck)
 }
 
 /// Receipts the history folder `folder` took only now: the copies in the extra folder that list
 /// them (the newest was made at `newest`) need them there too.
-fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDateTime>, late: Vec<String>) {
+fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDateTime>, mut late: Vec<String>) {
+    // An encrypted copy has no use for a readable file, and where it is none may come.
+    let encrypted = history::copies_in(&backups_dir(root).join(folder)).last().is_some_and(|(_, copy)| crate::books::folder::may_be_encrypted(copy));
+    late.retain(|n| !(encrypted && is_readable_name(n)));
     let Some(x) = c.extra.as_mut().filter(|x| !late.is_empty() && newest.is_some_and(|at| history::stamp_of(at) >= x.since)) else { return };
     x.pending.extend(late.iter().map(|n| waiting(folder, n)));
     x.receipts.extend(late);
@@ -445,6 +448,10 @@ pub fn place(to: &Path, name: &str, bytes: &[u8], same: impl Fn(&[u8]) -> bool) 
     }
     for n in 1..10 {
         let path = to.join(if n == 1 { name.to_owned() } else { format!("{name} {n}") });
+        // (A link to the very file isn't one of its own.)
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file()) {
+            continue;
+        }
         match std::fs::read(&path) {
             Ok(there) if there == bytes || same(&there) => return Ok(None),
             Ok(_) => continue,

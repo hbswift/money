@@ -170,6 +170,7 @@ impl App {
 
     fn files_read(&mut self, request: u64, files: Vec<PickedFile>) {
         let Some(to) = self.receipts.targets.remove(&request) else { return };
+        let locking = self.about_to_lock();
         match to {
             Target::Form => {
                 let Some(d) = self.files_draft().filter(|d| d.reading.contains(&request)) else { return };
@@ -179,9 +180,14 @@ impl App {
                 }
                 // (Not while a Save goes on by itself: the form is about to close.)
                 let reveal = d.then.is_none() || !d.problems.is_empty();
-                // A Save was waiting for them. Something refused stops it: the person looks.
+                // A Save was waiting for them. Something refused stops it: the person looks. (Not when
+                // the book is about to lock: what was typed is saved, and what wasn't is said.)
                 if d.then.is_some() && !d.problems.is_empty() {
-                    d.then = None;
+                    if locking {
+                        self.notice = Some(format!("A bill was saved without some of its receipts, as the book had to lock. {}", d.problems.join(" ")));
+                    } else {
+                        d.then = None;
+                    }
                 }
                 self.receipts.reveal_form |= reveal;
                 self.go_on_saving();
@@ -232,10 +238,14 @@ impl App {
         false
     }
 
+    fn about_to_lock(&self) -> bool {
+        self.security().is_some() && (self.books.system_lock || self.books.idle_due)
+    }
+
     fn form_files_failed(&mut self, why: String) {
         // The book is about to lock, and the form with it: the bill is saved as it was typed,
         // without the files that couldn't be.
-        if self.security().is_some() && (self.books.system_lock || self.books.idle_due) {
+        if self.about_to_lock() {
             if let Some(d) = self.files_draft() {
                 d.writing = None;
                 d.then = None;
@@ -392,7 +402,10 @@ impl App {
                     self.books.busy = None;
                 }
                 match result {
-                    Ok(r) => self.receipts_refiled(&name, true, r),
+                    Ok(r) => {
+                        self.receipts.unencrypted |= r.left > 0;
+                        self.receipts_refiled(&name, true, r);
+                    }
                     Err(why) => self.receipts.cant_protect(format!("Some receipts of \u{201c}{name}\u{201d} can be read without its password: {why}."), &mut self.notice),
                 }
             }

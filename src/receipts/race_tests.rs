@@ -331,3 +331,46 @@ fn quitting_waits_for_a_file_on_its_way_from_the_receipts_tab() {
     assert!(rt.state.may_quit());
     assert_eq!(saved(&dir.0, "Home").attachments().count(), 1);
 }
+
+#[test]
+fn quitting_says_first_that_a_readable_receipt_is_left() {
+    let (dir, mut rt, bills) = home("rh-quit");
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    save(&mut rt);
+    let live = receipts::dir(&dir.0, "Home");
+    let away = dir.0.join("away");
+    let file = live.join(rt.state.data.attachments().next().unwrap().1.stored_name().unwrap());
+    std::fs::rename(&live, &away).unwrap();
+    protect(&mut rt);
+    edit(&mut rt, bills[0]);
+    std::fs::rename(&away, &live).unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    let cat=dir.0.join("Backups/catalog.json");
+    std::fs::set_permissions(&cat, std::fs::Permissions::from_mode(0o000)).unwrap();
+    rt.update(|s, tx| { crate::activity::window_event(s, &rune::WindowEvent::Focused(true), tx); });
+    draw(&mut rt);
+    assert!(rt.state.receipts.unprotected);
+    let quit = rt.state.may_quit();
+    std::fs::set_permissions(&cat, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(!quit || std::fs::read(&file).ok() != Some(pdf("pages=3")), "{:?}", rt.state.notice);
+}
+
+#[test]
+fn a_bill_is_saved_as_the_book_locks_though_one_of_its_files_was_refused() {
+    let (dir, mut rt, bills) = home("rh-read");
+    protect(&mut rt);
+    edit(&mut rt, bills[0]);
+    rt.update(|_, tx| tx.focus("expenses/bill/note", true));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "typed");
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.state.add_receipt_paths(Target::Form, picked(&dir, &["a.pdf","notes.txt"]));
+    rt.state.submit_bill_form();
+    rt.update(|s, _| s.power_changed(rune::PowerEvent::WillSleep));
+    go.send(()).unwrap();
+    settle(&mut rt);
+    let (d,_) = folder::read_with(&book_path(&dir.0,"Home"),folder::Access::Password("one")).unwrap();
+    assert!(rt.state.is_locked());
+    assert!(d.bill(bills[0]).unwrap().note.contains("typed"));
+}

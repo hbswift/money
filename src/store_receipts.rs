@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::{Exported, Job, Picked, PickedFile, ReceiptSource, Refile, Reply, Worker};
 use crate::books::crypt::Lock;
 use crate::books::receipts::{self, Lost};
-use crate::books::{folder, receipt_change, write};
+use crate::books::{folder, receipt_change, strays, write};
 use crate::model::Data;
 use crate::model::attachments::{FileKind, MAX_BYTES, Refused, check, is_readable_name};
 use crate::model::receipt_export::{Outcome, Row, list, numbered};
@@ -138,7 +138,7 @@ impl Worker {
     /// hasn't been encrypted (something was open on screen) is now.
     pub(super) fn protect_returned(&mut self, path: &Path) {
         let Some(lock) = self.keys.get(path).filter(|_| self.owns_folder) else { return };
-        if !receipts::any_readable(&receipts::dir_of(path)) {
+        if !strays::any_readable(&receipts::dir_of(path)) {
             return;
         }
         let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| if d.is_newer() { Ok(Refile::default()) } else { self.save_in_form(path, &d, Some(&lock), false) });
@@ -222,7 +222,7 @@ impl Worker {
                 if !unlisted.is_empty() {
                     self.log().line("receipts", format!("{} file(s) in the receipts folder of \u{201c}{book}\u{201d} are on no bill", unlisted.len()));
                 }
-                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n)) || !receipts::odd(&dir).is_empty();
+                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n)) || strays::list(&dir).is_ok_and(|s| !s.is_empty());
                 let readable = self.keys.get(&path).is_some() && self.owns_folder && in_the_open;
                 vec![Reply::ReceiptsLooked { book, lost, readable }]
             }

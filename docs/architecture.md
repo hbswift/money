@@ -75,6 +75,8 @@ src/books/             books: one file each in <data folder>/Books
   scenes.rs            Home/Nora/Theo scenes (demo Nora and Theo data)
   receipts.rs          a book's receipts folder: one stored file at a time, finding files for an import,
                        copying them out, following a rename
+  strays.rs            readable receipts under names that aren't a stored file's own (an export's `… 2`,
+                       Finder's duplicates, one put under an encrypted file's name)
   receipt_change.rs    a book's receipts written again when a password is set or removed, and what a
                        crash in the middle leaves for the next start
 src/testutil.rs        test helpers: TempDir, headless runtime, a11y-tree queries, focused_key
