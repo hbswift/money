@@ -166,8 +166,9 @@ impl Data {
     }
 
     /// A reminder of that payee already made for the charge behind `bills`: one they answered or
-    /// it was made from, else the only one that repeats as often. Never one that pays a debt or
-    /// that another subscription has.
+    /// it was made from, else the only one that repeats as often and has no bill yet (its bills
+    /// would say it is for another plan). Never one that pays a debt or that another
+    /// subscription has.
     pub fn reminder_like(&self, payee: &str, every: u8, bills: &[BillId], except: Option<SubscriptionId>) -> Option<ReminderId> {
         let key = payees::key(payee);
         let others = || self.subscriptions.iter().filter(|s| Some(s.id) != except);
@@ -179,7 +180,7 @@ impl Data {
         if others().any(|s| s.stage == Stage::Active && s.every == every && payees::key(&s.payee) == key) {
             return None;
         }
-        let mut same = free().filter(|r| r.every == every);
+        let mut same = free().filter(|r| r.every == every && self.last_logged(r).is_none());
         let first = same.next()?;
         same.next().is_none().then_some(first.id)
     }

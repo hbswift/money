@@ -148,7 +148,7 @@ impl App {
                 let resume = self.data.reminder(id).is_some_and(|r| r.paused) && !paused;
                 self.edit(|d| {
                     if let Some(id) = leaves { d.unlink_reminder(id, first.max(today)); }
-                    let Some((next, (from, proposed))) = d.reminder(id).map(|r| (d.reminder_next(r).1, d.reminder_resumes(r, today))) else { return };
+                    let Some((next, proposed)) = d.reminder(id).map(|r| (d.reminder_next(r).1, d.reminder_resumes(r, today))) else { return };
                     let Some(r) = d.reminder_mut(id) else { return };
                     r.payee = payee;
                     r.category = category;
@@ -157,9 +157,9 @@ impl App {
                     r.paused = paused;
                     // Resumed on the date proposed (the original schedule's first on or after
                     // today): the schedule and its day of the month stay, the months paused are
-                    // passed over (`Reminder::resume_at`).
+                    // passed over (`Reminder::resume`).
                     if resume && r.every == every && first == proposed {
-                        r.resume_at(from);
+                        r.resume(today);
                         return;
                     }
                     // A new repeat or next date changes the unanswered occurrences only
@@ -311,7 +311,7 @@ fn reminder_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                 // Resuming proposes the first date of the original schedule on or after today,
                 // shown in Next reminder before Save.
                 let today = s.today;
-                let proposal = s.expenses.reminder_form.as_ref().and_then(|f| f.editing).and_then(|id| s.data.reminder(id)).map(|r| s.data.reminder_resumes(r, today).1);
+                let proposal = s.expenses.reminder_form.as_ref().and_then(|f| f.editing).and_then(|id| s.data.reminder(id)).map(|r| s.data.reminder_resumes(r, today));
                 let f = form(s);
                 f.paused = !f.paused;
                 if !f.paused && let Some(d) = proposal {

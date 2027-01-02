@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::expenses::Bill;
-use super::subscription_charges::{Run, apart, find, off_schedule, slack};
+use super::subscription_charges::{Reach, Run, apart, find, off_schedule, slack};
 use super::subscriptions::{Pause, Phase, Stage, Subscription};
 use super::{AccountKind, BillId, CategoryId, Data, Date, Money, ReminderId, SubscriptionId, payees};
 
@@ -143,11 +143,11 @@ impl Track {
 fn kinds(amounts: &[Money], every: u8) -> Vec<Kind> {
     let mut kinds = vec![Kind::Regular; amounts.len()];
     // One lower charge at the start, or up to three at half price or less. A whole half year
-    // at a price is a price.
+    // at a price is a price, and so is one it goes straight back to.
     let first = amounts.first().copied().unwrap_or_default();
     let run = amounts.iter().take_while(|a| **a == first).count();
     if every <= 3 && let Some(then) = amounts.get(run)
-        && first < *then && (run == 1 || run <= 3 && first.cents().saturating_mul(2) <= then.cents())
+        && first < *then && amounts.get(run + 1) != Some(&first) && (run == 1 || run <= 3 && first.cents().saturating_mul(2) <= then.cents())
     {
         kinds[..run].fill(Kind::Intro);
     }
@@ -186,10 +186,10 @@ impl Data {
     /// The page for `today`.
     pub fn subscription_report(&self, today: Date) -> Report {
         let book = Book::new(self);
-        let (runs, owner) = book.runs(&self.subscriptions);
+        let (runs, owner, names) = book.runs(&self.subscriptions);
         let mut out = Report::default();
-        for (s, run) in self.subscriptions.iter().zip(&runs) {
-            let entry = self.subscription_entry(s, run, today);
+        for ((s, run), name) in self.subscriptions.iter().zip(&runs).zip(&names) {
+            let entry = self.subscription_entry(s, run, name, today);
             match s.stage {
                 Stage::Active => out.current.push(entry),
                 Stage::Archived { .. } => out.archived.push(entry),
@@ -209,14 +209,14 @@ impl Data {
         out
     }
 
-    fn subscription_entry(&self, s: &Subscription, run: &Run<'_>, today: Date) -> Entry {
+    fn subscription_entry(&self, s: &Subscription, run: &Run<'_>, name: &str, today: Date) -> Entry {
         let phase = s.phase(today);
         let charges: Vec<&Bill> = run.charges().into_iter().filter(|b| b.date <= today).collect();
         let since = charges.first().map(|b| b.date);
         let others = run.bills.iter().zip(&run.taken).filter(|(b, t)| !**t && since.is_some_and(|d| b.date >= d)).count();
         let dates: Vec<Date> = charges.iter().map(|b| b.date).collect();
         let latest = charges.last().copied();
-        let label = latest.map_or_else(|| s.payee.clone(), |b| payees::tidy(&b.payee));
+        let label = charges.iter().rev().find(|b| payees::key(&b.payee) == name).copied().or(latest).map_or_else(|| s.payee.clone(), |b| payees::tidy(&b.payee));
         let track = Track { category: latest.map_or_else(CategoryId::default, |b| b.category), ..Track::new(label, s.every, charges, others, today) };
         let running = s.stage == Stage::Active && latest.is_some();
         let skipped = |d: &Date| s.pauses.iter().any(|p| p.covers(*d));
@@ -226,10 +226,10 @@ impl Data {
         let sole = !run.busy() && !self.subscriptions.iter().any(|o| o.id != s.id && o.stage != Stage::Dismissed && payees::key(&o.payee) == payees::key(&s.payee));
         let in_window = |from: Date, until: Option<Date>| -> Vec<BillId> {
             run.bills.iter().zip(&run.taken)
-                .filter(|(b, t)| b.date > from && until.is_none_or(|u| b.date < u) && (**t || sole))
+                .filter(|(b, t)| b.date > from && b.date <= today && until.is_none_or(|u| b.date < u) && (**t || sole))
                 .map(|(b, _)| b.id).collect()
         };
-        let back = |p: &Pause| run.charges().iter().any(|b| b.date >= p.until);
+        let back = |p: &Pause| dates.iter().any(|d| *d >= p.until);
         let unexpected = match (phase, s.pauses.last()) {
             (Phase::Archived { ended }, _) => in_window(ended, None),
             (Phase::Paused(p), _) => in_window(p.from, Some(p.until)),
@@ -251,14 +251,20 @@ impl Data {
     }
 
     /// Before bill `bill` is renamed or deleted: the subscription it belongs to notes every
-    /// bill found for it so far, so the rest of them still say what it is.
+    /// bill found for it so far, and the name they all have, so what is left of them, or that
+    /// name once none is, still says what it is.
     pub(super) fn keep_subscription_bills(&mut self, bill: BillId) {
         if self.subscriptions.is_empty() {
             return;
         }
-        let (runs, owner) = Book::new(self).runs(&self.subscriptions);
+        let (runs, owner, _) = Book::new(self).runs(&self.subscriptions);
         let Some(i) = owner.get(&bill).copied() else { return };
-        let found: Vec<BillId> = runs[i].charges().iter().map(|b| b.id).collect();
+        let charges = runs[i].charges();
+        let found: Vec<BillId> = charges.iter().map(|b| b.id).collect();
+        let name = charges.last().map(|b| payees::tidy(&b.payee)).filter(|n| charges.iter().all(|b| payees::key(&b.payee) == payees::key(n)));
+        if let Some(name) = name {
+            self.subscriptions[i].payee = name;
+        }
         let known = &mut self.subscriptions[i].bills;
         let new: Vec<BillId> = found.into_iter().filter(|b| !known.contains(b)).collect();
         known.extend(new);
@@ -283,10 +289,10 @@ impl<'a> Book<'a> {
         Book { by_payee, by_id }
     }
 
-    /// Each subscription's run, in their order, and which has each bill. What they were
-    /// confirmed with comes first, then bills at the same price, then new prices, so one plan
-    /// never takes another's bill.
-    fn runs(&self, subscriptions: &[Subscription]) -> (Vec<Run<'a>>, HashMap<BillId, usize>) {
+    /// Each subscription's run, in their order, which has each bill, and the name each goes by
+    /// (its key). What they were confirmed with comes first, then the rest a [`Reach`] at a
+    /// time, so one plan never takes another's bill.
+    fn runs(&self, subscriptions: &[Subscription]) -> (Vec<Run<'a>>, HashMap<BillId, usize>, Vec<String>) {
         let mut owner: HashMap<BillId, usize> = HashMap::new();
         let mut names = Vec::with_capacity(subscriptions.len());
         for (i, s) in subscriptions.iter().enumerate() {
@@ -302,14 +308,14 @@ impl<'a> Book<'a> {
             }
             names.push(name);
         }
-        for new_prices in [false, true] {
+        for reach in [Reach::SamePrice, Reach::NewPrice, Reach::AnyDate] {
             for (i, s) in subscriptions.iter().enumerate() {
-                let run = self.run(s, &names[i], i, &owner, new_prices);
+                let run = self.run(s, &names[i], i, &owner, reach);
                 run.charges().iter().for_each(|b| { owner.entry(b.id).or_insert(i); });
             }
         }
         let runs = subscriptions.iter().enumerate().map(|(i, s)| self.own(s, &names[i], i, &owner)).collect();
-        (runs, owner)
+        (runs, owner, names)
     }
 
     /// Subscription `i`'s bills as they stand: the payee's that are its own or nobody's.
@@ -323,13 +329,13 @@ impl<'a> Book<'a> {
         Run { bills, taken, every: s.every }
     }
 
-    fn run(&self, s: &Subscription, name: &str, i: usize, owner: &HashMap<BillId, usize>, new_prices: bool) -> Run<'a> {
+    fn run(&self, s: &Subscription, name: &str, i: usize, owner: &HashMap<BillId, usize>, reach: Reach) -> Run<'a> {
         let mut run = self.own(s, name, i, owner);
         if run.taken.iter().all(|t| !t) {
             // Every bill it knew is gone: deleted and imported again, perhaps.
             return find(&run.bills, None).into_iter().find(|r| r.every == s.every).unwrap_or(run);
         }
-        run.grow(&s.pauses, new_prices);
+        run.grow(&s.pauses, reach);
         run
     }
 
@@ -360,3 +366,7 @@ impl<'a> Book<'a> {
 #[cfg(test)]
 #[path = "subscription_report_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "subscription_price_tests.rs"]
+mod price_tests;

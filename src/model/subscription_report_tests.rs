@@ -6,21 +6,21 @@ use crate::model::reminders::Reminder;
 use crate::model::splits::SplitLine;
 use crate::model::subscriptions::Step;
 
-fn day(y: i32, m: u32, d: u32) -> Date {
+pub(super) fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("{y}-{m}-{d}"))
 }
 
-fn usd(cents: i64) -> Money {
+pub(super) fn usd(cents: i64) -> Money {
     Money::from_cents(cents)
 }
 
-fn bill(d: &mut Data, payee: &str, date: Date, cents: i64) -> BillId {
+pub(super) fn bill(d: &mut Data, payee: &str, date: Date, cents: i64) -> BillId {
     let category = d.categories[0].id;
     d.add_bill(BillInput { date, category, amount: usd(cents), payee: payee.into(), note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() })
 }
 
 /// `payee`'s `(month of 2026, day, cents)` bills.
-fn book(payee: &str, bills: &[(u32, u32, i64)]) -> Data {
+pub(super) fn book(payee: &str, bills: &[(u32, u32, i64)]) -> Data {
     let mut d = Data::new_file();
     for (m, dd, cents) in bills {
         bill(&mut d, payee, day(2026, *m, *dd), *cents);
@@ -28,30 +28,30 @@ fn book(payee: &str, bills: &[(u32, u32, i64)]) -> Data {
     d
 }
 
-fn monthly(d: &mut Data, payee: &str, dd: u32, months: std::ops::RangeInclusive<u32>, cents: i64) {
+pub(super) fn monthly(d: &mut Data, payee: &str, dd: u32, months: std::ops::RangeInclusive<u32>, cents: i64) {
     for m in months {
         bill(d, payee, day(2026, m, dd), cents);
     }
 }
 
-fn possible(d: &Data, today: Date) -> Vec<(String, u8, usize)> {
+pub(super) fn possible(d: &Data, today: Date) -> Vec<(String, u8, usize)> {
     d.subscription_report(today).possible.into_iter().map(|t| (t.payee, t.every, t.charges.len())).collect()
 }
 
 /// Confirms the only suggestion.
-fn confirm(d: &mut Data, today: Date) -> SubscriptionId {
+pub(super) fn confirm(d: &mut Data, today: Date) -> SubscriptionId {
     let mut found = d.subscription_report(today).possible;
     assert_eq!(found.len(), 1, "{found:?}");
     let t = found.remove(0);
     d.add_subscription(&t.payee, t.every, t.charges.iter().map(|c| c.bill).collect(), Stage::Active)
 }
 
-fn entry(d: &Data, id: SubscriptionId, today: Date) -> Entry {
+pub(super) fn entry(d: &Data, id: SubscriptionId, today: Date) -> Entry {
     let r = d.subscription_report(today);
     r.current.into_iter().chain(r.archived).chain(r.dismissed).find(|e| e.id == id).unwrap_or_else(|| panic!("no entry"))
 }
 
-const NOV: fn() -> Date = || day(2026, 11, 20);
+pub(super) const NOV: fn() -> Date = || day(2026, 11, 20);
 
 #[test]
 fn three_steady_months_are_suggested_and_two_are_not() {
@@ -374,7 +374,7 @@ fn a_dismissed_one_stays_dismissed_as_it_goes_on() {
 }
 
 /// Renames bill `id` as the bill form does.
-fn rename(d: &mut Data, id: BillId, payee: &str) {
+pub(super) fn rename(d: &mut Data, id: BillId, payee: &str) {
     let b = d.bill(id).cloned().unwrap_or_else(|| panic!("bill"));
     d.update_bill(id, BillInput { date: b.date, category: b.category, amount: b.amount, payee: payee.into(), note: b.note, tags: b.tags, debt: b.debt, splits: b.splits });
 }

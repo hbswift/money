@@ -151,7 +151,7 @@ impl App {
             Step::Resume => format!("{name} is active again."),
             Step::Archive { ended } if matches!(e.phase, Phase::Archived { .. }) => format!("{name} ended on {}.", ended.short()),
             Step::Archive { .. } => format!("{name} is in Archived now."),
-            Step::Restore if e.reminder.is_some() => format!("{name} is active again. Its reminder is still paused."),
+            Step::Restore if e.reminder.and_then(|r| self.data.reminder(r)).is_some_and(|r| r.paused) => format!("{name} is active again. Its reminder is still paused."),
             Step::Restore => format!("{name} is active again."),
         };
         let ui = &mut self.expenses.subscriptions;

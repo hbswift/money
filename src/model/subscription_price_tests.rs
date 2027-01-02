@@ -1,0 +1,98 @@
+//! Which bills are the charge and what its price did, where bills could be read two ways; and
+//! what it is called and warned about. Made-up payees and figures throughout.
+
+use super::tests::{NOV, bill, book, confirm, day, entry, monthly, possible, rename, usd};
+use super::*;
+use crate::model::reminders::Reminder;
+use crate::model::subscriptions::Step;
+
+#[test]
+fn the_old_price_on_another_day_doesnt_undo_a_rise() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 14, 1..=8, 999);
+    let id = confirm(&mut d, day(2026, 8, 20));
+    monthly(&mut d, "StreamFlix", 14, 9..=11, 1_299);
+    bill(&mut d, "StreamFlix", day(2026, 11, 28), 999);
+    let e = entry(&d, id, day(2026, 11, 30));
+    assert_eq!((e.track.charges.len(), e.track.price, e.track.others, e.yearly), (11, Some(usd(1_299)), 1, usd(15_588)));
+}
+
+#[test]
+fn a_new_billing_day_is_followed_and_a_price_after_it() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 3, 1..=5, 999);
+    let id = confirm(&mut d, day(2026, 5, 20));
+    monthly(&mut d, "StreamFlix", 18, 6..=8, 999);
+    monthly(&mut d, "StreamFlix", 18, 9..=11, 1_199);
+    let e = entry(&d, id, NOV());
+    assert_eq!((e.track.charges.len(), e.track.price, e.next), (11, Some(usd(1_199)), Some(day(2026, 12, 18))));
+}
+
+#[test]
+fn a_round_price_off_schedule_is_no_third_charge() {
+    assert_eq!(possible(&book("Fuel Stop", &[(1, 1, 4_000), (2, 1, 4_000), (3, 15, 4_000)]), NOV()), vec![]);
+}
+
+#[test]
+fn one_dearer_month_early_on_is_not_the_end_of_a_discount() {
+    let mut d = book("StreamFlix", &[(4, 1, 999)]);
+    monthly(&mut d, "StreamFlix", 1, 1..=3, 499);
+    monthly(&mut d, "StreamFlix", 1, 5..=11, 499);
+    let id = confirm(&mut d, NOV());
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.charges.len(), t.charges[3].kind, t.changed), (11, Kind::OneOff, None));
+}
+
+#[test]
+fn a_deep_discount_confirmed_early_leads_to_the_full_price() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 1, 1..=3, 99);
+    let id = confirm(&mut d, day(2026, 3, 10));
+    monthly(&mut d, "StreamFlix", 1, 4..=11, 999);
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.charges.len(), t.price, t.changed), (11, Some(usd(999)), None));
+    assert_eq!(possible(&d, NOV()), vec![]);
+}
+
+#[test]
+fn it_goes_by_the_name_most_of_its_bills_have_even_once_they_are_gone() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "STRMFLX", 1, 7..=11, 999);
+    let id = confirm(&mut d, NOV());
+    let ids: Vec<BillId> = d.bills.iter().map(|b| b.id).collect();
+    ids[..3].iter().for_each(|b| rename(&mut d, *b, "StreamFlix"));
+    let t = entry(&d, id, NOV()).track;
+    assert_eq!((t.payee.as_str(), t.charges.len()), ("StreamFlix", 5));
+    ids[3..].iter().for_each(|b| rename(&mut d, *b, "StreamFlix"));
+    ids.iter().for_each(|b| assert!(d.delete_bill(*b)));
+    monthly(&mut d, "StreamFlix", 1, 7..=11, 999);
+    assert_eq!(entry(&d, id, NOV()).track.charges.len(), 5, "imported again");
+}
+
+#[test]
+fn a_bill_still_to_come_neither_warns_nor_settles_a_warning() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 1, 1..=11, 999);
+    let id = confirm(&mut d, NOV());
+    assert!(d.step_subscription(id, Step::Pause { until: day(2027, 2, 1) }, NOV()));
+    let during = bill(&mut d, "StreamFlix", day(2026, 12, 1), 999);
+    bill(&mut d, "StreamFlix", day(2027, 3, 1), 999);
+    assert_eq!(entry(&d, id, NOV()).unexpected, vec![]);
+    assert_eq!(entry(&d, id, day(2027, 2, 10)).unexpected, vec![during]);
+    assert_eq!(entry(&d, id, day(2027, 3, 1)).unexpected, vec![]);
+}
+
+#[test]
+fn another_plans_reminder_is_never_taken() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "Orchard", 14, 1..=11, 299);
+    let seed = d.bills.last().map(|b| b.id);
+    monthly(&mut d, "Orchard", 16, 1..=11, 1_099);
+    let (id, category) = (ReminderId(d.new_id()), d.categories[0].id);
+    d.reminders.push(Reminder { id, payee: "Orchard".into(), category, seed, debt: None, every: 1, anchor: day(2026, 12, 14), paused: false, fill_amount: true, resolved: Vec::new(), earlier: Vec::new() });
+    for (price, linked) in [(1_099, None), (299, Some(id))] {
+        let t = d.subscription_report(NOV()).possible.into_iter().find(|t| t.price == Some(usd(price))).unwrap_or_else(|| panic!("{price}"));
+        let made = d.add_subscription(&t.payee, 1, t.charges.iter().map(|c| c.bill).collect(), Stage::Active);
+        assert_eq!(d.subscription(made).and_then(|s| s.reminder), linked, "{price}");
+    }
+}
