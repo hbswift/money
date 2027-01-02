@@ -19,7 +19,8 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
 
 - **Timing** is measured from the charge before, give or take 5 days for a month up to 15 for a
   year. Weekends, a 31st in a short month and a 30-day cycle fit. A missing month is a gap.
-- **The next date** uses the day the latest charges agree on, so a Feb 28 doesn't move a 31st.
+- **The next date** uses the day the latest charges agree on, so a Feb 28 doesn't move a 31st,
+  nor a charge a few days late the one after it.
 - **Amount.** The old price is looked for first. Another amount is a new price only when nothing
   at the old price came that period, it is on schedule, and it is within two and a half times the
   old one. Beside the usual charge it is an extra payment. The one exception is up to three first
@@ -73,7 +74,7 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 - **A bill given a debt**, or made a refund, is no longer one of its charges.
 - **The reminder deleted:** the link goes, and the page offers to add one again.
 - **The reminder edited:** it stays linked only while it is for the same charge. Given a debt, or a
-  payee that none of the subscription's bills has, it loses the link as it is saved, and its form
+  payee most of the subscription's bills don't have, it loses the link as it is saved, and its form
   says so first. From then on no pause or archive reaches it, and the dates a pause had already
   passed over stay skipped. Another repeat or date is still the same charge, so it stays linked.
   A reminder stopped by archiving is resumed by hand, as any other.
@@ -100,7 +101,9 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
   next date inside the pause is refused.
 - A pause can't end today or earlier. Archiving ends one.
 - **Another plan's reminder is never taken.** One that has bills is linked only through a bill of the
-  subscription's; one that has none, when it is the payee's only one that repeats as often.
+  subscription's; one that has none, when it is the
+  payee's only one that repeats as often and, where the payee charges for another plan too, its date
+  fits.
 - **A reminder made later for the same payee** is offered with Link reminder. Pausing or archiving
   links it too, and the dialog says it will pause or stop.
 - **The Mac's clock set back:** a pause saved for a day still to come gives way to one made now, so

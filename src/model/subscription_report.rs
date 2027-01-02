@@ -18,7 +18,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::expenses::Bill;
-use super::subscription_charges::{Reach, Run, apart, find, off_schedule, slack};
+use super::subscription_charges::{Reach, Run, find, off_schedule, slack};
 use super::subscriptions::{Pause, Phase, Stage, Subscription};
 use super::{AccountKind, BillId, CategoryId, Data, Date, Money, ReminderId, SubscriptionId, payees};
 
@@ -181,7 +181,12 @@ fn expected(dates: &[Date], every: u8) -> impl Iterator<Item = Date> {
     // Never a day the last charge has drifted away from.
     let near = |d: &Date| last.is_some_and(|last| *d == last || gap(*d, last) <= slack(every));
     let from = recent.iter().rev().copied().filter(near).min_by_key(|d| miss(*d));
-    (0..100_000).map_while(move |n| Some(from?.add_months(n * step))).skip_while(move |d| last.is_some_and(|last| !apart(last, *d, every)))
+    // The date the last charge stands for, early or late: the next is a period after that.
+    let at = from.zip(last).map_or(0, |(from, last)| {
+        let about = from.months_until(last) / step;
+        (about - 1..=about + 1).map(|n| n.max(0)).min_by_key(|n| from.add_months(n * step).days_until(last).abs()).unwrap_or(0)
+    });
+    (at + 1..100_000).map_while(move |n| Some(from?.add_months(n * step)))
 }
 
 impl Data {

@@ -165,6 +165,17 @@ fn another_plans_reminder_is_never_taken() {
         let made = d.add_subscription(&t.payee, 1, t.charges.iter().map(|c| c.bill).collect(), Stage::Active);
         assert_eq!(d.subscription(made).and_then(|s| s.reminder), linked, "{price}");
     }
+    // Made by hand, with no bill yet: its day says whose it is.
+    d.subscriptions.clear();
+    if let Some(r) = d.reminder_mut(id) { (r.seed, r.anchor) = (None, day(2026, 12, 2)); }
+    let plan = |price: i64| d.bills.iter().filter(|b| b.amount == usd(price)).map(|b| b.id).collect::<Vec<_>>();
+    assert_eq!(d.reminder_like("Orchard", 1, &plan(1_099), None), None);
+    let (cheap, dear) = (plan(299), plan(1_099));
+    if let Some(r) = d.reminder_mut(id) { r.anchor = day(2026, 12, 18); }
+    assert_eq!((d.reminder_like("Orchard", 1, &cheap, None), d.reminder_like("Orchard", 1, &dear, None)), (Some(id), Some(id)));
+    d.bills.retain(|b| cheap.contains(&b.id));
+    if let Some(r) = d.reminder_mut(id) { r.anchor = day(2026, 12, 1); }
+    assert_eq!(d.reminder_like("Orchard", 1, &cheap, None), Some(id), "any day will do with one plan");
 }
 
 #[test]
@@ -249,6 +260,19 @@ fn a_drifting_date_skips_no_month() {
     let id = confirm(&mut d, today);
     assert!(entry(&d, id, today).next.is_some_and(|n| n.month() == 7));
     assert!(d.step_subscription(id, Step::Pause { until: day(2026, 8, 1) }, today));
+    assert_eq!(entry(&d, id, today).yearly, usd(10_989));
+}
+
+#[test]
+fn a_late_charge_moves_no_later_one() {
+    let mut d = Data::new_file();
+    for date in [day(2025, 11, 27), day(2025, 12, 27), day(2026, 1, 27), day(2026, 3, 2)] {
+        bill(&mut d, "StreamFlix", date, 999);
+    }
+    let today = day(2026, 3, 3);
+    let id = confirm(&mut d, today);
+    assert_eq!(entry(&d, id, today).next, Some(day(2026, 3, 27)));
+    assert!(d.step_subscription(id, Step::Pause { until: day(2026, 4, 1) }, today));
     assert_eq!(entry(&d, id, today).yearly, usd(10_989));
 }
 

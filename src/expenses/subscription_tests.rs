@@ -345,7 +345,14 @@ fn a_long_payee_can_have_a_reminder() {
     app.data_revision += 1;
     app.open_subscription_reminder(stream, &mut rune::Tx::default());
     app.save_reminder();
-    assert!(app.expenses.reminder_form.is_none() && app.data.subscription(stream).is_some_and(|s| s.reminder.is_some()));
+    let r = app.data.subscription(stream).and_then(|s| s.reminder).unwrap_or_else(|| panic!("linked"));
+    // And resumed after the subscription is archived and restored.
+    let today = app.today;
+    app.edit(|d| d.step_subscription(stream, Step::Archive { ended: today }, today) && d.step_subscription(stream, Step::Restore, today));
+    app.open_edit_reminder(r, &mut rune::Tx::default());
+    if let Some(f) = &mut app.expenses.reminder_form { f.paused = false; }
+    app.save_reminder();
+    assert!(app.expenses.reminder_form.is_none() && app.data.reminder(r).is_some_and(|r| !r.paused));
 }
 
 #[test]
