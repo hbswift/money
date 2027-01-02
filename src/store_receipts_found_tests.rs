@@ -146,3 +146,44 @@ fn the_extra_folder_gets_the_good_file_as_well_as_the_damaged_one() {
     let other = TempDir::new("rz-both-other");
     assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-03 090000/Home.json"), None), 4);
 }
+
+#[test]
+fn a_repaired_receipt_reaches_the_extra_folder_though_a_damaged_one_is_older_than_the_password() {
+    let mut b = Bench::new("rv3-damaged-twin");
+    let live = b.live().join(b.data.attachments().next().unwrap().1.stored_name().unwrap());
+    let good = std::fs::read(&live).unwrap();
+    std::fs::write(&live, &good[..5]).unwrap();
+    b.edit_on(2);
+    std::fs::remove_file(&live).unwrap();
+    b.at(3, 9);
+    b.password(None, Some("one")).unwrap();
+    let out = TempDir::new("rv3-damaged-twin-extra");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    std::fs::write(&live, &good).unwrap();
+    b.edit_on(4);
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    let other = TempDir::new("rv3-damaged-twin-other");
+    assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-04 090000/Home.json"), Some("one")), 4);
+    assert_eq!(holds_readable(&out.0), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_stray_money_cant_read_stops_a_password_before_anything_changes() {
+    for closed in [true, false] {
+        let mut b = Bench::new(&format!("rv3-stray-{closed}"));
+        b.edit_on(2);
+        let (stray, book) = (b.live().join(format!("{}.pdf", "f".repeat(32))), std::fs::read(book_path(b.root(), "Home")).unwrap());
+        std::fs::write(&stray, b"%PDF").unwrap();
+        if closed {
+            mode(&stray, 0);
+        } else {
+            std::fs::File::options().write(true).open(&stray).unwrap().set_len(MAX_BYTES * 2).unwrap();
+        }
+        let Err(Some(why)) = b.password(None, Some("one")) else { panic!("a readable file would have stayed") };
+        assert!(why.contains(if closed { "permissions" } else { "larger than a receipt" }), "{why}");
+        assert_eq!(std::fs::read(book_path(b.root(), "Home")).unwrap(), book);
+        assert!(stray.exists() && !b.live().join(".changing.json").exists());
+        b.check(4);
+    }
+}

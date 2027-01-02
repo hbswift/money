@@ -121,6 +121,10 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     }
     let so = if sealed { "so it can\u{2019}t be protected" } else { "so it would stay encrypted" };
     let unread = || format!("Money couldn\u{2019}t read one of the book\u{2019}s receipts, {so}. Check the receipts folder\u{2019}s permissions");
+    let refused = |why: Lost, name: &str| match why {
+        Lost::Damaged => format!("One of the book\u{2019}s receipts isn\u{2019}t the file that was added: it is larger than a receipt can be, {so}. Move {name} out of the receipts folder"),
+        _ => unread(),
+    };
     let unwritten = |e: &dyn std::fmt::Display| format!("Money couldn\u{2019}t write the book\u{2019}s receipts again ({e})");
     // What an earlier change couldn't take away is carried over, and a book with a password
     // leaves no readable file behind, listed or not.
@@ -138,7 +142,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     // (One Money can't read may be just that, so it stops the change like any other.)
     let mut sums: HashMap<String, String> = HashMap::new();
     for n in &neither {
-        sums.insert(n.clone(), receipts::checksum(&receipts::raw(&dir.join(n)).map_err(|_| unread())?));
+        sums.insert(n.clone(), receipts::checksum(&receipts::raw(&dir.join(n)).map_err(|why| refused(why, n))?));
     }
     neither.retain(|n| {
         let sum = &sums[n];
@@ -163,7 +167,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
             }
             Err(why) => {
                 change.undo();
-                return Err(if why == Lost::Denied { unread() } else { format!("One of the book\u{2019}s receipts isn\u{2019}t the file that was added: it is larger than a receipt can be, {so}. Move {name} out of the receipts folder") });
+                return Err(refused(why, &name));
             }
         };
         // A damaged readable file is carried over as it is: it must not stay readable, and it
