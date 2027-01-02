@@ -64,7 +64,8 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   `Data::life_events` (dated deposits and withdrawals for Projections, each with its account, amount,
   months and switch; skipped when empty), `Data::forecasts` (saved forecasts: the day, the snapshot's
   date, the scenario's name, the horizon, the inflation rate and each account's name, kind, starting
-  balance, rate and monthly amount; skipped when empty) and optional
+  balance, rate and monthly amount; skipped when empty), `Data::milestones` (dates marked on net
+  worth's history: a name, a date and a note; skipped when empty) and optional
   `Bill::splits`—skipped in JSON when empty so unsplit bills serialize unchanged—and
   `UserOutcome::Split` for split rows in a CSV import draft).
   A book whose level is above this build's

@@ -94,6 +94,8 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   date.rs              Date (calendar date): today, month arithmetic, iso/short formats
   accounts.rs          accounts, snapshots, totals                               (net worth)
   accounts_history.rs  snapshot comparison, account status, history              (net worth)
+  milestones.rs        named dates on net worth's history: what one may be, its place among the
+                       snapshots, the figure recorded nearest it               (net worth)
   freshness.rs         balance freshness derived from snapshot dates and Balance::by (net worth)
   tiers.rs             Net worth Overview arithmetic: Tier, AssetClass, ClassSplit, Breakdown
                        canonicalization and wire validation, share parsing (`tiers_report.rs`:
@@ -269,6 +271,8 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        freshness_tests.rs, freshness_more_tests.rs),
                        place headings + the "Held at" field (places.rs), the credit card band,
                        a card's figures and the "Credit limit" field (credit.rs), snapshots (history.rs),
+                       milestones (milestones.rs: the list, the form and what the chart marks;
+                       scenes_milestones.rs, milestones_tests.rs),
                        an account's own page (account.rs) and what it holds (holdings.rs,
                        holding_form.rs, holding_cost.rs: the cost basis and Cost and gain),
                        Saved vs grew (saved.rs: By account tab; saved_form.rs: Money in and out, a

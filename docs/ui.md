@@ -162,7 +162,8 @@ Pair status with words, signed amounts or an icon. A decrease in debt or spendin
   figure, nudged apart: Projections), `.band(a, b)` (the spread between two lines shaded),
   `.end_dot()`, `.marks([i, j])` (rings on two points and the stretch between them shaded: the
   snapshots Net worth compares), `.change()` after a line that is a difference (signs, shaded to
-  zero), `.events(events, width)` (numbered lines and dots: Life events),
+  zero), `.events(events, width)` (numbered lines and dots, coloured by `event_ink`: Life events and Net worth's
+  milestones; one `past` a point, on the way to the next, has no dot) with `.on_event("Milestone", ..)` (pressing a number),
   `.dated(Dated { .. })` (points placed by their dates, the second line dashed through points of its
   own, faint joins over gaps, a dot at the date picked) with `.on_pick(..)` (pressing a point): Saved forecasts, `.height(..)`, `.include_zero()`, `.owed()` after a line of
   amounts owed (a value below zero reads `$120 credit` under the pointer, not a minus). Each point is a hover band and
