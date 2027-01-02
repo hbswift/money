@@ -7,7 +7,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::receipts::{holds, open, real_dir};
-use super::{crypt, write};
+use super::{crypt, receipts, write};
+use crate::model::Data;
 use crate::model::attachments::{FILE_DIGITS, FileKind, is_readable_name, is_stored_name, sniff};
 
 pub struct Stray {
@@ -59,23 +60,46 @@ pub fn list(dir: &Path) -> io::Result<Vec<Stray>> {
     Ok(strays)
 }
 
-/// Gives each of them a stored file's name, so that it is looked after like any other.
-pub fn take(dir: &Path) -> io::Result<()> {
-    for s in list(dir)? {
-        if s.name.is_some_and(|n| write::move_no_clobber(&s.path, &dir.join(n)).is_ok()) {
-            continue;
+/// What [`take`] renamed, from and to, in order.
+pub type Renamed = Vec<(PathBuf, PathBuf)>;
+
+/// Gives each of them a stored file's name, so that it is looked after like any other. One that is
+/// the very receipt of `data` whose name is taken by a damaged file changes places with that.
+pub fn take(dir: &Path, data: &Data) -> io::Result<Renamed> {
+    let mut renamed = Renamed::new();
+    let done = list(dir)?.into_iter().try_for_each(|s| {
+        let mut to = |from: &Path, to: PathBuf| write::move_no_clobber(from, &to).map(|()| renamed.push((from.to_owned(), to))).map_err(io::Error::other);
+        let new = |ending: &str| Ok::<_, io::Error>(dir.join(format!("{}.{ending}", crypt::file_digits().map_err(io::Error::other)?)));
+        let Some(name) = s.name else { return to(&s.path, new(&s.ending)?) };
+        let own = dir.join(&name);
+        if to(&s.path, own.clone()).is_ok() {
+            return Ok(());
         }
-        let digits = crypt::file_digits().map_err(io::Error::other)?;
-        write::move_no_clobber(&s.path, &dir.join(format!("{digits}.{}", s.ending))).map_err(io::Error::other)?;
-    }
-    Ok(())
+        let better = data.attachments().any(|(_, a)| a.stored_name().as_ref() == Some(&name) && receipts::read_at(&s.path, a).is_ok() && receipts::read_at(&own, a).is_err());
+        if !better {
+            return to(&s.path, new(&s.ending)?);
+        }
+        to(&own, new(&s.ending)?)?;
+        to(&s.path, own)
+    });
+    done.inspect_err(|_| put_back(&renamed))?;
+    Ok(renamed)
 }
 
-/// Whether anyone can read a receipt in `dir`, by any name. A folder Money can't look into may
-/// hold one.
+/// Undoes [`take`].
+pub fn put_back(renamed: &Renamed) {
+    for (from, to) in renamed.iter().rev() {
+        write::move_no_clobber(to, from).ok();
+    }
+}
+
+/// Whether anyone can read a receipt in `dir`, by any name, a half-written one's too. A folder or
+/// a file Money can't look into may be one.
 pub fn any_readable(dir: &Path) -> bool {
-    match (super::receipts::stored(dir), list(dir)) {
-        (Ok(stored), Ok(strays)) => !strays.is_empty() || stored.iter().any(|n| is_readable_name(n)),
+    match (receipts::stored(dir), list(dir)) {
+        (Ok(stored), Ok(strays)) => {
+            !strays.is_empty() || receipts::any_temps(dir) || stored.iter().any(|n| is_readable_name(n) || in_disguise(&dir.join(n)).is_err())
+        }
         _ => true,
     }
 }

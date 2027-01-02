@@ -247,6 +247,7 @@ impl Worker {
             return vec![Reply::LockRefused { name, why, writes: self.lock().writes }];
         };
         self.protect_returned(&path);
+        self.files.forget_keys(None);
         // A window that hasn't run out and can't be taken out of the Keychain is said: the
         // book is locked here all the same (a window that has run out opens nothing).
         let running = self.keys.held(&path).is_some_and(|(_, at, window)| window > 0 && self.vault.now() < at.saturating_add(window));

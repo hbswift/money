@@ -250,8 +250,9 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
 fn copy_needs(root: &Path, rel: &str, bytes: &[u8]) -> Vec<(String, u64)> {
     let mut parts = rel.split('/');
     let (Some(book), Some(at)) = (parts.next(), parts.next().and_then(|s| NaiveDateTime::parse_from_str(s, super::history::STAMP).ok())) else { return Vec::new() };
+    let listed = receipts::listed_by(bytes);
     let needed = receipts::needed_there(&backups_dir(root).join(book), at, folder::is_encrypted_bytes(bytes));
-    needed.into_iter().map(|(name, size)| (receipts::waiting(book, &name), size)).collect()
+    needed.into_iter().filter(|(name, _)| listed.as_ref().is_none_or(|l| l.contains(name))).map(|(name, size)| (receipts::waiting(book, &name), size)).collect()
 }
 
 /// On the store's thread: what waits for the extra folder and isn't already being copied
@@ -271,7 +272,9 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
         let receipt = receipts::parts(rel).map(|(folder, _)| folder);
         // (One that can't be looked for now stays waiting.)
         let Ok(paths) = (if receipt.is_some() { receipts::waiting_at(root, rel) } else { Ok(vec![backups_dir(root).join(rel)]) }) else { continue };
-        // A copy is read only where it is a file under Backups, never through a link.
+        // A copy is read only where it is a file under Backups, never through a link, and a
+        // readable receipt called encrypted goes nowhere.
+        let paths: Vec<PathBuf> = paths.into_iter().filter(|p| !(receipt.is_some() && rel.ends_with(".enc") && matches!(crate::books::strays::in_disguise(p), Ok(Some(_))))).collect();
         if paths.is_empty() || receipt.is_none() && super::history::linked(root, rel) {
             gone.push(rel.clone());
             continue;

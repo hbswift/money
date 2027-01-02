@@ -256,3 +256,147 @@ fn a_link_that_leads_nowhere_in_the_extra_folder_is_written_beside() {
     b.ask(Job::RetryFolder);
     assert_eq!(brings(&TempDir::new("rh-dangling-other").0, &out.0.join("Home/2027-01-02 090000/Home.json"), None), 4);
 }
+
+#[test]
+fn a_good_duplicate_beside_a_damaged_receipt_is_what_its_backups_get() {
+    let mut b = returned("ri-duplicate");
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let live = b.live().join(a.stored_name().unwrap());
+    std::fs::rename(&live, b.live().join(format!("{} copy.pdf",a.file))).unwrap();
+    std::fs::write(&live, b"cut").unwrap();
+    b.edit_on(2);
+    let src = b.kept().parent().unwrap().join("2027-01-02 090000/Home.json");
+    assert_eq!(brings(b.root(), &src, Some("one")),4);
+    protect(&mut b);
+    b.check(4);
+    assert_eq!(brings(b.root(), &src, Some("one")),4);
+}
+
+#[test]
+fn a_file_called_encrypted_that_cant_be_looked_at_stops_a_delete() {
+    let mut b = Bench::new("ri-disguise");
+    b.password(None,Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name:"Home".into() });
+    let file = b.live().join(b.data.attachments().next().unwrap().1.stored_name().unwrap());
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file,pdf(1)).unwrap();
+    mode(&file,0);
+    b.ask(Job::Trash { name:"Home".into() });
+    let moved = b.root().join("Trash/Home Receipts").join(file.file_name().unwrap());
+    if moved.exists() { mode(&moved,0o600); }
+    assert!(holds_readable(&b.root().join("Trash")).is_empty());
+}
+
+#[test]
+fn a_receipt_no_backup_ever_listed_goes_to_no_extra_folder() {
+    let mut b = Bench::new("ri-unlisted");
+    let out = TempDir::new("ri-disk");
+    b.ask(Job::SetFolder { path:Some(out.0.clone()) });
+    b.edit_on(2);
+    b.attach(b.bills[3],77);
+    b.save();
+    b.reopen(None);
+    let a=b.data.bill(b.bills[3]).unwrap().files[0].clone();
+    b.data.remove_attachment(a.id);
+    b.save();
+    b.ask(Job::RetryFolder);
+    assert!(out.0.join("Home/2027-01-02 090000/Home.json").is_file());
+    for p in walk(&out.0).into_iter().filter(|p| p.ends_with("Home.json")) {
+        assert!(!folder::read_with(&p,folder::Access::None).unwrap().0.stored_files().contains(&a.stored_name().unwrap()));
+    }
+    let there = out.0.join("Home/Receipts").join(a.stored_name().unwrap()); assert!(!std::fs::read(there).is_ok_and(|bytes| bytes == &*pdf(77)));
+}
+
+#[test]
+fn an_encrypted_backup_gets_its_late_receipt_though_the_password_is_gone() {
+    let mut b = returned("ri-late");
+    let file = holds_readable(&b.live()).pop().unwrap();
+    let away = b.root().join("away");
+    std::fs::rename(&file,&away).unwrap();
+    let out = TempDir::new("ri-late-drive");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.edit_on(2);
+    b.ask(Job::RetryFolder);
+    b.password(Some("one"),None).unwrap();
+    std::fs::rename(&away,&file).unwrap();
+    let id = b.data.attachments().next().unwrap().1.id;
+    b.data.remove_attachment(id);
+    b.save();
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    let copy="Home/2027-01-02 090000/Home.json";
+    assert_eq!(brings(&TempDir::new("ri-local").0, &history::backups_dir(b.root()).join(copy),Some("one")),4);
+    assert!(holds_readable(&out.0).is_empty());
+    assert_eq!(brings(&TempDir::new("ri-extra").0,&out.0.join(copy),Some("one")),4);
+}
+
+#[test]
+fn a_refused_password_puts_every_name_back() {
+    let mut b = Bench::new("ri-failed");
+    let a=b.data.attachments().next().unwrap().1.clone();
+    let file=b.live().join(a.stored_name().unwrap());
+    std::fs::rename(&file,b.live().join(format!("{} copy.pdf",a.file))).unwrap();
+    std::fs::write(&file,b"cut").unwrap();
+    let src=book_path(b.root(),"Home");
+    assert_eq!(brings(&TempDir::new("ri-before").0,&src,None),4);
+    std::fs::write(b.live().join(".room"),"0").unwrap();
+    assert!(b.password(None,Some("one")).is_err());
+    assert_eq!(brings(&TempDir::new("ri-after").0,&src,None),4);
+}
+
+#[test]
+fn an_older_readable_backup_brings_no_later_receipt_with_it() {
+    let mut b=Bench::new("ri-offline");
+    let out=TempDir::new("ri-offline-out");
+    let drive=out.0.join("Drive");
+    std::fs::create_dir(&drive).unwrap();
+    b.ask(Job::SetFolder { path:Some(drive.clone()) });
+    std::fs::remove_dir(&drive).unwrap();
+    b.edit_on(2);
+    b.password(None,Some("one")).unwrap();
+    b.edit_on(3);
+    b.password(Some("one"),None).unwrap();
+    b.attach(b.bills[3], 77);
+    b.save();
+    b.ask(Job::Trash { name:"Home".into() });
+    std::fs::create_dir(&drive).unwrap();
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    let leaks=walk(&drive).into_iter().filter(|p| std::fs::read(p).unwrap()==&*pdf(77)).collect::<Vec<_>>();
+    assert!(leaks.is_empty(),"{leaks:?}");
+}
+
+#[test]
+fn a_readable_file_called_encrypted_in_the_history_goes_nowhere() {
+    let mut b = Bench::new("ri-history");
+    b.password(None,Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name:"Home".into() });
+    b.edit_on(2);
+    let name=b.data.attachments().next().unwrap().1.stored_name().unwrap();
+    let held=b.kept().join(&name);
+    std::fs::remove_file(&held).unwrap();
+    std::fs::write(&held,pdf(1)).unwrap();
+    b.check(4);
+    let out=TempDir::new("ri-history-drive");
+    b.ask(Job::SetFolder { path:Some(out.0.clone()) });
+    b.edit_on(3);
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RemoveReadable { name:"Home".into() });
+    assert!(holds_readable(&out.0).is_empty(),"{:?}",holds_readable(&out.0));
+}
+
+#[test]
+fn a_half_written_receipt_doesnt_outlive_setting_a_password() {
+    let mut b = Bench::new("ri-temp");
+    b.store=None;
+    let p=b.live().join(format!("{}.pdf","b".repeat(32)));
+    let tmp=write::write_tmp(&p,&pdf(77)).unwrap();
+    mode(&b.live(),0o500);
+    b.reopen(None);
+    mode(&b.live(),0o700);
+    assert!(tmp.exists());
+    b.password(None,Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name:"Home".into() });
+    assert!(b.ask(Job::Lock { name:"Home".into() }).iter().any(|r| matches!(r, Reply::Locked {..})));
+    assert!(holds_readable(&b.live()).is_empty(),"{:?}",holds_readable(&b.live()));
+}
