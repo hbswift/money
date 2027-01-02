@@ -153,7 +153,8 @@ fn beyond(past: &[Entry], amount: Money, times: f64) -> Option<Money> {
     off.sort_by(f64::total_cmp);
     let n = off.len();
     let spread = if n == 0 { 0.0 } else { (off[(n - 1) / 2] + off[n / 2]) / 2.0 };
-    (log(amount.cents()) - log(usual) >= times.ln().max(spread * SPREADS * 1.4826)).then_some(Money::from_cents(usual))
+    let much = amount.cents() as f64 >= usual as f64 * times && log(amount.cents()) - log(usual) >= spread * SPREADS * 1.4826;
+    much.then_some(Money::from_cents(usual))
 }
 
 /// The book's bills as the review reads them, each list oldest first.
@@ -171,7 +172,8 @@ impl<'a> Ledger<'a> {
     fn new(data: &'a Data, keys: &[String]) -> Ledger<'a> {
         let mut out = Ledger { data, payees: HashMap::new(), categories: HashMap::new(), all: Vec::new(), returned: HashSet::new() };
         let mut order: Vec<usize> = (0..data.bills.len()).collect();
-        order.sort_by_key(|i| (data.bills[*i].date, data.bills[*i].id));
+        // A refund after the purchases of its day, in whatever order they were entered.
+        order.sort_by_key(|i| (data.bills[*i].date, !data.bills[*i].amount.is_positive(), data.bills[*i].id));
         let mut bought: HashMap<(&str, Money), Vec<(Date, BillId)>> = HashMap::new();
         for at in order {
             let b = &data.bills[at];
@@ -206,35 +208,30 @@ impl<'a> Ledger<'a> {
     fn larger(&self, key: &str, bills: &[Entry], i: usize) -> Result<Option<Finding>, ()> {
         let b = bills[i];
         let past = if key.is_empty() { &[] } else { between(bills, b.date.add_months(-24).add_days(-45), b.date) };
-        let as_much: Vec<&Entry> = past.iter().filter(|p| p.amount.cents() as f64 * TIMES > b.amount.cents() as f64).collect();
-        let in_season = as_much.iter().any(|p| [12, 24].iter().any(|m| p.date.add_months(*m).days_until(b.date).abs() <= 45));
+        let as_much = |p: &Entry| p.amount.cents() as f64 * TIMES > b.amount.cents() as f64;
+        let in_season = || past.iter().filter(|p| as_much(p)).any(|p| [12, 24].iter().any(|m| p.date.add_months(*m).days_until(b.date).abs() <= 45));
         let found = |reason: Reason, usual: Money, past: Vec<Past>| {
             let f = Finding { bills: vec![b.bill], date: b.date, amount: b.amount, reason, usual, past };
             (f.extra() >= self.floor(b.date)).then_some(f)
         };
         let recent = last(between(past, b.date.add_months(-24), b.date), RECENT);
         if recent.len() < LEAST {
-            if !as_much.is_empty() {
-                return if in_season { Ok(None) } else { Err(()) };
-            }
             let bill = &self.data.bills[b.at];
             let near = between(self.categories.get(&bill.category).map_or(&[], Vec::as_slice), b.date.add_months(-12), b.date);
             if bill.is_split() || near.len() < RECENT {
-                return Err(());
-            }
-            if near.iter().any(|p| p.amount.cents() as f64 * TIMES > b.amount.cents() as f64) {
-                return Ok(None);
+                return if in_season() { Ok(None) } else { Err(()) };
             }
             let recent = last(near, RECENT);
-            return Ok(beyond(recent, b.amount, CATEGORY_TIMES)
-                .and_then(|usual| found(Reason::Category(bill.category), usual, recent.iter().map(|p| Past::from(*p)).collect())));
-        }
-        if in_season || as_much.len() > 1 {
-            return Ok(None);
+            // What the whole year had is only read for the few bills that get this far.
+            let Some(usual) = beyond(recent, b.amount, CATEGORY_TIMES).filter(|_| !past.iter().chain(near).any(as_much)) else { return Ok(None) };
+            return Ok(found(Reason::Category(bill.category), usual, recent.iter().map(|p| Past::from(*p)).collect()));
         }
         let Some(usual) = beyond(recent, b.amount, TIMES) else { return Ok(None) };
-        let run: Vec<&Bill> = bills[..=i].iter().map(|b| &self.data.bills[b.at]).collect();
-        if let Some(c) = self.data.charged_before(&run) {
+        if past.iter().filter(|p| as_much(p)).nth(1).is_some() || in_season() {
+            return Ok(None);
+        }
+        let run: Vec<&Bill> = bills[..bills.partition_point(|p| p.date <= b.date)].iter().map(|b| &self.data.bills[b.at]).collect();
+        if let Some(c) = self.data.charged_before(&run, b.bill) {
             if b.amount.cents() as f64 <= c.price.cents() as f64 * TIMES {
                 return Ok(None);
             }

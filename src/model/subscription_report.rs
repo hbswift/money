@@ -267,10 +267,9 @@ impl Data {
         }
     }
 
-    /// What the last of `bills` (one payee's, oldest first) is a charge of, going by these bills
-    /// alone: the recurring charge it continues, saved or not. `None` when it isn't one.
-    pub(super) fn charged_before<'a>(&self, bills: &[&'a Bill]) -> Option<Charged<'a>> {
-        let bill = bills.last()?.id;
+    /// What `bill` is a charge of, going by `bills` alone (one payee's through its day, oldest
+    /// first): the recurring charge it continues, saved or not. `None` when it isn't one.
+    pub(super) fn charged_before<'a>(&self, bills: &[&'a Bill], bill: BillId) -> Option<Charged<'a>> {
         let book = Book::of(bills.iter().copied());
         let (runs, owner, _) = book.runs(&self.subscriptions);
         let run = match owner.get(&bill) {
