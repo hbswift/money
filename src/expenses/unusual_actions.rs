@@ -174,7 +174,15 @@ impl App {
         if payee.is_empty() { super::summary::bill_category_summary(&self.data, b) } else { payee }
     }
 
-    /// Recurring bills › Subscriptions, on the charge `bill` is one of when it is there.
+    /// Whether the Subscriptions page has the charge `bill` is one of. It leaves out one that
+    /// ended long ago.
+    pub(super) fn is_on_subscriptions(&self, bill: BillId) -> bool {
+        let report = self.subscriptions();
+        let saved = report.current.iter().chain(&report.archived).chain(&report.dismissed).map(|e| &e.track);
+        saved.chain(&report.possible).any(|t| t.charges.iter().any(|c| c.bill == bill))
+    }
+
+    /// Recurring bills › Subscriptions, on the charge `bill` is one of when it is saved.
     pub fn show_unusual_subscription(&mut self, bill: BillId, tx: &mut Tx) {
         self.set_expenses_view(super::View::Recurring);
         self.set_recurring_page(RecurringPage::Subscriptions);

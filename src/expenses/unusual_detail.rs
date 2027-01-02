@@ -60,11 +60,12 @@ pub(super) fn card(s: &App, k: &Kit, f: &Finding, width: f32, layout: Layout) ->
             let payee = s.data.bill(bill).map(|b| b.payee.trim().to_owned()).filter(|p| !p.is_empty());
             card = card.child(note(payee.map_or_else(|| "It has no payee, so it is compared with its category.".into(), |p| format!("{p} has too few earlier bills to compare with, so its category is used."))).key("expenses/unusual/note"));
         }
-        Reason::Recurring { .. } => {
+        Reason::Recurring { .. } if s.is_on_subscriptions(bill) => {
             card = card.child(col().key("expenses/unusual/note").w_full().gap(4.0)
                 .child(note("This payee charges on a steady date. Subscriptions shows what its price does.".into()))
                 .child(row().child(buttons::link(k, "expenses/unusual/subscription", "Open Subscriptions".into(), switching(move |s: &mut App, tx: &mut Tx| s.show_unusual_subscription(bill, tx))))));
         }
+        Reason::Recurring { .. } => {}
         Reason::Twice => card = card.child(twins(s, k, f)),
     }
     if !f.past.is_empty() {
