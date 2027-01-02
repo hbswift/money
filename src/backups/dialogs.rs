@@ -157,10 +157,15 @@ fn readable(s: &App, k: &Kit, layer: &mut Vec<El>) {
     let title = format!("Remove {}?", readable_words(n, r.receipts));
     let earlier = match (n, r.receipts) {
         (1, 0) => "the earlier backup".to_owned(),
+        (0, 1) => "the earlier receipt".to_owned(),
         (n, 0) => format!("the {n} earlier backups"),
         (n, files) => format!("the {}", readable_words(n, files).replace("readable ", "earlier ")),
     };
-    let action = if r.receipts == 0 { format!("Remove {}", crate::model::book::plural(n, "backup")) } else { "Remove them".to_owned() };
+    let action = match (n, r.receipts) {
+        (n, 0) => format!("Remove {}", crate::model::book::plural(n, "backup")),
+        (0, files) => format!("Remove {}", crate::model::book::plural(files, "receipt")),
+        _ => "Remove them".to_owned(),
+    };
     let these = match (one, r.receipts) {
         (true, 0) => "this backup".to_owned(),
         (true, _) => "this receipt".to_owned(),

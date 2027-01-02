@@ -355,3 +355,58 @@ fn a_first_password_cut_short_leaves_no_readable_receipt_in_a_new_history() {
     let count=crate::backups::readable::count(root,"Home",now.date()).unwrap();
     assert_eq!(holds_readable(&history::backups_dir(root)),Vec::<PathBuf>::new(),"count={count:?}");
 }
+
+#[test]
+fn a_receipt_removed_while_the_history_refused_it_reaches_the_extra_disk_after_a_restart() {
+    let mut b = Bench::new("rk-restart");
+    let out = TempDir::new("rk-restart-out");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    let a = b.data.attachments().next().unwrap().1.clone();
+    std::fs::create_dir_all(b.kept()).unwrap();
+    mode(&b.kept(), 0o500);
+    b.at(2, 9);
+    b.data.remove_attachment(a.id);
+    b.save();
+    b.ask(Job::RetryFolder);
+    mode(&b.kept(), 0o700);
+    b.reopen(None);
+    b.edit_on(3);
+    b.edit_on(4);
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    let old = "Home/2027-01-02 090000/Home.json";
+    assert_eq!(brings(&TempDir::new("rk-here").0, &history::backups_dir(b.root()).join(old), None), 4);
+    assert_eq!(brings(&TempDir::new("rk-there").0, &out.0.join(old), None), 4);
+}
+
+#[test]
+fn a_backup_made_with_the_clock_set_back_gets_its_late_receipt_on_the_extra_disk() {
+    let mut b = Bench::new("rk-clock");
+    let out = TempDir::new("rk-clock-out");
+    b.at(10, 9);
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let file = b.live().join(a.stored_name().unwrap());
+    let away = b.root().join("away");
+    std::fs::rename(&file, &away).unwrap();
+    b.edit_on(5);
+    b.ask(Job::RetryFolder);
+    std::fs::rename(&away, &file).unwrap();
+    b.data.remove_attachment(a.id);
+    b.save();
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    let old = "Home/2027-01-05 090000/Home.json";
+    assert_eq!(brings(&TempDir::new("rk-there").0, &out.0.join(old), None), 4);
+}
+
+#[test]
+fn a_receipt_attached_by_the_save_a_backup_is_made_for_isnt_marked_as_removed() {
+    let mut b = Bench::new("rk-attached");
+    b.at(2, 9);
+    b.attach(b.bills[3], 99);
+    b.save();
+    let new = b.data.bill(b.bills[3]).unwrap().files[0].stored_name().unwrap();
+    let held = std::fs::read_dir(b.kept()).unwrap().filter_map(Result::ok).map(|f| f.file_name().into_string().unwrap());
+    assert_eq!(held.filter(|n| n.starts_with(&new)).collect::<Vec<_>>(), Vec::<String>::new());
+}

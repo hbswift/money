@@ -153,6 +153,10 @@ fn name_line(s: &App, k: &Kit, v: &Viewer, x: &Shown, pages: usize) -> El {
         }
     };
     let mut line = row().w_full().gap(12.0).items_center().min_h(32.0).child(left.key("receipts/viewer/named"));
+    // The name's field needs the room, and the others can't be turned to meanwhile.
+    if matches!(v.doing, Doing::Renaming(_)) {
+        return line;
+    }
     if pages > 1 {
         line = line.child(pager(k, true, "Page", v.page, pages, ["page-back", "page-on"], [|s, _| s.turn_receipt_page(-1), |s, _| s.turn_receipt_page(1)]).key("receipts/viewer/pages"));
     }
