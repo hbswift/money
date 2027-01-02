@@ -20,6 +20,10 @@ pub(crate) mod review;
 pub(crate) mod review_actions;
 mod review_rows;
 #[cfg(test)]
+mod review_leave_tests;
+#[cfg(test)]
+mod review_perf_tests;
+#[cfg(test)]
 mod review_tests;
 pub(crate) mod scenes;
 pub(crate) mod scenes_review;

@@ -266,7 +266,11 @@ impl App {
             Opens::PastBalances(on) => self.open_past_balances(on),
             Opens::EditSnapshot(id) => self.open_update_balances(Some(id)),
             Opens::Draft => self.open_import_from_goto(),
-            Opens::Reminders => super::month::open_reminders(self, tx),
+            Opens::Reminders => {
+                super::month::open_reminders(self, tx);
+                // The open ones, whichever list was chosen there before.
+                self.expenses.reminder_filter = Default::default();
+            }
             Opens::Bills { period, loans } => self.show_bills_for(period, loans, tx),
             Opens::Income(period) => {
                 self.navigate(Route::CashFlow);

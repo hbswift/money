@@ -54,6 +54,19 @@ The same 3,000 snapshots, without milestones and with 200 (2 January 2027, `--pr
 | Hovering the chart over the list of milestones | 16 ms | 25 ms |
 | Pressing a number on the chart | | 28 ms |
 
+## Monthly review (`perf_monthly_review_with_ten_thousand_bills_and_three_thousand_snapshots`)
+
+10,000 bills beside the same 3,000 daily snapshots of 40 accounts (2 January 2027, `--profile perf`). A
+month is worked out once and kept until the book changes, so typing in the note doesn't work it out again.
+
+| Input | Median |
+| --- | --- |
+| Working a month out | 0.5 ms |
+| Overview, then the page (two frames, mostly Overview's) | 35 ms |
+| Another month | 2.0 ms |
+| Opening or closing the list of 100 months | 3.6 ms |
+| A keystroke in the note | 1.0 ms |
+
 ## CSV import persistence (`perf_csv_import_draft_and_handled_rows`)
 
 Measured on top of ten years of heavy data (20 accounts, 120 snapshots, 4,800 bills, 0.85 MB base)
