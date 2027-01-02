@@ -76,6 +76,14 @@ fn a_plans_price_is_from_what_was_paid_for_it() {
     }
 }
 
+/// Two visits a month apart are no plan yet.
+#[test]
+fn a_monthly_payee_needs_as_many_as_any() {
+    let mut d = book();
+    monthly(&mut d, "Other", "Corner Barber", &[5_000, 5_000, 12_000]);
+    assert_eq!(listed(&d), []);
+}
+
 /// A yearly plan has too few charges for its payee's own median, and Subscriptions knows it.
 #[test]
 fn a_yearly_plan_that_doubled_is_a_recurring_charge() {

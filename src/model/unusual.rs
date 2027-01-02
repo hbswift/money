@@ -237,7 +237,7 @@ impl<'a> Ledger<'a> {
         let found = |reason, usual, past| self.found(b, reason, usual, past);
         let recent = last(between(past, b.date.add_months(-24), b.date), RECENT);
         // A charge of a plan that comes once or twice a year has few before it, and needs no more.
-        if recent.len() < LEAST && !past.is_empty() && !past.iter().any(as_much) && let Some(c) = self.charge(bills, b) {
+        if recent.len() < LEAST && !past.is_empty() && !past.iter().any(as_much) && let Some(c) = self.charge(bills, b).filter(|c| c.every >= 6) {
             return Ok(self.rise(b, &c));
         }
         if recent.len() < LEAST {
@@ -261,7 +261,7 @@ impl<'a> Ledger<'a> {
         Ok(found(Reason::Payee, usual, recent.iter().map(|p| Past::from(*p)).collect()))
     }
 
-    /// The possible duplicates among one payee's bills of one amount (oldest first). What makes one
+    /// The possible duplicates of `period` among one payee's bills of one amount (oldest first). What makes one
     /// is that the amount doesn't usually come twice there:
     ///
     /// - on one day: unless two days of the year before had it twice as well (two children's
@@ -269,10 +269,10 @@ impl<'a> Ledger<'a> {
     ///   and never sooner than a month: a monthly plan, not two coffees;
     /// - on two days: only where it hasn't come sooner than a month in the year before, and is
     ///   above the floor or has come before.
-    fn twice(&self, same: &[Entry]) -> Vec<Finding> {
+    fn twice(&self, same: &[Entry], period: Period) -> Vec<Finding> {
         let days: Vec<&[Entry]> = same.chunk_by(|a, b| a.date == b.date).collect();
         let mut out = Vec::new();
-        for (i, day) in days.iter().enumerate() {
+        for (i, day) in days.iter().enumerate().filter(|(_, day)| period.contains(day[0].date)) {
             let (date, amount) = (day[0].date, day[0].amount);
             let near = i.checked_sub(1).map(|i| days[i]).filter(|d| day.len() == 1 && d.len() == 1 && d[0].date.days_until(date) <= NEAR_DAYS);
             if day.len() == 1 && near.is_none() {
@@ -316,7 +316,7 @@ impl Data {
         }
         for bills in same.values_mut().filter(|v| v.len() > 1) {
             bills.sort_by_key(|b| (b.date, b.bill));
-            for mut f in ledger.twice(bills).into_iter().filter(|f| period.contains(f.date)) {
+            for mut f in ledger.twice(bills, period) {
                 let first = f.bills.first().and_then(|b| self.bill(*b)).map_or(f.date, |b| b.date);
                 let all = ledger.payees.get(&keys[bills[0].at]).filter(|_| !keys[bills[0].at].is_empty());
                 f.past = last(between(all.map_or(&[], Vec::as_slice), first.add_months(-24), first), RECENT).iter().map(|p| Past::from(*p)).collect();
