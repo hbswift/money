@@ -24,7 +24,7 @@ fn bar_kind(status: MonthStatus) -> BarKind {
 }
 
 /// Compact bar value label above the selected bar (e.g. `$936`, `$0.25`, `−$120`, `CHF771K`).
-fn bar_label(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
+pub(super) fn bar_label(m: Money, sym: crate::model::MoneyFmt<'_>) -> String {
     if m.abs() >= Money::from_units(100_000) {
         return m.format_compact(sym);
     }

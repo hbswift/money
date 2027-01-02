@@ -13,7 +13,7 @@ use super::subscription_detail::detail;
 use super::summary::category_label;
 use crate::app::App;
 use crate::instant::PickNow;
-use crate::model::book::plural;
+use crate::model::book::{count_word, plural};
 use crate::model::reminders::{every_choice, every_words};
 use crate::model::subscription_report::{Entry, Report, Track, per_month, per_year};
 use crate::model::subscriptions::{Phase, Stage};
@@ -163,7 +163,7 @@ fn prices(s: &App, k: &Kit, report: &Report) -> El {
     } else if of.is_empty() {
         ("No price changes".to_owned(), format!("Your subscriptions cost what they did in {since}."))
     } else {
-        let count = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"].get(of.len()).map_or_else(|| of.len().to_string(), |w| (*w).to_owned());
+        let count = count_word(of.len());
         let before = if of.iter().all(|e| e.track.year_ago.is_some_and(|y| y.1)) { format!("they did in {since}") } else { "before".to_owned() };
         let before = if of.len() == 1 { before.replace("they did", "it did") } else { before };
         (

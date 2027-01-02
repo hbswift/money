@@ -60,6 +60,10 @@ pub const PLACES: &[Place] = &[
     tab("expenses-months", "Month by category", &EXPENSES, |s, tx| lower(s, 1, tx)),
     tab("expenses-payees", "Payees", &EXPENSES, |s, tx| lower(s, 2, tx)),
     tab("expenses-receipts", "Receipts", &EXPENSES, |s, tx| lower(s, 3, tx)),
+    tab("expenses-unusual", "Unusual purchases", &EXPENSES, |s, tx| {
+        s.navigate(Route::Expenses);
+        s.open_unusual(false, tx);
+    }),
     tab("expenses-budgets", "Budgets", &EXPENSES, |s, _| {
         s.navigate(Route::Expenses);
         s.set_expenses_view(expenses::View::Budgets);

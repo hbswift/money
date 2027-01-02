@@ -23,6 +23,7 @@ pub(crate) struct Caches {
     pub bill_rows: rune::Selector<Vec<(BillId, usize)>>,
     pub tags: rune::Selector<Vec<TagInfo>>,
     pub subscriptions: rune::Selector<crate::model::subscription_report::Report>,
+    pub unusual: rune::Selector<crate::model::unusual::Review>,
     pub any_tags: rune::Selector<bool>,
 }
 

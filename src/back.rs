@@ -19,8 +19,9 @@
 //!    receipts, the just recorded payments, a month opened from Next 12 months. Each ends as
 //!    its own chip or back button ends it and puts back what it set aside. Whatever a drill
 //!    itself chose (a budget's category, linked loan bills only) goes with it;
-//! 3. a page over a tab, by its own back button: an account, a holding, a page under Net
-//!    worth › Overview, a goal, Backups. (A filter behind such a page waits until it is seen.)
+//! 3. a page over a tab, by its own back button: unusual purchases, an account, a holding, a page
+//!    under Net worth › Overview, a goal, Backups. (A filter behind such a page waits until it is
+//!    seen.)
 //!
 //! With none of those it does nothing. It never changes the screen, tab, view, period, scope or
 //! horizon (except back to where a drill started, as the drill's own button does), and never
@@ -44,6 +45,7 @@ pub enum Step {
     Tags,
     TrendsReturn,
     SpendingDrill,
+    UnusualPurchases,
     ImportMultiSelect,
     ImportDetail,
     ImportBucket,
@@ -156,6 +158,7 @@ impl App {
         use crate::expenses::{View, recurring::Filter};
         let ui = &self.expenses;
         match ui.view {
+            View::Spending if ui.unusual.page != crate::expenses::UnusualPage::Closed => Some(Step::UnusualPurchases),
             View::Spending => self.spending_step(),
             View::Budgets => None,
             View::Recurring if ui.subscriptions.page == crate::expenses::RecurringPage::Subscriptions => {
@@ -235,6 +238,7 @@ impl App {
             Step::Tags => self.clear_tag_filter(),
             Step::TrendsReturn => self.return_from_trend(tx),
             Step::SpendingDrill => self.leave_drill(tx),
+            Step::UnusualPurchases => self.close_unusual(tx),
             Step::ImportMultiSelect => self.clear_import_multi_select(),
             Step::ImportDetail => self.close_import_detail(),
             Step::ImportBucket => {
