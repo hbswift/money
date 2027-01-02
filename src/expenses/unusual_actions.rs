@@ -26,7 +26,8 @@ pub enum Page {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Undo {
     Right(Vec<BillId>),
-    Hidden(String),
+    /// The payee, and the bill whose card showed.
+    Hidden(String, BillId),
 }
 
 /// What was just done.
@@ -139,7 +140,7 @@ impl App {
         self.settle_unusual(bill, tx, |s, f| {
             let payee = s.unusual_name(f);
             s.edit(|d| d.hide_unusual_payee(&payee));
-            Said { words: format!("Bills from {payee} won\u{2019}t be listed."), undo: Some(Undo::Hidden(payee)) }
+            Said { words: format!("Bills from {payee} won\u{2019}t be listed."), undo: Some(Undo::Hidden(payee, f.bill())) }
         });
     }
 
@@ -162,7 +163,10 @@ impl App {
                 self.edit(|d| d.unmark_right(&bills));
                 self.expenses.unusual.chosen = bills.last().copied();
             }
-            Some(Undo::Hidden(payee)) => self.edit(|d| d.show_unusual_payee(&payee)),
+            Some(Undo::Hidden(payee, bill)) => {
+                self.edit(|d| d.show_unusual_payee(&payee));
+                self.expenses.unusual.chosen = Some(bill);
+            }
             None => {}
         }
     }

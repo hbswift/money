@@ -129,6 +129,9 @@ fn looks_right_hide_undo_and_taking_both_back() {
 
     pick(&mut rt, "City Power & Light");
     click(&mut rt, "expenses/unusual/hide");
+    click(&mut rt, "expenses/unusual/undo");
+    assert_eq!(rt.state.expenses.unusual.chosen, listed(&rt, "City Power & Light"), "its card again");
+    click(&mut rt, "expenses/unusual/hide");
     assert!(listed(&rt, "City Power & Light").is_none() && shows(&rt, "Bills from 1 payee you hid"));
 
     click(&mut rt, "expenses/unusual/page/segment1");
