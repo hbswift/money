@@ -91,7 +91,9 @@ fn the_page_says_why_each_is_there() {
     assert!(shows(&rt, "Riverside Clinic, Sep 17, 2026, $47.50"), "whose bills they were");
     let storage = pick(&mut rt, "Northside Storage");
     assert!(shows(&rt, "$90.00 more than the $120.00 it charged each month before."));
+    rt.update(|s, _| s.expenses.subscriptions.listed = super::subscription_actions::Listed::Dismissed);
     click(&mut rt, "expenses/unusual/subscription");
+    assert!(rt.state.expenses.subscriptions.listed == super::subscription_actions::Listed::Active, "the list it is in");
     assert!(rt.state.expenses.view == View::Recurring && shows(&rt, "Possible subscriptions") && shows(&rt, "Northside Storage"));
     assert!(rt.state.data.bill(storage).is_some() && !rt.state.is_dirty());
 }
@@ -225,6 +227,27 @@ fn it_follows_the_period_and_not_the_filters() {
     assert!(rt.state.today == day(2026, 11, 20) && shows(&rt, "Dec 5  \u{b7}  Groceries"));
     click(&mut rt, "expenses/unusual/back");
     assert!(rt.state.expenses.scope == crate::model::expenses::Scope::Utilities && rt.state.expenses.search.text == "nothing", "as they were");
+}
+
+#[test]
+fn go_to_keeps_the_dates_spending_shows() {
+    let mut app = scene("expenses-unusual");
+    app.set_spending_period(crate::model::periods::Choice::Year(2025));
+    app.start_drill(None, crate::model::expenses::Period { from: day(2026, 11, 1), to: day(2026, 11, 30) });
+    let mut rt = start(app);
+    let go = |rt: &mut Runtime<App>| {
+        let place = crate::goto::PLACES.iter().position(|p| p.id == "expenses-unusual").unwrap_or_else(|| panic!());
+        rt.update(move |s, tx| s.go_to(place, tx));
+        frames(rt, 10);
+    };
+    go(&mut rt);
+    assert!(shows(&rt, "To review \u{b7} 5"));
+    rt.update(|s, _| {
+        s.navigate(Route::Overview);
+        s.expenses.payee_search = rune::TextEdit::new("StreamFlix");
+    });
+    go(&mut rt);
+    assert!(shows(&rt, "To review \u{b7} 1") && shows(&rt, "whatever Spending is filtered to"));
 }
 
 /// In view without scrolling at the default size. In the smallest window it is over the bill list.

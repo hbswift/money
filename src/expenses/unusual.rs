@@ -135,7 +135,7 @@ fn heading(s: &App, k: &Kit, review: &Review, width: f32) -> El {
         .build(&theme::segments(k))
         .key("expenses/unusual/page");
     let ui = &s.expenses;
-    let filtered = ui.scope == Scope::Utilities || ui.tags.is_active() || ui.category.is_some() || ui.payee.is_some() || ui.linked_only || !ui.search.text.trim().is_empty();
+    let filtered = ui.scope == Scope::Utilities || ui.tags.is_active() || ui.category.is_some() || ui.payee.is_some() || ui.linked_only || [&ui.search, &ui.payee_search].iter().any(|t| !t.text.trim().is_empty());
     let all = if filtered { " Every bill in the period is checked, whatever Spending is filtered to." } else { "" };
     let words = format!("Larger purchases and possible duplicates. All of them already count in spending.{all}");
     col().key("expenses/unusual/head").w_full().gap(4.0)
@@ -235,7 +235,7 @@ fn notes(k: &Kit, review: &Review, page: Page) -> Option<El> {
     if review.compared > 0 {
         all.push("Each bill is compared with earlier ones from the same payee, or in its category when the payee has too few.".to_owned());
     }
-    if review.compared > 0 && review.uncompared > 0 {
+    if review.uncompared > 0 && (review.compared > 0 || !review.to_review.is_empty()) {
         all.push(format!("{} {} too few earlier ones to compare with.", plural(review.uncompared, "bill"), if review.uncompared == 1 { "has" } else { "have" }));
     }
     if review.hidden > 0 {

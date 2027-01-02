@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::Tx;
 
-use super::subscription_actions::Page as RecurringPage;
+use super::subscription_actions::{Listed, Page as RecurringPage};
 use super::unusual::{AFTER_IMPORT, OPEN};
 use crate::app::App;
 use crate::model::expenses::Period;
@@ -182,7 +182,7 @@ impl App {
         saved.chain(&report.possible).any(|t| t.charges.iter().any(|c| c.bill == bill))
     }
 
-    /// Recurring bills › Subscriptions, on the charge `bill` is one of when it is saved.
+    /// Recurring bills › Subscriptions, on the charge `bill` is one of, saved or suggested.
     pub fn show_unusual_subscription(&mut self, bill: BillId, tx: &mut Tx) {
         self.set_expenses_view(super::View::Recurring);
         self.set_recurring_page(RecurringPage::Subscriptions);
@@ -190,7 +190,11 @@ impl App {
         let report = self.subscriptions();
         let all = report.current.iter().chain(&report.archived).chain(&report.dismissed);
         if let Some(e) = all.into_iter().find(|e| e.track.charges.iter().any(|c| c.bill == bill)) {
-            self.show_subscription(e.id, tx);
+            return self.show_subscription(e.id, tx);
+        }
+        self.expenses.subscriptions.listed = Listed::Active;
+        if let Some(last) = report.possible.iter().find(|t| t.charges.iter().any(|c| c.bill == bill)).and_then(|t| t.last()) {
+            tx.scroll_into_view_in("expenses/page", format!("expenses/subscriptions/possible-{}", last.bill));
         }
     }
 }
