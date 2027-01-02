@@ -117,7 +117,6 @@ fn snapshots(s: &mut App, view: HistoryView, tx: &mut Tx) {
     // Before the first snapshot the milestones are further down the one page.
     if view == HistoryView::Milestones && s.data.snapshots.is_empty() && !s.data.milestones.is_empty() {
         s.navigate(Route::NetWorth);
-        s.show_networth_tab(Tab::Overview);
         return tx.scroll_center_unless_visible_in_instant("networth/page", "networth/milestones/add");
     }
     networth(s, Tab::Snapshots, tx);

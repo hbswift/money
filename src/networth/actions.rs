@@ -18,8 +18,7 @@ impl App {
         self.reset_networth_scroll(tx);
     }
 
-    /// The same, for a handler that scrolls to something in the tab: a reset in the same
-    /// transaction would win over it.
+    /// The same without the scroll, which would win over a handler's own to something in the tab.
     pub fn show_networth_tab(&mut self, tab: super::Tab) {
         self.networth.tab = tab;
         self.networth.account = None;
