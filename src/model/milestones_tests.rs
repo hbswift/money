@@ -67,7 +67,7 @@ fn nothing_done_to_a_milestone_touches_the_history_or_the_other_way_round() {
 }
 
 #[test]
-fn a_day_has_a_recorded_figure_or_the_nearest_one_with_its_date() {
+fn a_day_has_a_recorded_figure_or_the_nearest_one_within_thirty_days() {
     let d = three();
     let history = d.history();
     let near = |date: Date| nearest_recorded(&history, date).map(|h| (h.date, h.totals.net_worth)).unwrap();
@@ -76,8 +76,11 @@ fn a_day_has_a_recorded_figure_or_the_nearest_one_with_its_date() {
     assert_eq!(near(on(2026, 1, 5)), worth(0));
     assert_eq!(near(on(2026, 1, 6)), worth(0), "as near to both: the earlier");
     assert_eq!(near(on(2026, 1, 7)), worth(1));
-    assert_eq!(near(on(2020, 1, 1)), worth(0));
-    assert_eq!(near(on(2026, 11, 1)), worth(2));
+    assert_eq!(near(on(2025, 12, 2)), worth(0), "30 days before the first");
+    assert_eq!(near(on(2026, 3, 31)), worth(2), "30 days after the latest");
+    for far in [on(2009, 3, 2), on(2025, 12, 1), on(2026, 4, 1), on(2026, 11, 1)] {
+        assert!(nearest_recorded(&history, far).is_none(), "{far:?}");
+    }
     assert!(nearest_recorded(&[], on(2026, 1, 1)).is_none());
 }
 
