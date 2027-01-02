@@ -319,3 +319,22 @@ fn a_bill_is_saved_without_its_receipts_when_they_fail_as_the_book_locks() {
     assert!(d.bill(bills[0]).unwrap().note.contains("typed") );
     assert!(rt.state.is_locked() && rt.state.notice.as_ref().is_some_and(|n| n.contains("couldn\u{2019}t be saved with it")));
 }
+
+#[test]
+fn a_form_opened_while_another_book_waits_for_an_attach_keeps_what_is_typed() {
+    let (dir, mut rt, bills) = home("rr-then");
+    folder::create(&dir.0, "Cabin", &Data::new_file()).unwrap();
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.state.add_receipt_paths(Target::Bill(bills[0]), picked(&dir, &["a.pdf"]));
+    rt.state.switch_book("Cabin");
+    edit(&mut rt, bills[1]);
+    rt.update(|_, tx| tx.focus("expenses/bill/note", true));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "typed");
+    go.send(()).unwrap();
+    settle(&mut rt);
+    assert!(rt.state.expenses.form.as_ref().is_some_and(|f| f.note.edit.text.contains("typed")) && rt.state.book_name() == "Home");
+    rt.click("expenses/bill/cancel");
+    settle(&mut rt);
+    assert_eq!(rt.state.book_name(), "Home", "and nothing switches by itself later");
+}
