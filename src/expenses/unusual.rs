@@ -42,6 +42,11 @@ pub fn after_import_button(k: &Kit) -> El {
     buttons::section_action(ASK).on_press(switching(|s: &mut App, tx: &mut Tx| s.open_unusual(From::Import, tx))).build(k).key(AFTER_IMPORT)
 }
 
+/// The button over what is under the charts, in a window too narrow to have it in the view row.
+pub fn narrow_button(k: &Kit, layout: Layout) -> Option<El> {
+    (!in_view_row(k, layout.width)).then(|| open_button(k, "Unusual purchases"))
+}
+
 /// Whether Spending's button fits between the tabs and the scope in a view row `width` wide. In
 /// a narrower window it is over the bill list.
 pub fn in_view_row(k: &Kit, width: f32) -> bool {
@@ -290,7 +295,7 @@ fn empty(s: &App, k: &Kit, review: &Review) -> El {
             .build(k).key(key);
     }
     if review.compared + review.uncompared == 0 {
-        let words = format!("The bills {within} are refunds, pay a debt or are from payees you hid. Those aren\u{2019}t compared with earlier ones.");
+        let words = format!("The bills {within} are refunds, were given back, pay a debt or are from payees you hid. Those aren\u{2019}t compared with earlier ones.");
         return state("Nothing to compare", words).build(k).key(key);
     }
     if review.compared == 0 {

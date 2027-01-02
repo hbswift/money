@@ -24,8 +24,8 @@ fn sentence(s: &App, f: &Finding) -> (String, String) {
         Reason::Payee => format!("the median of your last {n} bills here."),
         Reason::Category(c) => format!("the median of your last {n} {} bills.", category_label(&s.data, c)),
         Reason::Recurring { every } => {
-            let often = match every { 1 => "month".to_owned(), 12 => "year".to_owned(), n => format!("{n} months") };
-            format!("the {} it charged each {often} before.", money(f.usual))
+            let often = match every { 1 => "each month".to_owned(), 12 => "each year".to_owned(), n => format!("every {n} months") };
+            format!("the {} it charged {often} before.", money(f.usual))
         }
         Reason::Twice => {
             let count = count_word(f.bills.len());

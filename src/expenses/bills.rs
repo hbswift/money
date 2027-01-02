@@ -101,7 +101,7 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
     // the charts when one line can't hold them.
     let beside = layout.wide() && !ui.flow.on;
     // The review's button is here only when the view row has no room for it.
-    let unusual = (!super::unusual::in_view_row(k, layout.width)).then(|| super::unusual::open_button(k, "Unusual purchases"));
+    let unusual = super::unusual::narrow_button(k, layout);
     let two_lines = compact || unusual.is_some() || (ui.lower != Lower::Grid && one_line_width(d, k, b.count, ui, &labels, tags.is_some()) > width);
     let lay = |count: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
@@ -120,8 +120,8 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
         controls.extend(super::tags::menu(s, k, layer, w));
         controls.push(super::receipts_tab::export_button(k, &list));
         let controls = row().gap(12.0).items_center().children(controls);
-        let head = if compact {
-            col().key("expenses/lower/head").w_full().gap(8.0).child(tabs).child(row().w_full().child(el().grow(1.0)).child(controls))
+        let head = if compact || unusual.is_some() {
+            col().key("expenses/lower/head").w_full().gap(8.0).child(row().w_full().items_center().child(tabs).child(el().grow(1.0)).children(unusual)).child(row().w_full().child(el().grow(1.0)).child(controls))
         } else {
             row().key("expenses/lower/head").w_full().gap(12.0).items_center().child(tabs).child(el().grow(1.0)).child(controls)
         };
