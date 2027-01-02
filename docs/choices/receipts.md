@@ -136,7 +136,8 @@ the history's copy gets the file's date, and is compared when either has another
   book's. The next start removes those a book still has in its own folder, and leaves the rest: the
   backups may have been moved away by hand, and these be the only ones.
 - A file the history takes late, as it leaves the book's folder, waits for the extra folder too, when
-  a copy there lists it or is encrypted and can't say. While any copy is encrypted the
+  a copy there lists it or is encrypted and can't say. One removed while the history couldn't take
+  it, and left in the book's folder as Money quit, is taken with the next backup. While any copy is encrypted the
   history takes files as twins, also once the password is gone.
 - A duplicate (`… copy.pdf`) is given to the history under the name it is a copy of before the book is
   protected or deleted: the file by that name can be gone or damaged, and backups list it. If the

@@ -231,7 +231,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("receipts-viewer-rename", |s| {
         hsa(s);
-        view(s, 0, Doing::Renaming(Box::new(Typing(TextDraft::new("Receipt.jpg")))));
+        view(s, 1, Doing::Renaming(Box::new(Typing(TextDraft::new("Statement.pdf")))));
     }),
     ("receipts-viewer-remove", |s| {
         hsa(s);

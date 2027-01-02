@@ -195,7 +195,7 @@ fn plain(s: &App, k: &Kit, r: &ReceiptRow, width: f32) -> El {
     let name = if b.payee.is_empty() { bill_category_summary(&s.data, b) } else { b.payee.clone() };
     let second = match b.files.first() {
         Some(a) => Some(match s.receipt_lost(a) {
-            Some(Lost::Damaged) => format!("{} is damaged", files_words(b)),
+            Some(Lost::Damaged) => format!("{} {} damaged", files_words(b), if b.files.len() == 1 { "is" } else { "are" }),
             Some(Lost::Denied) => format!("Money can\u{2019}t open {}", files_words(b)),
             _ => format!("Receipt not found: {}", files_words(b)),
         }),

@@ -18,6 +18,7 @@ use chrono::NaiveDateTime;
 use super::in_extra;
 use super::history::{self, Catalog, STAMP, backups_dir, copy_entries};
 use crate::books::{folder, receipts, strays, write};
+use crate::model::Data;
 use crate::model::attachments::is_readable_name;
 
 /// The folder in a book's history.
@@ -297,7 +298,7 @@ fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path
             }
         }
     }
-    send_late(root, &mut c, &folder, copies.map(|(newest, _)| newest), late);
+    send_late(root, &mut c, &folder, late);
     // It is removed now, whatever an earlier removal says here (the book listed it again since, and
     // that couldn't be noted).
     let needed = with_twins(gone);
@@ -311,17 +312,36 @@ pub fn listed_by(copy: &[u8]) -> Option<BTreeSet<String>> {
     folder::parse_with(copy, folder::Access::None).ok().map(|(d, _)| with_twins(&d.stored_files()))
 }
 
-/// Receipts the history folder `folder` took only now: the copies in the extra folder that list
-/// them (the newest was made at `newest`) need them there too.
-fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDateTime>, mut late: Vec<String>) {
-    let Some(x) = c.extra.as_mut().filter(|x| !late.is_empty() && newest.is_some_and(|at| history::stamp_of(at) >= x.since)) else { return };
+/// Receipts the history folder `folder` took only now wait for the extra folder when a copy there
+/// needs them. Whether any do.
+pub fn queue_late(root: &Path, x: &mut history::Extra, folder: &str, mut late: Vec<String>) -> bool {
+    if late.is_empty() {
+        return false;
+    }
     // Only what a copy there lists. One under a password can't say, and may list any twin.
     let copies = history::copies_in(&backups_dir(root).join(folder)).into_iter().filter(|(at, _)| history::stamp_of(*at) >= x.since);
     let lists: Vec<Option<BTreeSet<String>>> = copies.map(|(_, copy)| std::fs::read(copy).ok().and_then(|bytes| listed_by(&bytes))).collect();
     late.retain(|n| lists.iter().any(|l| l.as_ref().map_or(!is_readable_name(n), |l| l.contains(n))));
     x.pending.extend(late.iter().map(|n| in_extra::waiting(folder, n)));
+    let any = !late.is_empty();
     x.receipts.extend(late);
-    c.save(root).ok();
+    any
+}
+
+fn send_late(root: &Path, c: &mut Catalog, folder: &str, late: Vec<String>) {
+    if c.extra.as_mut().is_some_and(|x| queue_late(root, x, folder, late)) {
+        c.save(root).ok();
+    }
+}
+
+/// What is in the book's folder that neither a copy being made (`files`) nor the book being saved
+/// (`data`) lists goes into the history folder `book` too, where it hasn't got it: a receipt
+/// removed while it couldn't be taken may be listed by an earlier copy. What was put there now.
+pub fn hold_unlisted(live: &Path, files: Option<&BTreeSet<String>>, data: &Data, book: &Path, sealed: bool) -> Vec<String> {
+    let Some(files) = files.filter(|_| matches!(span(book), Ok(Some(_)))) else { return Vec::new() };
+    let (here, saved) = (held(book), data.stored_files());
+    let others = receipts::stored_in(live).into_iter().filter(|n| !files.contains(n) && !saved.contains(n) && !here.iter().any(|h| is_it(h, n, &live.join(n))));
+    others.filter_map(|n| put(live, &n, book, sealed).ok()).collect()
 }
 
 /// Gives the history of the book `name` the receipts in its folder `live` that are another copy of
@@ -335,12 +355,14 @@ pub fn hold_strays(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> 
     let mut c = Catalog::known(root, name, now.date())?;
     let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return Ok(()) };
     let book = backups_dir(root).join(&folder);
-    let Some((newest, _)) = span(&book)? else { return Ok(()) };
+    if span(&book)?.is_none() {
+        return Ok(());
+    }
     let sealed = is_sealed(root, name, &book);
     let here = held(&book);
     let new = strays.iter().filter(|(from, name)| !here.iter().any(|h| is_it(h, name, from)));
     let late = new.map(|(from, name)| put_file(from, name, &book, sealed)).collect::<io::Result<Vec<String>>>()?;
-    send_late(root, &mut c, &folder, Some(newest), late);
+    send_late(root, &mut c, &folder, late);
     Ok(())
 }
 
@@ -353,13 +375,15 @@ pub fn hold_all(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> usi
         let mut c = Catalog::known(root, name, now.date())?;
         let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return Ok(0) };
         let book = backups_dir(root).join(&folder);
-        let Some((newest, _)) = span(&book)? else { return Ok(0) };
+        if span(&book)?.is_none() {
+            return Ok(0);
+        }
         let here = held(&book);
         let new = files.iter().filter(|n| !here.iter().any(|h| is_it(h, n, &live.join(n))));
         let sealed = is_sealed(root, name, &book);
         let put: Vec<io::Result<String>> = new.map(|n| put(live, n, &book, sealed)).collect();
         let failed = put.iter().filter(|p| p.is_err()).count();
-        send_late(root, &mut c, &folder, Some(newest), put.into_iter().flatten().collect());
+        send_late(root, &mut c, &folder, put.into_iter().flatten().collect());
         Ok(failed)
     };
     if files.is_empty() { 0 } else { held_back().unwrap_or(files.len()) }

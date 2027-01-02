@@ -494,13 +494,12 @@ pub fn stage(root: &Path, name: &str, old: &[u8], files: Option<&BTreeSet<String
         staged: None, catalog: None,
     };
     let its_folder = entry.folder.clone();
-    let new = receipts::hold(&crate::books::receipts::dir(root, name), files, &dir, folder::is_encrypted_bytes(old), now);
+    let (live, sealed) = (crate::books::receipts::dir(root, name), folder::is_encrypted_bytes(old));
+    let late = receipts::hold_unlisted(&live, files, data, &dir, sealed);
+    let new = receipts::hold(&live, files, &dir, sealed, now);
     if let Some(extra) = &mut c.extra {
-        // A copy's receipts go before it, so a copy there always has them.
-        for name in in_extra::to_send(&dir, files, folder::is_encrypted_bytes(old), &new, &extra.receipts) {
-            extra.pending.push(in_extra::waiting(&its_folder, &name));
-            extra.receipts.push(name);
-        }
+        in_extra::queue(extra, &its_folder, in_extra::to_send(&dir, files, sealed, &new, &extra.receipts), now);
+        receipts::queue_late(root, extra, &its_folder, late);
         extra.pending.push(rel);
     }
     pending.staged = Some(write::write_tmp(&pending.file, old).map_err(failed)?);

@@ -22,6 +22,15 @@ pub fn to_send(book: &Path, files: Option<&BTreeSet<String>>, sealed: bool, new:
     held.map(|h| h.name).filter(|n| needed.as_ref().is_none_or(|f| f.contains(n)) && (new.contains(n) || !sent.contains(n))).collect()
 }
 
+/// The receipts `names` of a copy being made at `now` wait for the extra folder: before the copy
+/// itself does, so a copy there always has them.
+pub fn queue(x: &mut history::Extra, folder: &str, names: BTreeSet<String>, now: NaiveDateTime) {
+    // (The copy goes there also when the clock was set back to before the folder was chosen.)
+    x.since = x.since.min(history::stamp_of(now));
+    x.pending.extend(names.iter().map(|n| waiting(folder, n)));
+    x.receipts.extend(names);
+}
+
 /// What a copy made at `at` needs in the extra folder, by its name here and its size. `sealed`:
 /// the copy is encrypted, so never a readable file. An error when that can't be told now.
 pub fn needed_there(book: &Path, at: NaiveDateTime, sealed: bool) -> io::Result<Vec<(String, u64)>> {
