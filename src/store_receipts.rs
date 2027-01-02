@@ -126,7 +126,7 @@ impl Worker {
         self.keys.set_open(Some(path));
     }
 
-    /// Money is quitting.
+    /// Money is quitting. (Asked before it does, so that what can't be done is said.)
     pub(super) fn leave_for_good(&mut self) {
         if let Some(open) = self.keys.open_path() {
             self.protect_returned(&open);
@@ -222,7 +222,7 @@ impl Worker {
                 if !unlisted.is_empty() {
                     self.log().line("receipts", format!("{} file(s) in the receipts folder of \u{201c}{book}\u{201d} are on no bill", unlisted.len()));
                 }
-                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n)) || !receipts::numbered(&dir).is_empty();
+                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n)) || receipts::any_odd(&dir);
                 let readable = self.keys.get(&path).is_some() && self.owns_folder && in_the_open;
                 vec![Reply::ReceiptsLooked { book, lost, readable }]
             }

@@ -187,3 +187,95 @@ fn a_stray_money_cant_read_stops_a_password_before_anything_changes() {
         b.check(4);
     }
 }
+
+#[test]
+fn a_locked_book_with_a_readable_receipt_isnt_deleted_before_that_is_seen_to() {
+    let b = returned("rf-locked");
+    let file = holds_readable(&b.live()).pop().unwrap();
+    let away = b.root().join("away");
+    std::fs::rename(&file, &away).unwrap();
+    b.ask(Job::Lock { name: "Home".into() });
+    b.ask(Job::Create { name: "Cabin".into(), data: Box::new(Data::new_file()), password: None });
+    std::fs::rename(&away, &file).unwrap();
+    let trash = || b.ask(Job::Trash { name: "Home".into() }).into_iter().find_map(|r| if let Reply::Trashed { result, .. } = r { Some(result) } else { None }).unwrap();
+    assert!(trash().unwrap_err().contains("Unlock the book first"));
+    assert!(file.exists() && book_path(b.root(), "Home").exists());
+    b.ask(Job::Unlock { name: "Home".into(), password: Secret::new("one") });
+    assert!(trash().is_ok());
+    assert!(holds_readable(&b.root().join("Trash")).is_empty());
+}
+
+#[test]
+fn trying_again_sends_the_file_that_was_refused_beside_one_that_wasnt() {
+    let mut b = Bench::new("rf-extra");
+    let name = b.data.attachments().next().unwrap().1.stored_name().unwrap();
+    let path = b.live().join(&name);
+    let good = std::fs::read(&path).unwrap();
+    std::fs::write(&path, b"cut").unwrap();
+    b.edit_on(2);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::write(&path, &good).unwrap();
+    let out = TempDir::new("rf-drive");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    let dest = out.0.join("Home/Receipts");
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join(&name), b"cut").unwrap();
+    let blocked = dest.join(format!("{name} 2"));
+    std::fs::create_dir(&blocked).unwrap();
+    b.edit_on(3);
+    b.ask(Job::RetryFolder);
+    std::fs::remove_dir(blocked).unwrap();
+    b.ask(Job::RetryFolder);
+    let other = TempDir::new("rf-other");
+    assert_eq!(brings(&other.0, &out.0.join("Home/2027-01-03 090000/Home.json"), None), 4);
+}
+
+#[test]
+fn a_second_removal_counts_from_when_it_was_though_the_first_is_still_noted() {
+    let mut b = Bench::new("rf-relisted");
+    b.edit_on(2);
+    let path = book_path(b.root(), "Home");
+    let old = std::fs::read(&path).unwrap();
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let live = b.live().join(a.stored_name().unwrap());
+    let bytes = std::fs::read(&live).unwrap();
+    b.data.remove_attachment(a.id);
+    b.edit_on(3);
+    b.store = None;
+    std::fs::write(&path, old).unwrap();
+    std::fs::write(&live, bytes).unwrap();
+    b.reopen(None);
+    mode(&b.kept(), 0o500);
+    b.edit_on(20);
+    mode(&b.kept(), 0o700);
+    b.data.remove_attachment(a.id);
+    b.save();
+    assert!(!live.exists());
+    let source = b.kept().parent().unwrap().join("2027-01-20 090000/Home.json");
+    assert_eq!(brings(&TempDir::new("rf-before").0, &source, None), 4);
+    b.edit_on(75);
+    assert_eq!(brings(&TempDir::new("rf-after").0, &source, None), 4);
+}
+
+#[test]
+fn a_readable_receipt_called_encrypted_is_copied_nowhere_and_encrypted() {
+    let mut b = Bench::new("rf-plain");
+    b.password(None, Some("one")).unwrap();
+    b.ask(Job::RemoveReadable { name: "Home".into() });
+    let f = b.data.attachments().next().unwrap().1.clone();
+    let file = b.live().join(f.stored_name().unwrap());
+    let pdf = receipts::read(&b.live(), &f).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, pdf).unwrap();
+    let out = TempDir::new("rf-extra-plain");
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    b.edit_on(2);
+    b.ask(Job::RetryFolder);
+    let dest = out.0.join("Copy.json");
+    b.ask(Job::Export { book: "Home".into(), data: Box::new(b.data.clone()), dest });
+    assert!(holds_readable(&out.0).is_empty(), "{:?}", holds_readable(&out.0));
+    // Seen, it is taken for what it is: that bill's receipt.
+    protect(&mut b);
+    b.check(4);
+    assert_eq!(b.readable(), Vec::<String>::new());
+}

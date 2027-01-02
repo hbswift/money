@@ -16,7 +16,7 @@ use rustix::fs::OFlags;
 use sha2::{Digest, Sha256};
 
 use super::{crypt, folder, write};
-use crate::model::attachments::{Attachment, FILE_DIGITS, FileKey, FileKind, MAX_BYTES, Refiled, SEALED_EXTRA, is_readable_name, is_stored_name};
+use crate::model::attachments::{Attachment, FILE_DIGITS, FileKey, FileKind, MAX_BYTES, Refiled, SEALED_EXTRA, is_readable_name, is_stored_name, sniff};
 use crate::model::Data;
 
 /// What follows the book's name in its folder's.
@@ -90,10 +90,29 @@ pub fn numbered(dir: &Path) -> Vec<PathBuf> {
     files.filter(|e| e.file_name().to_str().is_some_and(|n| !is_stored_name(n) && holds(n).is_some_and(is_readable_name))).map(|e| e.path()).collect()
 }
 
-/// Gives each of them a stored file's name of its own, so that it is looked after like any other.
-pub fn take_numbered(dir: &Path) -> io::Result<()> {
-    for path in numbered(dir) {
-        let ending = path.file_name().and_then(|n| holds(n.to_str()?)?.split_once('.')).map_or("", |(_, e)| e).to_owned();
+/// What the file at `path` is, when it is called encrypted and is a receipt anyone can read: put
+/// there by hand under the name of one that was lost.
+pub fn in_disguise(path: &Path) -> Option<FileKind> {
+    use std::io::Read as _;
+    if !path.file_name()?.to_str()?.ends_with(".enc") {
+        return None;
+    }
+    let mut head = Vec::new();
+    open(path).ok()?.take(1_024).read_to_end(&mut head).ok()?;
+    if crypt::is_sealed_file(&head) { None } else { sniff(&head) }
+}
+
+fn disguised(dir: &Path) -> Vec<PathBuf> {
+    stored_in(dir).iter().map(|n| dir.join(n)).filter(|p| in_disguise(p).is_some()).collect()
+}
+
+/// Gives a readable receipt under a name that isn't a readable stored file's one of its own, so
+/// that it is looked after like any other.
+pub fn take_odd(dir: &Path) -> io::Result<()> {
+    for path in [numbered(dir), disguised(dir)].concat() {
+        let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let named = holds(&file).and_then(|n| n.split_once('.')).map_or("", |(_, ending)| ending);
+        let ending = in_disguise(&path).map_or(named, |k| k.ending());
         let digits = crypt::file_digits().map_err(io::Error::other)?;
         write::move_no_clobber(&path, &dir.join(format!("{digits}.{ending}"))).map_err(io::Error::other)?;
     }
@@ -102,7 +121,12 @@ pub fn take_numbered(dir: &Path) -> io::Result<()> {
 
 /// Whether anyone can read a receipt in `dir`.
 pub fn any_readable(dir: &Path) -> bool {
-    stored_in(dir).iter().any(|n| is_readable_name(n)) || !numbered(dir).is_empty()
+    stored_in(dir).iter().any(|n| is_readable_name(n)) || any_odd(dir)
+}
+
+/// Whether one of them has a name that doesn't say so.
+pub fn any_odd(dir: &Path) -> bool {
+    !numbered(dir).is_empty() || !disguised(dir).is_empty()
 }
 
 /// SHA-256 in hex, as the book keeps it.
@@ -342,7 +366,7 @@ pub fn copy_in(dir: &Path, found: &Found, data: &mut Data, sealed: bool) -> io::
 pub fn copy_out<'a>(from: &Path, to: &Path, names: impl IntoIterator<Item = &'a String>, sealed: bool) -> io::Result<BTreeSet<String>> {
     let mut made: Vec<PathBuf> = Vec::new();
     let mut there = BTreeSet::new();
-    for name in names.into_iter().filter(|n| is_stored_name(n)) {
+    for name in names.into_iter().filter(|n| is_stored_name(n) && in_disguise(&from.join(n)).is_none()) {
         let Ok(plain) = raw(&from.join(name)) else { continue };
         let twin = if sealed { twin_name(name) } else { None };
         let bytes = if twin.is_some() { seal_twin(name, &plain)? } else { plain.clone() };

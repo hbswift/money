@@ -60,6 +60,8 @@ pub(crate) struct Exit {
     pub approved: bool,
     /// The quit request overlapped a password rewrite, including across Retry.
     securing: bool,
+    /// It was said that a receipt would stay readable.
+    told: bool,
     attempt: u64,
     writing: Option<Copy>,
     timeout: Duration,
@@ -67,7 +69,7 @@ pub(crate) struct Exit {
 
 impl Default for Exit {
     fn default() -> Self {
-        Self { message: None, purpose: Purpose::Quit, approved: false, securing: false, attempt: 0, writing: None, timeout: Duration::from_secs(5) }
+        Self { message: None, purpose: Purpose::Quit, approved: false, securing: false, told: false, attempt: 0, writing: None, timeout: Duration::from_secs(5) }
     }
 }
 
@@ -155,6 +157,13 @@ impl App {
         // form says why, and holds what was typed.
         if saving && self.expenses.form.as_ref().is_some_and(|f| !f.files.problems.is_empty()) {
             self.exit.securing = false;
+            touch_id::resume();
+            return false;
+        }
+        // A receipt that came back and can't be encrypted is said before Money goes. Asked again,
+        // it goes.
+        if result.is_ok() && std::mem::take(&mut self.receipts.unencrypted) && !self.exit.told {
+            self.exit.told = true;
             touch_id::resume();
             return false;
         }

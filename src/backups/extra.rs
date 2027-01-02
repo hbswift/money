@@ -198,7 +198,7 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
             if !dest.is_dir() {
                 return Answer::Copied { dest, tried, done: Vec::new(), lacking: Vec::new(), failure: Some("unavailable".into()), now, era };
             }
-            let mut done = Vec::new();
+            let (mut done, mut refused) = (Vec::new(), Vec::new());
             let mut failure = None;
             let needs: Vec<(String, u64)> = items.iter().flat_map(|i| i.needs.iter().cloned()).collect();
             for Item { rel, book, bytes, .. } in items {
@@ -224,9 +224,14 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
                     }
                     // One copy the folder won't take (a name its disk can't hold) stays
                     // waiting; the others still go.
-                    Err(_) => failure = Some("failed".to_owned()),
+                    Err(_) => {
+                        failure = Some("failed".to_owned());
+                        refused.push(rel);
+                    }
                 }
             }
+            // (Two files can wait under one name: it waits until both are there.)
+            done.retain(|r| !refused.contains(r));
             let there = if needs.is_empty() || failure.is_some() { Default::default() } else { receipts::all_there(&dest) };
             let is_there = |rel: &str, size: u64| receipts::parts(rel).is_some_and(|(_, name)| there.contains(&(name.to_owned(), size)));
             let lacking = needs.into_iter().filter(|(rel, size)| failure.is_none() && !is_there(rel, *size)).map(|(rel, _)| rel).collect();

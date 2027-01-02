@@ -57,6 +57,8 @@ pub struct Ui {
     /// A readable receipt came back to a book with a password while something was open: it is
     /// encrypted once nothing is.
     unprotected: bool,
+    /// The store couldn't encrypt one, and said so: quitting stops once for it.
+    pub unencrypted: bool,
     /// What each request to read files is for.
     targets: HashMap<u64, Target>,
     adding: Vec<Adding>,
@@ -75,6 +77,11 @@ pub struct Ui {
 }
 
 impl Ui {
+    fn cant_protect(&mut self, said: String, notice: &mut Option<String>) {
+        self.unencrypted = true;
+        *notice = Some(said);
+    }
+
     /// The bill form was saved: a file of it open in the viewer isn't there to show any more.
     pub fn leave_form(&mut self) {
         self.viewer.take_if(|v| v.from == viewer::From::Form);

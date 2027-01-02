@@ -155,6 +155,9 @@ fn write_new(to: &Path, bytes: &[u8]) -> io::Result<()> {
 /// readable file, so a readable one goes in as its twin.
 fn put(live: &Path, name: &str, book: &Path, sealed: bool) -> io::Result<String> {
     let (from, dir) = (live.join(name), book.join(DIR));
+    if receipts::in_disguise(&from).is_some() {
+        return Err(io::Error::other("the receipt can be read, though it says it is encrypted"));
+    }
     if !receipts::real_dir(live) || !std::fs::symlink_metadata(&from)?.is_file() {
         return Err(io::ErrorKind::NotFound.into());
     }
@@ -286,8 +289,11 @@ fn keep_for_copies(root: &Path, name: &str, gone: &BTreeSet<String>, live: &Path
         }
     }
     send_late(root, &mut c, &folder, copies.map(|(newest, _)| newest), late);
-    let needed = with_twins(gone);
-    held(&book).iter().filter(|h| h.removed.is_none() && needed.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
+    // One that is there goes now, whatever an earlier removal says here (it was put back since,
+    // and that couldn't be noted).
+    let needed = with_twins(&gone.iter().filter(|n| std::fs::symlink_metadata(live.join(n)).is_ok()).cloned().collect());
+    let unmarked = with_twins(gone);
+    held(&book).iter().filter(|h| needed.contains(&h.name) || h.removed.is_none() && unmarked.contains(&h.name)).for_each(|h| mark(h, copies.map(|(newest, _)| newest), now));
     prune(&book);
     Ok(stuck)
 }
