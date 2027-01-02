@@ -232,7 +232,7 @@ fn top(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, report: &Report
 }
 
 /// What the axis says: months, or the two dates when they are closer than that.
-fn axis(from: Date, to: Date, months: f64, width: f32) -> Vec<(f32, String)> {
+pub(super) fn axis(from: Date, to: Date, months: f64, width: f32) -> Vec<(f32, String)> {
     if months < 2.0 {
         return vec![(0.0, from.short()), (1.0, to.short())];
     }
@@ -245,7 +245,8 @@ fn axis(from: Date, to: Date, months: f64, width: f32) -> Vec<(f32, String)> {
         year = Some(date.year());
     };
     for m in (0..=months as i32).step_by(step as usize).filter(|m| f64::from(*m) <= months - 0.6 * f64::from(step)) {
-        add(f64::from(m), from.add_months(m));
+        let date = from.add_months(m);
+        if date.month_year() != to.month_year() { add(f64::from(m), date); }
     }
     add(months, to);
     labels

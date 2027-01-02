@@ -59,7 +59,8 @@ the page does.
   apart. One with nothing on its only side, such as a loan paid off as planned, changes nothing and
   isn't mentioned.
 - **The sentence is then about the accounts that can be compared**, and says so: "Cash came to less" isn't
-  known of an account nobody recorded.
+  known of an account nobody recorded. A group with one of them is "the rest of Cash" there, as its
+  figure isn't its row's.
 - **An account stays in the group it was forecast in**, whatever its kind is now, and is called what it
   is called now ("Forecast as …" has the old name). One that went from asset to debt is a row on
   each side, or a balance owed would be added up with assets.

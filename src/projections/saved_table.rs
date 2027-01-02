@@ -111,26 +111,29 @@ fn coverage(s: &App, k: &Kit, c: &Comparison) -> Option<El> {
         .child(text(said.join(" ")).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0)))
 }
 
-/// What the groups say, in words. `partial`: they are of the accounts that can be compared alone.
-pub(super) fn story_words(story: Story, partial: bool, sym: MoneyFmt<'_>) -> String {
+fn capital(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect())
+}
+
+/// What the groups say, in words. `partial`: the groups with an account that can't be compared,
+/// which the story leaves out, so its figure isn't the group's row's.
+pub(super) fn story_words(story: Story, partial: &[Group], sym: MoneyFmt<'_>) -> String {
     let by = |p: Part| {
         let amount = super::goals::gap_amount(p.over(), sym);
         let owed = if p.group == Group::Liabilities { " owed" } else { "" };
         format!("{amount} {}{owed} than forecast", if p.over().is_positive() { "more" } else { "less" })
     };
     let first = |p: Part| if p.effect().is_positive() { "put you furthest ahead" } else { "set you back the most" };
+    let name = |p: Part| if partial.contains(&p.group) { format!("the rest of {}", p.group.name()) } else { p.group.name().to_owned() };
     let words = match story {
         Story::Level => "every group is level with its forecast.".to_owned(),
-        Story::One(p) => format!("all of the difference is in {}, at {}.", p.group.name(), by(p)),
-        Story::Most(p) => format!("{} {}, at {}.", p.group.name(), first(p), by(p)),
-        Story::Against { lead, other } => format!("{} {}, at {}. {} pulled the other way, at {}.", lead.group.name(), first(lead), by(lead), other.group.name(), by(other)),
-        Story::Even { up, down } => format!("the groups cancel out. {} {}, at {}, and {} {}, at {}.", up.group.name(), first(up), by(up), down.group.name(), first(down), by(down)),
+        Story::One(p) => format!("all of the difference is in {}, at {}.", name(p), by(p)),
+        Story::Most(p) => format!("{} {}, at {}.", name(p), first(p), by(p)),
+        Story::Against { lead, other } => format!("{} {}, at {}. {} pulled the other way, at {}.", name(lead), first(lead), by(lead), capital(&name(other)), by(other)),
+        Story::Even { up, down } => format!("the groups cancel out. {} {}, at {}, and {} {}, at {}.", capital(&name(up)), first(up), by(up), name(down), first(down), by(down)),
     };
-    if partial {
-        return format!("Among the accounts that can be compared, {words}");
-    }
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect())
+    if partial.is_empty() { capital(&words) } else { format!("Among the accounts that can be compared, {words}") }
 }
 
 /// How wide each amount's column is.
@@ -203,10 +206,9 @@ pub(super) fn build(s: &App, k: &Kit, c: &Comparison, width: f32) -> El {
         .children(amounts(k, sym, None, [Some(c.forecast()), Some(c.recorded()), Some(c.difference())], width, true));
     let table = col().key("projections/saved/table").w_full().role("table").label("What made the difference").child(header)
         .children(c.parts().into_iter().map(|p| group_block(s, k, c, p, width))).child(total);
-    let partial = !one_sided(s, c).is_empty();
+    let partial: Vec<Group> = c.one_sided().filter(|r| !r.effect().is_zero()).map(|r| r.group).collect();
     let told = (!sym.is_hidden() && !c.matched().rows.is_empty()).then(|| {
-        let story = if partial { c.matched().story() } else { c.story() };
-        text(story_words(story, partial, sym)).key("projections/saved/story").font(k.ty.ui).color(k.c.text_muted).wrap()
+        text(story_words(c.matched().story(), &partial, sym)).key("projections/saved/story").font(k.ty.ui).color(k.c.text_muted).wrap()
     });
     col().w_full().gap(8.0).child(head).child(table).child(col().w_full().gap(12.0).pt(4.0).children(told).children(coverage(s, k, c)))
 }
