@@ -440,7 +440,8 @@ impl App {
             self.receipts.previews.forget_forms();
         }
         self.protect_when_possible();
-        if !self.receipts.attaching() && let Some(name) = self.receipts.then_open.take() {
+        // (A form opened since is what the person wants now: the book stays.)
+        if !self.receipts.attaching() && let Some(name) = self.receipts.then_open.take() && !crate::menu::dialog_open(self) {
             self.switch_book(&name);
         }
         let wake = self.waker();
