@@ -348,7 +348,7 @@ impl Data {
             }
         }
         sources.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-        let held = calendar.entries.iter().filter_map(|e| match e.id {
+        let held = calendar.entries.iter().filter(|e| e.date <= period.to).filter_map(|e| match e.id {
             EntryId::PendingIncome { schedule, nominal } => Some((schedule, nominal)),
             _ => None,
         }).collect();
@@ -361,7 +361,7 @@ impl Data {
                 || s.pending_matches.iter().any(|p| p.nominal == nominal && !period.contains(p.date))
                 || self.receipts.iter().any(|r| r.scheduled_origin == Some(ScheduledOrigin { schedule: s.id, nominal }) && !period.contains(r.date))
         };
-        let scheduled = calendar.recorded_income_count > 0
+        let scheduled = self.receipts_in(period).iter().any(|r| r.scheduled_origin.is_some())
             || self.income_schedules.iter().filter(|s| !repeated.contains(&s.id)).any(|s| s.nominal_slots_in(period.from, period.to).into_iter().any(|d| !elsewhere(s, d)));
         Some(Item::Income {
             sources: sources.into_iter().map(|(_, name, n)| (name, n)).collect(),

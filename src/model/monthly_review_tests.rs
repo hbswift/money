@@ -292,6 +292,9 @@ fn scheduled_income_waits_in_its_own_month_until_it_is_chosen() {
     let Item::Income { held, .. } = income(&d, 10) else { panic!() };
     assert_eq!(held, vec![(id, on(2026, 10, 15))]);
     assert_eq!((income(&d, 10).standing(), income(&d, 11).standing(), income(&d, 9).standing()), (Standing::Open, Standing::Settled, Standing::Look));
+    // (With the clock put back to before it, it isn't due.)
+    let early = d.month_review(october(), on(2026, 10, 10)).items.into_iter().find(|i| matches!(i, Item::Income { .. })).unwrap();
+    assert!(matches!(&early, Item::Income { held, .. } if held.is_empty()) && early.standing() == Standing::Look);
     d.resolve_pending_match(id, on(2026, 10, 15), PendingResolution::KeepOne, today);
     assert_eq!(income(&d, 10).standing(), Standing::Settled, "the entry typed by hand was kept for it");
 }
