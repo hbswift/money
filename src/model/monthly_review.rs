@@ -353,12 +353,14 @@ impl Data {
         }).collect();
         // A scheduled payment that was skipped, or settled by an entry typed by hand, leaves no
         // receipt of its own; its date having come round does. One moved to another month is that month's.
+        // (Two schedules with one id, in a hand-edited file, record nothing.)
+        let repeated = self.duplicate_schedule_ids();
         let elsewhere = |s: &IncomeSchedule, nominal: Date| {
             s.exception(nominal).is_some_and(|e| !period.contains(e.effective_date()))
                 || self.receipts.iter().any(|r| r.scheduled_origin == Some(ScheduledOrigin { schedule: s.id, nominal }) && !period.contains(r.date))
         };
         let scheduled = calendar.recorded_income_count > 0
-            || self.income_schedules.iter().any(|s| s.nominal_slots_in(period.from, period.to).into_iter().any(|d| !elsewhere(s, d)));
+            || self.income_schedules.iter().filter(|s| !repeated.contains(&s.id)).any(|s| s.nominal_slots_in(period.from, period.to).into_iter().any(|d| !elsewhere(s, d)));
         Some(Item::Income {
             sources: sources.into_iter().map(|(_, name, n)| (name, n)).collect(),
             held, unrecorded: calendar.due_unrecorded_income_count, scheduled,

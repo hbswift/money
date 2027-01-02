@@ -176,6 +176,7 @@ fn every_form_opens_over_the_page_and_cancelling_leaves_all_as_it_was() {
     let mut rt = start(unfinished());
     let was = rt.state.data.clone();
     there_and_back(&mut rt, Row::Loans, |s| s.cashflow.review == Some(on(10, 1)) && s.review_shown().is_some(), |rt| click(rt, "cashflow/review/cancel"));
+    assert!(rt.state.cashflow.drill.is_none(), "Cash flow has its own dates as the dialog closes");
     there_and_back(&mut rt, Row::Income, |s| s.cashflow.pending_review.is_some(), |rt| press_key(rt, Key::Escape));
     there_and_back(&mut rt, Row::Balances, |s| s.networth.update.is_some(), |rt| click(rt, "networth/update/cancel"));
     there_and_back(&mut rt, Row::Worth, |s| s.networth.update.is_some(), |rt| press_key(rt, Key::Escape));

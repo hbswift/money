@@ -122,7 +122,8 @@ a book are asked for the same way.
 - **What the button opened goes back in one press**: the month's bills, its income, the import. A filter
   or an account opened since goes first.
 - **It sets aside that screen's own dates and filters**, and they are back on leaving, as with a Cash flow
-  month's bills: the two dates compared on Net worth, and which reminders were listed, too. Reminders opens
+  month's bills: the two dates compared on Net worth, and which reminders and schedules were listed, too.
+  A tab stays the one that was opened, as with Go to. Reminders opens
   on the active ones, as those are what is open. A CSV draft opens on all its rows, and stays on them.
 - **The sidebar, the menu and Go to end it**, also when they name the screen it opened. They go where they
   say, and ⌘1 is Overview itself.

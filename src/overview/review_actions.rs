@@ -160,6 +160,7 @@ pub struct NoteDraft {
 enum Aside {
     Compared(Option<SnapshotId>, Option<SnapshotId>),
     Reminders(crate::expenses::recurring::Filter),
+    Schedules { month: Option<Date>, source: Option<String> },
 }
 
 #[derive(Default)]
@@ -193,7 +194,7 @@ impl App {
         let month = self.review_month();
         let d = &self.data;
         // The counts are for tests, which change `data` without `App::edit`.
-        let stamp = (self.data_revision, d.next_id, d.bills.len(), d.snapshots.len(), d.reviewed_months.len());
+        let stamp = (self.data_revision, d.next_id, d.bills.len(), d.snapshots.len());
         self.overview.review.cache.get_or_compute((stamp, month, self.today), || d.month_review(month, self.today))
     }
 
@@ -262,7 +263,7 @@ impl App {
                 tx.focus_when_shown(crate::expenses::FIRST_FIELD, true);
             }
             Opens::MissingLoans(period) => {
-                // Cash flow's review covers its own dates: these, until Cash flow is next opened.
+                // Cash flow's review covers its own dates: these, until it closes (`poll_review`).
                 self.show_receipts_for(period);
                 self.cashflow.review = Some(month);
             }
@@ -293,6 +294,8 @@ impl App {
             Opens::Schedules => {
                 self.navigate(Route::CashFlow);
                 self.set_cashflow_view(View::Schedules);
+                let (month, source) = (self.cashflow.schedules_month.take(), self.cashflow.schedules_source.take());
+                self.overview.review.aside = Some(Aside::Schedules { month, source });
             }
             Opens::Snapshots => {
                 self.navigate(Route::NetWorth);
@@ -334,6 +337,7 @@ impl App {
         match self.overview.review.aside.take() {
             Some(Aside::Compared(from, to)) => (self.networth.compare.from, self.networth.compare.to) = (from, to),
             Some(Aside::Reminders(filter)) => self.expenses.reminder_filter = filter,
+            Some(Aside::Schedules { month, source }) => (self.cashflow.schedules_month, self.cashflow.schedules_source) = (month, source),
             None => {}
         }
     }
@@ -370,6 +374,9 @@ impl App {
             return false;
         }
         let Some((row, ring)) = self.overview.review.left.take() else { return false };
+        if row == Row::Loans {
+            self.set_cashflow_view(View::Months);
+        }
         let review = self.month_review();
         let rows: Vec<Row> = review.items.iter().map(Row::of).collect();
         let stays = match row {
