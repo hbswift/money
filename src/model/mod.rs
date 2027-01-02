@@ -65,6 +65,7 @@ pub mod schedules_pay;
 pub mod goals;
 pub mod grouping;
 pub mod month;
+pub mod monthly_review;
 pub mod inflation;
 pub mod spending;
 mod spending_bundle;
@@ -110,7 +111,8 @@ pub const VERSION: u32 = 2;
 /// raising this. 1: everything in the file at 0.1.0; 2: CSV import state (`Data::import`);
 /// 3: split purchases (`Bill::splits` and CSV import draft splits), receipts (`Bill::files`),
 /// subscriptions (`Data::subscriptions`), life events (`Data::life_events`), saved forecasts
-/// (`Data::forecasts`) and milestones (`Data::milestones`), which came before any release had it.
+/// (`Data::forecasts`), milestones (`Data::milestones`) and monthly reviews
+/// (`Data::reviewed_months`), which came before any release had it.
 pub const LEVEL: u32 = 3;
 
 /// The whole saved document.
@@ -174,6 +176,9 @@ pub struct Data {
     /// Dates marked on net worth's history (`model::milestones`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub milestones: Vec<milestones::Milestone>,
+    /// The note and the finish a person left in a month, by month (`model::monthly_review`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reviewed_months: Vec<monthly_review::ReviewedMonth>,
     /// Projections in today's money and the inflation rate it uses (`model::inflation`).
     #[serde(skip_serializing_if = "inflation::Inflation::is_default")]
     pub inflation: inflation::Inflation,
@@ -251,6 +256,7 @@ impl Default for Data {
             life_events: Vec::new(),
             forecasts: Vec::new(),
             milestones: Vec::new(),
+            reviewed_months: Vec::new(),
             inflation: Default::default(),
             import: csv_import::ImportData::default(),
             next_id: 1,
@@ -377,6 +383,7 @@ impl Data {
         self.normalize_files();
         self.normalize_subscriptions();
         self.normalize_milestones();
+        self.normalize_reviewed_months();
         self.import.normalize();
         self.next_id = self.next_id.max(self.max_record_id().saturating_add(1));
     }
