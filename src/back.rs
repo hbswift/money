@@ -21,7 +21,10 @@
 //!    itself chose (a budget's category, linked loan bills only) goes with it.
 //!    The milestones a press on Net worth's chart chose are let go the same way;
 //! 3. a page over a tab, by its own back button: an account, a holding, a page under Net
-//!    worth › Overview, a goal, what a saved forecast assumed, Backups. (A filter behind such a page waits until it is seen.)
+//!    worth › Overview, a goal, what a saved forecast assumed, Backups, the monthly review (its note first,
+//!    which is kept). (A filter behind such a page waits until it is seen.)
+//! 4. a screen the monthly review opened: back to the review, straight from the month's bills, the month's
+//!    income or the import that it opened.
 //!
 //! With none of those it does nothing. It never changes the screen, tab, view, period, scope or
 //! horizon (except back to where a drill started, as the drill's own button does), and never
@@ -71,6 +74,10 @@ pub enum Step {
     ForecastAssumptions,
     ForecastGroups,
     Backups,
+    ReviewNote,
+    /// Back to the monthly review from a screen it opened.
+    ReturnToReview,
+    Review,
 }
 
 /// The window's Escape. Returns whether the key was used.
@@ -92,6 +99,13 @@ pub fn on_escape(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 impl App {
     /// What Escape would undo on the page as it is shown, if anything.
     pub fn back_step(&self) -> Option<Step> {
+        let step = self.page_step();
+        // What the review itself opened goes back to it in one press.
+        let opened = matches!(step, None | Some(Step::SpendingDrill | Step::IncomeDrill | Step::ImportReview));
+        if self.review_waits() && opened { Some(Step::ReturnToReview) } else { step }
+    }
+
+    fn page_step(&self) -> Option<Step> {
         match self.route {
             Route::NetWorth => self.networth_step(),
             Route::Expenses => self.expenses_step(),
@@ -106,6 +120,7 @@ impl App {
                 goal.and_then(|id| self.data.goal(id)).map(|_| Step::Goal)
             }
             Route::Settings => self.backups.page.then_some(Step::Backups),
+            Route::Overview if self.review_shown().is_some() => Some(if self.overview.review.note.is_some() { Step::ReviewNote } else { Step::Review }),
             Route::Overview | Route::Pay | Route::Retirement | Route::Widgets => None,
         }
     }
@@ -280,6 +295,9 @@ impl App {
             Step::ForecastAssumptions => self.close_forecast_assumptions(),
             Step::ForecastGroups => self.projections.saved.open.clear(),
             Step::Backups => self.close_backups(),
+            Step::ReviewNote => self.close_review_note(tx),
+            Step::ReturnToReview => self.return_to_review(tx),
+            Step::Review => self.close_review(tx),
         }
     }
 }

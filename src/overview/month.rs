@@ -117,7 +117,7 @@ fn cash_mark(k: &Kit) -> El {
     Mark(&icons::COINS, k.c.icon_muted).disc(super::MARK)
 }
 
-fn open_reminders(s: &mut App, _: &mut Tx) {
+pub(super) fn open_reminders(s: &mut App, _: &mut Tx) {
     s.navigate(Route::Expenses);
     s.set_expenses_view(crate::expenses::View::Recurring);
     s.set_recurring_page(crate::expenses::RecurringPage::Reminders);

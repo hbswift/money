@@ -302,6 +302,7 @@ impl App {
 
     pub fn navigate(&mut self, route: Route) {
         self.finish_forecast_inputs();
+        self.overview.close_review();
         self.route = route;
         // Net worth from the sidebar or the menu lands on Overview, clearing any open detail
         // page, info tip, or chart hover while preserving the book's chosen comparison pair.
@@ -402,9 +403,8 @@ impl App {
         {
             changed |= self.run_due_schedules();
         }
-        if self.route == Route::Expenses
-            && !self.import.open
-            && self.expenses.view == crate::expenses::View::Spending
+        let strip = self.route == Route::Expenses && !self.import.open && self.expenses.view == crate::expenses::View::Spending;
+        if (strip || self.review_shown().is_some())
             && self.data.import.draft.is_some()
             && (self.import.draft_synced_rev != Some(self.data_revision)
                 || self.import.draft_synced_today != Some(self.today))

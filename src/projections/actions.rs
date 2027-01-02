@@ -110,6 +110,7 @@ impl App {
         self.finish_invest_inputs();
         self.finish_retirement_inputs();
         self.flush_typed_import_tags();
+        self.finish_review_note();
     }
 
     pub fn select_scenario(&mut self, id: ScenarioId) {

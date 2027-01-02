@@ -39,6 +39,7 @@ const fn tab(id: &'static str, name: &'static str, page: &Place, go: fn(&mut App
     Place { id, name, page: Some(page.name), icon: page.icon, go }
 }
 
+const OVERVIEW: Place = screen("overview", "Overview", &icons::OVERVIEW, |s, _| s.navigate(Route::Overview));
 const NET_WORTH: Place = screen("networth", "Net worth", &icons::NET_WORTH, |s, tx| networth(s, Tab::Overview, tx));
 const EXPENSES: Place = screen("expenses", "Expenses", &icons::EXPENSES, spending);
 const CASH_FLOW: Place = screen("cashflow", "Cash flow", &icons::COINS, |s, _| s.navigate(Route::CashFlow));
@@ -47,7 +48,8 @@ const SETTINGS: Place = screen("settings", "Settings", &icons::SETTINGS, |s, _| 
 
 /// Every place, in sidebar order, each screen before its tabs.
 pub const PLACES: &[Place] = &[
-    screen("overview", "Overview", &icons::OVERVIEW, |s, _| s.navigate(Route::Overview)),
+    OVERVIEW,
+    tab("overview-review", "Monthly review", &OVERVIEW, |s, tx| s.open_review(tx)),
     NET_WORTH,
     tab("networth-overview", "Overview", &NET_WORTH, |s, tx| networth(s, Tab::Overview, tx)),
     tab("networth-accounts", "Accounts", &NET_WORTH, |s, tx| networth(s, Tab::Accounts, tx)),
@@ -238,6 +240,7 @@ impl App {
     /// which holds the palette back.)
     pub(crate) fn close_menus(&mut self) {
         self.books.switcher_open = false;
+        self.overview.review.month_menu = false;
         let n = &mut self.networth;
         n.overview_tip = None;
         let e = &mut self.expenses;
@@ -266,6 +269,7 @@ impl App {
     /// Closes the palette and goes to `place`, landing at once wherever that is.
     pub fn go_to(&mut self, place: usize, tx: &mut Tx) {
         self.goto.open = false;
+        self.leave_review();
         if let Some(p) = PLACES.get(place) {
             (p.go)(self, tx);
         }

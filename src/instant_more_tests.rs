@@ -466,3 +466,25 @@ fn milestones_switch_at_once() {
         assert_lands(&mut rt, "Show on chart");
     }
 }
+
+#[test]
+fn the_monthly_review_and_its_months_switch_at_once() {
+    use crate::model::Date;
+    let mut rt = start_with(App::scene(crate::overview::scenes_review::full(), Route::Overview));
+    rt.update(|_, tx| tx.scroll_center_in_instant("overview/page", "overview/review-link"));
+    frames(&mut rt, 3);
+    click_then_release(&mut rt, "overview/review-link");
+    assert_eq!(rt.state.review_shown(), Date::new(2026, 10, 1));
+    assert_lands(&mut rt, "Monthly review");
+    click_then_release(&mut rt, "overview/review/month-button");
+    frames(&mut rt, 30);
+    click_then_release(&mut rt, "overview/review/month-2026-08");
+    assert_eq!(rt.state.review_shown(), Date::new(2026, 8, 1));
+    assert_lands(&mut rt, "another month");
+    for key in ["overview/review/cashflow", "review/return", "overview/review/back"] {
+        frames(&mut rt, 30);
+        click_then_release(&mut rt, key);
+        assert_lands(&mut rt, key);
+    }
+    assert!(rt.state.review_shown().is_none() && rt.state.unlanded == 0);
+}

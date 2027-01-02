@@ -144,7 +144,7 @@ fn each_block_opens_its_screen_with_return_or_space() {
 fn tab_visits_the_blocks_in_reading_order() {
     let mut rt = open(scenes::stale());
     let mut seen: Vec<String> = Vec::new();
-    for _ in 0..16 {
+    for _ in 0..17 {
         press(&mut rt, Key::Tab);
         if let Some(k) = focused(&rt).filter(|k| k.starts_with("overview/"))
             && !seen.contains(&k)
@@ -152,7 +152,7 @@ fn tab_visits_the_blocks_in_reading_order() {
             seen.push(k);
         }
     }
-    let order = ["overview/add-bill", "overview/update-balances", "overview/stale-update", "overview/net-worth", "overview/spending", "overview/utilities", "overview/outlook", "overview/all-accounts", "overview/all-bills"];
+    let order = ["overview/add-bill", "overview/update-balances", "overview/stale-update", "overview/net-worth", "overview/spending", "overview/utilities", "overview/outlook", "overview/review-link", "overview/all-accounts", "overview/all-bills"];
     assert_eq!(seen, order, "focus order");
 }
 

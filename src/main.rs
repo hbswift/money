@@ -59,6 +59,7 @@ use model::Data;
 fn scenes() -> Vec<Scene> {
     let mut all: Vec<Scene> = Vec::new();
     all.extend_from_slice(overview::SCENES);
+    all.extend_from_slice(overview::scenes_review::SCENES);
     all.extend_from_slice(networth::SCENES);
     all.extend_from_slice(networth::scenes_overview::SCENES);
     all.extend_from_slice(networth::scenes_freshness::SCENES);
@@ -120,7 +121,7 @@ pub fn spec() -> AppSpec<App> {
                 s.unlanded += 1;
                 tx.instant();
             }
-            let changed = s.poll() | s.poll_recovery(tx) | s.poll_updates(tx) | s.poll_trends(tx) | s.poll_receipt_focus(tx);
+            let changed = s.poll() | s.poll_recovery(tx) | s.poll_updates(tx) | s.poll_trends(tx) | s.poll_receipt_focus(tx) | s.poll_review(tx);
             s.schedule_lock_wake(tx);
             if s.page_switched() {
                 tx.instant();

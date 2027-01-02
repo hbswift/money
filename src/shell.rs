@@ -74,6 +74,7 @@ fn nav_row(s: &App, k: &Kit, route: Route, label: &str, glyph: &'static rune::Ic
         .title_style(if selected { k.ty.body_medium } else { k.ty.body })
         .avatar(icon(glyph, 20.0).color(glyph_ink))
         .on_select(move |s: &mut App, tx: &mut Tx| {
+            s.leave_review();
             s.navigate(route);
             if route == Route::NetWorth {
                 s.reset_networth_scroll(tx);
@@ -313,6 +314,11 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let mut bar = bar;
     if s.read_only() {
         bar.actions.clear();
+    }
+    // A screen the monthly review opened has the way back to it. A page over that screen keeps its
+    // own, but for a CSV import's, which would go to a screen the person didn't come from.
+    if s.review_waits() && s.books.locked.is_none() && (bar.back.is_none() || s.import.open) {
+        bar = bar.back(crate::overview::review::way_back(s, &k, layout));
     }
     // Making, opening or exporting books never changes the one on screen.
     crate::books::dialogs(s, &k, &mut layer);
