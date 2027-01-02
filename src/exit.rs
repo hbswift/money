@@ -149,7 +149,15 @@ impl App {
         self.exit.approved = false;
         touch_id::stop_waiting();
         self.exit.securing |= matches!(self.books.busy, Some(Busy::Securing(_)));
+        let saving = self.expenses.form.as_ref().is_some_and(|f| f.files.busy());
         let result = self.checked_save();
+        // A bill being saved as quitting was asked for, whose receipts couldn't be written: its
+        // form says why, and holds what was typed.
+        if saving && self.expenses.form.as_ref().is_some_and(|f| !f.files.problems.is_empty()) {
+            self.exit.securing = false;
+            touch_id::resume();
+            return false;
+        }
         // The password reply can land between a timeout and Retry. Check
         // the actual result, even when the worker is no longer busy.
         if self.password_needs_answer() {

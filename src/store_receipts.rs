@@ -126,19 +126,30 @@ impl Worker {
         self.keys.set_open(Some(path));
     }
 
+    /// Money is quitting.
+    pub(super) fn leave_for_good(&mut self) {
+        if let Some(open) = self.keys.open_path() {
+            self.protect_returned(&open);
+        }
+        self.checkpoint_windows();
+    }
+
     /// The unlocked book at `path` is being left: a readable receipt that came back to it and
     /// hasn't been encrypted (something was open on screen) is now.
     pub(super) fn protect_returned(&mut self, path: &Path) {
         let Some(lock) = self.keys.get(path).filter(|_| self.owns_folder) else { return };
-        if !receipts::stored_in(&receipts::dir_of(path)).iter().any(|n| is_readable_name(n)) {
+        if !receipts::any_readable(&receipts::dir_of(path)) {
             return;
         }
         let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| self.save_in_form(path, &d, Some(&lock), false));
-        let said = match done {
+        let said = match &done {
             Ok(r) => format!("encrypted {} receipt(s) that had come back; {} readable file(s) still in the folder", r.changes.len(), r.left),
             Err(why) => format!("couldn\u{2019}t encrypt receipts that had come back: {why}"),
         };
         self.log().line("receipts", said);
+        // The app is told in any case: should it stay in the book after all, it has to know
+        // what the book lists now.
+        self.lock().replies.push(Reply::ReceiptsProtected { name: name_of(path), result: done });
     }
 
     /// Whether files written for the book at `path` must be encrypted; `Err` when they must
@@ -211,7 +222,7 @@ impl Worker {
                 if !unlisted.is_empty() {
                     self.log().line("receipts", format!("{} file(s) in the receipts folder of \u{201c}{book}\u{201d} are on no bill", unlisted.len()));
                 }
-                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n));
+                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n)) || !receipts::numbered(&dir).is_empty();
                 let readable = self.keys.get(&path).is_some() && self.owns_folder && in_the_open;
                 vec![Reply::ReceiptsLooked { book, lost, readable }]
             }

@@ -286,6 +286,7 @@ fn stopped(tag: &str, from: Option<&str>, to: Option<&str>, step: &str) -> Bench
         }
         b.password(None, from).unwrap();
         b.ask(Job::RemoveReadable { name: "Home".into() });
+        b.store = None;
         if to.is_some() {
             std::fs::rename(&away, b.live().join(stored(&a))).unwrap();
         }

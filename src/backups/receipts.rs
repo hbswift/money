@@ -349,6 +349,20 @@ pub fn clear(book: &Path) {
     std::fs::remove_dir(book.join(DIR)).ok();
 }
 
+/// At start: a history folder whose first copy was cut short by a crash holds receipts and no
+/// copy, so no book's history is found there. Nothing can need them.
+pub fn drop_unowned(book: &Path) {
+    if !matches!(span(book), Ok(None)) || held(book).is_empty() {
+        return;
+    }
+    clear(book);
+    for made_for_it in std::fs::read_dir(book).into_iter().flatten().filter_map(Result::ok) {
+        // (Only what is empty goes.)
+        std::fs::remove_dir(made_for_it.path()).ok();
+    }
+    std::fs::remove_dir(book).ok();
+}
+
 /// The receipts in the history folder `book` anyone can read.
 pub fn readable(book: &Path) -> io::Result<Vec<Held>> {
     Ok(every_held(book)?.into_iter().filter(|h| is_readable_name(&h.name)).collect())
@@ -403,12 +417,11 @@ pub fn parts(rel: &str) -> Option<(&str, &str)> {
     }
 }
 
-/// Where the receipt `rel` waits for is in the history now, removed since or not. An error
-/// when that can't be told.
-pub fn waiting_at(root: &Path, rel: &str) -> io::Result<Option<PathBuf>> {
-    let Some((book, name)) = parts(rel) else { return Ok(None) };
-    // (Of two under one name the later is the one that waits.)
-    Ok(every_held(&backups_dir(root).join(book))?.into_iter().filter(|h| h.name == name).max_by(|a, b| a.here.cmp(&b.here)).map(|h| h.path))
+/// The files in the history now that the receipt `rel` waits for, removed since or not: more
+/// than one when one of them is damaged. An error when that can't be told.
+pub fn waiting_at(root: &Path, rel: &str) -> io::Result<Vec<PathBuf>> {
+    let Some((book, name)) = parts(rel) else { return Ok(Vec::new()) };
+    Ok(every_held(&backups_dir(root).join(book))?.into_iter().filter(|h| h.name == name).map(|h| h.path).collect())
 }
 
 /// Writes a receipt into `to` unless it is there already (`same`, or the same bytes). What is

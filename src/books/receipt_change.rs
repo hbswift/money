@@ -14,7 +14,7 @@
 //! there. Which of the two book files is on disk says whether step 3 happened, without a
 //! password; so does what the book lists, when that is known. When neither tells, nothing goes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDateTime;
@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use super::receipts::{self, Lost};
 use super::{crypt, folder, write};
+use crate::model::AttachmentId;
 use crate::model::Data;
 use crate::model::attachments::{Attachment, Refiled, is_readable_name, is_stored_name};
 
@@ -123,6 +124,9 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     let unwritten = |e: &dyn std::fmt::Display| format!("Money couldn\u{2019}t write the book\u{2019}s receipts again ({e})");
     // What an earlier change couldn't take away is carried over, and a book with a password
     // leaves no readable file behind, listed or not.
+    if sealed {
+        receipts::take_numbered(&dir).map_err(|_| unread())?;
+    }
     let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();
     let before: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither, n.earlier].concat().into_iter().collect()).unwrap_or_default();
     let ours = data.stored_files();
@@ -130,10 +134,16 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     let mut neither: Vec<String> = others.into_iter().filter(|n| sealed && is_readable_name(n)).collect();
     // Unless it holds the very receipt an entry has lost (the folder put back from a copy made
     // before the password): then it is that entry's again.
+    let mut matched: Vec<AttachmentId> = Vec::new();
+    // (One Money can't read may be just that, so it stops the change like any other.)
+    let mut sums: HashMap<String, String> = HashMap::new();
+    for n in &neither {
+        sums.insert(n.clone(), receipts::checksum(&receipts::raw(&dir.join(n)).map_err(|_| unread())?));
+    }
     neither.retain(|n| {
-        let Ok(bytes) = receipts::raw(&dir.join(n)) else { return true };
-        let sum = receipts::checksum(&bytes);
-        let lost: Vec<&Attachment> = data.attachments().map(|(_, a)| a).filter(|a| a.sha256 == sum && receipts::read(&dir, a).is_err()).collect();
+        let sum = &sums[n];
+        let lost: Vec<&Attachment> = data.attachments().map(|(_, a)| a).filter(|a| a.sha256 == *sum && !matched.contains(&a.id) && receipts::read(&dir, a).is_err()).collect();
+        matched.extend(lost.iter().map(|a| a.id));
         files.retain(|(a, _)| !lost.iter().any(|l| l.id == a.id));
         files.extend(lost.iter().map(|a| (*a, n.clone())));
         lost.is_empty()

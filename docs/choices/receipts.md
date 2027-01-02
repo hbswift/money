@@ -83,7 +83,8 @@ can't be removed are said at once and tried again at every save, when the book o
 - Encrypting a file that came back writes only the readable files again.
 - A **readable file put back under a name the book doesn't know**, from a copy of the folder made
   before the password, is compared with the receipts that are missing or damaged: one with the very
-  same bytes is encrypted as that receipt, and it shows again.
+  same bytes is encrypted as that receipt, and it shows again. One Money can't read stops the change,
+  since it may be just that. A numbered file (`… 2`, from an export) is taken like any other.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
 - Changing a password rewrites no file.
@@ -92,8 +93,9 @@ can't be removed are said at once and tried again at every save, when the book o
 
 It happens in one way: its file was away when the password was set, and comes back. The book, and
 every backup made meanwhile, lists it as a readable file. Money encrypts it as soon as it sees it
-(or once the form on screen is done with, and in any case before the book locks or another opens),
-but a backup, an export or the history may need it before or after that. So **nothing Money writes
+(or once the form on screen is done with, and in any case as the book locks, another takes its
+place, it is deleted or Money quits; if it can't, it says so), and tells the app what the book lists
+now, in case the app stays in it. But a backup, an export or the history may need it before or after that. So **nothing Money writes
 for a book with a password is ever a readable receipt**: in the history, the extra folder and an
 exported copy the file goes as its **twin**, encrypted under the same random digits with a key made
 from the checksum the book keeps of it. Whoever can open a book that lists the file can open its
@@ -125,13 +127,15 @@ the history's copy gets the file's date, and is compared when either has another
 - **Remove readable backups?** turns a readable receipt into its twin while any backup is left,
   since an encrypted one may list it. A readable backup that can't be removed keeps its receipts,
   and both are said. If the history can't be read the question stays open.
+- A first backup cut short by a crash leaves receipts in a history folder without a copy, which is no
+  book's. The next start removes them: no copy can need them.
 - A file the history takes late, as it leaves the book's folder, waits for the extra folder too.
 - **A deleted book**: every file in its folder is held first (one that can't be is said in the log,
   and is in the Trash with the book), then frozen with its backups for 60
   days and removed with them.
 - **The extra folder** gets each file once, in `<Book>/Receipts/`, through the same waiting list as
   copies. What is already there is recorded per chosen folder. A file there whose bytes are wrong is
-  never replaced; the right one goes beside it as `… 2`. **With every copy Money looks whether the
+  never replaced; the right one goes beside it as `… 2`. Where the history has two files under one name both go. **With every copy Money looks whether the
   receipts it lists are there**, by name and size, and sends those that aren't: the folder can be
   another disk of the same name, or someone may have tidied it.
 - **Remove readable backups?** counts readable receipt files too.
@@ -183,6 +187,8 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
 - **What is being attached arrives before anything changes the book.** Opening another book waits
   for it, and so does locking; renaming, deleting and a password can be asked again a moment later. A
   form open on the same bill gets the file too.
+- **Quitting during a Save** waits for its receipts. If they can't be written Money stays open, with
+  the form and why.
 - **Renaming and removing in the viewer are about the file they were asked of**: the others can't be
   turned to until it is done or cancelled.
 - **Eight previews at a time** are read and drawn. A long list scrolled past asks only for what is

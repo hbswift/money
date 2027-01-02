@@ -259,20 +259,22 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
         }
         let receipt = receipts::parts(rel).map(|(folder, _)| folder);
         // (One that can't be looked for now stays waiting.)
-        let Ok(path) = (if receipt.is_some() { receipts::waiting_at(root, rel) } else { Ok(Some(backups_dir(root).join(rel))) }) else { continue };
+        let Ok(paths) = (if receipt.is_some() { receipts::waiting_at(root, rel) } else { Ok(vec![backups_dir(root).join(rel)]) }) else { continue };
         // A copy is read only where it is a file under Backups, never through a link.
-        let Some(path) = path.filter(|_| receipt.is_some() || !super::history::linked(root, rel)) else {
+        if paths.is_empty() || receipt.is_none() && super::history::linked(root, rel) {
             gone.push(rel.clone());
             continue;
-        };
+        }
         let book = receipt.and_then(|r| folders.iter().find(|(f, _)| f == r)).map(|(_, name)| name.clone()).unwrap_or_default();
-        match std::fs::read(path) {
-            Ok(bytes) => {
-                let needs = copy_needs(root, rel, &bytes);
-                items.push(Item { rel: rel.clone(), book, bytes, needs });
+        for path in paths {
+            match std::fs::read(path) {
+                Ok(bytes) => {
+                    let needs = copy_needs(root, rel, &bytes);
+                    items.push(Item { rel: rel.clone(), book: book.clone(), bytes, needs });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone.push(rel.clone()),
+                Err(_) => {}
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone.push(rel.clone()),
-            Err(_) => {}
         }
     }
     let dest = extra.path.clone();

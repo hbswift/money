@@ -18,8 +18,9 @@ use crate::model::attachments::is_readable_name;
 /// What came of a copy written at `dest`. Nothing there is ever removed, so an encrypted copy can
 /// have the readable receipts of an earlier one beside it: counted, to be said.
 pub(super) fn exported(dest: std::path::PathBuf, result: Result<usize, String>) -> Reply {
-    let beside = crate::books::receipts::stored_in(&crate::books::receipts::dir_of(&dest));
-    let readable = if result.is_ok() && folder::is_encrypted(&dest) { beside.iter().filter(|n| is_readable_name(n)).count() } else { 0 };
+    let beside = crate::books::receipts::dir_of(&dest);
+    let count = || crate::books::receipts::stored_in(&beside).iter().filter(|n| is_readable_name(n)).count() + crate::books::receipts::numbered(&beside).len();
+    let readable = if result.is_ok() && folder::is_encrypted(&dest) { count() } else { 0 };
     Reply::Exported { dest, result, readable }
 }
 
