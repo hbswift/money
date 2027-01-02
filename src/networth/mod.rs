@@ -56,6 +56,8 @@ mod link_question_tests;
 pub(crate) mod milestones;
 #[cfg(test)]
 mod milestones_tests;
+#[cfg(test)]
+mod milestones_perf_tests;
 mod overview;
 mod overview_breakdown;
 mod overview_class;
