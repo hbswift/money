@@ -118,6 +118,20 @@ that day by itself, or with **Resume now** or **Change date**. **Archive** moves
 list with the day it ended (its last bill's date, which can be changed to any day from its first bill to today) and stops its reminder;
 **Restore** brings it back with the reminder still paused. A bill dated during a pause or after the
 end is pointed out at the top of the page. None of these changes or deletes a bill.
+**Review unusual purchases** (issue #38, [choices](../choices/unusual-purchases.md)): a button under
+Spending's bill list, and in the line after an import, opens a page over Spending with the period's
+bills that are much larger than the ones before them, and the ones that may be entered twice. It
+looks only then, on the Mac, at every bill in the period whatever Spending is filtered to, and
+follows the period and any edit while it is open. **To review** lists at most 12, newest first, each
+with why it is there: larger than the payee's own earlier bills, large for its category when the
+payee has too few, a recurring charge that went up (with a link to Subscriptions), or the same
+charge twice on one day or a few days apart. The chosen one's card has the difference, the dates and
+amounts of the bills it was compared with as bars with their median, and **Edit bill** (the usual
+form; a pair has one for each bill), **Hide for this payee** and **Looks right**. Nothing on the
+page changes, blocks or deletes a bill. **Reviewed** has the ones marked Looks right, each with
+**Review again**, and **Hidden payees**, each with **Show again**; the book remembers only those two
+things. The page says how many bills had too few earlier ones to compare with, and when none could
+be compared says that rather than that nothing is unusual. ‹ Spending or Escape goes back.
 **What changed?**: explains which categories and payees drove the spending difference over the
 same period, comparison rules, utility scope and tag filter as Spending (via shared
 `model::spending::BillSelection` and `Data::window_for`), showing both matched date ranges
