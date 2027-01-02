@@ -394,10 +394,21 @@ fn a_month_no_calendar_has_can_be_put_right() {
     rt.click("projections/life/form/submit");
     frames(&mut rt, 3);
     assert!(rt.state.projections.life.form.is_some(), "it asks for the month");
-    pick_month(&mut rt, "projections/life/first", 2, 5);
+    rt.click("projections/life/first/month");
+    frames(&mut rt, 30);
+    rt.click("projections/life/first/month-done");
+    frames(&mut rt, 30);
     rt.click("projections/life/form/submit");
     frames(&mut rt, 30);
-    assert_eq!(rt.state.data.life_event(id).unwrap().when, When::Once((demo::today().year() + 2, 5)));
+    assert_eq!(rt.state.data.life_event(id).unwrap().when, When::Once((2026, 12)), "the month offered is one that can be saved");
+
+    // A last month that isn't one opens on the first.
+    rt.update(move |s, _| s.edit(|d| d.life_events.iter_mut().filter(|e| e.id == id).for_each(|e| e.when = When::Between { first: (2028, 5), last: (2028, 13) })));
+    rt.update(move |s, _| s.open_event_form(Some(id)));
+    frames(&mut rt, 30);
+    rt.click("projections/life/last/month");
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.projections.life.form.as_ref().unwrap().month, Some((super::life_form::End::Last, (2028, 5))));
 }
 
 #[test]

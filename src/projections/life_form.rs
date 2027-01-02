@@ -49,11 +49,16 @@ pub struct EventForm {
 }
 
 impl App {
+    /// The month a new event starts with: next month, or the nearest one the projection has.
+    fn next_event_month(&self) -> Option<YearMonth> {
+        let (earliest, latest) = self.data.life_event_months()?;
+        let month = self.today.first_of_month().add_months(1).clamp(earliest, latest);
+        Some((month.year(), month.month()))
+    }
+
     /// Add event (`None`) or Edit event.
     pub fn open_event_form(&mut self, editing: Option<LifeEventId>) {
-        // A new event starts next month, or the first month the projection has.
-        let first = self.data.life_event_months().map(|(earliest, latest)| self.today.first_of_month().add_months(1).clamp(earliest, latest));
-        let mut f = EventForm { editing, first: first.map(|d| (d.year(), d.month())), ..EventForm::default() };
+        let mut f = EventForm { editing, first: self.next_event_month(), ..EventForm::default() };
         if let Some(e) = editing.and_then(|id| self.data.life_event(id)) {
             f.name = TextDraft::new(&e.name);
             f.account = Some(e.account);
@@ -156,12 +161,12 @@ fn month(s: &App, k: &Kit, layer: &mut Vec<El>, f: &EventForm, end: End, label: 
     let draft = f.month.filter(|(open, _)| *open == end).map(|(_, m)| m);
     let field = MonthField { key, label, value, none: "No month", draft, years: (earliest, latest), clear: false }
         .build(k, layer, move |s: &mut App, pick| {
-            let today = (s.today.year(), s.today.month());
+            let next = s.next_event_month().unwrap_or((s.today.year(), s.today.month()));
             let real = |m: &YearMonth| Date::new(m.0, m.1, 1).is_some();
             let f = form(s);
             let value = match end { End::First => &mut f.first, End::Last => &mut f.last };
             match pick {
-                Pick::Toggle => f.month = if f.month.is_some_and(|(open, _)| open == end) { None } else { Some((end, value.or(f.first).filter(real).unwrap_or(today))) },
+                Pick::Toggle => f.month = if f.month.is_some_and(|(open, _)| open == end) { None } else { Some((end, value.filter(real).or(f.first.filter(real)).unwrap_or(next))) },
                 Pick::Draft(m) => f.month = Some((end, m)),
                 Pick::Done => {
                     *value = f.month.take().map(|(_, m)| m).or(*value);
