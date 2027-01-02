@@ -64,6 +64,18 @@ fn an_ordinary_bill_a_small_rise_and_a_small_amount_are_not() {
     assert_eq!(listed(&d), []);
 }
 
+/// Nobody looked at its size while it was one of two.
+#[test]
+fn what_is_left_of_a_settled_pair_is_listed_for_its_size() {
+    let mut d = book();
+    monthly(&mut d, "Electricity", "City Power", &POWER);
+    let pair = [0, 0].map(|_| add(&mut d, "Electricity", "City Power", on(2026, 12, 12), 39_000));
+    d.mark_right(&pair);
+    assert_eq!(listed(&d), []);
+    d.delete_bill(pair[0]);
+    assert_eq!(listed(&d), [(vec![pair[1]], Reason::Payee)]);
+}
+
 #[test]
 fn a_very_steady_payee_still_needs_half_as_much_again() {
     let mut d = book();

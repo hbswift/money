@@ -38,7 +38,7 @@ fn nothing_settled_writes_nothing() {
     let (mut d, ids) = book(&["A", "A"]);
     assert!(!serde_json::to_string(&d).unwrap().contains("unusual"));
     d.mark_right(&ids);
-    d.mark_right(&ids[..1]);
+    d.mark_right(&ids);
     d.hide_unusual_payee("  Corner   Grocer ");
     d.hide_unusual_payee("corner grocer");
     d.hide_unusual_payee("  ");
@@ -60,9 +60,28 @@ fn looks_right_holds_until_the_amount_or_the_date_changes() {
     change(&mut d, ids[0], |b| (b.payee, b.note, b.category) = ("B".into(), "Note".into(), other));
     assert!(d.unusual.looks_right(&ids));
     change(&mut d, ids[0], |b| b.amount = Money::from_cents(5_001));
-    assert!(!d.unusual.looks_right(&ids) && !d.unusual.looks_right(&ids[..1]));
-    assert!(d.unusual.looks_right(&ids[1..]), "the other one wasn't touched");
+    assert!(d.unusual.is_empty(), "no longer a pair");
+    d.mark_right(&ids[1..]);
     change(&mut d, ids[1], |b| b.date = b.date.add_days(1));
+    assert!(d.unusual.is_empty());
+}
+
+/// A pair looked right as a pair: nobody looked at the size of either.
+#[test]
+fn a_settled_pair_settles_neither_for_its_size() {
+    let (mut d, ids) = book(&["A", "A", "A"]);
+    d.mark_right(&ids);
+    assert!(d.unusual.looks_right(&ids[1..]), "two left of three are still settled");
+    assert!(!d.unusual.looks_right(&ids[..1]));
+    d.mark_right(&ids[..1]);
+    assert!(d.unusual.looks_right(&ids[..1]) && !d.unusual.looks_right(&ids[1..2]));
+    d.unmark_right(&ids);
+    assert!(d.unusual.looks_right(&ids[..1]), "settled on its own, and still is");
+    d.unmark_right(&ids[..1]);
+    d.mark_right(&ids);
+    d.delete_bill(ids[0]);
+    assert!(d.unusual.looks_right(&ids[1..]));
+    d.delete_bill(ids[1]);
     assert!(d.unusual.is_empty());
 }
 
@@ -114,7 +133,7 @@ fn one_renamed_bill_and_a_merge_take_no_hiding_along() {
 #[test]
 fn a_hand_edited_file_is_put_right() {
     let (mut d, ids) = book(&["A"]);
-    d.unusual = serde_json::from_str(&format!(r#"{{"right":[[999],[{},999],[]],"hidden":[{{"payee":"A"}},{{"payee":" a "}},{{"payee":""}}]}}"#, ids[0])).unwrap();
+    d.unusual = serde_json::from_str(&format!(r#"{{"right":[[999],[{0}],[{0},999],[]],"hidden":[{{"payee":"A"}},{{"payee":" a "}},{{"payee":""}}]}}"#, ids[0])).unwrap();
     d.normalize();
     assert_eq!((d.unusual.right.clone(), hidden(&d)), (vec![vec![ids[0]]], vec!["A"]));
 }
