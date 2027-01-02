@@ -159,6 +159,14 @@ pub enum Strain {
     Cleared { account: AccountId, from: u32, until: Option<u32>, again: Option<u32>, unused: Money },
 }
 
+/// A debt's first stretch with nothing owed, as [`Strain::Cleared`] has it.
+#[derive(Clone, Copy)]
+struct Stretch {
+    from: u32,
+    until: Option<u32>,
+    again: Option<u32>,
+}
+
 /// A scenario with the events that are on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outlook {
@@ -221,8 +229,7 @@ impl Data {
         let starts = self.projection_starts(scenario)?;
         let extras = self.life_event_extras(&starts, years);
         let mut short: Vec<Option<(u32, Depth, Depth)>> = vec![None; starts.len()];
-        // From, until and again, as [`Strain::Cleared`] has them.
-        let mut cleared: Vec<Option<(u32, Option<u32>, Option<u32>)>> = vec![None; starts.len()];
+        let mut cleared: Vec<Option<Stretch>> = vec![None; starts.len()];
         // Since when nothing has been owed, and what was paid that wasn't needed.
         let mut clear: Vec<(Option<u32>, f64)> = vec![(None, 0.0); starts.len()];
         let projection = simulate_with(scenario.id, &starts, &extras, years, |i, m, before, after| {
@@ -235,13 +242,13 @@ impl Data {
                 clear[i].1 += unused;
                 if after > 0.0 {
                     clear[i].0 = None;
-                    if let Some((_, until, _)) = &mut cleared[i] { *until = until.or(Some(m)); }
+                    if let Some(c) = &mut cleared[i] { c.until = c.until.or(Some(m)); }
                     return;
                 }
                 let since = *clear[i].0.get_or_insert(if before > 0.0 { m } else { m - 1 });
                 match &mut cleared[i] {
-                    Some((_, Some(_), again)) => *again = again.or(Some(since)),
-                    None if paid => cleared[i] = Some((since, None, None)),
+                    Some(c) if c.until.is_some() => c.again = c.again.or(Some(since)),
+                    None if paid => cleared[i] = Some(Stretch { from: since, until: None, again: None }),
                     _ => {}
                 }
                 return;
@@ -256,7 +263,7 @@ impl Data {
         let strains = starts.iter().zip(short).zip(cleared.into_iter().zip(clear)).filter_map(|((a, short), (cleared, (_, unused)))| {
             let account = a.account;
             short.map(|(from, furthest, furthest_today)| Strain::Short { account, from, furthest, furthest_today })
-                .or(cleared.map(|(from, until, again)| Strain::Cleared { account, from, until, again, unused: Money::from_units_f64(unused) }))
+                .or(cleared.map(|Stretch { from, until, again }| Strain::Cleared { account, from, until, again, unused: Money::from_units_f64(unused) }))
         }).collect();
         Some(Outlook { projection, strains })
     }
