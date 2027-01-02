@@ -42,8 +42,9 @@ pub struct Said {
 pub enum From {
     #[default]
     GoTo,
-    /// Spending's button: leaving goes back to it.
+    /// Spending's button in the view row, or over the bill list: leaving goes back to it.
     Button,
+    List,
     /// The line after an import: the page says when its bills are outside the period.
     Import,
 }
@@ -100,13 +101,17 @@ impl App {
     /// `‹ Spending`: back to the button it was opened with.
     pub fn close_unusual(&mut self, tx: &mut Tx) {
         let from = std::mem::take(&mut self.expenses.unusual).from;
-        tx.scroll_to_instant("expenses/page", 0.0, 0.0);
+        // One or the other: a place asked for by its offset wins over one asked for by its key.
+        if from == From::List {
+            tx.scroll_center_in_instant("expenses/page", OPEN);
+        } else {
+            tx.scroll_to_instant("expenses/page", 0.0, 0.0);
+        }
         let button = match from {
             From::GoTo => return,
-            From::Button => OPEN,
+            From::Button | From::List => OPEN,
             From::Import => AFTER_IMPORT,
         };
-        tx.scroll_center_in_instant("expenses/page", button);
         let by_keys = tx.by_keys();
         tx.focus_when_shown(button, by_keys);
     }
@@ -190,7 +195,6 @@ impl App {
     pub fn show_unusual_subscription(&mut self, bill: BillId, tx: &mut Tx) {
         self.set_expenses_view(super::View::Recurring);
         self.set_recurring_page(RecurringPage::Subscriptions);
-        tx.scroll_to_instant("expenses/page", 0.0, 0.0);
         let report = self.subscriptions();
         let all = report.current.iter().chain(&report.archived).chain(&report.dismissed);
         if let Some(e) = all.into_iter().find(|e| e.track.charges.iter().any(|c| c.bill == bill)) {

@@ -5,39 +5,38 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use super::View;
 use super::unusual_actions::Page;
 use crate::app::{App, Route};
-use crate::model::household;
 use crate::model::{BillId, Data, Date, Money};
 use crate::testutil::{TempDir, boxed_runtime_at, focused_key, frames, node, press, shows_text, type_text};
 
-fn day(y: i32, m: u32, d: u32) -> Date {
+pub(super) fn day(y: i32, m: u32, d: u32) -> Date {
     Date::new(y, m, d).unwrap_or_else(|| panic!("{y}-{m}-{d}"))
 }
 
-fn scene(name: &str) -> App {
+pub(super) fn scene(name: &str) -> App {
     let (_, setup) = crate::scenes().into_iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}"));
     let mut app = App::scene(Data::new_file(), Route::Expenses);
     setup(&mut app);
     app
 }
 
-fn start(app: App) -> Box<Runtime<App>> {
+pub(super) fn start(app: App) -> Box<Runtime<App>> {
     let mut rt = boxed_runtime_at(app, (1180.0, 1700.0));
     rt.frame(0.0);
     frames(&mut rt, 5);
     rt
 }
 
-fn open(name: &str) -> Box<Runtime<App>> {
+pub(super) fn open(name: &str) -> Box<Runtime<App>> {
     start(scene(name))
 }
 
-fn click(rt: &mut Runtime<App>, key: &str) {
+pub(super) fn click(rt: &mut Runtime<App>, key: &str) {
     assert!(rt.find(key).is_some(), "{key} is on screen");
     rt.click(key);
     frames(rt, 30);
 }
 
-fn shows(rt: &Runtime<App>, words: &str) -> bool {
+pub(super) fn shows(rt: &Runtime<App>, words: &str) -> bool {
     shows_text(&rt.accessibility_json(), words)
 }
 
@@ -46,7 +45,7 @@ fn worked_out(rt: &Runtime<App>) -> u64 {
 }
 
 /// The bill of `payee`'s suggestion in the list that shows.
-fn listed(rt: &Runtime<App>, payee: &str) -> Option<BillId> {
+pub(super) fn listed(rt: &Runtime<App>, payee: &str) -> Option<BillId> {
     let review = rt.state.unusual_review();
     rt.state.expenses.unusual.list(&review).iter().map(|f| f.bill()).find(|b| rt.state.data.bill(*b).is_some_and(|b| b.payee == payee))
 }
@@ -232,63 +231,6 @@ fn it_follows_the_period_and_not_the_filters() {
     assert!(rt.state.expenses.scope == crate::model::expenses::Scope::Utilities && rt.state.expenses.search.text == "nothing", "as they were");
 }
 
-#[test]
-fn go_to_keeps_the_dates_spending_shows() {
-    let mut app = scene("expenses-unusual");
-    app.set_spending_period(crate::model::periods::Choice::Year(2025));
-    app.start_drill(None, crate::model::expenses::Period { from: day(2026, 11, 1), to: day(2026, 11, 30) });
-    let mut rt = start(app);
-    let go = |rt: &mut Runtime<App>| {
-        let place = crate::goto::PLACES.iter().position(|p| p.id == "expenses-unusual").unwrap_or_else(|| panic!());
-        rt.update(move |s, tx| s.go_to(place, tx));
-        frames(rt, 10);
-    };
-    go(&mut rt);
-    assert!(shows(&rt, "To review \u{b7} 5"));
-    rt.update(|s, _| {
-        s.navigate(Route::Overview);
-        s.expenses.payee_search = rune::TextEdit::new("StreamFlix");
-    });
-    go(&mut rt);
-    assert!(shows(&rt, "To review \u{b7} 1") && shows(&rt, "whatever Spending is filtered to"));
-}
-
-/// In view without scrolling at the default size. In the smallest window it is over the bill list.
-#[test]
-fn the_button_is_easy_to_find() {
-    for (size, fixed) in [(crate::shell::WINDOW_SIZE, true), (crate::shell::MIN_WINDOW_SIZE, false)] {
-        let mut rt = boxed_runtime_at(scene("expenses-spending"), size);
-        rt.frame(0.0);
-        frames(&mut rt, 10);
-        let y = |rt: &Runtime<App>, key: &str| rt.find(key).unwrap_or_else(|| panic!("{key}")).1;
-        let at = y(&rt, "expenses/unusual/open");
-        assert_eq!((at - y(&rt, "expenses/scope")).abs() < 2.0, fixed, "{size:?}");
-        assert!(at < if fixed { 100.0 } else { y(&rt, "expenses/bills/edit") - 200.0 }, "{size:?}: {at}");
-    }
-}
-
-/// In the smallest window it is there on every tab, and when the filters leave out every bill the period has.
-#[test]
-fn the_narrow_button_is_never_lost() {
-    for lower in super::Lower::ALL {
-        let mut app = scene("expenses-spending");
-        app.expenses.lower = lower;
-        let mut rt = boxed_runtime_at(app, crate::shell::MIN_WINDOW_SIZE);
-        rt.frame(0.0);
-        frames(&mut rt, 5);
-        assert!(rt.find("expenses/unusual/open").is_some(), "{lower:?}");
-    }
-    let mut app = scene("expenses-spending");
-    let utilities = app.data.utility_id_set();
-    app.data.bills.retain(|b| !utilities.contains(&b.category));
-    app.set_expense_scope(crate::model::expenses::Scope::Utilities);
-    let mut rt = boxed_runtime_at(app, crate::shell::MIN_WINDOW_SIZE);
-    rt.frame(0.0);
-    frames(&mut rt, 5);
-    click(&mut rt, "expenses/unusual/open");
-    assert!(rt.state.expenses.unusual.page == Page::ToReview);
-}
-
 /// The period stays as it was; what it leaves out of the import is said, with a way to it.
 #[test]
 fn an_import_outside_the_period_says_so() {
@@ -309,27 +251,6 @@ fn an_import_outside_the_period_says_so() {
     assert!(rt.find("expenses/unusual/imported").is_none());
 }
 
-/// From the button and back, by keyboard alone.
-#[test]
-fn escape_goes_back_to_the_button() {
-    let mut app = App::scene(household::household(), Route::Expenses);
-    app.expenses.search = rune::TextEdit::new("Costco");
-    let mut rt = boxed_runtime_at(app, crate::shell::WINDOW_SIZE);
-    rt.frame(0.0);
-    frames(&mut rt, 5);
-    rt.update(|_, tx| tx.focus("expenses/unusual/open", true));
-    frames(&mut rt, 5);
-    press(&mut rt, Key::Text(" ".into()));
-    frames(&mut rt, 5);
-    assert!(rt.state.expenses.unusual.page == Page::ToReview);
-    press(&mut rt, Key::Escape);
-    frames(&mut rt, 30);
-    assert!(rt.state.expenses.unusual.page == Page::Closed && rt.state.expenses.search.text == "Costco", "one step");
-    assert_eq!(focused_key(&rt).as_deref(), Some("expenses/unusual/open"));
-    let (_, y) = rt.find("expenses/unusual/open").unwrap_or_else(|| panic!());
-    assert!((0.0..crate::shell::WINDOW_SIZE.1).contains(&y), "in view: {y}");
-}
-
 #[test]
 fn tab_goes_down_the_list_then_through_the_card() {
     let mut rt = open("expenses-unusual");
@@ -345,15 +266,6 @@ fn tab_goes_down_the_list_then_through_the_card() {
     let order = [at("segment0"), at("unusual/row-"), at("unusual/edit"), at("unusual/hide"), at("unusual/right")];
     assert!(order.is_sorted(), "{seen:?}");
     assert_eq!(seen.iter().filter(|k| k.contains("unusual/row-")).count(), 5);
-}
-
-#[test]
-fn another_view_or_screen_closes_it() {
-    for key in ["expenses/view/segment1", "nav/overview", "expenses/view/segment0"] {
-        let mut rt = open("expenses-unusual");
-        click(&mut rt, key);
-        assert!(rt.state.expenses.unusual.page == Page::Closed, "{key}");
-    }
 }
 
 /// The banner after an import offers it, for an import that added bills.
