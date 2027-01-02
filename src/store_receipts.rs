@@ -115,6 +115,8 @@ impl Worker {
             return;
         }
         let done = crate::backups::receipts::release(&self.root, &name_of(target), &gone, &dir, at, &self.files.fresh);
+        // One that couldn't go is tried again with the next save.
+        self.files.was_listed.extend(gone.into_iter().filter(|n| std::fs::symlink_metadata(dir.join(n)).is_ok()));
         let left = if done.left > 0 { format!("; {} couldn\u{2019}t be removed yet", done.left) } else { String::new() };
         self.log().line("receipts", format!("{} file(s) no longer on a bill left the folder{left}", done.removed));
         // One the history took only now goes on to the extra folder.
