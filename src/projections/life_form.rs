@@ -8,7 +8,7 @@ use super::month_field::{MonthField, Pick};
 use crate::app::App;
 use crate::instant::PickNow;
 use crate::model::life_events::{EventErrors, EventInput, Flow, When, YearMonth};
-use crate::model::{AccountId, LifeEventId};
+use crate::model::{AccountId, Date, LifeEventId};
 use crate::ui::edits::OffWhenLocked;
 use crate::ui::{AmountDraft, AmountField, ConfirmDialog, FormDialog, LabeledInput, TextDraft, icons, theme};
 
@@ -153,10 +153,11 @@ fn month(s: &App, k: &Kit, layer: &mut Vec<El>, f: &EventForm, end: End, label: 
     let field = MonthField { key, label, value, none: "No month", draft, years: (earliest, latest), clear: false }
         .build(k, layer, move |s: &mut App, pick| {
             let today = (s.today.year(), s.today.month());
+            let real = |m: &YearMonth| Date::new(m.0, m.1, 1).is_some();
             let f = form(s);
             let value = match end { End::First => &mut f.first, End::Last => &mut f.last };
             match pick {
-                Pick::Toggle => f.month = if f.month.is_some_and(|(open, _)| open == end) { None } else { Some((end, value.or(f.first).unwrap_or(today))) },
+                Pick::Toggle => f.month = if f.month.is_some_and(|(open, _)| open == end) { None } else { Some((end, value.or(f.first).filter(real).unwrap_or(today))) },
                 Pick::Draft(m) => f.month = Some((end, m)),
                 Pick::Done => {
                     *value = f.month.take().map(|(_, m)| m).or(*value);

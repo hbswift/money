@@ -46,8 +46,8 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
 - **A deposit is an extra payment and a withdrawal is more borrowed**, and the form and the list say it
   that way. Both keep the sign they have on net worth.
 - **Once nothing is owed, payments do nothing.** That is the engine's rule for the scenario's own. The
-  page says from which month, until when if more is borrowed later, and how much of the extra
-  payments wasn't needed.
+  page says from which month, until when if more is borrowed later, when that is paid off, and how
+  much of the extra payments wasn't needed in all. A third time isn't told.
 - **Paying a debt off early frees its monthly payment, and Money puts it nowhere.** Once the scenario
   would have cleared the debt too, the two are level again and the difference is zero. The page says
   the money isn't added to another account; a deposit event from that month does it.
@@ -80,7 +80,8 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
   grey, which is also how an event that doesn't count looks.
 - **Numbers go by first month**, and then by the order events were added. One that is off keeps its
   number and loses its marker, so the others don't change theirs.
-- **Labels too close to stand apart share one** ("1, 2", "4–6"). Each month keeps its own line and
+- **Labels too close to stand apart share one** ("1, 2", "4–6"). In a crowd too wide to write out it
+  is the first and last number, so one between them may be off; it has no line. Each month keeps its own line and
   dot, and the readout names what happens in it.
 - **Nothing above an event moves when it is switched.** The line for an account that runs short and the
   space for the numbers are kept when they are empty, and the full sentences are under the list.

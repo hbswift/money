@@ -186,10 +186,11 @@ fn strain_words(s: &App, strain: Strain, snapshot: Date) -> String {
             if from == at { format!("{name} is {} short in {}. {rest}", amount(below), on(at)) }
             else { format!("{name} runs short in {} and is {} short by {}. {rest}", on(from), amount(below), on(at)) }
         }
-        Strain::Cleared { account, from, until, unused } => {
+        Strain::Cleared { account, from, until, again, unused } => {
             let until = until.map_or_else(String::new, |m| format!(" until more is borrowed in {}", on(m)));
+            let again = again.map_or_else(String::new, |m| format!(" It is paid off again in {}.", on(m)));
             let left = if unused.is_zero() { String::new() } else { format!(" {} of the extra payments isn\u{2019}t needed.", amount(unused)) };
-            format!("Nothing is owed on {} from {}{until}.{left} Payments stop while nothing is owed, and the money that frees isn\u{2019}t added to another account.", account_name(s, account), on(from))
+            format!("Nothing is owed on {} from {}{until}.{again}{left} Payments stop while nothing is owed, and the money that frees isn\u{2019}t added to another account.", account_name(s, account), on(from))
         }
     }
 }

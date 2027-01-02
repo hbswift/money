@@ -139,8 +139,9 @@ pub enum Strain {
     /// `at`, by `below`.
     Short { account: AccountId, from: u32, at: u32, below: Money },
     /// A debt with extra payments on which nothing is owed from month `from`, until more is
-    /// borrowed in month `until`. `unused` is what the events paid that wasn't needed.
-    Cleared { account: AccountId, from: u32, until: Option<u32>, unused: Money },
+    /// borrowed in month `until` and that is paid off in month `again`. `unused` is what the
+    /// events paid, in all, that wasn't needed.
+    Cleared { account: AccountId, from: u32, until: Option<u32>, again: Option<u32>, unused: Money },
 }
 
 /// A scenario with the events that are on.
@@ -205,7 +206,8 @@ impl Data {
         let starts = self.projection_starts(scenario)?;
         let extras = self.life_event_extras(&starts, years);
         let mut short: Vec<Option<(u32, u32, Money)>> = vec![None; starts.len()];
-        let mut cleared: Vec<Option<(u32, Option<u32>)>> = vec![None; starts.len()];
+        // From, until and again, as [`Strain::Cleared`] has them.
+        let mut cleared: Vec<Option<(u32, Option<u32>, Option<u32>)>> = vec![None; starts.len()];
         // Since when nothing has been owed, and what was paid that wasn't needed.
         let mut clear: Vec<(Option<u32>, f64)> = vec![(None, 0.0); starts.len()];
         let projection = simulate_with(scenario.id, &starts, &extras, years, |i, m, before, after| {
@@ -218,11 +220,15 @@ impl Data {
                 clear[i].1 += unused;
                 if after > 0.0 {
                     clear[i].0 = None;
-                    if let Some((_, until)) = &mut cleared[i] { *until = until.or(Some(m)); }
+                    if let Some((_, until, _)) = &mut cleared[i] { *until = until.or(Some(m)); }
                     return;
                 }
                 let since = *clear[i].0.get_or_insert(if before > 0.0 { m } else { m - 1 });
-                if paid && cleared[i].is_none() { cleared[i] = Some((since, None)); }
+                match &mut cleared[i] {
+                    Some((_, Some(_), again)) => *again = again.or(Some(since)),
+                    None if paid => cleared[i] = Some((since, None, None)),
+                    _ => {}
+                }
                 return;
             }
             let below = -Money::from_units_f64(after);
@@ -234,7 +240,7 @@ impl Data {
         let strains = starts.iter().zip(short).zip(cleared.into_iter().zip(clear)).filter_map(|((a, short), (cleared, (_, unused)))| {
             let account = a.account;
             short.map(|(from, at, below)| Strain::Short { account, from, at, below })
-                .or(cleared.map(|(from, until)| Strain::Cleared { account, from, until, unused: Money::from_units_f64(unused) }))
+                .or(cleared.map(|(from, until, again)| Strain::Cleared { account, from, until, again, unused: Money::from_units_f64(unused) }))
         }).collect();
         Some(Outlook { projection, strains })
     }

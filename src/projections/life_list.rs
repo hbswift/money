@@ -71,7 +71,7 @@ fn note(s: &App, e: &LifeEvent, standing: Standing, snapshot: Date) -> Option<St
         Standing::Counts { started, cut, .. } => {
             let from = started.then(|| format!("Counts from {}. The months before are in your balances on {}.", snapshot.add_months(1).month_year(), snapshot.short()));
             let to = cut.then(|| format!("Counts through {end}, where this projection ends."));
-            let blank = s.data.latest_balance(e.account).is_none().then(|| format!("{name} has no balance on {}, so it starts empty.", snapshot.short()));
+            let blank = s.data.latest_snapshot().is_some_and(|x| x.balance(e.account).is_none()).then(|| format!("{name} has no balance on {}, so it starts empty.", snapshot.short()));
             let all: Vec<String> = [from, to, blank].into_iter().flatten().collect();
             if all.is_empty() { return None }
             all.join(" ")

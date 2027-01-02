@@ -262,7 +262,7 @@ fn a_shortfall_and_a_cleared_debt_are_said_in_words() {
 
     let mut d = rt.state.data.clone();
     d.add_life_event(&EventInput { name: "New car".into(), account: Some(on), flow: Flow::Withdrawal, amount: Some(Money::from_units(9_000)), when: When::Once((2030, 2)) });
-    assert!(shows(&scene(d), "Nothing is owed on Auto Loan from Apr 2027 until more is borrowed in Feb 2030."));
+    assert!(shows(&scene(d), "Nothing is owed on Auto Loan from Apr 2027 until more is borrowed in Feb 2030. It is paid off again in "));
 }
 
 #[test]
@@ -304,6 +304,33 @@ fn an_account_deleted_under_an_event_is_asked_for_again() {
     frames(&mut rt, 3);
     assert!(shows(&rt, "Choose an account."), "it can't be saved on an account that is gone");
     assert!(rt.state.projections.life.form.is_some());
+}
+
+#[test]
+fn an_account_only_an_older_snapshot_has_starts_empty_and_says_so() {
+    let mut d = household();
+    let old = d.accounts.iter().find(|a| a.archived && d.latest_balance(a.id).is_some()).map(|a| a.id).expect("one archived with past balances");
+    d.set_archived(old, false);
+    d.add_life_event(&EventInput { name: "Save again".into(), account: Some(old), flow: Flow::Deposit, amount: Some(Money::from_units(100)), when: When::Once((2026, 12)) });
+    assert!(shows(&scene(d), "has no balance on Nov 1, 2026, so it starts empty."));
+}
+
+#[test]
+fn a_month_no_calendar_has_can_be_put_right() {
+    let mut d = with_life_events(household());
+    d.life_events[0].when = When::Once((i32::MAX, 5));
+    let id = d.life_events[0].id;
+    let mut rt = scene(d);
+    assert!(shows(&rt, "Its months or its amount can\u{2019}t be used."));
+    click(&mut rt, &format!("projections/life/event-{id}"));
+    frames(&mut rt, 30);
+    rt.click("projections/life/form/submit");
+    frames(&mut rt, 3);
+    assert!(rt.state.projections.life.form.is_some(), "it asks for the month");
+    pick_month(&mut rt, "projections/life/first", 2, 5);
+    rt.click("projections/life/form/submit");
+    frames(&mut rt, 30);
+    assert_eq!(rt.state.data.life_event(id).unwrap().when, When::Once((demo::today().year() + 2, 5)));
 }
 
 #[test]

@@ -105,7 +105,7 @@ fn a_debt_takes_extra_payments_and_more_borrowing() {
     for (month, cents) in [(11, 830_813), (12, 514_967), (13, 497_541), (39, 12_593), (40, 0), (49, 0), (50, 150_000), (51, 130_750), (60, 0)] {
         assert_eq!(o.projection.at_month(month).liabilities, Money::from_cents(cents), "month {month}");
     }
-    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 40, until: Some(50), unused: Money::ZERO }]);
+    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 40, until: Some(50), again: Some(58), unused: Money::ZERO }]);
     assert_eq!(o.projection.account(loan).unwrap().payoff, None, "no payoff is claimed for a debt the events change");
     d.switch_life_event(borrowed, false);
     d.life_events.iter_mut().for_each(|e| e.on = false);
@@ -122,7 +122,7 @@ fn what_is_paid_once_nothing_is_owed_does_nothing_and_is_counted() {
     // the event's, which leaves 150 of that one and eight whole ones unused.
     let owed: Vec<i64> = o.projection.points.iter().map(|t| t.liabilities.cents() / 100).collect();
     assert_eq!(owed, [1_000, 900, 550, 200, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 4, until: None, unused: units(150 + 8 * 250) }]);
+    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 4, until: None, again: None, unused: units(150 + 8 * 250) }]);
 
     // A card in credit keeps its credit, and borrowing uses it up first.
     let mut d = book(&[("Card", AccountCategory::CreditCard, -120, 2_200, 50)]);
@@ -151,7 +151,7 @@ fn a_debt_cleared_early_and_borrowed_on_again_to_the_cent() {
     ]);
     // 5.16 is left in month 12, which the scenario's own 150 covers: none of that month's 400 is
     // needed, nor of the five after it, 89.07 of month 20's, nor of the four after that.
-    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 12, until: Some(18), unused: Money::from_cents(408_907) }]);
+    assert_eq!(o.strains, [Strain::Cleared { account: loan, from: 12, until: Some(18), again: Some(20), unused: Money::from_cents(408_907) }]);
 }
 
 #[test]
@@ -160,8 +160,8 @@ fn a_debt_the_scenario_clears_first_says_when_that_was() {
     event(&mut d, "Loan", Flow::Deposit, 50, When::Once((2027, 7)));
     event(&mut d, "Card", Flow::Deposit, 50, When::Once((2027, 7)));
     assert_eq!(outlook(&d, 1).strains, [
-        Strain::Cleared { account: account(&d, "Loan"), from: 3, until: None, unused: units(50) },
-        Strain::Cleared { account: account(&d, "Card"), from: 0, until: None, unused: units(50) },
+        Strain::Cleared { account: account(&d, "Loan"), from: 3, until: None, again: None, unused: units(50) },
+        Strain::Cleared { account: account(&d, "Card"), from: 0, until: None, again: None, unused: units(50) },
     ]);
 }
 
