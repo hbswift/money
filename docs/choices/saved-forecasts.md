@@ -103,5 +103,6 @@ the page does.
   says "Nov 1, 2025" without "Saved".
 - **While amounts are hidden**, it reads "Compared with forecast on", with no sign, colour, percentage
   or sentence. Accounts that can't be compared are all named then, or leaving one out would say it holds nothing.
+  That the starting balances were changed isn't said either.
 - **A hand-edited file** with an account named twice counts its balance once. Two forecasts with one id
   act as one, as [bills do](known-limits.md).
