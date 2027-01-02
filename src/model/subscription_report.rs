@@ -266,18 +266,22 @@ impl Data {
         if self.subscriptions.is_empty() {
             return;
         }
-        let (runs, owner, _) = Book::new(self, None).runs(&self.subscriptions);
+        let book = Book::new(self, None);
+        let (runs, owner, names) = book.runs(&self.subscriptions);
         let Some(i) = owner.get(&bill).copied() else { return };
-        let charges = runs[i].charges();
-        let found: Vec<BillId> = charges.iter().map(|b| b.id).collect();
-        let named = |b: &Bill| payees::tidy(renamed.filter(|_| b.id == bill).unwrap_or(&b.payee));
-        let name = charges.last().map(|b| named(b)).filter(|n| charges.iter().all(|b| payees::key(&named(b)) == payees::key(n)));
-        if let Some(name) = name {
-            self.subscriptions[i].payee = name;
+        let mut bills = self.subscriptions[i].bills.clone();
+        // Part way through renaming them all nothing more is noted: under the old name a purchase
+        // may stand where a renamed charge was.
+        let part_way = renamed.is_some() && bills.iter().filter_map(|b| book.by_id.get(b)).any(|b| payees::key(&b.payee) != names[i]);
+        if !part_way {
+            bills.extend(runs[i].charges().iter().map(|b| b.id).filter(|b| !self.subscriptions[i].bills.contains(b)));
         }
-        let known = &mut self.subscriptions[i].bills;
-        let new: Vec<BillId> = found.into_iter().filter(|b| !known.contains(b)).collect();
-        known.extend(new);
+        let mut named = bills.iter().filter(|b| owner.get(b) == Some(&i)).filter_map(|b| book.by_id.get(b))
+            .map(|b| payees::tidy(renamed.filter(|_| b.id == bill).unwrap_or(&b.payee)));
+        let name = named.next().filter(|name| named.all(|n| payees::key(&n) == payees::key(name)));
+        let s = &mut self.subscriptions[i];
+        s.bills = bills;
+        s.payee = name.unwrap_or(std::mem::take(&mut s.payee));
     }
 }
 
