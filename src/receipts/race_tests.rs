@@ -317,7 +317,7 @@ fn a_bill_is_saved_without_its_receipts_when_they_fail_as_the_book_locks() {
     settle(&mut rt);
     let (d, _) = folder::read_with(&book_path(&dir.0, "Home"), folder::Access::Password("one")).unwrap();
     assert!(d.bill(bills[0]).unwrap().note.contains("typed") );
-    assert!(rt.state.is_locked() && rt.state.notice.as_ref().is_some_and(|n| n.contains("without the receipts")));
+    assert!(rt.state.is_locked() && rt.state.notice.as_ref().is_some_and(|n| n.contains("couldn\u{2019}t be saved with it")));
 }
 
 #[test]
@@ -373,4 +373,35 @@ fn a_bill_is_saved_as_the_book_locks_though_one_of_its_files_was_refused() {
     let (d,_) = folder::read_with(&book_path(&dir.0,"Home"),folder::Access::Password("one")).unwrap();
     assert!(rt.state.is_locked());
     assert!(d.bill(bills[0]).unwrap().note.contains("typed"));
+}
+
+#[test]
+fn staying_after_a_quit_that_took_too_long_keeps_a_receipt_encrypted_meanwhile() {
+    let (dir, mut rt, bills) = home("rr-slow-quit");
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    save(&mut rt);
+    let (live, away) = (receipts::dir(&dir.0, "Home"), dir.0.join("away"));
+    std::fs::rename(&live, &away).unwrap();
+    protect(&mut rt);
+    edit(&mut rt, bills[1]);
+    std::fs::rename(&away, &live).unwrap();
+    rt.update(|s, tx| { crate::activity::window_event(s, &rune::WindowEvent::Focused(true), tx); });
+    draw(&mut rt);
+    // Slower than quitting waits; then the person stays, and saves the form.
+    let go = rt.state.store.as_ref().unwrap().pause();
+    assert!(!rt.state.may_quit());
+    frames(&mut rt, 3);
+    rt.click("exit/failed/cancel");
+    frames(&mut rt, 3);
+    rt.click("expenses/bill/submit");
+    frames(&mut rt, 3);
+    go.send(()).unwrap();
+    settle(&mut rt);
+    rt.state.flush();
+    settle(&mut rt);
+    let (d, _) = folder::read_with(&book_path(&dir.0, "Home"), folder::Access::Password("one")).unwrap();
+    let a = &d.bill(bills[0]).unwrap().files[0];
+    assert_eq!(receipts::read(&live, a), Ok(pdf("pages=3")));
+    assert_eq!(rt.state.data.bill(bills[0]).unwrap().files[0], *a, "the app and the book agree");
 }

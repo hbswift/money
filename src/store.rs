@@ -412,9 +412,9 @@ impl Worker {
             };
             match msg {
                 Ok(Msg::Activity { id, at }) => self.keys.activity(&id, at, self.vault.policy()),
-                Ok(Msg::Save { path, data }) => {
+                Ok(Msg::Save { path, mut data }) => {
                     last = Instant::now();
-                    self.files.arrived(&data);
+                    self.take_over(&path, &mut data);
                     match &pending {
                         // Another book's edits are waiting: write them first.
                         Some((p, _)) if *p != path => self.write_pending(&mut pending),

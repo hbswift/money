@@ -251,8 +251,8 @@ impl App {
                 d.then = None;
                 d.drop_waiting();
             }
+            self.notice = Some(format!("The book had to lock, and the receipts just attached to a bill couldn\u{2019}t be saved with it. {why}"));
             if self.save_bill_form(false, None).is_some() {
-                self.notice = Some(format!("A bill was saved without the receipts just attached, as the book had to lock. {why}"));
                 return;
             }
         }
@@ -403,7 +403,8 @@ impl App {
                 }
                 match result {
                     Ok(r) => {
-                        self.receipts.unencrypted |= r.left > 0;
+                        self.receipts.unencrypted = r.left > 0;
+                        self.exit.told &= r.left > 0;
                         self.receipts_refiled(&name, true, r);
                     }
                     Err(why) => self.receipts.cant_protect(format!("Some receipts of \u{201c}{name}\u{201d} can be read without its password: {why}."), &mut self.notice),

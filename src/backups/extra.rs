@@ -223,6 +223,7 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
                     // The folder went: nothing more can go there now.
                     Err(_) if !dest.is_dir() => {
                         failure = Some("unavailable".to_owned());
+                        refused.push(rel);
                         break;
                     }
                     // One copy the folder won't take (a name its disk can't hold) stays
