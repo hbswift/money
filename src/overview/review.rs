@@ -31,6 +31,17 @@ pub(super) fn day(d: Date, year: i32) -> String {
     if d.year() == year { format!("{} {}", d.month_short(), d.day()) } else { d.short() }
 }
 
+/// `Oct 1 or Oct 31`: the days of `r`'s month that no balances stand for, each kept on one line.
+fn without_balances(r: &MonthReview, missing: Ends, or: &str) -> String {
+    let name = |d: Date| format!("{}\u{a0}{}", d.month_short(), d.day());
+    let (first, last) = (r.period.from, r.period.from.last_of_month());
+    match missing {
+        Ends::Start => name(first),
+        Ends::End => name(last),
+        Ends::Both => format!("{} {or} {}", name(first), name(last)),
+    }
+}
+
 /// Overview's one way in.
 pub(super) fn link(k: &Kit) -> El {
     row().key("overview/review-row").w_full().justify_end()
@@ -143,7 +154,7 @@ fn figures(s: &App, k: &Kit, r: &MonthReview, layout: Layout) -> El {
             if change.missing_balance_count > 0 { dates.push_str(", incomplete"); }
             (Some(change.change), dates)
         }
-        Worth::Unknown { missing, .. } => (None, format!("Needs balances around {}", match missing { Ends::Start => "its start", Ends::End => "its end", Ends::Both => "both ends" })),
+        Worth::Unknown { missing, .. } => (None, format!("No balances near {}", without_balances(r, *missing, "or"))),
     };
     let rule = || el().w(1.0).mx(pad).fill(k.c.border_weak).a11y_hidden();
     row().key("overview/review/figures").w_full().items_stretch()
@@ -227,14 +238,13 @@ fn because(b: &ChangeBreakdown) -> &'static str {
     }
 }
 
-/// In place of why net worth moved, when balances near one of the month's ends were never recorded.
+/// In place of why net worth moved, when no two snapshots stand for the month's ends.
 fn no_change(s: &App, k: &Kit, r: &MonthReview, missing: Ends, nearest: [Option<Date>; 2]) -> El {
     let month = r.period.from.month_long();
-    let ends = match missing { Ends::Start => "the start", Ends::End => "the end", Ends::Both => "the start or the end" };
     let mut words = if r.over || missing == Ends::Start {
-        format!("Balances weren\u{2019}t recorded around {ends} of {month}, so there is no change to show.")
+        format!("There are no balances near {}, so there is no change to show.", without_balances(r, missing, "or"))
     } else {
-        format!("{month} isn\u{2019}t over. Its change shows once there are balances around {}.", if missing == Ends::Both { "its start and its end" } else { "its end" })
+        format!("{month} isn\u{2019}t over. Its change shows once there are balances near {}.", without_balances(r, missing, "and"))
     };
     let nearest: Vec<String> = nearest.into_iter().flatten().map(Date::short).collect();
     if !nearest.is_empty() { words.push_str(&format!(" The nearest are from {}.", nearest.join(" and "))); }
