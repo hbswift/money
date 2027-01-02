@@ -339,10 +339,10 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     m.build(k, layer)
 }
 
-/// Link a bill and the months review, for screens that open them (Saved vs grew, the
-/// Overview).
+/// Link a bill, the months review, the income form and a held payment's choice, for the screens that
+/// open them (Saved vs grew, the Overview and its monthly review).
 pub fn shared_dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
-    loans::dialogs(s, k, layer);
+    [loans::dialogs as fn(&App, &Kit, &mut Vec<El>), receipt_form::dialogs, schedule_confirms::dialogs].iter().for_each(|d| d(s, k, layer));
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {

@@ -16,7 +16,13 @@
 mod lists;
 mod month;
 mod net_worth;
+pub(crate) mod review;
+pub(crate) mod review_actions;
+mod review_rows;
+#[cfg(test)]
+mod review_tests;
 pub(crate) mod scenes;
+pub(crate) mod scenes_review;
 #[cfg(test)]
 mod tests;
 mod tiles;
@@ -44,10 +50,25 @@ pub struct Ui {
     /// "Biggest changes" reads by place rather than by account (offered when the book's
     /// accounts name places).
     pub changes_by_place: bool,
+    /// The monthly review. Boxed: each test's stack holds the whole `App`, more than once.
+    pub review: Box<review_actions::State>,
 }
 
-pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen {
+impl Ui {
+    /// Overview itself again, when the review is the page on it. One that waits for its way back goes on waiting.
+    pub(crate) fn close_review(&mut self) {
+        self.review.month_menu = false;
+        if self.review.at == review_actions::At::Open {
+            self.review.at = review_actions::At::Closed;
+        }
+    }
+}
+
+pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     let layout = crate::ui::Layout::new(s, cx);
+    if s.review_shown().is_some() {
+        return review::view(s, k, layer, layout);
+    }
     let d = &s.data;
     let add_bill = buttons::secondary("Add bill").icon(&icons::PLUS).on_press(crate::menu::add_bill).build(k).key("overview/add-bill");
     let bar = TopBar::new("Overview").subtitle(s.today.short()).action(add_bill);
@@ -68,7 +89,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, _layer: &mut Vec<El>) -> Screen 
         blocks.push(reminder);
     }
     blocks.push(net_worth::block(s, k, layout, needs_accounts));
-    blocks.push(tiles::row_of_tiles(s, k, layout));
+    blocks.push(rune::col().key("overview/summary").w_full().gap(8.0).child(tiles::row_of_tiles(s, k, layout)).child(review::link(k)));
     blocks.extend(month::view(s, k, layout.width));
     blocks.extend(lists::view(s, k, layout));
     bar.over(layout.page(k, "overview", layout.gap(), blocks))

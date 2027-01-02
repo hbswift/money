@@ -52,6 +52,7 @@ pub struct Shown {
 struct Plain {
     route: Option<Route>,
     hide_amounts: bool,
+    review: Option<crate::model::Date>,
     locked: bool,
     newer: bool,
     account: Option<AccountId>,
@@ -97,6 +98,7 @@ impl App {
         Plain {
             route: Some(self.route),
             hide_amounts: self.hide_amounts,
+            review: self.review_shown(),
             locked: self.books.locked.is_some(),
             newer: self.books.newer.is_some(),
             // What is effectively shown: an account's page only while the account exists (its

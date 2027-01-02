@@ -157,7 +157,11 @@ fn run_if_ready(s: &mut App, command: &Command, tx: &mut Tx) {
             (command.run)(s, tx);
         }
     } else if !dialog_open(s) {
+        let from = s.route;
         (command.run)(s, tx);
+        if s.route != from {
+            s.leave_review();
+        }
         s.land_switch(tx);
     }
 }

@@ -75,9 +75,9 @@ fn typing_ranks_names_before_pages_and_screens_before_tabs() {
     assert_eq!(names("pay"), ["Pay", "Payees (Expenses)"]);
     assert_eq!(names("PAY"), names("pay"));
     assert_eq!(names("bills"), ["Bills (Expenses)", "Recurring bills (Expenses)"]);
-    assert_eq!(names("month"), ["Month by category (Expenses)", "By month (Cash flow)", "Next 12 months (Cash flow)"]);
+    assert_eq!(names("month"), ["Monthly review (Overview)", "Month by category (Expenses)", "By month (Cash flow)", "Next 12 months (Cash flow)"]);
     assert_eq!(names("s")[0], "Settings", "a screen before the tabs that begin the same way");
-    assert_eq!(names("over"), ["Overview", "Overview (Net worth)"]);
+    assert_eq!(names("over"), ["Overview", "Overview (Net worth)", "Monthly review (Overview)"]);
     // By the page too, after the page itself; in any order; without the space.
     assert_eq!(names("net")[0], "Net worth");
     assert_eq!(names("networth")[0], "Net worth");
@@ -175,6 +175,7 @@ fn by_mouse() {
 fn showing(s: &App) -> &'static str {
     use crate::{cashflow::View as C, expenses::View as E, networth::Tab, projections::View as P};
     match s.route {
+        Route::Overview if s.review_shown().is_some() => "overview-review",
         Route::Overview => "overview",
         Route::NetWorth => match s.networth.tab {
             Tab::Overview => "networth-overview",
