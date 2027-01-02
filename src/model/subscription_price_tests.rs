@@ -211,6 +211,13 @@ fn a_plan_that_stops_doesnt_take_over_another() {
         assert!(d.step_subscription(id, Step::Archive { ended: day(2026, 6, 8) }, NOV()));
         assert_eq!(entry(&d, id, NOV()).unexpected.len(), 0, "{other}");
     }
+    // Though something else was bought at the other's price between its charges.
+    let mut d = Data::new_file();
+    monthly(&mut d, "Orchard", 14, 1..=6, 999);
+    let id = confirm(&mut d, day(2026, 6, 20));
+    monthly(&mut d, "Orchard", 15, 5..=8, 1_499);
+    bill(&mut d, "Orchard", day(2026, 5, 28), 1_499);
+    assert_eq!(entry(&d, id, day(2026, 8, 20)).track.price, Some(usd(999)));
     // And one that started before the other ended isn't a rise from it.
     let mut d = Data::new_file();
     monthly(&mut d, "Orchard", 8, 1..=6, 999);
@@ -313,6 +320,48 @@ fn two_plans_rising_keep_their_own_prices() {
     monthly(&mut d, "Orchard", 9, 6..=11, 2_838);
     monthly(&mut d, "Orchard", 5, 7..=11, 3_192);
     assert_eq!((entry(&d, a, NOV()).track.price, entry(&d, b, NOV()).track.price), (Some(usd(2_838)), Some(usd(3_192))));
+}
+
+/// Two confirmed plans at one payee, the first stopped in June: whatever the other's price or day
+/// does then is the other's, with the first archived, paused or only quiet.
+#[test]
+fn a_stopped_plan_takes_nothing_of_the_one_going_on() {
+    // The plans' days, and the second's day and price from July on.
+    for (a, b, later, price) in [(15, 5, 20, 1_499), (12, 10, 10, 1_699), (10, 10, 10, 1_699), (8, 10, 10, 1_599)] {
+        for step in [Some(Step::Archive { ended: day(2026, 6, 15) }), Some(Step::Pause { until: day(2026, 10, 1) }), None] {
+            // With the day moved, a plan only quiet or paused can't be told from one that changed.
+            if later == 20 && !matches!(step, Some(Step::Archive { .. })) { continue; }
+            let mut d = Data::new_file();
+            monthly(&mut d, "Orchard", a, 1..=6, 999);
+            monthly(&mut d, "Orchard", b, 1..=6, 1_499);
+            let plans = [999, 1_499].map(|p| d.bills.iter().filter(|b| b.amount == usd(p)).map(|b| b.id).collect::<Vec<_>>());
+            let [first, second] = plans.map(|bills| d.add_subscription("Orchard", 1, bills, Stage::Active));
+            if let Some(step) = step { assert!(d.step_subscription(first, step, day(2026, 6, 20))); }
+            monthly(&mut d, "Orchard", later, 7..=11, price);
+            for today in [day(2026, 8, 25), NOV()] {
+                let (first, second) = (entry(&d, first, today), entry(&d, second, today));
+                assert_eq!((first.track.charges.len(), first.unexpected.len(), second.missed), (6, 0, 0), "{a} {b} {later} {step:?} {today}");
+                assert_eq!(second.track.price, Some(usd(price)), "{a} {b} {later} {step:?} {today}");
+            }
+        }
+    }
+}
+
+#[test]
+fn what_leaves_a_subscription_doesnt_name_it() {
+    let mut d = Data::new_file();
+    monthly(&mut d, "OldCo", 8, 9..=11, 999);
+    let id = confirm(&mut d, NOV());
+    let ids: Vec<BillId> = d.bills.iter().map(|b| b.id).collect();
+    ids[..2].iter().for_each(|b| rename(&mut d, *b, "NewCo"));
+    assert!(d.delete_bill(ids[2]));
+    assert_eq!(d.subscription(id).map(|s| s.payee.as_str()), Some("NewCo"));
+    // Its last bill turns out to have paid a debt to someone else.
+    assert!(d.delete_bill(ids[1]));
+    let loan = d.add_account("Car Loan", crate::model::AccountCategory::Loan);
+    let b = d.bill(ids[0]).cloned().unwrap_or_else(|| panic!());
+    d.update_bill(b.id, crate::model::expenses::BillInput { date: b.date, category: b.category, amount: b.amount, payee: "Auto Bank".into(), note: b.note, tags: b.tags, debt: Some(loan), splits: b.splits });
+    assert_eq!(d.subscription(id).map(|s| s.payee.as_str()), Some("NewCo"));
 }
 
 #[test]

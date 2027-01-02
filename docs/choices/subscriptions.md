@@ -38,9 +38,10 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
   old price, a real rise reads as a starting price.
 - **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at
   the same price, then new prices. A price already charged a period apart beside a plan is another plan's,
-  so one that ends doesn't take over the other's bills. An active plan has the first choice of a new
-  price, before an archived or dismissed one. When
-  both could take it, the day they are charged on decides, then the nearer price.
+  so one that ends doesn't take over the other's bills. An active plan has the first
+  choice, before an archived or dismissed one. Of two active ones it is the plan whose charges stay
+  closest to their dates, then to their price, so one that has quietly stopped takes nothing from the
+  one going on.
 - **A split bill** is one charge at its full amount.
 
 ## What is suggested

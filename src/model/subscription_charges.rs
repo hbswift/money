@@ -97,6 +97,14 @@ impl<'a> Run<'a> {
         self.bills.iter().zip(&self.taken).filter(|(_, t)| **t).map(|(b, _)| *b).collect()
     }
 
+    /// How far its charges are from even: days off schedule (30 for a period missed), and cents.
+    pub fn strain(&self) -> (i64, i64) {
+        self.charges().windows(2).fold((0, 0), |(days, cents), w| {
+            let (off, periods) = off_schedule(w[0].date, w[1].date, self.every);
+            (days + off + 30 * i64::from(periods - 1), cents + (w[1].amount - w[0].amount).cents().abs())
+        })
+    }
+
     /// How bill `b` continues the charge at `a`, after it or before it, or `None`. `starting`: the
     /// earlier of them may be at a starting price, however low.
     fn fit(&self, a: usize, b: usize, g: Growing<'_>, starting: bool) -> Option<Fit> {
@@ -127,7 +135,7 @@ impl<'a> Run<'a> {
             // Charged a period apart beside the charge already: another plan's price.
             let beside: Vec<Date> = (g.first..if a < b { b } else { self.bills.len() })
                 .filter(|j| !self.taken[*j] && self.bills[*j].amount == y.amount).map(|j| self.bills[j].date).collect();
-            if !start && !near(x.amount, y.amount) || beside.windows(2).any(|w| follows(w[0], w[1], self.every)) {
+            if !start && !near(x.amount, y.amount) || beside.iter().enumerate().any(|(n, a)| beside[n + 1..].iter().any(|b| follows(*a, *b, self.every))) {
                 return None;
             }
         }
