@@ -42,12 +42,12 @@ and the ones that may be entered twice. The rules are in `model/unusual.rs`, wha
 - **Large one-off categories** (travel) vary so much that only something far larger is listed, and
   nothing is when the category had about as much within the year.
 - **Recurring charges:** the subscriptions' own code says whether the bill continues one
-  (`Data::charged_before`). Then it is compared with the price before, says "Recurring charge went
+  (`Data::charged_before`), so a yearly plan needs only the charges that page needs. Then it is compared with the price before, says "Recurring charge went
   up" and leads to Subscriptions, while the charge is on that page. Smaller rises are left to that page. Only the first bill at a new
   price is listed or not. Whether it stays is for later bills to say, so the words don't claim it.
 - **Refunds and zero bills** are neither listed nor compared with. A bill whose whole amount came
-  back from the payee within 90 days isn't listed. That is the one way a later bill changes an old
-  period, since there is nothing left to look at.
+  back from the payee within 90 days isn't listed, and nothing is compared with it: $390 charged and
+  given back doesn't excuse the next. That is the one way a later bill changes an old period.
 - **A purchase on the day a plan is charged** is a purchase, whichever was entered first.
 - **Bills that pay a debt** aren't checked for size (paying extra is on purpose) but the same payment
   twice is listed.
@@ -129,7 +129,8 @@ about 150 when they are all one payee's within a year with a hundred large ones 
 - **Looks right and Hide** go on to the next one and offer Undo. Focus stays on the button, and the
   page scrolls to keep it in view where the card is under the list.
 - **Nothing here deletes a bill.** A pair's card says where that is done.
-- **Nothing to compare** is said of a period with only refunds, debt payments and hidden payees' bills.
+- **Nothing to compare** is said of a period with only refunds, bills given back, debt payments and
+  hidden payees' bills.
   Too little history is for bills that had too few before them.
 - **Pressing the Spending tab** closes the page, as ‹ Spending and Escape do. Those go back to the
   button it was opened with.

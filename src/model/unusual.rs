@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::csv_import::MATCH_WINDOW_DAYS;
 use super::expenses::{Bill, Period};
+use super::subscription_report::Charged;
 use super::{BillId, CategoryId, Data, Date, Money, payees};
 
 /// The bills compared with. A category, a looser guide, needs all of them.
@@ -160,7 +161,9 @@ fn beyond(past: &[Entry], amount: Money, times: f64) -> Option<Money> {
 /// The book's bills as the review reads them, each list oldest first.
 struct Ledger<'a> {
     data: &'a Data,
-    /// By payee: purchases that pay no debt.
+    /// Each bill's payee.
+    keys: &'a [String],
+    /// By payee: purchases that pay no debt and weren't given back.
     payees: HashMap<String, Vec<Entry>>,
     categories: HashMap<CategoryId, Vec<Entry>>,
     all: Vec<Entry>,
@@ -169,27 +172,30 @@ struct Ledger<'a> {
 }
 
 impl<'a> Ledger<'a> {
-    fn new(data: &'a Data, keys: &[String]) -> Ledger<'a> {
-        let mut out = Ledger { data, payees: HashMap::new(), categories: HashMap::new(), all: Vec::new(), returned: HashSet::new() };
+    fn new(data: &'a Data, keys: &'a [String]) -> Ledger<'a> {
+        let mut out = Ledger { data, keys, payees: HashMap::new(), categories: HashMap::new(), all: Vec::new(), returned: HashSet::new() };
         let mut order: Vec<usize> = (0..data.bills.len()).collect();
         // A refund after the purchases of its day, in whatever order they were entered.
         order.sort_by_key(|i| (data.bills[*i].date, !data.bills[*i].amount.is_positive(), data.bills[*i].id));
         let mut bought: HashMap<(&str, Money), Vec<(Date, BillId)>> = HashMap::new();
-        for at in order {
-            let b = &data.bills[at];
-            let key = keys[at].as_str();
+        for at in &order {
+            let b = &data.bills[*at];
+            let key = keys[*at].as_str();
             if !b.amount.is_positive() {
                 let back = bought.get_mut(&(key, b.amount.abs())).and_then(Vec::pop);
                 out.returned.extend(back.filter(|(date, _)| !key.is_empty() && date.days_until(b.date) <= 90).map(|(_, id)| id));
                 continue;
             }
             bought.entry((key, b.amount)).or_default().push((b.date, b.id));
-            if b.debt.is_some() {
+        }
+        for at in order {
+            let b = &data.bills[at];
+            if !b.amount.is_positive() || b.debt.is_some() || out.returned.contains(&b.id) {
                 continue;
             }
             let entry = Entry { date: b.date, bill: b.id, amount: b.amount, at };
             out.all.push(entry);
-            out.payees.entry(key.to_owned()).or_default().push(entry);
+            out.payees.entry(keys[at].clone()).or_default().push(entry);
             for (category, amount) in b.parts() {
                 out.categories.entry(category).or_default().push(Entry { amount, ..entry });
             }
@@ -203,6 +209,28 @@ impl<'a> Ledger<'a> {
         Money::from_cents((median(year.iter().map(|b| b.amount.cents()).collect()) as f64 * FLOOR).round() as i64)
     }
 
+    /// Bill `b` as a finding, when it is enough above the usual to matter in the book.
+    fn found(&self, b: Entry, reason: Reason, usual: Money, past: Vec<Past>) -> Option<Finding> {
+        let f = Finding { bills: vec![b.bill], date: b.date, amount: b.amount, reason, usual, past };
+        (f.extra() >= self.floor(b.date)).then_some(f)
+    }
+
+    /// The recurring charge that `b` continues, from all of the payee's bills as Subscriptions
+    /// reads them: a month given back was charged too.
+    fn charge(&self, key: &str, b: Entry) -> Option<Charged<'a>> {
+        let mut run: Vec<&Bill> = self.data.bills.iter().zip(self.keys).filter(|(p, k)| *k == key && p.date <= b.date).map(|(p, _)| p).collect();
+        run.sort_by_key(|p| (p.date, p.id));
+        self.data.charged_before(&run, b.bill)
+    }
+
+    fn rise(&self, b: Entry, c: &Charged) -> Option<Finding> {
+        if b.amount.cents() as f64 <= c.price.cents() as f64 * TIMES {
+            return None;
+        }
+        let past = c.before[c.before.len().saturating_sub(RECENT)..].iter().map(|b| Past { bill: b.id, date: b.date, amount: b.amount }).collect();
+        self.found(b, Reason::Recurring { every: c.every }, c.price, past)
+    }
+
     /// Whether bill `i` of a payee's `bills` is much larger than the ones before it. `Err` when
     /// there are too few to tell.
     fn larger(&self, key: &str, bills: &[Entry], i: usize) -> Result<Option<Finding>, ()> {
@@ -210,11 +238,12 @@ impl<'a> Ledger<'a> {
         let past = if key.is_empty() { &[] } else { between(bills, b.date.add_months(-24).add_days(-45), b.date) };
         let as_much = |p: &Entry| p.amount.cents() as f64 * TIMES > b.amount.cents() as f64;
         let in_season = || past.iter().filter(|p| as_much(p)).any(|p| [12, 24].iter().any(|m| p.date.add_months(*m).days_until(b.date).abs() <= 45));
-        let found = |reason: Reason, usual: Money, past: Vec<Past>| {
-            let f = Finding { bills: vec![b.bill], date: b.date, amount: b.amount, reason, usual, past };
-            (f.extra() >= self.floor(b.date)).then_some(f)
-        };
+        let found = |reason, usual, past| self.found(b, reason, usual, past);
         let recent = last(between(past, b.date.add_months(-24), b.date), RECENT);
+        // A charge of a plan that comes once or twice a year has few before it, and needs no more.
+        if recent.len() < LEAST && !past.is_empty() && !past.iter().any(as_much) && let Some(c) = self.charge(key, b) {
+            return Ok(self.rise(b, &c));
+        }
         if recent.len() < LEAST {
             let bill = &self.data.bills[b.at];
             let near = between(self.categories.get(&bill.category).map_or(&[], Vec::as_slice), b.date.add_months(-12), b.date);
@@ -230,13 +259,8 @@ impl<'a> Ledger<'a> {
         if past.iter().filter(|p| as_much(p)).nth(1).is_some() || in_season() {
             return Ok(None);
         }
-        let run: Vec<&Bill> = bills[..bills.partition_point(|p| p.date <= b.date)].iter().map(|b| &self.data.bills[b.at]).collect();
-        if let Some(c) = self.data.charged_before(&run, b.bill) {
-            if b.amount.cents() as f64 <= c.price.cents() as f64 * TIMES {
-                return Ok(None);
-            }
-            let past = c.before[c.before.len().saturating_sub(RECENT)..].iter().map(|b| Past { bill: b.id, date: b.date, amount: b.amount }).collect();
-            return Ok(found(Reason::Recurring { every: c.every }, c.price, past));
+        if let Some(c) = self.charge(key, b) {
+            return Ok(self.rise(b, &c));
         }
         Ok(found(Reason::Payee, usual, recent.iter().map(|p| Past::from(*p)).collect()))
     }
@@ -310,7 +334,7 @@ impl Data {
                 match ledger.larger(key, bills, i) {
                     Ok(f) => {
                         out.compared += 1;
-                        found.extend(f.filter(|f| !twice.contains(&f.bill()) && !ledger.returned.contains(&f.bill())));
+                        found.extend(f.filter(|f| !twice.contains(&f.bill())));
                     }
                     Err(()) => out.uncompared += 1,
                 }

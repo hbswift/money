@@ -256,6 +256,44 @@ fn a_bill_given_back_in_full_is_settled() {
     assert_eq!(listed(&d), []);
 }
 
+/// What was given back is no history: it excuses nothing later, and no card shows it.
+#[test]
+fn nothing_is_compared_with_a_bill_given_back() {
+    let mut d = book();
+    for m in 0..24 {
+        add(&mut d, "Electricity", "City Power", on(2024, 12, 12).add_months(m), 10_000 + i64::from(m % 4) * 300);
+    }
+    let back = add(&mut d, "Electricity", "City Power", on(2025, 11, 14), 39_000);
+    add(&mut d, "Electricity", "City Power", on(2025, 11, 15), -39_000);
+    let winter = add(&mut d, "Electricity", "City Power", on(2026, 1, 14), 39_000);
+    let r = all(&d);
+    assert_eq!(r.to_review.iter().map(Finding::bill).collect::<Vec<_>>(), [winter]);
+    assert!(r.to_review[0].past.iter().all(|p| p.bill != back));
+    d.delete_bill(winter);
+    let later = add(&mut d, "Electricity", "City Power", on(2026, 11, 14), 39_000);
+    assert_eq!(listed(&d), [(vec![later], Reason::Payee)]);
+}
+
+/// A yearly plan has too few charges for its payee's own median, and Subscriptions knows it.
+#[test]
+fn a_yearly_plan_that_doubled_is_a_recurring_charge() {
+    for saved in [true, false] {
+        for others in [0, 10] {
+            let mut d = book();
+            for i in 0..others {
+                add(&mut d, "Insurance", &format!("Insurer {i}"), on(2026, 1, 5).add_days(i * 9), 12_000 + i * 100);
+            }
+            let b: Vec<BillId> = [(2024, 60_000), (2025, 60_000), (2026, 120_000)].map(|(y, cents)| add(&mut d, "Insurance", "Roadway Annual", on(y, 6, 8), cents)).into();
+            if saved {
+                d.add_subscription("Roadway Annual", 12, b[..2].to_vec(), Stage::Active);
+            }
+            let r = all(&d);
+            let [f] = r.to_review.as_slice() else { panic!("{saved} {others}: {:?}", r.to_review) };
+            assert_eq!((f.bill(), f.reason, f.usual), (b[2], Reason::Recurring { every: 12 }, Money::from_cents(60_000)), "{saved} {others}");
+        }
+    }
+}
+
 /// Of two at one price, one given back leaves one, in whatever order a file had them.
 #[test]
 fn a_refund_of_one_of_a_pair_leaves_no_pair() {
