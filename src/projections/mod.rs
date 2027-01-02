@@ -300,7 +300,7 @@ fn life_view(s: &App, k: &Kit, layer: &mut Vec<El>, header: TopBar, nominal: &[c
         .on_press(|s: &mut App, _: &mut Tx| s.open_event_form(None)).build(k).key("projections/life/add-top");
     let header = header.subtitle(sc.name.clone()).action(add).fixed_row(view_row(s, k, layout.width, true));
     let width = if layout.wide() { (layout.width * 0.55).round() } else { layout.width };
-    let (first, second) = life::build(s, k, layer, alone, sc, snapshot, layout, width);
+    let (first, second) = life::build(s, k, layer, &life::Against { scenario: sc, alone, snapshot, layout, width });
     if layout.wide() {
         return header.over(layout.page(k, "projections-life", layout.gap(), [layout.columns(first, width, second)]));
     }

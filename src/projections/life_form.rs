@@ -150,7 +150,7 @@ fn month(s: &App, k: &Kit, layer: &mut Vec<El>, f: &EventForm, end: End, label: 
     };
     let (earliest, latest) = s.data.life_event_months().map_or((s.today.year(), s.today.year() + 40), |(a, b)| (a.year(), b.year()));
     let draft = f.month.filter(|(open, _)| *open == end).map(|(_, m)| m);
-    let field = MonthField { key, label, value, none: "Choose\u{2026}", draft, years: (earliest, latest), clear: false }
+    let field = MonthField { key, label, value, none: "No month", draft, years: (earliest, latest), clear: false }
         .build(k, layer, move |s: &mut App, pick| {
             let today = (s.today.year(), s.today.month());
             let f = form(s);

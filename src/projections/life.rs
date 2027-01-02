@@ -113,8 +113,19 @@ fn milestone(s: &App, k: &Kit, with: &Projection, alone: &Projection, start: Dat
     Some(k.focus_ring(card, 2.0, 2.0))
 }
 
+/// What the events are put on: a scenario, its own projection (as the engine gave it), the
+/// snapshot it starts from and the room for the figures and the chart.
+pub struct Against<'a> {
+    pub scenario: &'a Scenario,
+    pub alone: &'a Projection,
+    pub snapshot: Date,
+    pub layout: Layout,
+    pub width: f32,
+}
+
 /// The chart's heading (what it is against, and which of the two it draws) and the chart.
-fn plot(s: &App, k: &Kit, layer: &mut Vec<El>, with: &Projection, alone: &Projection, scenario: &Scenario, snapshot: Date, layout: Layout, width: f32) -> El {
+fn plot(s: &App, k: &Kit, layer: &mut Vec<El>, against: &Against, with: &Projection, alone: &Projection) -> El {
+    let &Against { scenario, snapshot, layout, width, .. } = against;
     let shows = s.projections.life.shows;
     let labels = ["Difference", "Net worth"];
     let switch = SegmentedControl::new(&labels, Some(usize::from(shows == Shows::NetWorth)))
@@ -207,8 +218,9 @@ fn strains(s: &App, k: &Kit, strains: &[Strain], snapshot: Date) -> Option<El> {
     Some(col().key("projections/life/strains").w_full().padding(12.0).gap(12.0).radius(k.radius.lg).fill(theme::tint(k)).children(lines))
 }
 
-/// The view's sections: what the events come to, and the list. `width` is the first's.
-pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, alone: &Projection, scenario: &Scenario, snapshot: Date, layout: Layout, width: f32) -> (El, El) {
+/// The view's sections: what the events come to, and the list.
+pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, against: &Against) -> (El, El) {
+    let &Against { scenario, alone, snapshot, layout, width } = against;
     let outlook = s.life_outlook();
     let Some(outlook) = outlook.as_ref() else { return (el(), el()) };
     let bp = s.todays_money().then(|| s.data.inflation_bp());
@@ -240,7 +252,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, alone: &Projection, scenario
     };
     let first = col().key("projections/life").w_full().gap(16.0)
         .child(top)
-        .child(plot(s, k, layer, &with, &alone, scenario, snapshot, layout, width))
+        .child(plot(s, k, layer, against, &with, &alone))
         .child(foot)
         .children(chart::stale(s, k, snapshot));
     let second = col().w_full().gap(16.0).child(super::life_list::build(s, k, snapshot)).children(strains(s, k, &outlook.strains, snapshot));
