@@ -5,7 +5,7 @@
 //!
 //! Keys: `networth/milestones/…`, `networth/milestone-{id}`.
 
-use rune::{Cursor, El, Tx, col, el, row, text};
+use rune::{Align, Cursor, El, Tx, col, el, row, text};
 use rune_kit::{Kit, SegmentedControl, Switch};
 
 use crate::app::App;
@@ -30,6 +30,8 @@ pub struct State {
     /// The chart is without them. For this session, as the chart's lines are.
     pub hidden: bool,
     pub form: Option<MilestoneForm>,
+    /// What a field writes to once its form is closed: the date writes again as it loses the focus.
+    closed: MilestoneForm,
     pub removing: Option<MilestoneId>,
     /// The ones pressed on the chart, or just saved.
     pub chosen: Vec<MilestoneId>,
@@ -165,9 +167,13 @@ fn recorded(s: &App, k: &Kit, history: &[HistoryEntry], date: Date, beside: bool
         let label = small("Net worth".into()).single_line();
         return if beside { lines.child(amount).child(label) } else { lines.child(row().gap(8.0).items_center().child(label).child(amount)) };
     }
-    let lines = lines.child(small("Nothing recorded that day".into()).wrap());
+    let wrapped = |t: &str| {
+        let line = small(t.into()).wrap();
+        if beside { line.align(Align::End) } else { line }
+    };
+    let lines = lines.child(wrapped("Nothing recorded that day"));
     let Some(h) = near else { return lines };
-    lines.child(small(format!("Nearest: {} on {}", figure(h).shown(), h.date.short())).wrap())
+    lines.child(wrapped(&format!("Nearest: {} on {}", figure(h).shown(), h.date.short())))
 }
 
 fn milestone_row(s: &App, k: &Kit, history: &[HistoryEntry], number: usize, m: &Milestone, beside: bool) -> El {
@@ -241,7 +247,8 @@ pub(super) fn chart_action(s: &App, k: &Kit, narrow: bool) -> Option<El> {
 }
 
 fn form(s: &mut App) -> &mut MilestoneForm {
-    s.networth.milestones.form.get_or_insert_with(Default::default)
+    let m = &mut s.networth.milestones;
+    m.form.as_mut().unwrap_or(&mut m.closed)
 }
 
 pub(super) fn dialogs(s: &App, k: &Kit, layer: &mut Vec<El>) {
