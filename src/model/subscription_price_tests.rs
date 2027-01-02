@@ -38,6 +38,14 @@ fn purchases_at_either_price_dont_hide_a_rise() {
         let t = entry(&d, id, NOV()).track;
         assert_eq!((t.charges.len(), t.price, t.others), (11, Some(usd(1_299)), 1), "{dd}");
     }
+    // Or in the month after the rise, and again later.
+    let mut d = Data::new_file();
+    monthly(&mut d, "StreamFlix", 16, 1..=6, 1_200);
+    let id = confirm(&mut d, day(2026, 6, 20));
+    monthly(&mut d, "StreamFlix", 16, 7..=11, 1_548);
+    bill(&mut d, "StreamFlix", day(2026, 8, 12), 1_200);
+    bill(&mut d, "StreamFlix", day(2026, 10, 12), 1_200);
+    assert_eq!(entry(&d, id, NOV()).track.price, Some(usd(1_548)));
     // A real fall back to it, and a gap, still read as they are.
     let mut d = Data::new_file();
     monthly(&mut d, "StreamFlix", 14, 1..=4, 999);
@@ -247,6 +255,37 @@ fn a_second_rename_never_loses_it() {
         }
         assert_eq!(entry(&d, id, NOV()).track.payee, name);
     }
+}
+
+/// Made-up subscriptions whose price is known, on dates that wander, with up to two rises and
+/// three purchases beside them. (The numbers are the same every run.)
+#[test]
+fn the_price_is_right_whatever_else_was_bought() {
+    let mut seed: u64 = 88_172_645_463_325_252;
+    let mut random = move |n: i64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as i64
+    };
+    let mut wrong = 0;
+    for _ in 0..1_000 {
+        let mut d = Data::new_file();
+        let (months, dd) = (8 + random(16) as i32, random(27));
+        let start = day(2026, 11, 1).add_months(1 - months);
+        let (mut price, rise) = (500 + 100 * random(20), 3 + random(3) as i32);
+        let again = rise + 3 + random(8) as i32;
+        let mut known = Vec::new();
+        for m in 0..months {
+            // A first new charge alone may be a purchase: the last month never rises.
+            if (m == rise || m == again) && m + 1 < months { price = price * (105 + random(40)) / 100; }
+            known.push(bill(&mut d, "StreamFlix", start.add_months(m).add_days(dd + random(5) - 2), price));
+        }
+        for _ in 0..3 { bill(&mut d, "StreamFlix", start.add_days(random(30 * i64::from(months) - 25)), 500 + 50 * random(60)); }
+        let id = d.add_subscription("StreamFlix", 1, known[..3].to_vec(), Stage::Active);
+        wrong += usize::from(entry(&d, id, day(2026, 12, 1)).track.price != Some(usd(price)));
+    }
+    assert!(wrong <= 5, "{wrong} of 1,000");
 }
 
 /// Ten years at a few shops, at round prices.

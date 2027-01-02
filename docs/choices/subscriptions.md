@@ -26,6 +26,9 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
   charges, however low, once the price after them repeats.
 - **The old price off schedule** counts only where nothing on schedule does, so a new billing day is
   followed but a purchase at the old price doesn't undo a rise. It never makes a suggestion.
+- **Checked against made-up subscriptions** whose price is known, with wandering dates, rises, missed
+  months and purchases beside them: the price is right in more than 99 of 100. What is left can't be
+  told apart, such as a date a week off in the month the price rises.
 - **A payee that sells other things too** (more than two bills that don't fit) has to charge a new
   price twice before it counts. A lone amount there is more likely a purchase.
 - **Not prices:** a refund or a zero bill (never a charge), an amount that goes straight back the
@@ -33,7 +36,7 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
   half year or year at a price was a price. If the first bill in the book is the only one at the
   old price, a real rise reads as a starting price.
 - **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at
-  the same price, then new prices. A price already charged twice beside a plan is another plan's,
+  the same price, then new prices. A price already charged a period apart beside a plan is another plan's,
   so one that ends doesn't take over the other's bills. An active plan has the first choice of a new
   price, before an archived or dismissed one.
 - **A split bill** is one charge at its full amount.

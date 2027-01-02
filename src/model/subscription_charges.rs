@@ -75,33 +75,88 @@ pub(super) enum Reach {
     AnyDate,
 }
 
-/// How well a bill continues a charge; less is better: the [`Reach`] it takes, then the nearer
-/// amount, then the nearer date.
-type Fit = (Reach, i64, i64);
+/// How well a bill continues a charge; less is better: the [`Reach`] it takes, a new price that
+/// is charged again before one that isn't, then the nearer amount, then the nearer date.
+type Fit = (Reach, bool, i64, i64);
+
+/// What [`Run::fit`] is asked about: the charges as they stand while a run grows.
+#[derive(Clone, Copy)]
+struct Growing<'p> {
+    pauses: &'p [Pause],
+    reach: Reach,
+    busy: bool,
+    /// The first bill that was the charge before it grew.
+    first: usize,
+    /// The last two prices.
+    prices: [Money; 2],
+}
 
 impl<'a> Run<'a> {
     pub fn charges(&self) -> Vec<&'a Bill> {
         self.bills.iter().zip(&self.taken).filter(|(_, t)| **t).map(|(b, _)| *b).collect()
     }
 
-    /// How bill `b` continues the charge at `a` (`prices` are those it went by), or `None`.
-    fn fit(&self, a: usize, b: usize, prices: [Money; 2], pauses: &[Pause], reach: Reach) -> Option<Fit> {
+    /// How bill `b` continues the charge at `a`, after it or before it, or `None`. `starting`: the
+    /// earlier of them may be at a starting price, however low.
+    fn fit(&self, a: usize, b: usize, g: Growing<'_>, starting: bool) -> Option<Fit> {
         let (x, y) = (self.bills[a], self.bills[b]);
-        let same = prices.contains(&y.amount);
-        if !same && (reach == Reach::SamePrice || !near(x.amount, y.amount)) {
+        let same = g.prices.contains(&y.amount);
+        if !same && (g.reach == Reach::SamePrice || !starting && !near(x.amount, y.amount)) {
             return None;
         }
-        let (earlier, later) = (x.date.min(y.date), x.date.max(y.date));
-        let (days, _) = off_schedule(earlier, later, self.every);
+        let (earlier, later) = if a < b { (x, y) } else { (y, x) };
+        let (days, periods) = off_schedule(earlier.date, later.date, self.every);
         // A pause may move the day it is charged.
-        let on_schedule = days <= slack(self.every) || pauses.iter().any(|p| earlier < p.until && p.until <= later);
+        let on_schedule = days <= slack(self.every) || g.pauses.iter().any(|p| earlier.date < p.until && p.until <= later.date);
         let takes = match (same, on_schedule) {
             (true, true) => Reach::SamePrice,
             (true, false) => Reach::AnyDate,
             (false, true) => Reach::NewPrice,
             (false, false) => return None,
         };
-        (takes <= reach).then(|| (takes, (x.amount - y.amount).cents().abs(), days))
+        if takes > g.reach {
+            return None;
+        }
+        let again = takes == Reach::SamePrice || self.repeats(b, a < b);
+        if g.busy && !again {
+            return None;
+        }
+        if takes == Reach::NewPrice {
+            let start = starting && periods == 1 && earlier.amount < later.amount && (again || b < a);
+            // Charged a period apart beside the charge already: another plan's price.
+            let beside: Vec<Date> = (g.first..if a < b { b } else { self.bills.len() })
+                .filter(|j| !self.taken[*j] && self.bills[*j].amount == y.amount).map(|j| self.bills[j].date).collect();
+            if !start && !near(x.amount, y.amount) || beside.windows(2).any(|w| follows(w[0], w[1], self.every)) {
+                return None;
+            }
+        }
+        // The old price after a gap in which another near it was charged: a rise, and a purchase
+        // since. Left to the next pass, which sees the rise.
+        let passed = g.reach == Reach::SamePrice && periods > 1
+            && (a + 1..b).any(|j| near(x.amount, self.bills[j].amount) && follows(x.date, self.bills[j].date, self.every));
+        (!passed).then(|| (takes, !again, (x.amount - y.amount).cents().abs(), days))
+    }
+
+    /// Whether bill `i`'s amount is charged again a period later (or earlier), as a price is and a
+    /// purchase isn't.
+    fn repeats(&self, i: usize, later: bool) -> bool {
+        let bill = self.bills[i];
+        let span = 31 * i64::from(self.every) + slack(self.every);
+        let (from, to) = if later { (bill.date, bill.date.add_days(span)) } else { (bill.date.add_days(-span), bill.date) };
+        self.bills[self.bills.partition_point(|b| b.date < from)..].iter().take_while(|b| b.date <= to)
+            .any(|b| b.amount == bill.amount && follows(b.date.min(bill.date), b.date.max(bill.date), self.every))
+    }
+
+    /// Whether another bill in the same period continues the charge at `a` better than `b` does.
+    fn better(&self, a: usize, b: usize, fit: Fit, g: Growing<'_>, starting: bool) -> bool {
+        let date = |i: usize| self.bills[i].date;
+        let period = |i: usize| off_schedule(date(a).min(date(i)), date(a).max(date(i)), self.every).1;
+        let rival = |j: &usize| period(*j) == period(b) && self.fit(a, *j, g, starting).is_some_and(|f| f < fit);
+        if a < b {
+            (b + 1..self.bills.len()).take_while(|j| !apart(date(b), date(*j), self.every)).any(|j| rival(&j))
+        } else {
+            (0..b).rev().take_while(|j| !apart(date(*j), date(b), self.every)).any(|j| rival(&j))
+        }
     }
 
     /// For each bill, the first after it that is the charge.
@@ -139,76 +194,38 @@ impl<'a> Run<'a> {
     /// Adds the payee's other bills that continue the charge, after it, between its bills and
     /// before it.
     pub fn grow(&mut self, pauses: &[Pause], reach: Reach) {
-        let new_prices = reach >= Reach::NewPrice;
-        let n = self.bills.len();
-        let busy = self.busy();
         let Some(first) = self.taken.iter().position(|t| *t) else { return };
-        let following = self.following();
         let date = |run: &Self, i: usize| run.bills[i].date;
-        // Said again a period later (or earlier), as a price is and a purchase isn't.
-        let repeats = |run: &Self, i: usize, others: &mut dyn Iterator<Item = usize>| {
-            let longest = 31 * i64::from(run.every) + slack(run.every);
-            others.take_while(|j| date(run, i).days_until(date(run, *j)).abs() <= longest).any(|j| {
-                let (a, b) = (date(run, i).min(date(run, j)), date(run, i).max(date(run, j)));
-                run.bills[j].amount == run.bills[i].amount && follows(a, b, run.every)
-            })
-        };
-        // Charged a period apart beside the charge already: another plan's price, not a new one.
-        let rival = |run: &Self, i: usize, others: std::ops::Range<usize>| {
-            let beside: Vec<Date> = others.filter(|j| !run.taken[*j] && run.bills[*j].amount == run.bills[i].amount).map(|j| date(run, j)).collect();
-            beside.windows(2).any(|w| follows(w[0], w[1], run.every))
-        };
-        // The old price after a gap in which another near it was charged: a rise, and a purchase
-        // since. Left to the next pass, which sees the rise.
-        let passed = |run: &Self, last: usize, i: usize| {
-            reach == Reach::SamePrice && (last + 1..i).any(|j| near(run.bills[last].amount, run.bills[j].amount)
-                && follows(date(run, last), date(run, j), run.every) && apart(date(run, j), date(run, i), run.every))
-        };
-        let (mut last, mut price, mut so_far) = (first, [self.bills[first].amount; 2], 1);
-        for (i, next) in following.into_iter().enumerate().skip(first + 1) {
+        let start = Growing { pauses, reach, busy: self.busy(), first, prices: [self.bills[first].amount; 2] };
+        let (mut last, mut g, mut so_far) = (first, start, 1);
+        for (i, next) in self.following().into_iter().enumerate().skip(first + 1) {
             if !self.taken[i] {
-                let room = || apart(date(self, last), date(self, i), self.every)
-                    && next.is_none_or(|next| apart(date(self, i), date(self, next), self.every));
-                // Up to three first charges may be a starting price, however low, once the one after
-                // them repeats.
-                let started = new_prices && so_far <= 3 && self.every <= 3 && self.bills[i].amount > price[0] && follows(date(self, last), date(self, i), self.every)
-                    && repeats(self, i, &mut (i + 1..n));
-                let fit = self.fit(last, i, price, pauses, reach).or(started.then_some((Reach::NewPrice, 0, 0)));
-                let Some(fit) = fit.filter(|_| room()) else { continue };
-                if passed(self, last, i) || fit.0 == Reach::NewPrice && rival(self, i, first..i) || fit.0 > Reach::SamePrice && busy && !repeats(self, i, &mut (i + 1..n)) {
-                    continue;
-                }
-                let better = (i + 1..n).take_while(|j| !apart(date(self, i), date(self, *j), self.every))
-                    .any(|j| self.fit(last, j, price, pauses, reach).is_some_and(|f| f < fit));
-                if better {
+                // The first three charges may have been a starting price.
+                let starting = so_far <= 3 && self.every <= 3;
+                let Some(fit) = self.fit(last, i, g, starting) else { continue };
+                let room = apart(date(self, last), date(self, i), self.every) && next.is_none_or(|next| apart(date(self, i), date(self, next), self.every));
+                if !room || self.better(last, i, fit, g, starting) {
                     continue;
                 }
                 self.taken[i] = true;
             }
-            price = [self.bills[i].amount, price[0]];
+            g.prices = [self.bills[i].amount, g.prices[0]];
             last = i;
             so_far += 1;
         }
-        let (mut next, mut price) = (first, [self.bills[first].amount; 2]);
+        let (mut next, mut g) = (first, Growing { pauses: &[], ..start });
         for i in (0..first).rev() {
             if !apart(date(self, i), date(self, next), self.every) {
                 continue;
             }
-            // The payee's very first bills, up to three, may be at a starting price, however low.
-            let intro = new_prices && i < 3 && self.every <= 3 && self.bills[i].amount < self.bills[next].amount
-                && self.bills[..i].iter().all(|b| b.amount == self.bills[i].amount) && follows(date(self, i), date(self, next), self.every);
-            let fit = self.fit(next, i, price, &[], reach);
-            let Some(fit) = fit.or(intro.then_some((Reach::NewPrice, 0, 0))) else { continue };
-            if fit.0 == Reach::NewPrice && rival(self, i, first..n) || fit.0 > Reach::SamePrice && busy && !repeats(self, i, &mut (0..i).rev()) {
-                continue;
-            }
-            let better = (0..i).rev().take_while(|j| !apart(date(self, *j), date(self, i), self.every))
-                .any(|j| self.fit(next, j, price, &[], reach).is_some_and(|f| f < fit));
-            if better {
+            // So may the payee's very first bills, up to three.
+            let starting = i < 3 && self.every <= 3 && self.bills[..i].iter().all(|b| b.amount == self.bills[i].amount);
+            let Some(fit) = self.fit(next, i, g, starting) else { continue };
+            if self.better(next, i, fit, g, starting) {
                 continue;
             }
             self.taken[i] = true;
-            price = [self.bills[i].amount, price[0]];
+            g.prices = [self.bills[i].amount, g.prices[0]];
             next = i;
         }
     }
