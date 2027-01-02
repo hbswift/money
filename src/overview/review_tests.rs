@@ -11,12 +11,12 @@ use crate::expenses::View as Expenses;
 use crate::model::{Data, Date, Money, demo};
 use crate::testutil::{DT, TempDir, boxed_runtime, boxed_runtime_at, focused_key, frames, has_state, node, press, saved, settle, shows_text, store, type_text};
 
-fn on(m: u32, d: u32) -> Date {
+pub(super) fn on(m: u32, d: u32) -> Date {
     Date::new(2026, m, d).unwrap()
 }
 
 /// The smallest window, where the page scrolls.
-fn start(data: Data) -> Box<Runtime<App>> {
+pub(super) fn start(data: Data) -> Box<Runtime<App>> {
     let mut rt = boxed_runtime_at(review(data), crate::shell::MIN_WINDOW_SIZE);
     rt.frame(0.0);
     frames(&mut rt, 10);
@@ -29,14 +29,14 @@ fn scene(name: &str) -> App {
     app
 }
 
-fn show(rt: &mut Runtime<App>, key: &str) {
+pub(super) fn show(rt: &mut Runtime<App>, key: &str) {
     let key = key.to_owned();
     rt.update(move |_, tx| tx.scroll_center_in_instant("overview/review/page", key));
     frames(rt, 3);
 }
 
 /// A press with a modifier let go in the same frame, which lands its own switch.
-fn press_key(rt: &mut Runtime<App>, key: Key) {
+pub(super) fn press_key(rt: &mut Runtime<App>, key: Key) {
     let before = rt.state.unlanded;
     rt.key(KeyEvent::from(key));
     rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
@@ -45,7 +45,7 @@ fn press_key(rt: &mut Runtime<App>, key: Key) {
     frames(rt, 30);
 }
 
-fn click(rt: &mut Runtime<App>, key: &str) {
+pub(super) fn click(rt: &mut Runtime<App>, key: &str) {
     let before = rt.state.unlanded;
     rt.click(key);
     rt.physical_input(PhysicalInput::Modifiers(Mods::NONE));
@@ -286,8 +286,8 @@ fn a_month_without_balances_near_an_end_gives_no_change_and_offers_them() {
     let mut rt = boxed_runtime(app);
     frames(&mut rt, 10);
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "Net worth change: not known. Needs balances around both ends"), "{tree}");
-    assert!(shows_text(&tree, "Balances weren\u{2019}t recorded around the start or the end of October, so there is no change to show. The nearest are from Sep 12, 2026 and Nov 20, 2026."), "{tree}");
+    assert!(shows_text(&tree, "Net worth change: not known. No balances near Oct\u{a0}1 or Oct\u{a0}31"), "{tree}");
+    assert!(shows_text(&tree, "There are no balances near Oct\u{a0}1 or Oct\u{a0}31, so there is no change to show. The nearest are from Sep 12, 2026 and Nov 20, 2026."), "{tree}");
     assert!(!shows_text(&tree, "Why net worth") && !shows_text(&tree, "Breakdown"));
     assert!(shows_text(&tree, "Kept: $5,022.15"), "the rest is as usual");
     click(&mut rt, "overview/review/finish");
@@ -341,7 +341,7 @@ fn a_month_that_isnt_over_can_be_read_and_noted_but_not_finished() {
     frames(&mut rt, 5);
     assert!(rt.find("overview/review/finish").is_none() && rt.find("overview/review/note/edit").is_some());
     let tree = rt.accessibility_json();
-    assert!(shows_text(&tree, "so far") && shows_text(&tree, "November isn\u{2019}t over. Its change shows once there are balances around its end. The nearest are from Nov 1, 2026."), "{tree}");
+    assert!(shows_text(&tree, "so far") && shows_text(&tree, "November isn\u{2019}t over. Its change shows once there are balances near Nov\u{a0}30. The nearest are from Nov 1, 2026."), "{tree}");
 }
 
 #[test]

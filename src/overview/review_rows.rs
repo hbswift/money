@@ -137,7 +137,7 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
                     f
                 }
                 Balances::Missing { last } => {
-                    match last { Some(l) => format!("None recorded around the end of {month}. The last are from {}", day(*l, year)), None => "No balances recorded yet".into() }
+                    match last { Some(l) => format!("None near {}. The last are from {}", day(r.period.to, year), day(*l, year)), None => "No balances recorded yet".into() }
                 }
                 Balances::BeforeFirst { first } => format!("Your first balances are from {}", first.short()),
                 Balances::SoFar { last } => last.map_or_else(|| "No balances recorded yet".into(), |l| format!("Last recorded on {}", day(l, year))),
