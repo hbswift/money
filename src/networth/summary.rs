@@ -158,7 +158,7 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
     let right = if layout.wide() && d.snapshots.len() == 1 {
         text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted).wrap()
     } else {
-        col().min_w(0.0).gap(4.0).children((d.snapshots.len() > 1).then(|| chart_head(s, k, narrow)))
+        col().min_w(0.0).gap(4.0).children((d.snapshots.len() > 1).then(|| chart_head(s, k, chart_w)))
             .child(chart(s, k, &history, (from, to), narrow, chart_w, height))
     };
     let block = if layout.wide() && d.snapshots.len() == 1 {
@@ -181,11 +181,12 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
 
 const FIRST_CHART: &str = "The chart starts with your second snapshot.";
 
-fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
+/// The dates go, and the button's words are fewer, where all of it wouldn't fit in `width`.
+fn chart_head(s: &App, k: &Kit, width: f32) -> El {
     let snaps = &s.data.snapshots;
     let mut head = row().w_full().gap(8.0).items_center().justify_end().min_h(32.0);
-    let add = super::milestones::chart_action(s, k, narrow);
-    if !narrow && let (Some(first), Some(last)) = (snaps.first(), snaps.last()) {
+    let add = super::milestones::chart_action(s, k, width < 472.0);
+    if width >= 440.0 && let (Some(first), Some(last)) = (snaps.first(), snaps.last()) {
         let title = plot::period(first.date, last.date);
         head = head.child(text(title).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0).single_line().truncate());
     }
