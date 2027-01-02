@@ -429,3 +429,5 @@ mod found_again;
 mod odd;
 #[path = "store_receipts_late_tests.rs"]
 mod late;
+#[path = "store_receipts_refused_tests.rs"]
+mod refused;

@@ -336,17 +336,23 @@ fn send_late(root: &Path, c: &mut Catalog, folder: &str, late: Vec<String>) {
 
 /// What is in the book's folder that neither a copy being made (`files`) nor the book being saved
 /// (`data`) lists goes into the history folder `book` too, where it hasn't got it: a receipt
-/// removed while it couldn't be taken may be listed by an earlier copy. What was put there now.
-pub fn hold_unlisted(live: &Path, files: Option<&BTreeSet<String>>, data: &Data, book: &Path, sealed: bool) -> Vec<String> {
+/// removed while it couldn't be taken may be listed by an earlier copy. What is there of them that the extra folder hasn't been given
+/// (`sent`): also what was put there for a save that then failed, and its queue with it.
+pub fn hold_unlisted(live: &Path, files: Option<&BTreeSet<String>>, data: &Data, book: &Path, sealed: bool, sent: &[String]) -> Vec<String> {
     let Some(files) = files.filter(|_| matches!(span(book), Ok(Some(_)))) else { return Vec::new() };
     let (here, saved) = (held(book), data.stored_files());
-    let others = receipts::stored_in(live).into_iter().filter(|n| !files.contains(n) && !saved.contains(n) && !here.iter().any(|h| is_it(h, n, &live.join(n))));
-    others.filter_map(|n| put(live, &n, book, sealed).ok()).collect()
+    let others = receipts::stored_in(live).into_iter().filter(|n| !files.contains(n) && !saved.contains(n));
+    let of_it = others.filter_map(|n| match here.iter().find(|h| is_it(h, &n, &live.join(&n))) {
+        Some(h) if sent.contains(&h.name) || sealed && is_readable_name(&h.name) => None,
+        Some(h) => Some(h.name.clone()),
+        None => put(live, &n, book, sealed).ok(),
+    });
+    of_it.collect()
 }
 
 /// Gives the history of the book `name` the receipts in its folder `live` that are another copy of
 /// a stored file (a duplicate Finder made, say), under the name its copies may list: the file by
-/// that name can be gone, or damaged. An error when it can't take one.
+/// that name can be gone, or damaged. An error when it couldn't take one, after trying them all.
 pub fn hold_strays(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> io::Result<()> {
     let strays: Vec<(PathBuf, String)> = strays::list(live)?.into_iter().filter_map(|s| Some((s.path, s.name?))).collect();
     if strays.is_empty() {
@@ -361,9 +367,9 @@ pub fn hold_strays(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> 
     let sealed = is_sealed(root, name, &book);
     let here = held(&book);
     let new = strays.iter().filter(|(from, name)| !here.iter().any(|h| is_it(h, name, from)));
-    let late = new.map(|(from, name)| put_file(from, name, &book, sealed)).collect::<io::Result<Vec<String>>>()?;
-    send_late(root, &mut c, &folder, late);
-    Ok(())
+    let (late, failed): (Vec<_>, Vec<_>) = new.map(|(from, name)| put_file(from, name, &book, sealed)).partition(Result::is_ok);
+    send_late(root, &mut c, &folder, late.into_iter().flatten().collect());
+    failed.into_iter().next().map_or(Ok(()), |first| first.map(|_| ()))
 }
 
 /// Before the book `name` goes to the Trash: everything in its folder is held, since a book

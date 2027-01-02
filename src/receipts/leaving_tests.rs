@@ -2,11 +2,13 @@
 //! a dialog open.
 
 use super::race_tests::protect;
-use super::tests::{attach, draw, edit, home, pdf, picked, save};
+use super::tests::{attach, draw, edit, home, open, pdf, picked, save};
 use super::{Target, form};
 use crate::books::folder::{self, book_path};
 use crate::books::receipts;
-use crate::testutil::{frames, saved, settle, type_text};
+use crate::model::household::household;
+use crate::model::{Date, Money};
+use crate::testutil::{TempDir, frames, saved, settle, type_text};
 
 #[test]
 fn quitting_waits_for_a_file_on_its_way_from_the_receipts_tab() {
@@ -190,4 +192,39 @@ fn a_save_dialog_left_open_holds_nothing_of_a_locked_book() {
     rt.resolve_file_dialog(None).unwrap();
     settle(&mut rt);
     assert_eq!((held,tracked.strong_count()),(0,0));
+}
+
+#[test]
+fn a_receipt_written_by_a_save_that_was_cancelled_can_be_saved_as_a_copy() {
+    let dir = TempDir::new("u1");
+    let day = |m, d| Date::new(2026, m, d).unwrap();
+    let mut d = household();
+    let m = d.accounts.iter().find(|a| a.name == "Mortgage").unwrap().id;
+    let (e, l) = (d.snapshot_on(day(10, 1)).unwrap().id, d.snapshot_on(day(11, 1)).unwrap().id);
+    let bill = d.bills.iter().find(|b| b.payee == "Cedar Mortgage" && b.date == day(10, 5)).unwrap().id;
+    d.bills.iter_mut().find(|b| b.id == bill).unwrap().debt = None;
+    d.set_paid_in(m, e, l, Some(Money::from_cents(264_000)), None);
+    crate::books::folder::create(&dir.0, "Home", &d).unwrap();
+    std::fs::create_dir(dir.0.join("Picked")).unwrap();
+    std::fs::write(dir.0.join("Picked/a.pdf"), pdf("pages=3")).unwrap();
+    let mut rt = open(&dir.0);
+    let mut f = crate::expenses::BillForm::new(day(10, 20), rt.state.data.categories.first().map(|c| c.id));
+    f.debt = Some(m);
+    f.amount = crate::ui::AmountDraft::grouped(Some(Money::from_cents(5_000)));
+    rt.state.expenses.form = Some(f);
+    frames(&mut rt, 3);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    save(&mut rt);
+    assert!(rt.state.networth.link_question.is_some(), "asked");
+    frames(&mut rt, 3);
+    rt.click("networth/link-question/cancel");
+    frames(&mut rt, 3);
+    rt.update(|s, tx| s.view_form_receipt(1, tx));
+    draw(&mut rt);
+    rt.click("receipts/viewer/save");
+    frames(&mut rt, 2);
+    let dest = dir.0.join("copy.pdf");
+    rt.resolve_file_dialog(Some(dest.clone())).unwrap();
+    settle(&mut rt);
+    assert_eq!(std::fs::read(dest).ok(), Some(pdf("pages=3")));
 }
