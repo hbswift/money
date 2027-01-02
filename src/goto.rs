@@ -62,7 +62,7 @@ pub const PLACES: &[Place] = &[
     tab("expenses-receipts", "Receipts", &EXPENSES, |s, tx| lower(s, 3, tx)),
     tab("expenses-unusual", "Unusual purchases", &EXPENSES, |s, tx| {
         s.navigate(Route::Expenses);
-        s.open_unusual(false, tx);
+        s.open_unusual(expenses::UnusualFrom::GoTo, tx);
     }),
     tab("expenses-budgets", "Budgets", &EXPENSES, |s, _| {
         s.navigate(Route::Expenses);

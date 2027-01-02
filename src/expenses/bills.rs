@@ -100,12 +100,15 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
     // CSV buttons on the first line, the count and filters on the second (77), as they are beside
     // the charts when one line can't hold them.
     let beside = layout.wide() && !ui.flow.on;
-    let two_lines = compact || (ui.lower != Lower::Grid && one_line_width(d, k, b.count, ui, &labels, tags.is_some()) > width);
+    // The review's button is here only when the view row has no room for it.
+    let unusual = (!super::unusual::in_view_row(k, layout.width)).then(|| super::unusual::open_button(k, "Unusual purchases"));
+    let two_lines = compact || unusual.is_some() || (ui.lower != Lower::Grid && one_line_width(d, k, b.count, ui, &labels, tags.is_some()) > width);
     let lay = |count: Option<El>, controls: Vec<El>| -> El {
         if two_lines {
             col().key("expenses/lower/head").w_full().gap(8.0)
                 .child(row().w_full().gap(12.0).items_center().child(tabs.clone()).child(el().grow(1.0)).child(csv_btns.clone()))
-                .child(row().w_full().gap(12.0).items_center().flex_wrap().children(count).child(el().grow(1.0)).children(controls))
+                .child(row().w_full().gap(12.0).items_center().flex_wrap().justify_end().children(count).children(unusual.clone()).child(el().grow(1.0))
+                    .child(row().gap(12.0).items_center().children(controls)))
         } else {
             row().key("expenses/lower/head").w_full().gap(12.0).items_center().flex_wrap().child(tabs.clone()).children(count)
                 .child(el().grow(1.0)).child(row().gap(12.0).items_center().children(controls)).child(csv_btns.clone())
@@ -211,7 +214,6 @@ pub fn lower(s: &App, d: &Data, k: &Kit, layer: &mut Vec<El>, b: &SpendingBundle
                     .key("expenses/bills/category-trend"),
             );
         }
-        hint = hint.child(super::unusual::open_button(k, true).key(super::unusual::OPEN));
         // Edit and Delete are always under the list, off until a bill is chosen: in the header
         // they would wrap it, moving the rows from under a double-click.
         hint = hint.child(actions(k, current));

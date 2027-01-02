@@ -12,24 +12,39 @@ use rune_kit::{Kit, SegmentedControl};
 
 use super::recurring::{date_words, status_line};
 use super::summary::{bill_category_summary, category_label};
-use super::unusual_actions::{Page, Said};
-use super::{period, unusual_detail, view_row};
+use super::spending::{ROW_GAP, SCOPES};
+use super::unusual_actions::{From, Page, Said};
+use super::{VIEWS, period, unusual_detail, view_row};
 use crate::app::App;
 use crate::instant::{PickNow, switching};
 use crate::model::book::{count_word, plural};
 use crate::model::expenses::Scope;
+use crate::model::payees;
+use crate::model::periods::{Choice, range_words};
 use crate::model::unusual::{Finding, Reason, Review};
+use crate::ui::layout::text_width;
 use crate::ui::{EmptyState, Layout, MoneyText, Screen, TopBar, badges, buttons, describe_row, icons, page_gapped, theme};
 
-/// The button under Spending's bill list.
+/// Spending's button.
 pub const OPEN: &str = "expenses/unusual/open";
+pub const ASK: &str = "Review unusual purchases";
 const ROW_H: f32 = 84.0;
 
 /// Review unusual purchases: nothing is worked out until it is pressed.
-pub fn open_button(k: &Kit, from_list: bool) -> El {
-    buttons::section_action("Review unusual purchases")
-        .on_press(switching(move |s: &mut App, tx: &mut Tx| s.open_unusual(from_list, tx)))
-        .build(k)
+pub fn open_button(k: &Kit, words: &str) -> El {
+    buttons::section_action(words).on_press(switching(|s: &mut App, tx: &mut Tx| s.open_unusual(From::Button, tx))).build(k).label(ASK).key(OPEN)
+}
+
+/// The same after an import, in its line.
+pub fn after_import_button(k: &Kit) -> El {
+    buttons::section_action(ASK).on_press(switching(|s: &mut App, tx: &mut Tx| s.open_unusual(From::Import, tx))).build(k).key("import/post-banner/unusual")
+}
+
+/// Whether Spending's button fits between the tabs and the scope in a view row `width` wide. In
+/// a narrower window it is over the bill list.
+pub fn in_view_row(k: &Kit, width: f32) -> bool {
+    let button = text_width(ASK, k.ty.ui_medium) + 24.0;
+    theme::segments_width(k, &VIEWS) + theme::segments_width(k, &SCOPES) + button + 2.0 * ROW_GAP <= width
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) -> Screen {
@@ -49,6 +64,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
     let width = layout.width;
     let mut sections: Vec<El> = s.expenses.status.as_ref().filter(|st| !st.skipped).map(|st| status_line(k, st)).into_iter().collect();
     sections.extend(period::outside_line(s, k));
+    sections.extend(imported_outside(s, k));
     sections.extend(ui.said.iter().map(|said| said_line(k, said)));
     sections.push(heading(s, k, &review, width));
     let beside = width >= 833.0;
@@ -75,6 +91,22 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>, add: El) ->
         return header.over(layout.page(k, "expenses", layout.gap(), sections));
     }
     header.over(page_gapped(k, layout, "expenses", gap, sections))
+}
+
+/// After an import: how many of its bills Spending's period leaves out, and a way to see them.
+fn imported_outside(s: &App, k: &Kit) -> Option<El> {
+    let (n, of, dates) = s.unusual_import_outside()?;
+    let bills = match (n, of) {
+        (_, 1) => "The bill you just imported is".to_owned(),
+        (1, _) => format!("1 of the {of} bills you just imported is"),
+        _ if n == of => format!("The {of} bills you just imported are"),
+        _ => format!("{n} of the {of} bills you just imported are"),
+    };
+    let words = format!("{bills} dated outside this period.");
+    let show = buttons::section_action(format!("Show {}", range_words(dates))).on_press(switching(move |s: &mut App, _: &mut Tx| s.set_spending_period(Choice::Dates(dates)))).build(k);
+    Some(row().key("expenses/unusual/imported").w_full().gap(8.0).items_center().role("status")
+        .child(text(words).font(k.ty.ui).color(k.c.text_base).wrap().grow(1.0).w(0.0))
+        .child(show.key("expenses/unusual/imported-dates")))
 }
 
 fn said_line(k: &Kit, said: &Said) -> El {
@@ -213,11 +245,12 @@ fn hidden_payees(s: &App, k: &Kit) -> Option<El> {
     }
     let mut list = col().key("expenses/unusual/hidden").w_full().role("list").label("Hidden payees");
     for (i, h) in hidden.iter().enumerate() {
+        let key = format!("expenses/unusual/show-{}", payees::key(&h.payee));
         let name = h.payee.clone();
         let show = {
             let name = name.clone();
             buttons::row_edit("Show again").on_press(move |s: &mut App, _: &mut Tx| s.show_unusual_payee(&name)).build(k)
-                .label(format!("Show {} again", h.payee)).key(format!("expenses/unusual/show-{i}"))
+                .label(format!("Show {} again", h.payee)).key(key)
         };
         list = list.child(theme::row_rule(k, row().w_full().h(48.0).gap(12.0).items_center().role("listitem")
             .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base).single_line().truncate().help_when_truncated(name).grow(1.0).w(0.0).min_w(0.0))

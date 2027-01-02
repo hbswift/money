@@ -116,7 +116,7 @@ fn looks_right_hide_undo_and_taking_both_back() {
     click(&mut rt, "expenses/unusual/page/segment1");
     assert_eq!(listed(&rt, "Corner Grocer"), Some(grocer));
     assert!(shows(&rt, "Hidden payees"));
-    click(&mut rt, "expenses/unusual/show-0");
+    click(&mut rt, "expenses/unusual/show-city power & light");
     click(&mut rt, "expenses/unusual/again");
     assert!(rt.state.data.unusual.is_empty() && shows(&rt, "Nothing reviewed"));
     click(&mut rt, "expenses/unusual/page/segment0");
@@ -180,8 +180,50 @@ fn it_follows_the_period_and_not_the_filters() {
     click(&mut rt, "expenses/period-2025");
     assert!(rt.state.expenses.unusual.page == Page::ToReview);
     assert!(listed(&rt, "Corner Grocer").is_none());
+    // Bills dated after today count in the year on Spending, and are checked here.
+    rt.update(|s, _| {
+        let b = s.data.bills.iter().find(|b| b.payee == "Corner Grocer").cloned().unwrap_or_else(|| panic!());
+        s.edit(|d| d.add_bill(crate::model::expenses::BillInput { date: day(2026, 12, 5), category: b.category, amount: Money::from_units(900), payee: b.payee, note: String::new(), tags: Vec::new(), debt: None, splits: Vec::new() }));
+        s.set_spending_period(crate::model::periods::Choice::Year(2026));
+    });
+    frames(&mut rt, 10);
+    assert!(rt.state.today == day(2026, 11, 20) && shows(&rt, "Dec 5  \u{b7}  Groceries"));
     click(&mut rt, "expenses/unusual/back");
     assert!(rt.state.expenses.scope == crate::model::expenses::Scope::Utilities && rt.state.expenses.search.text == "nothing", "as they were");
+}
+
+/// In view without scrolling at the default size. In the smallest window it is over the bill list.
+#[test]
+fn the_button_is_easy_to_find() {
+    for (size, fixed) in [(crate::shell::WINDOW_SIZE, true), (crate::shell::MIN_WINDOW_SIZE, false)] {
+        let mut rt = boxed_runtime_at(scene("expenses-spending"), size);
+        rt.frame(0.0);
+        frames(&mut rt, 10);
+        let y = |rt: &Runtime<App>, key: &str| rt.find(key).unwrap_or_else(|| panic!("{key}")).1;
+        let at = y(&rt, "expenses/unusual/open");
+        assert_eq!((at - y(&rt, "expenses/scope")).abs() < 2.0, fixed, "{size:?}");
+        assert!(at < if fixed { 100.0 } else { y(&rt, "expenses/bills/edit") - 200.0 }, "{size:?}: {at}");
+    }
+}
+
+/// The period stays as it was; what it leaves out of the import is said, with a way to it.
+#[test]
+fn an_import_outside_the_period_says_so() {
+    let mut rt = open("expenses-unusual-imported");
+    assert!(shows(&rt, "2 of the 3 bills you just imported are dated outside this period."));
+    assert!(shows(&rt, "Show Oct 19 \u{2013} Nov 18, 2026"));
+    click(&mut rt, "expenses/unusual/page/segment1");
+    click(&mut rt, "expenses/unusual/page/segment0");
+    click(&mut rt, "expenses/unusual/imported-dates");
+    assert_eq!(rt.state.expenses.choice(rt.state.today), crate::model::periods::Choice::Dates(crate::model::expenses::Period { from: day(2026, 10, 19), to: day(2026, 11, 18) }));
+    assert!(rt.state.expenses.unusual.page == Page::ToReview && rt.find("expenses/unusual/imported").is_none() && listed(&rt, "Corner Grocer").is_some());
+    // Opened in any other way it says nothing of an import.
+    rt.update(|s, tx| {
+        s.set_spending_period(crate::model::periods::Choice::Year(2024));
+        s.open_unusual(super::unusual_actions::From::GoTo, tx);
+    });
+    frames(&mut rt, 10);
+    assert!(rt.find("expenses/unusual/imported").is_none());
 }
 
 /// From the button and back, by keyboard alone.
