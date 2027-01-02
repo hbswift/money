@@ -205,7 +205,7 @@ fn leading_width(layout: Layout) -> f32 {
 }
 
 /// How far from the forecast, on which date, and the two net worths.
-fn top(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, report: &Report, c: &Comparison, at: usize, layout: Layout) -> El {
+fn top(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, report: &Report, (at, c): (SnapshotId, &Comparison), layout: Layout) -> El {
     let (sym, width) = (s.money_fmt(), leading_width(layout));
     let by = c.difference();
     let state = if sym.is_hidden() { "Compared with forecast on" } else if by.is_zero() { "Level with forecast on" } else if by.is_positive() { "Ahead of forecast on" } else { "Behind forecast on" };
@@ -213,7 +213,7 @@ fn top(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, report: &Report
     look.ty.ui_medium = theme::CARD_LABEL;
     look.c.text_base = k.c.text_accent;
     look.c.icon_muted = k.c.text_accent;
-    let date = Select::options("projections/saved/date", &report.dates).label("Date to compare").current(Some(&report.snapshots[at].0.to_string()))
+    let date = Select::options("projections/saved/date", &report.dates).label("Date to compare").current(Some(&at.to_string()))
         .open_state(&s.projections.saved.dates, |s: &mut App| &mut s.projections.saved.dates)
         .on_choose(|s: &mut App, id: &str, tx: &mut Tx| {
             s.projections.saved.picked = id.parse().ok().map(SnapshotId);
@@ -401,7 +401,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, layout: La
     let Some(c) = beside.as_ref() else { return header.over(page(k, layout, "projections-saved", nothing_later(s, k, f))) };
     let width = leading_width(layout);
     let first = col().key("projections/saved").w_full().gap(12.0)
-        .child(top(s, k, layer, f, report, c, at, layout))
+        .child(top(s, k, layer, f, report, (report.snapshots[at].0, c), layout))
         .child(plot(s, k, f, report, at, layout))
         .child(units(s, k, f, width))
         .children(notes(s, k, f, report));
