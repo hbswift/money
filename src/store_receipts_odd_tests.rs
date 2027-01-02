@@ -400,3 +400,58 @@ fn a_half_written_receipt_doesnt_outlive_setting_a_password() {
     assert!(b.ask(Job::Lock { name:"Home".into() }).iter().any(|r| matches!(r, Reply::Locked {..})));
     assert!(holds_readable(&b.live()).is_empty(),"{:?}",holds_readable(&b.live()));
 }
+
+#[test]
+fn a_late_save_while_the_readable_file_is_still_there_keeps_the_encrypted_one() {
+    let mut b = returned("ri-late-save");
+    b.edit_on(2);
+    // The history can take nothing just now, so the readable original stays beside its encrypted one.
+    std::fs::remove_dir_all(b.kept()).ok();
+    std::fs::write(b.kept(), "in the way").unwrap();
+    let store = b.store.as_ref().unwrap();
+    let hang = store.pause();
+    assert!(store.flush_quitting(Duration::from_millis(1)).is_err(), "quitting timed out");
+    b.data.bills.last_mut().unwrap().note = "typed after Cancel quit".into();
+    store.save(book_path(b.root(), "Home"), b.data.clone());
+    hang.send(()).unwrap();
+    // (The history is back before that save is written.)
+    let until = Instant::now() + Duration::from_secs(5);
+    while !receipts::stored_in(&b.live()).iter().all(|n| n.ends_with(".enc")) && store.take_replies().into_iter().map(|r| if let Reply::ReceiptsProtected { result: Ok(r), .. } = r { b.data.refile(&r.changes) }).count() == 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::fs::remove_file(b.kept()).unwrap();
+    store.flush(Duration::from_secs(10));
+    b.data.bills.last_mut().unwrap().note = "and the next edit".into();
+    b.save();
+    b.check(4);
+}
+
+#[test]
+fn the_extra_folder_isnt_left_without_a_receipt_when_the_history_couldnt_be_read_once() {
+    let mut b = Bench::new("ri-unread");
+    let out = TempDir::new("ri-unread-out");
+    b.edit_on(2);
+    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
+    mode(&b.kept(), 0o300);
+    b.edit_on(3);
+    mode(&b.kept(), 0o700);
+    b.ask(Job::RetryFolder);
+    b.data.delete_bill(b.bills[1]);
+    b.save();
+    for d in [4, 5] { b.edit_on(d); b.ask(Job::RetryFolder); }
+    let n = brings(&TempDir::new("ri-unread-in").0, &out.0.join("Home/2027-01-03 090000/Home.json"), None);
+    let here = brings(&TempDir::new("ri-unread-here").0, &b.kept().parent().unwrap().join("2027-01-03 090000/Home.json"), None);
+    assert_eq!((here, n), (4, 4));
+}
+
+#[test]
+fn a_deleted_plain_books_backup_has_a_receipt_that_was_there_as_finders_duplicate() {
+    let mut b = Bench::new("ri-duplicate");
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let file = b.live().join(a.stored_name().unwrap());
+    std::fs::rename(&file, b.live().join(format!("{} copy.pdf", a.file))).unwrap();
+    b.edit_on(2);
+    let source = b.kept().parent().unwrap().join("2027-01-02 090000/Home.json");
+    b.ask(Job::Trash { name: "Home".into() });
+    assert_eq!(brings(b.root(), &source, None), 4);
+}

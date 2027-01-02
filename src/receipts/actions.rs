@@ -407,7 +407,7 @@ impl App {
                         self.exit.told &= r.left > 0;
                         self.receipts_refiled(&name, true, r);
                     }
-                    Err(why) => self.receipts.cant_protect(format!("Some receipts of \u{201c}{name}\u{201d} can be read without its password: {why}."), &mut self.notice),
+                    Err(why) => self.receipts.cant_protect(format!("Money can\u{2019}t be sure that no receipt of \u{201c}{name}\u{201d} can be read without its password: {why}."), &mut self.notice),
                 }
             }
             Reply::ReceiptSaved { dest, result } => self.receipt_saved(dest, result),

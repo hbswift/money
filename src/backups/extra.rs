@@ -247,12 +247,12 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
 }
 
 /// The receipts the copy at `rel` needs in the extra folder with it (none for a receipt).
-fn copy_needs(root: &Path, rel: &str, bytes: &[u8]) -> Vec<(String, u64)> {
+fn copy_needs(root: &Path, rel: &str, bytes: &[u8]) -> std::io::Result<Vec<(String, u64)>> {
     let mut parts = rel.split('/');
-    let (Some(book), Some(at)) = (parts.next(), parts.next().and_then(|s| NaiveDateTime::parse_from_str(s, super::history::STAMP).ok())) else { return Vec::new() };
+    let (Some(book), Some(at)) = (parts.next(), parts.next().and_then(|s| NaiveDateTime::parse_from_str(s, super::history::STAMP).ok())) else { return Ok(Vec::new()) };
     let listed = receipts::listed_by(bytes);
-    let needed = receipts::needed_there(&backups_dir(root).join(book), at, folder::is_encrypted_bytes(bytes));
-    needed.into_iter().filter(|(name, _)| listed.as_ref().is_none_or(|l| l.contains(name))).map(|(name, size)| (receipts::waiting(book, &name), size)).collect()
+    let needed = receipts::needed_there(&backups_dir(root).join(book), at, folder::is_encrypted_bytes(bytes))?;
+    Ok(needed.into_iter().filter(|(name, _)| listed.as_ref().is_none_or(|l| l.contains(name))).map(|(name, size)| (receipts::waiting(book, &name), size)).collect())
 }
 
 /// On the store's thread: what waits for the extra folder and isn't already being copied
@@ -281,11 +281,14 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
         }
         let book = receipt.and_then(|r| folders.iter().find(|(f, _)| f == r)).map(|(_, name)| name.clone()).unwrap_or_default();
         // (Of two files under one name both go, or neither yet.)
-        match paths.iter().map(std::fs::read).collect::<std::io::Result<Vec<_>>>() {
-            Ok(files) => items.extend(files.into_iter().map(|bytes| {
-                let needs = copy_needs(root, rel, &bytes);
-                Item { rel: rel.clone(), book: book.clone(), bytes, needs }
-            })),
+        let read = |path: &PathBuf| {
+            let bytes = std::fs::read(path)?;
+            // (A copy whose receipts can't be looked for now waits with them.)
+            let needs = copy_needs(root, rel, &bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
+            Ok(Item { rel: rel.clone(), book: book.clone(), bytes, needs })
+        };
+        match paths.iter().map(read).collect::<std::io::Result<Vec<_>>>() {
+            Ok(files) => items.extend(files),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && paths.len() == 1 => gone.push(rel.clone()),
             Err(_) => {}
         }
