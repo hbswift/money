@@ -16,7 +16,8 @@
   link names its return tab (`‹ Accounts` or `‹ Holdings`, and opening an account from a
   goal selects `Accounts`).
 - Cash flow moves **By month / Income** out of the toolbar into the fixed row.
-- Projections moves **Scenarios / Regular investment / Goals** out of the toolbar into the
+- Projections (which has had **Life events** after Scenarios since January 2027, and says
+  "Investment" in a narrow page) moves **Scenarios / Regular investment / Goals** out of the toolbar into the
   fixed row, with the shared horizon (`1Y`–`40Y`, `Custom`) at the row's trailing edge on
   Scenarios and Goals; the custom stepper wraps under the presets without shifting the tabs.
   A goal's page keeps the row with `Goals` selected.

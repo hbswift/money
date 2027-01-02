@@ -226,3 +226,20 @@ pub fn with_goals(mut d: Data) -> Data {
     }
     d
 }
+
+/// The household with issue #22's three events: $20,000 out of High-Yield Savings in May 2028,
+/// $500 more into Brokerage each month from January 2029, and $4,000 a month out of High-Yield
+/// Savings from July through December 2031.
+pub fn with_life_events(mut d: Data) -> Data {
+    use super::life_events::{EventInput, Flow, When};
+    let events = [
+        ("Renovate the kitchen", "High-Yield Savings", Flow::Withdrawal, 2_000_000, When::Once((2028, 5))),
+        ("Invest more each month", "Brokerage", Flow::Deposit, 50_000, When::From((2029, 1))),
+        ("Take six months off", "High-Yield Savings", Flow::Withdrawal, 400_000, When::Between { first: (2031, 7), last: (2031, 12) }),
+    ];
+    for (name, on, flow, cents, when) in events {
+        let account = account(&d, on);
+        d.add_life_event(&EventInput { name: name.into(), account, flow, amount: Some(Money::from_cents(cents)), when });
+    }
+    d
+}

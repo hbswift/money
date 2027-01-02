@@ -40,7 +40,7 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], 
         .flex_wrap()
         .child(text("Assumptions").font(crate::ui::theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(row().grow(1.0))
-        .child(picker(s, k, scenario, layer, ("projections/scenarios", "Scenario to edit")))
+        .child(picker(s, k, scenario, layer, ("projections/scenarios", "Scenario to edit"), None))
         .child(menu(s, k, layer));
     let defaults = match scenario.preset {
         Some(p) => format!("Accounts you haven't set use {}'s defaults for their kind.", p.name()),
@@ -55,7 +55,9 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, projections: &[Projection], 
         .child(head).child(table(s, k, scenario, projection, layout)).child(editing.mt(12.0))
 }
 
-pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (key, label): (&'static str, &str)) -> El {
+/// The shared choice of scenario, each with its own colour; or only the chosen one's dot, in `ink`,
+/// where the page draws it in that.
+pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (key, label): (&'static str, &str), ink: Option<rune::Color>) -> El {
     let mut options = Vec::new();
     let mut colors = Vec::new();
     for (i, sc) in s.data.scenarios.iter().enumerate() {
@@ -64,9 +66,10 @@ pub(super) fn picker(s: &App, k: &Kit, edited: &Scenario, layer: &mut Vec<El>, (
     }
     let current = edited.id.to_string();
     let dot = |ink| el().size(8.0, 8.0).radius(4.0).fill(ink);
-    let ink = colors.iter().find(|(id, _)| *id == current).map_or(k.c.text_muted, |(_, c)| *c);
+    let chosen = ink.unwrap_or_else(|| colors.iter().find(|(id, _)| *id == current).map_or(k.c.text_muted, |(_, c)| *c));
+    if ink.is_some() { colors.clear(); }
     Select::options(key, &options).label(label.to_owned())
-        .leading(dot(ink)).current(Some(&current))
+        .leading(dot(chosen)).current(Some(&current))
         .open_state(&s.projections.scenario_menu, |s: &mut App| &mut s.projections.scenario_menu)
         .option_leading(move |opt| colors.iter().find(|(id, _)| id == opt.id).map(|(_, c)| dot(*c)))
         .on_toggle_tx(move |s: &mut App, tx: &mut Tx| {

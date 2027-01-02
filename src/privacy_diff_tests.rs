@@ -116,6 +116,8 @@ fn differential_pair() -> (Data, Data) {
         // Goal: reached vs far short.
         data.add_goal(&GoalInput { name: "Reserve".into(), target: Some(Money::from_cents(100_000_000)), by: Some((2030, 6)), accounts: vec![inv] });
 
+        // Life events: covered and paying off nothing vs running short and clearing the debt.
+        crate::testutil::add_life_events(&mut data, (chk, if adverse { 90_000_000 } else { 100 }), (mort, if adverse { 500_000_000 } else { 100 }));
         // Retirement: on track vs shortfall.
         data.retire.people.push(Retiree { name: "Alex".into(), born: 1974, retire_age: 52 });
         data.retire.monthly_spend = Money::from_cents(if adverse { 1_200_000 } else { 300_000 });
@@ -228,6 +230,8 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
         capture(&mut rt, "pay");
         rt.update(|s, tx| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; s.land_switch(tx); });
         capture(&mut rt, "projections-scenarios");
+        rt.update(|s, tx| { s.projections.view = crate::projections::View::Life; s.land_switch(tx); });
+        capture(&mut rt, "projections-life");
         rt.update(|s, tx| { s.projections.view = crate::projections::View::Goals; s.land_switch(tx); });
         capture(&mut rt, "projections-goals");
         let gid = rt.state.data.goals[0].id;

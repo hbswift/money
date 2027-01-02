@@ -11,7 +11,22 @@ The scenario summary highlights the row whose assumptions are open for editing.
 If a prerequisite is missing, one message in the page body offers the relevant next
 step, Add account, Update balances or Add default scenarios. The view tabs stay available.
 
-**A regular investment.** Projections' second view (in Projections' fixed view row), apart from the
+**Life events** (issue #22). Projections' second view (in Projections' fixed view row): what some
+dated deposits and withdrawals do to a scenario. An event has a name, an account, a direction, an
+amount, and is once in a month, monthly from a month, or monthly from a month through another. The
+events are saved with the book, one list for every scenario, each with its own switch. Only this
+page uses them, and it says so. It shows net worth at the horizon with the events that are on and the
+difference from the scenario chosen; when it first reaches the amount Goals asks about, and how much
+sooner or later than the scenario does; a chart of the difference, or of both lines, with each event
+numbered at its first month; and the list: number, month, name, what it does in words, amount, switch.
+Pressing an event edits it, and Delete in the form asks first. The horizon and Today's money are
+shared with the other views. An event on a debt is an extra payment or more borrowed.
+An event in the latest snapshot's month or before, past the horizon, or on an archived or deleted
+account isn't counted, and its row says why. A withdrawal the account can't cover still counts in
+full, and the page says which account runs short, when and by how much. With every event off, the
+figures are the scenario's own. The choices are in [life events](../choices/life-events.md).
+
+**A regular investment.** Projections' third view, in the same row, apart from the
 scenarios so the same money isn't counted twice: a starting amount (optional, already
 invested today, growing for the whole term; the owner's call, 14 December 2026), an amount,
 how often (weekly, every two weeks, monthly, quarterly, yearly), at the beginning or end of
@@ -28,7 +43,7 @@ value when it goes in). Rates and payments stay as entered. The rate follows Ret
 inflation (3% to start) unless the book sets its own in the Inflation popover (0–20%, two
 decimals; Apply only). The switch is this Mac's, per book; it starts off.
 
-**Goals** (B6). Projections' third view. Above: when each scenario's net worth first
+**Goals** (B6). Projections' fourth view. Above: when each scenario's net worth first
 reaches an amount (a million to start; the milestone chip brings its own), its value at the
 horizon and over or short, in the units the switch says. Below: named goals, each a fixed
 target on one or more asset accounts with an optional month: progress (the latest balances'

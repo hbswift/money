@@ -60,7 +60,9 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   optional open `ImportReview` draft whose `ImportFile`s keep parsed rows plus privacy-safe
   `FileRowError` metadata—line, field and reason, never cell contents; 3 adds optional
   `Bill::files` (receipts, skipped when empty), `Data::subscriptions` (confirmed, archived and
-  dismissed recurring charges: bill ids, pauses, end date, linked reminder; skipped when empty) and optional
+  dismissed recurring charges: bill ids, pauses, end date, linked reminder; skipped when empty),
+  `Data::life_events` (dated deposits and withdrawals for Projections, each with its account, amount,
+  months and switch; skipped when empty) and optional
   `Bill::splits`—skipped in JSON when empty so unsplit bills serialize unchanged—and
   `UserOutcome::Split` for split rows in a CSV import draft).
   A book whose level is above this build's

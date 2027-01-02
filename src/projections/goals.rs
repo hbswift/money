@@ -279,7 +279,7 @@ fn goals_list(s: &App, k: &Kit, layer: &mut Vec<El>, start: Date, compact: bool)
     }
     let Some(sc) = s.edited_scenario() else { return el() };
     let scenario = s.data.scenarios.iter().position(|x| x.id == sc.id).unwrap_or(0);
-    let picker = super::assumptions::picker(s, k, sc, layer, ("projections/goals/scenario", "Scenario for account goals"));
+    let picker = super::assumptions::picker(s, k, sc, layer, ("projections/goals/scenario", "Scenario for account goals"), None);
     let head = row().w_full().gap(12.0).items_center()
         .child(text("Account goals").font(theme::SECTION_TITLE).color(k.c.text_base).role("heading"))
         .child(text(format!("{} {} snapshot  \u{b7}  Fixed targets", start.month_short(), start.day())).font(k.ty.small).color(k.c.text_muted).grow(1.0).w(0.0).single_line().truncate())

@@ -2,9 +2,10 @@
 //! optional month (a popover with the month and the year, Clear month and Done), and the
 //! asset accounts that count, with how many are chosen and their total.
 
-use rune::{Align, El, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, Field, Kit, Placement, Popover};
+use rune::{El, Tx, col, el, icon, row, text};
+use rune_kit::{Checkbox, Field, Kit};
 
+use super::month_field::{MonthField, Pick};
 use crate::app::App;
 use crate::model::goals::{GoalErrors, GoalInput};
 use crate::model::{AccountId, GoalId, Money};
@@ -81,68 +82,21 @@ fn form(s: &mut App) -> &mut GoalForm {
     s.projections.goals.form.get_or_insert_with(Default::default)
 }
 
-/// The month field: its trigger and, while open, the popover.
+/// The optional target month.
 fn month_field(s: &App, k: &Kit, layer: &mut Vec<El>, f: &GoalForm) -> El {
-    let words = f.by.and_then(|(y, m)| crate::model::Date::new(y, m, 1)).map_or("No date".to_owned(), |d| d.month_year());
-    let height = k.metrics.field.unwrap_or_else(|| rune_kit::FieldMetrics::kit(k)).height;
-    let trigger = row().key("projections/goal/month").w_full().h(height).px(12.0).gap(8.0).items_center().radius(k.radius.md)
-        .border(1.0, k.c.border_base).fill(k.c.bg_base).hover(k.c.hover).press(k.c.pressed).role("button").focusable(true).press_on_return()
-        .label(format!("Target month, {words}")).cursor(rune::Cursor::Pointer)
-        .on_press(|s: &mut App, _: &mut Tx| {
-            let seed = s.data.latest_snapshot().map(|x| (x.date.year(), x.date.month())).unwrap_or((s.today.year(), s.today.month()));
+    let years = s.data.goal_months().map_or((s.today.year(), s.today.year() + 40), |(a, b)| (a.year(), b.year()));
+    MonthField { key: "projections/goal", label: "Target month", value: f.by, none: "No date", draft: f.month, years, clear: true }
+        .build(k, layer, |s: &mut App, pick| {
+            let seed = s.data.latest_snapshot().map_or(s.today, |x| x.date);
             let f = form(s);
-            f.month = if f.month.is_some() { None } else { Some(f.by.unwrap_or(seed)) };
+            match pick {
+                Pick::Toggle => f.month = if f.month.is_some() { None } else { Some(f.by.unwrap_or((seed.year(), seed.month()))) },
+                Pick::Draft(month) => f.month = Some(month),
+                Pick::Done => (f.by, f.month, f.errors.month) = (f.month, None, None),
+                Pick::Clear => (f.by, f.month, f.errors.month) = (None, None, None),
+                Pick::Close => f.month = None,
+            }
         })
-        .child(icon(&icons::CALENDAR, 16.0).color(k.c.icon_muted))
-        .child(text(words).font(theme::tabular(k.ty.ui)).color(if f.by.is_some() { k.c.text_base } else { k.c.text_muted }).grow(1.0))
-        .child(icon(&icons::CHEVRON_DOWN, 12.0).color(k.c.icon_muted));
-    let trigger = k.focus_ring(trigger, 2.0, 2.0);
-    let Some((year, month)) = f.month else { return trigger };
-    let (first, last) = s.data.goal_months().map_or((s.today.year(), s.today.year() + 40), |(a, b)| (a.year(), b.year()));
-    let mut grid = col().w_full().gap(4.0).role("radiogroup").label("Month");
-    for r in 0..3u32 {
-        let mut line = row().w_full().gap(4.0);
-        for c in 0..4u32 {
-            let m = r * 4 + c + 1;
-            let on = m == month;
-            let month = crate::model::Date::new(2000, m, 1).map_or("", |d| d.month_short());
-            let cell = row().key(format!("projections/goal/month-{m}")).grow(1.0).w(0.0).h(28.0).center().radius(k.radius.md)
-                .fill(if on { k.c.bg_accent } else { theme::tint(k) }).role("radio").a11y_selected(on).focusable(true).press_on_return()
-                .label(month).cursor(rune::Cursor::Pointer)
-                .on_press(move |s: &mut App, _: &mut Tx| if let Some((y, _)) = form(s).month { form(s).month = Some((y, m)); })
-                .child(text(month).font(k.ty.small_medium).color(if on { k.c.white } else { k.c.text_base }));
-            let cell = if on {
-                cell.hover(k.c.contrast_hover).press(k.c.contrast_pressed)
-            } else {
-                cell.hover(k.c.hover).press(k.c.pressed)
-            };
-            line = line.child(k.focus_ring(cell, 2.0, 1.0));
-        }
-        grid = grid.child(line);
-    }
-    let step = |glyph: &'static rune::Icon, key: &str, label: &str, delta: i32, on: bool| {
-        rune_kit::IconButton::new(glyph).variant(rune_kit::IconButtonVariant::GhostMuted).control_size(rune_kit::ControlSize::Small)
-            .label(label.to_owned()).disabled(!on)
-            .on_press(move |s: &mut App, _: &mut Tx| if let Some((y, m)) = form(s).month { form(s).month = Some((y + delta, m)); })
-            .build(k).key(key.to_owned())
-    };
-    let years = row().w_full().items_center().label("Year")
-        .child(text("Year").font(k.ty.small).color(k.c.text_muted).grow(1.0))
-        .child(step(&icons::CHEVRON_LEFT, "projections/goal/year-less", "One year earlier", -1, year > first))
-        .child(text(year.to_string()).font(theme::tabular(k.ty.ui_medium)).color(k.c.text_base).w(52.0).align(Align::Center))
-        .child(step(&icons::CHEVRON_RIGHT, "projections/goal/year-more", "One year later", 1, year < last));
-    let body = col().w(232.0).gap(8.0)
-        .child(text("Month").font(k.ty.small).color(k.c.text_muted))
-        .child(grid)
-        .child(years)
-        .child(row().w_full().gap(8.0).pt(4.0).items_center()
-            .child(Button::new("Clear month").variant(ButtonVariant::Neutral).on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.by = None; f.month = None; f.errors.month = None; }).build(k).key("projections/goal/clear-month"))
-            .child(el().grow(1.0))
-            .child(Button::new("Done").variant(ButtonVariant::Contrast).on_press(|s: &mut App, _: &mut Tx| { let f = form(s); f.by = f.month.take(); f.errors.month = None; }).build(k).key("projections/goal/month-done")));
-    Popover::new("projections/goal/month-picker").trigger(trigger).label("Target month").open(true)
-        .placement(Placement::BottomStart).max_width(260.0).child(body)
-        .on_close(|s: &mut App| form(s).month = None)
-        .build(k, layer)
 }
 
 /// Count these accounts: the checkbox list, how many and their total.

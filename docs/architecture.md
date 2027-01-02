@@ -106,6 +106,9 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   receipt_export.rs    the exported files' names and the CSV list beside them            (expenses)
   expenses.rs          categories, bills, periods, year/month/category rollups      (expenses)
   projection.rs        scenarios, assumptions, the projection engine             (projections)
+  projection_edit.rs   adding, renaming, copying and deleting scenarios          (projections)
+  life_events.rs       dated deposits and withdrawals on top of a scenario: when each counts,
+                       what an account can't do (the rules in its header)           (projections)
   projection_rates.rs  parsing and formatting annual rates in basis points       (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour (BookColor) and icon (BookIcon), each one of six and read
@@ -351,12 +354,14 @@ src/import/            CSV import screens and app operations: mod.rs (`Ui`, `Imp
                        staged_account_tests.rs, review_tests.rs, review_r2_tests.rs,
                        fixes_tests.rs
 src/projections/       chart + horizon (chart.rs), assumptions, milestones, dialogs, tests.rs;
-                       invest.rs: the second view, "A regular investment" (invest_table.rs: its
+                       life.rs: the second view, Life events (life_list.rs: the list and its words;
+                       life_form.rs: Add/Edit event, Delete; life_tests.rs, life_form_tests.rs);
+                       invest.rs: the third view, "A regular investment" (invest_table.rs: its
                        years table; invest_tests.rs);
-                       inflation.rs: Today's money and its rate popover; the third view, Goals
-                       (goals.rs: the question and the list; goal_form.rs: Add/Edit goal, the
-                       month picker, Delete; goal_page.rs: a goal's own page; goals_tests.rs);
-                       scenes_inflation.rs, scenes_goals.rs
+                       inflation.rs: Today's money and its rate popover; the fourth view, Goals
+                       (goals.rs: the question and the list; goal_form.rs: Add/Edit goal, Delete;
+                       goal_page.rs: a goal's own page; goals_tests.rs); month_field.rs: a month in
+                       either form; scenes.rs, scenes_inflation.rs, scenes_goals.rs, scenes_life.rs
 src/updates/           updating Money (docs/spec/updates.md): mod.rs (Ui, the working threads, the checks
                        before a restart, `poll_updates`), source.rs (the Source seam: GitHub, or a
                        test's stand-in), github.rs (the feed, the signatures, the offer a download is

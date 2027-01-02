@@ -295,6 +295,7 @@ fn view_tabs_share_one_fixed_row_and_horizon_stays_put() {
             ("NetWorth/HoldingDetail", Box::new(|s: &mut App| { s.navigate(Route::NetWorth); s.networth.tab = crate::networth::Tab::Holdings; s.networth.portfolio.group = Some("ticker:VTI".into()); }), "networth/tabs"),
             ("Projections/Scenarios", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Scenarios; }), "projections/view"),
             ("Projections/Invest", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Invest; }), "projections/view"),
+            ("Projections/LifeEvents", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Life; }), "projections/view"),
             ("Projections/Goals", Box::new(|s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; }), "projections/view"),
             ("Projections/GoalDetail", Box::new(move |s: &mut App| { s.navigate(Route::Projections); s.projections.view = crate::projections::View::Goals; s.projections.goals.open = Some(goal); }), "projections/view"),
         ] {

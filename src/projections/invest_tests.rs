@@ -22,7 +22,7 @@ fn the_owners_example_typed_in_gives_both_figures_and_is_saved_with_the_book() {
     let mut rt = runtime(app);
     rt.frame(0.0);
     // The view is there even with no accounts: it doesn't start from the book's balances.
-    rt.click("projections/view/segment1");
+    rt.click("projections/view/segment2");
     frames(&mut rt, 2);
     assert_eq!(rt.state.projections.view, View::Invest);
     let tree = rt.accessibility_json();

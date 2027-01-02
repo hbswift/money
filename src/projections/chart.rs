@@ -54,16 +54,9 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
     let current = snapshot.months_until(s.today) == 0;
     let description = if current { format!("Projected net worth over the next {}", years_word(years)) }
         else { format!("Projected net worth over {} from {}", years_word(years), snapshot.short()) };
-    let labels = s.projections.labels_cache.get_or_compute((snapshot, years, current), || {
-        (0..=years * 12).map(|m| {
-            if m == 0 && current { "Now".into() }
-            else if m == 0 { snapshot.short() }
-            else { format!("{} · {}", snapshot.add_months(m as i32).month_year(), point_label(m)) }
-        }).collect()
-    });
     let mut chart = Plot::new("projections/chart", sym)
         .label(format!("{description}, {units}"))
-        .shared_labels(labels)
+        .shared_labels(point_labels(s, snapshot))
         .x_labels(time_labels(snapshot, years, width, current))
         .height(layout.size(216.0, 398.0))
         .forecast(primary, milestone.map(|m| m.month))
@@ -105,9 +98,21 @@ pub fn build(s: &App, k: &Kit, layer: &mut Vec<El>, (projections, nominal): (&[P
     body
 }
 
+/// What each month of a chart is called, for its readout and for assistive technology.
+pub(super) fn point_labels(s: &App, snapshot: Date) -> std::rc::Rc<Vec<String>> {
+    let (years, current) = (s.projections.horizon, snapshot.months_until(s.today) == 0);
+    s.projections.labels_cache.get_or_compute((snapshot, years, current), || {
+        (0..=years * 12).map(|m| {
+            if m == 0 && current { "Now".into() }
+            else if m == 0 { snapshot.short() }
+            else { format!("{} · {}", snapshot.add_months(m as i32).month_year(), point_label(m)) }
+        }).collect()
+    })
+}
+
 /// Use the snapshot as the date of month zero everywhere, including
 /// when the last recorded balances belong to a previous year.
-fn time_labels(snapshot: Date, years: u32, width: f32, current: bool) -> Vec<(usize, String)> {
+pub(super) fn time_labels(snapshot: Date, years: u32, width: f32, current: bool) -> Vec<(usize, String)> {
     let (step, max_labels) = chart_plan(years);
     let mut months: Vec<u32> = if years <= 3 {
         let n = (years * 12 / step) as usize + 1;
@@ -133,16 +138,19 @@ fn time_labels(snapshot: Date, years: u32, width: f32, current: bool) -> Vec<(us
     }).collect()
 }
 
+pub(super) fn horizon_labels() -> Vec<String> {
+    HORIZONS.iter().map(|y| format!("{y}Y")).chain(["Custom".to_owned()]).collect()
+}
+
 /// Six common horizons plus a bounded custom stepper. Keep it open
 /// while stepping through preset values on the way to another year.
-pub(super) fn horizon(s: &App, k: &Kit) -> El {
+pub(super) fn horizon(s: &App, k: &Kit, width: f32) -> El {
     let years = s.projections.horizon;
-    let mut labels: Vec<String> = HORIZONS.iter().map(|y| format!("{y}Y")).collect();
-    labels.push("Custom".to_owned());
+    let labels = horizon_labels();
     let preset = HORIZONS.iter().position(|y| *y == years);
     let custom = s.projections.custom_horizon || preset.is_none();
     let picked = if custom { Some(HORIZONS.len()) } else { preset };
-    let mut presets = SegmentedControl::new(&labels, picked).label("Horizon").width(Some(320.0)).scrolls(false)
+    let mut presets = SegmentedControl::new(&labels, picked).label("Horizon").width(Some(width)).scrolls(false)
         .on_pick_now(|s: &mut App, i: usize, tx: &mut Tx| {
             s.projections.custom_horizon = i == HORIZONS.len();
             if let Some(y) = HORIZONS.get(i) {
@@ -181,7 +189,7 @@ pub(super) fn horizon(s: &App, k: &Kit) -> El {
 }
 
 /// A nudge when the projection's starting balances are three months old or more.
-fn stale(s: &App, k: &Kit, snapshot: Date) -> Option<El> {
+pub(super) fn stale(s: &App, k: &Kit, snapshot: Date) -> Option<El> {
     let age = snapshot.months_until(s.today);
     (age >= 3).then(|| {
         row()

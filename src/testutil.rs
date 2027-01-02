@@ -170,3 +170,15 @@ pub fn start_with_vault(root: &std::path::Path, last: Option<&str>, vault: &crat
     let startup = crate::books::migrate::startup_with(root, last, &keys);
     App::start_with(startup, Some(root.to_path_buf()), trash_of(root), crate::model::demo::today(), (keys, vault.clone()))
 }
+
+/// A withdrawal of so many cents from one account in May 2028, and a deposit into another each
+/// month from January 2029.
+pub fn add_life_events(d: &mut crate::model::Data, out_of: (crate::model::AccountId, i64), into: (crate::model::AccountId, i64)) {
+    use crate::model::life_events::{EventInput, Flow, When};
+    for (name, (account, cents), flow, when) in [
+        ("New roof", out_of, Flow::Withdrawal, When::Once((2028, 5))),
+        ("Pay more", into, Flow::Deposit, When::From((2029, 1))),
+    ] {
+        d.add_life_event(&EventInput { name: name.into(), account: Some(account), flow, amount: Some(crate::model::Money::from_cents(cents)), when });
+    }
+}

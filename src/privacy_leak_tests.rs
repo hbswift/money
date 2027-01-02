@@ -85,6 +85,7 @@ pub(super) fn canary_book() -> Data {
 
     // Goal, Pay person, and Retirement plan.
     d.add_goal(&GoalInput { name: "Coast Goal".into(), target: Some(Money::from_cents(154_321_000)), by: Some((2034, 6)), accounts: vec![inv, sav] });
+    crate::testutil::add_life_events(&mut d, (sav, 83_172_645), (mort, 937_461));
     let pid = d.add_person("Alex", Frequency::EveryTwoWeeks, Money::from_cents(19_345_000), date(2026, 1, 1));
     if let Some(p) = d.person_mut(pid) {
         p.lines.push(PayLine { id: crate::model::PayLineId(1), name: "Health".into(), kind: LineKind::BeforeTax, value: PayValue::Amount(Money::from_cents(43_750)) });
@@ -110,7 +111,7 @@ pub(super) const CANARY_TOKENS: &[&str] = &[
     "3,847", "3847", "1,924", "742.81", "418.92", "539.17", "2,614",
     "4,125", "1,680",
     "14,827", "3,916", "7,413",
-    "1,543,210", "1.54M",
+    "1,543,210", "1.54M", "831,726", "831726", "9,374", "9374",
     "193,450", "437.50", "18,250",
     "8,645", "3,285",
 ];
@@ -422,13 +423,15 @@ fn canary_book_has_no_leaks_on_any_screen_tab_or_dialog() {
     rt.update(|s, _| s.cashflow.form = None);
     frames(&mut rt, 2);
 
-    // 6. Projections: Forecast + Goals + Edit goal.
+    // 6. Projections: Forecast + Life events + Goals + Edit goal.
     rt.update(|s, tx| { s.navigate(Route::Projections); s.land_switch(tx); });
     frames(&mut rt, 2);
     assert_no_leaks("canary/projections/forecast", &rt, CANARY_TOKENS);
-    rt.update(|s, tx| { s.projections.view = crate::projections::View::Goals; s.land_switch(tx); });
-    frames(&mut rt, 2);
-    assert_no_leaks("canary/projections/goals", &rt, CANARY_TOKENS);
+    for (name, view) in [("life-events", crate::projections::View::Life), ("goals", crate::projections::View::Goals)] {
+        rt.update(move |s, tx| { s.projections.view = view; s.land_switch(tx); });
+        frames(&mut rt, 2);
+        assert_no_leaks(&format!("canary/projections/{name}"), &rt, CANARY_TOKENS);
+    }
     let first_goal = rt.state.data.goals.first().unwrap().id;
     rt.update(move |s, tx| { s.projections.goals.open = Some(first_goal); s.land_switch(tx); });
     frames(&mut rt, 2);

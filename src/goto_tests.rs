@@ -46,7 +46,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
     assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Receipts", "Budgets", "Recurring bills", "Subscriptions", "What changed?", "Trends", "Import transactions"]);
     assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Calendar", "Next 12 months"]);
-    assert_eq!(of("Projections"), ["Scenarios", "Regular investment", "Goals"]);
+    assert_eq!(of("Projections"), ["Scenarios", "Life events", "Regular investment", "Goals"]);
     assert_eq!(of("Settings"), ["Backups"]);
     let mut ids: Vec<&str> = PLACES.iter().map(|p| p.id).collect();
     ids.sort_unstable();
@@ -206,6 +206,7 @@ fn showing(s: &App) -> &'static str {
         },
         Route::Projections => match s.projections.view {
             P::Scenarios => "projections-scenarios",
+            P::Life => "projections-life",
             P::Invest => "projections-invest",
             P::Goals => "projections-goals",
         },

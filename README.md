@@ -36,8 +36,8 @@ bank logins. Your data stays in a file on your Mac.
   up every one for a tag and export them together.
 - **Cash flow.** Record income by hand or on a schedule, see paydays and bills on a calendar, and see
   what you kept each month and what the next twelve could look like.
-- **Projections.** Compare scenarios up to 40 years out, set goals, and switch to today's money to
-  take inflation out.
+- **Projections.** Compare scenarios up to 40 years out, try dated events such as a renovation or
+  months off work against them, set goals, and switch to today's money to take inflation out.
 - **Pay.** Go from salary to take-home, with US federal and state income tax worked out if you want
   it. Try another salary, a raise or a bonus.
 - **Retirement.** See whether your savings last, and the earliest age at which they would.

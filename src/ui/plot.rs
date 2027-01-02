@@ -19,12 +19,14 @@
 //! halfway to the adjacent point in either direction. Every band is a list item named with its values,
 //! so the chart reads the same to assistive technology as the kit's.
 
+mod events;
 mod history;
 mod labels;
 mod phases;
 
 use phases::Phases;
 
+pub use events::Event;
 pub use history::{Range, dates, period};
 pub use labels::{clear_cache, every_nth};
 #[cfg(test)]
@@ -37,7 +39,7 @@ use rune_kit::Kit;
 
 use super::chart::nice_range;
 use super::theme;
-use crate::model::{MASK, Money, MoneyFmt, MoneyFmtOwned};
+use crate::model::{Money, MoneyFmt, MoneyFmtOwned};
 
 const VIEW: f32 = 100.0;
 
@@ -49,25 +51,8 @@ struct Line {
     color: Color,
     /// The values are amounts owed: one below zero is read out as a credit, not a minus.
     owed: bool,
-}
-
-impl Line {
-    /// The value at point `i` in words, for the readout and for assistive technology.
-    fn words(&self, i: usize, fmt: MoneyFmt<'_>) -> String {
-        if fmt.is_hidden() {
-            return MASK.to_owned();
-        }
-        let symbol = fmt.currency_symbol();
-        match self.values.get(i) {
-            None => "–".to_owned(),
-            // (A credit that rounds to nothing as shown is "$0", not "$0 credit".)
-            Some(v) if self.owed && v.is_negative() => {
-                let shown = v.abs().format_compact(fmt);
-                if shown == format!("{symbol}0") { shown } else { format!("{shown} credit") }
-            }
-            Some(v) => v.format_compact(fmt),
-        }
-    }
+    /// The values are changes: written with their sign.
+    change: bool,
 }
 
 /// Emphasise the scenario being edited and the first month it
@@ -90,6 +75,8 @@ pub struct Plot {
     end_dot: bool,
     area: bool,
     marks: Vec<usize>,
+    events: Vec<Event>,
+    events_width: f32,
     x_labels: Vec<(usize, String)>,
     height: f32,
     zero: bool,
@@ -120,6 +107,8 @@ impl Plot {
             end_dot: false,
             area: false,
             marks: Vec::new(),
+            events: Vec::new(),
+            events_width: 0.0,
             x_labels: Vec::new(),
             height: 160.0,
             zero: false,
@@ -148,7 +137,7 @@ impl Plot {
     }
 
     pub fn line(mut self, name: impl Into<String>, values: Vec<Money>, color: Color) -> Self {
-        self.lines.push(Line { name: name.into(), values, color, owed: false });
+        self.lines.push(Line { name: name.into(), values, color, owed: false, change: false });
         self
     }
 
@@ -253,6 +242,9 @@ impl Plot {
             history_range(all.chain([Money::ZERO]))
         } else if self.area {
             history_range(all)
+        } else if self.lines.first().is_some_and(|l| l.change) && all.clone().all(|v| v.is_zero()) {
+            // Nothing but zero: a flat line halfway up, and only its own tick.
+            (-1.0, 1.0, 2.0)
         } else {
             let (lo, hi) = if self.zero { nice_range(all.chain([Money::ZERO])) } else { nice_range(all) };
             (lo, hi, tick_step(hi - lo))
@@ -279,7 +271,8 @@ impl Plot {
             for i in (first..=last).take(12) {
                 let t = i as f32 * step;
                 let at = (1.0 - (t - lo) / (hi - lo)) * h;
-                let words = super::chart::tick_label(t, self.fmt.currency_symbol());
+                let mut words = super::chart::tick_label(t, self.fmt.currency_symbol());
+                if t > 0.0 && self.lines.first().is_some_and(|l| l.change) { words.insert(0, '+'); }
                 axis_w = axis_w.max(rune::text::measure(&words, &[], font, None).0.ceil() + 2.0);
                 if ticks.last().is_none_or(|(prev, _): &(f32, String)| prev - at > 16.0) {
                     ticks.push((at, words));
@@ -335,6 +328,7 @@ impl Plot {
                     (under, lines) = split.paint(k, under, lines, &pts, l.color);
                     continue;
                 }
+                if l.change { under = events::to_zero(k, under, &pts, y(Money::ZERO), l.color); }
                 if pts.len() > 1 {
                     let path = if self.area && pts.len() < 100 { rounded(&pts) } else { pts.clone() };
                     if self.area && self.lines.len() == 1 {
@@ -380,6 +374,7 @@ impl Plot {
                 crossing = dot(crossing, point, 12.0, c.bg_base);
                 crossing = dot(crossing, point, 8.0, ink);
             }
+            crossing = self.event_marks(k, crossing, &x, &y);
             CachedPlanes { ticks, axis_w, grid, under, lines, crossing }
         });
 
@@ -418,6 +413,8 @@ impl Plot {
         if let Some(split) = &self.phases {
             plot = plot.child(split.label(k, x(split.index) / VIEW));
         }
+        let gutter = if self.end_labels && !self.stacked_legend() { labels::GUTTER } else { 0.0 };
+        plot = plot.children(self.event_labels(k, self.events_width - cached.axis_w - 12.0 - gutter, n));
         let bands_data = cached_bands(self.bands_version(static_ver), || CachedBands {
             keys: (0..n).map(|i| format!("{}-band-{i}", self.key)).collect(),
             items: (0..n).map(|i| self.item(i)).collect(),
@@ -430,7 +427,7 @@ impl Plot {
                 None => band,
             });
         }
-        let forecast_tip = (self.forecast.is_some() || self.phases.is_some()) && self.lines.len() <= 6;
+        let forecast_tip = (self.forecast.is_some() || self.phases.is_some() || self.events_width > 0.0) && self.lines.len() <= 6;
         if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
             plot = plot.child(self.forecast_readout(k, i));
         }
@@ -451,7 +448,7 @@ impl Plot {
             xs = xs.child(row().absolute(0.0, 8.0).w_full().child(el().w_frac(x(i) / VIEW)).child(pin.child(label)));
         }
         let body = col().grow(1.0).w(0.0).min_w(0.0).child(plot).child(xs);
-        let mut frame = row().key("frame").w_full().items_start().pt(8.0);
+        let mut frame = row().key("frame").w_full().items_start().pt(if self.events_width > 0.0 { 24.0 } else { 8.0 });
         frame = if self.area {
             frame.child(body).child(axis.ml(12.0))
         } else {

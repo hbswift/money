@@ -67,10 +67,15 @@ impl App {
         Some(a)
     }
 
+    /// What a cached projection depends on, but for the scenario.
+    pub(super) fn forecast_stamp(&self) -> (u64, u64, usize, usize, usize, u32) {
+        let d = &self.data;
+        (self.data_revision, d.next_id, d.snapshots.len(), d.accounts.len(), d.scenarios.len(), self.projections.horizon)
+    }
+
     pub(super) fn preview_projections(&self) -> std::rc::Rc<Vec<crate::model::projection::Projection>> {
         let years = self.projections.horizon;
-        let stamp = (self.data_revision, self.data.next_id, self.data.snapshots.len(), self.data.accounts.len(), self.data.scenarios.len(), years);
-        let base = self.projections.base_cache.get_or_compute(stamp, || self.data.project_all(years));
+        let base = self.projections.base_cache.get_or_compute(self.forecast_stamp(), || self.data.project_all(years));
         if self.projections.cells.is_empty() {
             return base;
         }

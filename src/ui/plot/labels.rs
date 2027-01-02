@@ -11,8 +11,15 @@ use rune::{Color, El, Shape, col, el, row, text};
 use rune_kit::Kit;
 
 use super::{Line, Plot, VIEW};
-use crate::model::Money;
+use crate::model::{MASK, Money, MoneyFmt};
 use crate::ui::theme::{self, tabular};
+
+/// What named line ends take beside a plot, with the gap before them (as many as four get a
+/// little more when there is a forecast).
+pub(super) const GUTTER: f32 = 163.0;
+
+/// The most lines the readout gives to the events of one month.
+const EVENTS_NAMED: usize = 5;
 
 pub(super) struct CachedPlanes {
     pub ticks: Vec<(f32, String)>,
@@ -72,6 +79,28 @@ pub fn caches_populated() -> (bool, bool) {
     )
 }
 
+impl Line {
+    /// The value at point `i` in words, for the readout and for assistive technology.
+    pub(super) fn words(&self, i: usize, fmt: MoneyFmt<'_>) -> String {
+        if fmt.is_hidden() {
+            return MASK.to_owned();
+        }
+        let symbol = fmt.currency_symbol();
+        match self.values.get(i) {
+            None => "–".to_owned(),
+            // (A credit that rounds to nothing as shown is "$0", not "$0 credit".)
+            Some(v) if self.owed && v.is_negative() => {
+                let shown = v.abs().format_compact(fmt);
+                if shown == format!("{symbol}0") { shown } else { format!("{shown} credit") }
+            }
+            Some(v) => {
+                let shown = v.format_compact(fmt);
+                if self.change && v.is_positive() && shown != format!("{symbol}0") { format!("+{shown}") } else { shown }
+            }
+        }
+    }
+}
+
 fn color_bits(c: Color) -> [u32; 4] {
     [c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()]
 }
@@ -98,6 +127,10 @@ impl Plot {
         self.end_labels.hash(&mut h);
         self.end_dot.hash(&mut h);
         self.marks.hash(&mut h);
+        self.events_width.to_bits().hash(&mut h);
+        for e in &self.events {
+            (e.at, e.number, &e.name, color_bits(e.color)).hash(&mut h);
+        }
         self.band.hash(&mut h);
         self.forecast.as_ref().map(|f| (f.series, f.crossing)).hash(&mut h);
         self.phases.as_ref().map(|p| (p.index, color_bits(p.after), p.title.as_str())).hash(&mut h);
@@ -105,7 +138,7 @@ impl Plot {
         self.lines.len().hash(&mut h);
         for l in &self.lines {
             l.name.hash(&mut h);
-            l.owed.hash(&mut h);
+            (l.owed, l.change).hash(&mut h);
             color_bits(l.color).hash(&mut h);
             l.values.hash(&mut h);
         }
@@ -183,12 +216,21 @@ impl Plot {
         for l in &self.lines {
             let Some(v) = l.values.get(i) else { continue };
             let dot = self.phases.as_ref().filter(|p| i > p.index).map_or(l.color, |p| p.after);
+            let value = crate::ui::MoneyText::new(*v, self.fmt.as_fmt()).whole().compact_if_huge().style(k.ty.small_medium);
+            let value = if l.change { value.change() } else { value };
             rows = rows.child(row().w_full().gap(8.0).items_center()
                 .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
                 .child(text(l.name.clone()).font(k.ty.small).color(k.c.text_muted)
                     .single_line().min_w(0.0).grow(1.0).w(0.0).truncate())
-                .child(crate::ui::MoneyText::new(*v, self.fmt.as_fmt()).whole().compact_if_huge()
-                    .style(k.ty.small_medium).build(k)));
+                .child(value.build(k)));
+        }
+        let here: Vec<&super::Event> = self.events.iter().filter(|e| e.at == i).collect();
+        let named = if here.len() > EVENTS_NAMED { EVENTS_NAMED - 1 } else { here.len() };
+        for e in &here[..named] {
+            rows = rows.child(text(format!("{}  {}", e.number, e.name)).font(k.ty.small_medium).color(e.color).single_line().truncate());
+        }
+        if here.len() > named {
+            rows = rows.child(text(format!("{} more events", here.len() - named)).font(k.ty.small).color(k.c.text_muted).single_line());
         }
         let slot = row().absolute(0.0, 0.0).w_full().px(4.0).items_start();
         if 2 * i < self.points() { slot.justify_end() } else { slot }.child(rows)
@@ -229,6 +271,9 @@ impl Plot {
             out.push_str(&l.name);
             out.push(' ');
             out.push_str(&l.words(i, self.fmt.as_fmt()));
+        }
+        for e in self.events.iter().filter(|e| e.at == i) {
+            let _ = write!(out, ", event {} {}", e.number, e.name);
         }
         out
     }

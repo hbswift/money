@@ -76,6 +76,7 @@ struct Plain {
     cashflow_review: bool,
     cashflow_schedules_drill: bool,
     projections: crate::projections::View,
+    life_shows: crate::projections::life::Shows,
     by_year: bool,
     scenario: Option<ScenarioId>,
     goal: Option<GoalId>,
@@ -147,6 +148,7 @@ impl App {
             cashflow_review: self.cashflow.review_batch.is_some(),
             cashflow_schedules_drill: self.cashflow.schedules_drill.is_some(),
             projections: self.projections.view,
+            life_shows: self.projections.life.shows,
             by_year: self.projections.by_year,
             // The scenario whose assumptions are shown, not the stored choice: with none chosen
             // the Expected one shows, and choosing or renaming that same one switches nothing.
