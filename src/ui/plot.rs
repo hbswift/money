@@ -444,10 +444,11 @@ impl Plot {
         if forecast_tip && let Some(i) = self.hovered.filter(|&i| i < n) {
             plot = plot.child(self.forecast_readout(k, i));
         }
-        plot = plot.child(hits);
+        // Only the points: an event's number is in the plot, and is over none of them.
         if let Some(hv) = &self.hover {
-            plot = hv(plot, None);
+            hits = hv(hits, None);
         }
+        plot = plot.child(hits);
 
         let mut xs = el().key("x-axis").w_full().h(24.0).a11y_hidden();
         xs = xs.children(self.dated.iter().flat_map(|d| d.axis(k)));
