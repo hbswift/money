@@ -244,6 +244,21 @@ pub fn with_life_events(mut d: Data) -> Data {
     d
 }
 
+/// The household with five milestones: three on a day with a snapshot, and two on one day between
+/// two of them.
+pub fn with_milestones(mut d: Data) -> Data {
+    for (name, date, note) in [
+        ("Emergency fund complete", on(2025, 9, 1), "Six months of expenses set aside."),
+        ("Combined savings", on(2025, 12, 1), "Moved the credit union balance to High-Yield Savings."),
+        ("Bought a car", on(2026, 6, 12), ""),
+        ("First day at the new job", on(2026, 6, 12), "Sam\u{2019}s move to the hospital."),
+        ("Home appraisal", on(2026, 9, 1), "Updated the house value after the annual appraisal."),
+    ] {
+        d.add_milestone(&super::milestones::MilestoneInput { name: name.into(), date: Some(date), note: note.into() });
+    }
+    d
+}
+
 /// `d` with Expected's forecast over ten years, saved on Nov 1, 2025 from that day's snapshot: the
 /// twelve monthly snapshots after it came later.
 pub fn with_saved_forecast(mut d: Data) -> Data {

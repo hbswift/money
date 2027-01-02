@@ -54,6 +54,8 @@ id_type! {
     LifeEventId,
     /// A [`super::projection_saved::SavedForecast`].
     SavedForecastId,
+    /// A [`super::milestones::Milestone`].
+    MilestoneId,
     /// A [`super::schedules::IncomeSchedule`].
     IncomeScheduleId,
 }
