@@ -138,7 +138,7 @@ impl Opens {
     pub fn balances_for(s: &App, r: &MonthReview, missing: Ends) -> Opens {
         match missing {
             Ends::Start => Opens::PastBalances(r.period.from),
-            _ if !r.over || s.data.snapshots.is_empty() || r.period.to.days_until(s.today) <= NEAR_DAYS => Opens::UpdateBalances,
+            _ if !r.over || r.period.to.days_until(s.today) <= NEAR_DAYS => Opens::UpdateBalances,
             _ => Opens::PastBalances(r.period.to.add_days(1)),
         }
     }
@@ -156,6 +156,12 @@ pub struct NoteDraft {
     pub edit: TextEdit,
 }
 
+/// What a button changed on the screen it opened, as the person had it: back when that screen is left.
+enum Aside {
+    Compared(Option<SnapshotId>, Option<SnapshotId>),
+    Reminders(crate::expenses::recurring::Filter),
+}
+
 #[derive(Default)]
 pub struct State {
     pub at: At,
@@ -167,13 +173,15 @@ pub struct State {
     left: Option<(Row, bool)>,
     /// How far down the page was: Rune forgets it once the page is gone.
     scroll: f32,
+    aside: Option<Aside>,
     cache: Selector<MonthReview>,
 }
 
 impl App {
     /// The month under review.
     pub fn review_month(&self) -> Date {
-        self.overview.review.month.unwrap_or_else(|| last_complete(self.today))
+        // (The clock can be put back while the page shows this month.)
+        self.overview.review.month.map_or_else(|| last_complete(self.today), |m| m.min(self.today.first_of_month()))
     }
 
     /// The review, while it is the page on screen.
@@ -221,6 +229,7 @@ impl App {
     }
 
     pub fn open_review_note(&mut self, tx: &mut Tx) {
+        self.finish_review_note();
         let month = self.review_month();
         let mut edit = TextEdit::new(self.data.reviewed_month(month).map_or("", |r| r.note.as_str()));
         edit.set_caret(edit.text.len());
@@ -265,11 +274,16 @@ impl App {
             Opens::UpdateBalances => self.open_update_balances(None),
             Opens::PastBalances(on) => self.open_past_balances(on),
             Opens::EditSnapshot(id) => self.open_update_balances(Some(id)),
-            Opens::Draft => self.open_import_from_goto(),
+            Opens::Draft => {
+                // All of it: a list chosen there before may have none of these.
+                self.import.filter = Default::default();
+                self.open_import_from_goto();
+            }
             Opens::Reminders => {
                 super::month::open_reminders(self, tx);
                 // The open ones, whichever list was chosen there before.
-                self.expenses.reminder_filter = Default::default();
+                let was = std::mem::take(&mut self.expenses.reminder_filter);
+                self.overview.review.aside = Some(Aside::Reminders(was));
             }
             Opens::Bills { period, loans } => self.show_bills_for(period, loans, tx),
             Opens::Income(period) => {
@@ -304,6 +318,7 @@ impl App {
             }
             Opens::Breakdown(from, to) => {
                 self.navigate(Route::NetWorth);
+                self.overview.review.aside = Some(Aside::Compared(self.networth.compare.from, self.networth.compare.to));
                 self.open_change_breakdown(from, to, tx);
             }
         }
@@ -315,10 +330,19 @@ impl App {
         self.land_switch(tx);
     }
 
+    fn put_back(&mut self) {
+        match self.overview.review.aside.take() {
+            Some(Aside::Compared(from, to)) => (self.networth.compare.from, self.networth.compare.to) = (from, to),
+            Some(Aside::Reminders(filter)) => self.expenses.reminder_filter = filter,
+            None => {}
+        }
+    }
+
     /// Back from a screen the review opened.
     pub fn return_to_review(&mut self, tx: &mut Tx) {
         // (Ends what the button started there: a month's bills, its dates, the import's page.)
         self.navigate(Route::Overview);
+        self.put_back();
         self.recompute_import_draft();
         self.overview.review.at = At::Open;
         if let Some((_, ring)) = &mut self.overview.review.left { *ring = tx.by_keys(); }
@@ -334,6 +358,7 @@ impl App {
     /// Forgets the review, from the sidebar, the menu or Go to: those go where they say.
     pub fn leave_review(&mut self) {
         self.finish_review_note();
+        self.put_back();
         self.overview.review.at = At::Closed;
         self.overview.review.left = None;
     }

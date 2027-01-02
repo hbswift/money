@@ -359,10 +359,10 @@ fn draft_saved_dialog(s: &App, k: &Kit, layer: &mut Vec<El>) {
                     .key("import/draft-saved/discard"),
                 )
                 .child(
-                    buttons::secondary("Back to Expenses")
-                        .on_press(switching(|s: &mut App, _: &mut Tx| {
+                    buttons::secondary(if s.review_waits() { "Back to monthly review" } else { "Back to Expenses" })
+                        .on_press(switching(|s: &mut App, tx: &mut Tx| {
                             s.import.draft_saved = false;
-                            s.leave_import_draft();
+                            if s.review_waits() { s.return_to_review(tx) } else { s.leave_import_draft() }
                         }))
                         .build(k)
                         .key("import/draft-saved/expenses"),

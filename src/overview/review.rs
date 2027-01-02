@@ -226,7 +226,9 @@ fn because(b: &ChangeBreakdown) -> &'static str {
     use std::cmp::Ordering::{Equal, Greater, Less};
     let sign = |m: Money| m.cmp(&Money::ZERO);
     match (sign(b.net_paid), sign(b.growth_total), sign(b.explained_total)) {
-        (Equal, Equal, _) => "Nothing was paid in or out, and nothing grew or cost anything.",
+        (Equal, Equal, _) => "Deposits and payments came to zero, and so did growth and costs.",
+        (Greater, Less, Equal) => "Deposits and payments added as much as growth and costs took away.",
+        (Less, Greater, Equal) => "Growth after costs added as much as was taken out.",
         (_, Equal, _) => "All of it is what was paid in, less what was taken out.",
         (Equal, _, _) => "All of it is growth and costs.",
         (Greater, Greater, _) => "Deposits and payments added to it, and so did growth after costs.",

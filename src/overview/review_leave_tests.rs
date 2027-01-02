@@ -78,6 +78,93 @@ fn the_open_reminders_show_whichever_list_was_chosen_before() {
     assert!(shows_text(&tree, "Municipal Water") && shows_text(&tree, "Fiberlink"), "{tree}");
     press_key(&mut rt, Key::Escape);
     assert_eq!(rt.state.review_shown(), Some(on(10, 1)));
+    assert!(rt.state.expenses.reminder_filter == crate::expenses::recurring::Filter::Paused, "and it is back on leaving");
+}
+
+#[test]
+fn the_dates_compared_before_are_back_after_a_breakdown() {
+    for leave in [|rt: &mut Runtime<App>| press_key(rt, Key::Escape), |rt: &mut Runtime<App>| click(rt, "nav/networth"), |rt: &mut Runtime<App>| command(rt, '2')] {
+        let mut rt = start(full());
+        let id = |m: u32| rt.state.data.snapshot_on(on(m, 1)).map(|s| s.id);
+        let (aug, sep, oct) = (id(8), id(9), id(10));
+        rt.update(move |s, _| (s.networth.compare.from, s.networth.compare.to) = (aug, sep));
+        show(&mut rt, Row::Worth.key());
+        click(&mut rt, Row::Worth.key());
+        assert_eq!(rt.state.networth.compare.from, oct);
+        leave(&mut rt);
+        assert_eq!((rt.state.networth.compare.from, rt.state.networth.compare.to), (aug, sep));
+    }
+}
+
+#[test]
+fn a_draft_opens_on_all_its_rows_and_a_saved_one_comes_back() {
+    let mut rt = start(unfinished());
+    rt.state.import.filter.bucket = Some(crate::model::csv_import::RowBucket::Skipped);
+    show(&mut rt, Row::Import.key());
+    click(&mut rt, Row::Import.key());
+    assert!(shows_text(&rt.accessibility_json(), "Garden Centre"), "{}", rt.accessibility_json());
+    rt.update(|s, _| s.import.draft_saved = true);
+    frames(&mut rt, 5);
+    assert!(shows_text(&rt.accessibility_json(), "Back to monthly review"));
+    click(&mut rt, "import/draft-saved/expenses");
+    assert!(rt.state.has_import_draft() && !rt.state.import.open);
+    assert_eq!((rt.state.review_shown(), focused_key(&rt).as_deref()), (Some(on(10, 1)), Some(Row::Import.key())));
+}
+
+#[test]
+fn a_first_snapshot_is_asked_for_near_the_months_end() {
+    let mut d = full();
+    d.snapshots.clear();
+    d.prune_paid_in();
+    let mut rt = start(d);
+    show(&mut rt, Row::Balances.key());
+    click(&mut rt, Row::Balances.key());
+    let form = rt.state.networth.update.as_ref().unwrap();
+    assert_eq!(form.date.date(), Some(on(11, 1)), "today's are too late to stand for it");
+}
+
+#[test]
+fn a_clock_put_back_while_this_month_shows_moves_to_the_month_it_is() {
+    let mut rt = start(full());
+    rt.update(|s, tx| s.show_review_month(on(11, 1), tx));
+    frames(&mut rt, 3);
+    show(&mut rt, "overview/review/note/edit");
+    click(&mut rt, "overview/review/note/edit");
+    type_text(&mut rt, "November's");
+    rt.update(|s, _| s.today = on(10, 30));
+    frames(&mut rt, 3);
+    assert_eq!(rt.state.review_shown(), Some(on(10, 1)));
+    assert!(shows_text(&rt.accessibility_json(), "so far"));
+    show(&mut rt, "overview/review/note/edit");
+    click(&mut rt, "overview/review/note/edit");
+    type_text(&mut rt, "October's");
+    click(&mut rt, "overview/review/note/done");
+    let note = |m: u32| rt.state.data.reviewed_month(on(m, 1)).unwrap().note.as_str();
+    assert_eq!((note(10), note(11)), ("October's", "November's"));
+}
+
+/// The sentence under "Why net worth…" for one account with `paid` in and `growth`, in cents.
+#[test]
+fn the_sentence_says_no_more_than_the_two_sums() {
+    use crate::model::{AccountCategory, Balance, Money};
+    for (paid, growth, words) in [
+        (100, -100, "Deposits and payments added as much as growth and costs took away."),
+        (-100, 100, "Growth after costs added as much as was taken out."),
+        (0, 0, "Deposits and payments came to zero, and so did growth and costs."),
+        (200, -100, "Deposits and payments added more than growth and costs took away."),
+        (100, -200, "Growth and costs took away more than deposits and payments added."),
+        (-200, 100, "More was taken out than growth after costs added."),
+        (0, 100, "All of it is growth and costs."),
+    ] {
+        let mut d = Data::new_file();
+        let account = d.add_account("Savings", AccountCategory::Cash);
+        for (day, cents) in [(on(10, 1), 100_000), (on(11, 1), 100_000 + paid + growth)] {
+            d.upsert_snapshot(day, "", vec![Balance { account, amount: Money::from_cents(cents), by: Default::default() }]);
+        }
+        let (a, b) = (d.snapshots[0].id, d.snapshots[1].id);
+        d.set_paid_in(account, a, b, Some(Money::from_cents(paid)), None);
+        assert!(shows_text(&start(d).accessibility_json(), words), "{words}");
+    }
 }
 
 fn write_note(rt: &mut Runtime<App>, words: &str) {
