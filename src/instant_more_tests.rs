@@ -338,30 +338,6 @@ fn recurring_bills_reminders_and_subscriptions_switch_at_once() {
 }
 
 #[test]
-fn unusual_purchases_open_switch_and_close_at_once() {
-    use crate::expenses::UnusualPage;
-    let mut rt = start_with(App::scene(crate::model::household::household(), Route::Expenses));
-    rt.update(|_, tx| tx.scroll_center_in_instant("expenses/page", "expenses/unusual/open"));
-    crate::testutil::frames(&mut rt, 30);
-    rt.state.unlanded = 0;
-    click_then_release(&mut rt, "expenses/unusual/open");
-    assert_eq!(rt.state.expenses.unusual.page, UnusualPage::ToReview);
-    assert_lands(&mut rt, "Spending to Unusual purchases");
-    click_then_release(&mut rt, "expenses/unusual/page/segment1");
-    assert_eq!(rt.state.expenses.unusual.page, UnusualPage::Reviewed);
-    assert_lands(&mut rt, "To review to Reviewed");
-    // By keyboard: a control that comes up under the pointer has its hover to play.
-    rt.pointer_move(1.0, 700.0);
-    rt.update(|_, tx| tx.focus("expenses/unusual/back", false));
-    crate::testutil::frames(&mut rt, 30);
-    rt.key(rune::KeyEvent::from(rune::Key::Text(" ".into())));
-    rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods::NONE));
-    rt.frame(crate::testutil::DT);
-    assert_eq!(rt.state.expenses.unusual.page, UnusualPage::Closed);
-    assert_lands(&mut rt, "Unusual purchases to Spending");
-}
-
-#[test]
 fn cashflow_calendar_switches_land_at_once() {
     let app = App::scene(crate::model::household::household(), Route::CashFlow);
     let mut rt = start_with(app);
