@@ -168,7 +168,7 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, room: f32) -
             if let Ok(n) = id.parse() { s.choose_forecast(SavedForecastId(n)); }
             s.land_switch(tx);
         })
-        .build(k, layer).h(32.0).px(8.0).gap(4.0).max_w(if room < 120.0 { 320.0 } else { (room - 24.0).min(320.0) });
+        .build(k, layer).h(32.0).px(if room < 156.0 { 2.0 } else { 8.0 }).gap(4.0).max_w(if room < 120.0 { 320.0 } else { (room - 24.0).min(320.0) });
     let id = f.id;
     let dots = IconButton::new(&icons::DOTS).variant(IconButtonVariant::GhostMuted).control_size(ControlSize::Small)
         .label("Forecast actions").help("Rename or remove this forecast")
