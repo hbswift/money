@@ -102,7 +102,8 @@ fn what_was_due_before_the_pause_is_there_after_it() {
     let today = day(2026, 12, 10);
     assert!(d.pending_reminders(today).iter().any(|p| p.0 == r && p.2 == day(2026, 12, 3)));
     assert!(d.step_subscription(id, Step::Pause { until: day(2027, 2, 1) }, today));
-    assert!(!d.pending_reminders(today).iter().any(|p| p.0 == r));
+    assert!(!d.pending_reminders(today).iter().any(|p| p.0 == r) && !calendar_has(&d, r, (2026, 12), today));
+    assert!(calendar_has(&d, r, (2026, 12), day(2027, 2, 1)));
     assert!(d.pending_reminders(day(2027, 2, 1)).iter().any(|p| p.0 == r && p.2 == day(2026, 12, 3)));
 }
 
@@ -118,9 +119,9 @@ fn archiving_stops_the_reminder_and_restoring_leaves_it_paused() {
     assert!(d.reminder(r).is_some_and(|r| r.paused), "until the person resumes it");
     assert_eq!(d.bills, bills);
     // By hand, as any paused reminder is: nothing missed is due.
-    let (from, date) = d.reminder(r).map(|r| d.reminder_resumes(r, day(2027, 1, 10))).unwrap_or_else(|| panic!());
+    let date = d.reminder(r).map(|r| d.reminder_resumes(r, day(2027, 1, 10))).unwrap_or_else(|| panic!());
     assert_eq!(date, day(2027, 2, 3));
-    if let Some(r) = d.reminder_mut(r) { r.resume_at(from); }
+    if let Some(r) = d.reminder_mut(r) { r.resume(day(2027, 1, 10)); }
     assert!(!d.pending_reminders(day(2027, 1, 10)).iter().any(|p| p.0 == r));
 }
 
@@ -132,7 +133,7 @@ fn an_open_pause_by_hand_outlasts_the_subscriptions() {
     assert!(d.step_subscription(id, Step::Pause { until: day(2027, 1, 1) }, today));
     assert_eq!(d.reminder(r).map(|r| d.reminder_state(r, day(2027, 6, 1))), Some(ReminderState::Paused));
     // Resuming it by hand during the subscription's pause still waits for the pause.
-    assert_eq!(d.reminder(r).map(|r| d.reminder_resumes(r, today).1), Some(day(2027, 1, 3)));
+    assert_eq!(d.reminder(r).map(|r| d.reminder_resumes(r, today)), Some(day(2027, 1, 3)));
 }
 
 /// A linked reminder edited into something else is on its own: nothing of its subscription's pause
@@ -164,10 +165,23 @@ fn a_reminder_for_another_payee_or_a_debt_leaves_its_subscription() {
     let open: Vec<Date> = d.reminder(r).map(|r| (0..6).filter(|i| r.resolution(*i).is_none()).map(|i| r.date_of(i)).filter(|d| *d < day(2027, 3, 4)).collect()).unwrap_or_default();
     assert_eq!(open, [day(2026, 12, 3), day(2027, 3, 3)]);
     // Given back its payee it isn't taken again without a click, but is offered.
-    assert_eq!(d.reminder_like("Fiberlink", 1, &[], Some(id)), Some(r));
-    if let Some(r) = d.reminder_mut(r) { r.payee = "Gigawire".into(); }
     let bills = d.subscription(id).map(|s| s.bills.clone()).unwrap_or_default();
+    assert_eq!(d.reminder_like("Fiberlink", 1, &bills, Some(id)), Some(r));
+    if let Some(r) = d.reminder_mut(r) { r.payee = "Gigawire".into(); }
     assert_eq!(d.reminder_like("Fiberlink", 1, &bills, Some(id)), None, "though it answered its bills");
+}
+
+/// Resumed by hand while its subscription is paused, which then resumes early: nothing was given up.
+#[test]
+fn resuming_both_early_brings_back_the_next_date() {
+    let (mut d, id, r) = linked();
+    let today = day(2026, 11, 20);
+    if let Some(r) = d.reminder_mut(r) { r.paused = true; }
+    assert!(d.step_subscription(id, Step::Pause { until: day(2027, 2, 20) }, today));
+    if let Some(r) = d.reminder_mut(r) { r.resume(today); }
+    assert_eq!(d.reminder(r).map(|r| d.reminder_next(r).1), Some(day(2027, 3, 3)));
+    assert!(d.step_subscription(id, Step::Resume, today));
+    assert_eq!(d.reminder(r).map(|r| d.reminder_next(r).1), Some(day(2026, 12, 3)));
 }
 
 /// Pauses saved for later than today: the Mac's clock was set back since.

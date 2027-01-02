@@ -473,7 +473,8 @@ impl Data {
             }
             let Ok(occ_idx) = u32::try_from(dm / every) else { continue };
             let due = r.date_of(occ_idx);
-            if due.year() != year || due.month() != month || r.resolution(occ_idx).is_some() || self.reminder_skips(r, due) {
+            if due.year() != year || due.month() != month || r.resolution(occ_idx).is_some() || self.reminder_skips(r, due)
+                || due <= today && self.reminder_state(r, today) != super::subscriptions::ReminderState::Active {
                 continue;
             }
             let key = payees::key(&r.payee);

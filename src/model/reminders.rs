@@ -130,12 +130,12 @@ impl Reminder {
         self.resolved.iter().any(|r| r.bill == Some(bill)) || self.earlier.iter().any(|r| r.bill == Some(bill))
     }
 
-    /// Resumes at occurrence `from` of the original schedule: the occurrences missed while it
-    /// was paused are recorded as skipped (never surfaced as due, never paid), and the
-    /// anchor, with its day of the month, stays.
-    pub fn resume_at(&mut self, from: u32) {
+    /// Resumes the original schedule on `today`: the occurrences missed while it was paused are
+    /// recorded as skipped (never surfaced as due, never paid), and the anchor, with its day of
+    /// the month, stays.
+    pub fn resume(&mut self, today: Date) {
         self.paused = false;
-        for i in 0..from {
+        for i in (0..100_000).take_while(|i| self.date_of(*i) < today).collect::<Vec<_>>() {
             if self.resolution(i).is_none() {
                 self.resolved.push(Resolution { occurrence: i, bill: None });
             }
@@ -172,11 +172,11 @@ impl Reminder {
 
 impl Data {
     /// Resuming `r` on `today` (B3 workflow 9): the first occurrence of the original schedule on
-    /// or after today (after the pause of its subscription, if that is paused), and its date.
+    /// or after today (after the pause of its subscription, if that is paused).
     /// Counted from the anchor, so a 31st stays the 31st where the month has one.
-    pub fn reminder_resumes(&self, r: &Reminder, today: Date) -> (u32, Date) {
+    pub fn reminder_resumes(&self, r: &Reminder, today: Date) -> Date {
         let (i, _) = self.reminder_next(r);
-        r.first_open(i, self.reminder_pauses(r), |d| d >= today)
+        r.first_open(i, self.reminder_pauses(r), |d| d >= today).1
     }
 
     pub fn reminder(&self, id: ReminderId) -> Option<&Reminder> {
