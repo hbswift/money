@@ -451,7 +451,7 @@ impl Worker {
                     self.quitting = quitting;
                     self.write_pending(&mut pending);
                     self.quitting = false;
-                    self.checkpoint_windows();
+                    if quitting { self.leave_for_good() } else { self.checkpoint_windows() }
                     let result = self.lock().error.clone().map_or(Ok(()), Err);
                     ack.send(result).ok();
                 }

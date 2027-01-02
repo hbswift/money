@@ -129,7 +129,7 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     // What an earlier change couldn't take away is carried over, and a book with a password
     // leaves no readable file behind, listed or not.
     if sealed {
-        receipts::take_numbered(&dir).map_err(|_| unread())?;
+        receipts::take_odd(&dir).map_err(|_| unread())?;
     }
     let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();
     let before: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither, n.earlier].concat().into_iter().collect()).unwrap_or_default();

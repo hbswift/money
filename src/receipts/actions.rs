@@ -233,6 +233,19 @@ impl App {
     }
 
     fn form_files_failed(&mut self, why: String) {
+        // The book is about to lock, and the form with it: the bill is saved as it was typed,
+        // without the files that couldn't be.
+        if self.security().is_some() && (self.books.system_lock || self.books.idle_due) {
+            if let Some(d) = self.files_draft() {
+                d.writing = None;
+                d.then = None;
+                d.drop_waiting();
+            }
+            if self.save_bill_form(false, None).is_some() {
+                self.notice = Some(format!("A bill was saved without the receipts just attached, as the book had to lock. {why}"));
+                return;
+            }
+        }
         self.receipts.reveal_form = true;
         if let Some(d) = self.files_draft() {
             d.writing = None;
@@ -333,6 +346,10 @@ impl App {
             return;
         }
         self.data.refile(&r.changes);
+        // A form open on a bill holds its files as they were.
+        if let Some(d) = self.files_draft() {
+            d.refile(&r.changes);
+        }
         self.data_revision += 1;
         let files = |n: usize| crate::model::book::plural(n, "receipt");
         let said = match (encrypted, r.missing, r.left) {
@@ -376,7 +393,7 @@ impl App {
                 }
                 match result {
                     Ok(r) => self.receipts_refiled(&name, true, r),
-                    Err(why) => self.notice = Some(format!("Some receipts of \u{201c}{name}\u{201d} can be read without its password: {why}.")),
+                    Err(why) => self.receipts.cant_protect(format!("Some receipts of \u{201c}{name}\u{201d} can be read without its password: {why}."), &mut self.notice),
                 }
             }
             Reply::ReceiptSaved { dest, result } => self.receipt_saved(dest, result),

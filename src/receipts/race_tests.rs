@@ -270,3 +270,52 @@ fn quitting_waits_for_a_bill_whose_receipts_couldnt_be_written() {
     assert!(f.note.edit.text.contains("typed") && !f.files.problems.is_empty());
     assert!(!allow);
 }
+
+#[test]
+fn quitting_says_first_that_a_returned_receipt_cant_be_encrypted() {
+    let (dir, mut rt, bills) = home("rf-quit");
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    save(&mut rt);
+    let live = receipts::dir(&dir.0, "Home");
+    let away = dir.0.join("away");
+    let file = live.join(rt.state.data.attachments().next().unwrap().1.stored_name().unwrap());
+    std::fs::rename(&live, &away).unwrap();
+    protect(&mut rt);
+    edit(&mut rt, bills[0]);
+    std::fs::rename(&away, &live).unwrap();
+    std::fs::write(live.join(".room"), "0").unwrap();
+    rt.update(|s, tx| { crate::activity::window_event(s, &rune::WindowEvent::Focused(true), tx); });
+    draw(&mut rt);
+    assert!(rt.state.receipts.unprotected);
+    assert!(!rt.state.may_quit(), "it stays, and says so");
+    assert!(rt.state.notice.as_ref().is_some_and(|n| n.contains("can be read without its password")));
+    // Room again, and the form still open is saved: the bill has its receipt.
+    std::fs::remove_file(live.join(".room")).unwrap();
+    assert!(rt.state.may_quit());
+    settle(&mut rt);
+    assert_ne!(std::fs::read(&file).ok(), Some(pdf("pages=3")));
+    save(&mut rt);
+    let (d, _) = folder::read_with(&book_path(&dir.0, "Home"), folder::Access::Password("one")).unwrap();
+    assert_eq!(receipts::read(&live, &d.bill(bills[0]).unwrap().files[0]), Ok(pdf("pages=3")));
+}
+
+#[test]
+fn a_bill_is_saved_without_its_receipts_when_they_fail_as_the_book_locks() {
+    let (dir, mut rt, bills) = home("rf-lock");
+    protect(&mut rt);
+    edit(&mut rt, bills[0]);
+    attach(&mut rt, &dir, form::ATTACH, &["a.pdf"]);
+    rt.update(|_, tx| tx.focus("expenses/bill/note", true));
+    frames(&mut rt, 2);
+    type_text(&mut rt, "typed");
+    std::fs::write(receipts::dir(&dir.0, "Home"), "blocked").unwrap();
+    let go = rt.state.store.as_ref().unwrap().pause();
+    rt.click("expenses/bill/submit");
+    rt.update(|s, _| s.power_changed(rune::PowerEvent::WillSleep));
+    go.send(()).unwrap();
+    settle(&mut rt);
+    let (d, _) = folder::read_with(&book_path(&dir.0, "Home"), folder::Access::Password("one")).unwrap();
+    assert!(d.bill(bills[0]).unwrap().note.contains("typed") );
+    assert!(rt.state.is_locked() && rt.state.notice.as_ref().is_some_and(|n| n.contains("without the receipts")));
+}

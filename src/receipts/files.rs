@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::books::receipts::Stored;
-use crate::model::attachments::{Attachment, FileKind, Refused, tidy_name};
+use crate::model::attachments::{Attachment, FileKind, Refiled, Refused, tidy_name};
 use crate::model::{AttachmentId, Bill, Date};
 use crate::store::Picked;
 
@@ -130,6 +130,23 @@ impl FilesDraft {
             f.held = Held::Stored { entry: Box::new(entry), listed: false };
         }
         unwanted
+    }
+
+    /// Takes out what was never written.
+    pub fn drop_waiting(&mut self) {
+        self.files.retain(|f| !matches!(f.held, Held::Waiting(_)));
+    }
+
+    /// The stored files that took others' places.
+    pub fn refile(&mut self, changes: &[Refiled]) {
+        for f in &mut self.files {
+            if let Held::Stored { entry, .. } = &mut f.held
+                && let Some(c) = changes.iter().find(|c| c.id == entry.id)
+            {
+                entry.file.clone_from(&c.file);
+                entry.key.clone_from(&c.key);
+            }
+        }
     }
 
     /// The bill got these files while its form was open.

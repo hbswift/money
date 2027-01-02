@@ -356,3 +356,15 @@ fn removing_is_about_the_file_it_was_asked_of() {
     rt.state.flush();
     assert!(saved(&dir.0, "Home").attachment(second).is_some());
 }
+
+#[test]
+fn one_file_missing_of_two_says_where_money_looked() {
+    let (dir, mut rt, bills) = example("rf-partial");
+    let name = rt.state.data.bill(bills[0]).unwrap().files[0].stored_name().unwrap();
+    std::fs::remove_file(receipts::dir(&dir.0, "Home").join(name)).unwrap();
+    rt.state.look_for_receipts();
+    draw(&mut rt);
+    assert_eq!(rt.state.receipt_list().files_lost, 1);
+    assert!(rt.state.receipt_list().lost.is_empty());
+    assert!(says(&rt, "Home Receipts"));
+}

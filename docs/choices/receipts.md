@@ -84,7 +84,8 @@ can't be removed are said at once and tried again at every save, when the book o
 - A **readable file put back under a name the book doesn't know**, from a copy of the folder made
   before the password, is compared with the receipts that are missing or damaged: one with the very
   same bytes is encrypted as that receipt, and it shows again. One Money can't read stops the change,
-  since it may be just that. A numbered file (`… 2`, from an export) is taken like any other.
+  since it may be just that. A numbered file (`… 2`, from an export) is taken like any other, and so is a readable
+  one put there under the name of an encrypted one. Neither history nor export takes that one as it is.
 - A **damaged** file is carried over byte for byte where its bytes can be had (it still reads as
   damaged). One that no longer decrypts keeps its entry and its file.
 - Changing a password rewrites no file.
@@ -94,7 +95,8 @@ can't be removed are said at once and tried again at every save, when the book o
 It happens in one way: its file was away when the password was set, and comes back. The book, and
 every backup made meanwhile, lists it as a readable file. Money encrypts it as soon as it sees it
 (or once the form on screen is done with, and in any case as the book locks, another takes its
-place, it is deleted or Money quits; if it can't, it says so), and tells the app what the book lists
+place, it is deleted or Money quits; if it can't, it says so, before quitting and deleting too: a
+locked book with one in its folder isn't deleted until it has been unlocked or the file taken out), and tells the app what the book lists
 now, in case the app stays in it. But a backup, an export or the history may need it before or after that. So **nothing Money writes
 for a book with a password is ever a readable receipt**: in the history, the extra folder and an
 exported copy the file goes as its **twin**, encrypted under the same random digits with a key made
@@ -188,7 +190,8 @@ makes files put back in Finder show again by themselves. Nothing repeats on a ti
   for it, and so does locking; renaming, deleting and a password can be asked again a moment later. A
   form open on the same bill gets the file too.
 - **Quitting during a Save** waits for its receipts. If they can't be written Money stays open, with
-  the form and why.
+  the form and why. A book that has to lock can't stay: the bill is saved as typed without them, and
+  that is said.
 - **Renaming and removing in the viewer are about the file they were asked of**: the others can't be
   turned to until it is done or cancelled.
 - **Eight previews at a time** are read and drawn. A long list scrolled past asks only for what is

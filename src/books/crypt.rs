@@ -362,6 +362,11 @@ fn file_aad(digits: &str) -> Vec<u8> {
     [FILE_MARK.as_slice(), digits.as_bytes()].concat()
 }
 
+/// Whether a file beginning with `head` is an encrypted receipt's.
+pub fn is_sealed_file(head: &[u8]) -> bool {
+    head.starts_with(FILE_MARK)
+}
+
 /// Encrypts a receipt's bytes as the file named `digits` (see ENCRYPTION.md, "Receipts").
 pub fn seal_file(plain: &[u8], key: &FileKey, digits: &str) -> Result<Vec<u8>, String> {
     let nonce = random::<NONCE_LEN>()?;
