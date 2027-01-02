@@ -34,7 +34,8 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
   old price, a real rise reads as a starting price.
 - **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at
   the same price, then new prices. A price already charged twice beside a plan is another plan's,
-  so one that ends doesn't take over the other's bills.
+  so one that ends doesn't take over the other's bills. An active plan has the first choice of a new
+  price, before an archived or dismissed one.
 - **A split bill** is one charge at its full amount.
 
 ## What is suggested
@@ -87,7 +88,8 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 - **A reminder due before the pause comes back after it.** It was due while the subscription ran,
   so only the dates inside the pause are passed over. Skip once clears it. While the pause lasts no
   screen shows it, Calendar included.
-- **A bill still to come** (dated after today) neither warns nor settles a warning.
+- **A bill still to come** (dated after today) is no charge yet: it changes no price and neither
+  warns nor settles a warning.
 - **A bill dated on the day of the pause** is from before it, and one on the day it resumes is from
   after it. Between them it is pointed out. Once the pause is over the card still says so, until a
   later charge shows it is back to normal.

@@ -187,9 +187,9 @@ impl<'a> Run<'a> {
             if !apart(date(self, i), date(self, next), self.every) {
                 continue;
             }
-            // The payee's very first bill may be an introductory price, however low.
-            let intro = new_prices && i == 0 && self.every <= 3 && self.bills[0].amount < self.bills[next].amount
-                && follows(date(self, 0), date(self, next), self.every);
+            // The payee's very first bills, up to three, may be at a starting price, however low.
+            let intro = new_prices && i < 3 && self.every <= 3 && self.bills[i].amount < self.bills[next].amount
+                && self.bills[..i].iter().all(|b| b.amount == self.bills[i].amount) && follows(date(self, i), date(self, next), self.every);
             let fit = self.fit(next, i, price, &[], reach);
             let Some(fit) = fit.or(intro.then_some((Reach::NewPrice, 0, 0))) else { continue };
             if fit.0 == Reach::NewPrice && rival(self, i, first..n) || fit.0 > Reach::SamePrice && busy && !repeats(self, i, &mut (0..i).rev()) {

@@ -183,15 +183,11 @@ impl App {
         // The one reminder occurrence this payment answers, said in the dialog (B3 point 8).
         let occurrence = self.data.reminder_linked_by(id, l.debt);
         let mut trial = self.data.clone();
-        if let Some(b) = trial.bills.iter_mut().find(|b| b.id == id) {
-            b.debt = Some(l.debt);
-        }
+        trial.link_bill_to_debt(id, l.debt);
         let Some(links) = self.links_settled(crate::networth::link_question::Then::LinkBill, &trial) else { return };
         self.clear_replaced_drafts(&links);
         self.edit(|d| {
-            if let Some(b) = d.bills.iter_mut().find(|b| b.id == id) {
-                b.debt = Some(l.debt);
-            }
+            d.link_bill_to_debt(id, l.debt);
             if let Some((rid, i, _)) = occurrence {
                 d.resolve_reminder(rid, i, Some(id));
             }

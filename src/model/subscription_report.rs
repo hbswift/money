@@ -173,19 +173,22 @@ fn expected(dates: &[Date], every: u8) -> impl Iterator<Item = Date> {
     let gap = |a: Date, b: Date| off_schedule(a.min(b), a.max(b), every).0;
     let steady = 1 + dates.windows(2).rev().take_while(|w| gap(w[0], w[1]) <= slack(every)).count();
     let recent = &dates[dates.len().saturating_sub(steady.min(6))..];
+    let last = dates.last().copied();
     let miss = |from: Date| recent.iter().map(|d| {
         let n = (from.months_until(*d) as f32 / step as f32).round() as i32;
         (n - 1..=n + 1).map(|n| from.add_months(n * step).days_until(*d).abs()).min().unwrap_or(0)
     }).sum::<i64>();
-    let from = recent.iter().rev().copied().min_by_key(|d| miss(*d));
-    let last = dates.last().copied();
+    // Never a day the last charge has drifted away from.
+    let near = |d: &Date| last.is_some_and(|last| *d == last || gap(*d, last) <= slack(every));
+    let from = recent.iter().rev().copied().filter(near).min_by_key(|d| miss(*d));
     (0..100_000).map_while(move |n| Some(from?.add_months(n * step))).skip_while(move |d| last.is_some_and(|last| !apart(last, *d, every)))
 }
 
 impl Data {
     /// The page for `today`.
     pub fn subscription_report(&self, today: Date) -> Report {
-        let book = Book::new(self);
+        // A bill still to come is no charge yet, and says nothing of one.
+        let book = Book::new(self, Some(today));
         let (runs, owner, names) = book.runs(&self.subscriptions);
         let mut out = Report::default();
         for ((s, run), name) in self.subscriptions.iter().zip(&runs).zip(&names) {
@@ -211,7 +214,7 @@ impl Data {
 
     fn subscription_entry(&self, s: &Subscription, run: &Run<'_>, name: &str, today: Date) -> Entry {
         let phase = s.phase(today);
-        let charges: Vec<&Bill> = run.charges().into_iter().filter(|b| b.date <= today).collect();
+        let charges: Vec<&Bill> = run.charges();
         let since = charges.first().map(|b| b.date);
         let others = run.bills.iter().zip(&run.taken).filter(|(b, t)| !**t && since.is_some_and(|d| b.date >= d)).count();
         let dates: Vec<Date> = charges.iter().map(|b| b.date).collect();
@@ -226,7 +229,7 @@ impl Data {
         let sole = !run.busy() && !self.subscriptions.iter().any(|o| o.id != s.id && o.stage != Stage::Dismissed && payees::key(&o.payee) == payees::key(&s.payee));
         let in_window = |from: Date, until: Option<Date>| -> Vec<BillId> {
             run.bills.iter().zip(&run.taken)
-                .filter(|(b, t)| b.date > from && b.date <= today && until.is_none_or(|u| b.date < u) && (**t || sole))
+                .filter(|(b, t)| b.date > from && until.is_none_or(|u| b.date < u) && (**t || sole))
                 .map(|(b, _)| b.id).collect()
         };
         let back = |p: &Pause| dates.iter().any(|d| *d >= p.until);
@@ -257,7 +260,7 @@ impl Data {
         if self.subscriptions.is_empty() {
             return;
         }
-        let (runs, owner, _) = Book::new(self).runs(&self.subscriptions);
+        let (runs, owner, _) = Book::new(self, None).runs(&self.subscriptions);
         let Some(i) = owner.get(&bill).copied() else { return };
         let charges = runs[i].charges();
         let found: Vec<BillId> = charges.iter().map(|b| b.id).collect();
@@ -278,10 +281,10 @@ struct Book<'a> {
 }
 
 impl<'a> Book<'a> {
-    fn new(d: &'a Data) -> Book<'a> {
+    fn new(d: &'a Data, until: Option<Date>) -> Book<'a> {
         let mut by_payee: HashMap<String, Vec<&Bill>> = HashMap::new();
         let mut by_id = HashMap::with_capacity(d.bills.len());
-        for b in d.bills.iter().filter(|b| b.amount.is_positive() && b.debt.is_none()) {
+        for b in d.bills.iter().filter(|b| b.amount.is_positive() && b.debt.is_none() && until.is_none_or(|d| b.date <= d)) {
             by_id.insert(b.id, b);
             by_payee.entry(payees::key(&b.payee)).or_default().push(b);
         }
@@ -308,8 +311,12 @@ impl<'a> Book<'a> {
             }
             names.push(name);
         }
+        // One that goes on has the first choice, before those archived or dismissed.
+        let mut order: Vec<usize> = (0..subscriptions.len()).collect();
+        order.sort_by_key(|i| subscriptions[*i].stage != Stage::Active);
         for reach in [Reach::SamePrice, Reach::NewPrice, Reach::AnyDate] {
-            for (i, s) in subscriptions.iter().enumerate() {
+            for i in order.iter().copied() {
+                let s = &subscriptions[i];
                 let run = self.run(s, &names[i], i, &owner, reach);
                 run.charges().iter().for_each(|b| { owner.entry(b.id).or_insert(i); });
             }
@@ -349,7 +356,7 @@ impl<'a> Book<'a> {
         let as_of = d.bills.iter().map(|b| b.date).filter(|d| *d <= today).max();
         let mut out = Vec::new();
         for (key, all) in self.by_payee.iter().filter(|(k, _)| !k.is_empty() && !debts.contains(*k)) {
-            let free: Vec<&Bill> = all.iter().filter(|b| b.date <= today && !owner.contains_key(&b.id)).copied().collect();
+            let free: Vec<&Bill> = all.iter().filter(|b| !owner.contains_key(&b.id)).copied().collect();
             for run in find(&free, as_of) {
                 let charges = run.charges();
                 let Some(last) = charges.last().copied() else { continue };
