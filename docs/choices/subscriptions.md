@@ -22,11 +22,14 @@ Recurring bills has two pages: **Reminders**, as it was and still the default, a
 - **The next date** uses the day the latest charges agree on, so a Feb 28 doesn't move a 31st.
 - **Amount.** The old price is looked for first. Another amount is a new price only when nothing
   at the old price came that period, it is on schedule, and it is within two and a half times the
-  old one. Beside the usual charge it is an extra payment.
+  old one. Beside the usual charge it is an extra payment. The one exception is up to three first
+  charges, however low, once the price after them repeats.
+- **The old price off schedule** counts only where nothing on schedule does, so a new billing day is
+  followed but a purchase at the old price doesn't undo a rise. It never makes a suggestion.
 - **A payee that sells other things too** (more than two bills that don't fit) has to charge a new
   price twice before it counts. A lone amount there is more likely a purchase.
 - **Not prices:** a refund or a zero bill (never a charge), an amount that goes straight back the
-  next time, one lower first charge, and up to three first charges at half price or less. A first
+  next time (the early months of a low price too), one lower first charge, and up to three first charges at half price or less. A first
   half year or year at a price was a price. If the first bill in the book is the only one at the
   old price, a real rise reads as a starting price.
 - **Two plans at one payee** keep their own bills: those they were confirmed with, then bills at
@@ -56,13 +59,13 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 
 - **Renaming:** it goes by the name most of its known bills have. Renaming one bill takes that bill
   out. Renaming most of them, in any order, renames the subscription, and merging two payees works
-  the same way.
+  the same way. Once all its bills have one name, that is the name it is found by if they are deleted.
 - **Before a bill is renamed or deleted, the bills found so far are noted** in the record. So the
   rest still say what it is when the ones it was confirmed with are gone.
 - **A category** makes no difference: the badge follows the latest bill's.
 - **Every bill deleted:** the subscription stays and says so. When they are imported again it finds
   them by payee and repeat.
-- **A bill given a debt** is no longer one of its charges.
+- **A bill given a debt**, or made a refund, is no longer one of its charges.
 - **The reminder deleted:** the link goes, and the page offers to add one again.
 - **The reminder edited:** it stays linked only while it is for the same charge. Given a debt, or a
   payee that none of the subscription's bills has, it loses the link as it is saved, and its form
@@ -81,13 +84,17 @@ suggestion back. They are listed under **Dismissed**, where one can be suggested
 - **It covers the day it is made up to the day before it resumes.** Nothing is saved for it to end.
   Past pauses are kept, so the dates in them stay skipped.
 - **A reminder due before the pause comes back after it.** It was due while the subscription ran,
-  so only the dates inside the pause are passed over. Skip once clears it.
+  so only the dates inside the pause are passed over. Skip once clears it. While the pause lasts no
+  screen shows it, Calendar included.
+- **A bill still to come** (dated after today) neither warns nor settles a warning.
 - **A bill dated on the day of the pause** is from before it, and one on the day it resumes is from
   after it. Between them it is pointed out. Once the pause is over the card still says so, until a
   later charge shows it is back to normal.
 - **The reminder's own form** says it is paused with its subscription and has no Resume there. A
   next date inside the pause is refused.
 - A pause can't end today or earlier. Archiving ends one.
+- **Another plan's reminder is never taken.** One that has bills is linked only through a bill of the
+  subscription's; one that has none, when it is the payee's only one that repeats as often.
 - **A reminder made later for the same payee** is offered with Link reminder. Pausing or archiving
   links it too, and the dialog says it will pause or stop.
 - **The Mac's clock set back:** a pause saved for a day still to come gives way to one made now, so

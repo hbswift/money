@@ -10,7 +10,7 @@ use super::subscriptions::{short_money, unexpected_words};
 use crate::app::App;
 use crate::model::book::plural;
 use crate::model::reminders::every_choice;
-use crate::model::subscription_report::{Charge, Entry, Track, per_year};
+use crate::model::subscription_report::{Charge, Entry, Kind, Track, per_year};
 use crate::model::subscriptions::{Phase, ReminderState};
 use crate::model::{Date, Money};
 use crate::ui::layout::text_width;
@@ -41,7 +41,7 @@ pub(super) fn change_words(s: &App, t: &Track) -> String {
         return "Price changes are hidden.".into();
     }
     let Some(c) = t.changed else {
-        return t.charges.first().map(|f| format!("The same price since {}.", f.date.month_year())).unwrap_or_default();
+        return t.charges.iter().find(|c| c.kind == Kind::Regular).map(|f| format!("The same price since {}.", f.date.month_year())).unwrap_or_default();
     };
     let by = c.to - c.from;
     let year = short_money(s, per_year(by.abs(), t.every));
@@ -118,7 +118,7 @@ fn reminder(s: &App, k: &Kit, e: &Entry) -> Option<El> {
             buttons::row_edit("Link reminder").on_press(move |s: &mut App, _: &mut Tx| s.link_subscription_reminder(id)).build(k).key("expenses/subscriptions/link-reminder")),
         (_, None) => return None,
     };
-    Some(row().w_full().min_h(24.0).gap(8.0).items_center()
+    Some(row().key("expenses/subscriptions/reminder").w_full().min_h(24.0).gap(8.0).items_center()
         .child(text(words).font(k.ty.ui).color(k.c.text_muted).wrap().grow(1.0).w(0.0))
         .child(button))
 }
@@ -159,8 +159,6 @@ fn chart(s: &App, k: &Kit, t: &Track, shown: &[Charge], width: f32, height: f32)
         }
         line.push([x(i), y(c.amount)]);
     }
-    let mut area = line.clone();
-    area.extend([[x(shown.len() - 1), height], [x(0), height]]);
     let dashed = |shape: Shape, at: f32| shape.stroke_styled(vec![[0.0, at], [width, at]], false, 1.0, StrokeStyle::new().with_dash_array([3.0, 3.0]), k.c.border_weak);
     let mut shape = dashed(dashed(Shape::new(), y(low)), height - 0.5);
     if high != low {

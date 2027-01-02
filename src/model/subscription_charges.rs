@@ -135,32 +135,37 @@ impl<'a> Run<'a> {
         }
         let date = |run: &Self, i: usize| run.bills[i].date;
         // Said again a period later (or earlier), as a price is and a purchase isn't.
-        let repeats = |run: &Self, i: usize, mut others: std::ops::Range<usize>| {
-            others.any(|j| {
+        let repeats = |run: &Self, i: usize, others: &mut dyn Iterator<Item = usize>| {
+            let longest = 31 * i64::from(run.every) + slack(run.every);
+            others.take_while(|j| date(run, i).days_until(date(run, *j)).abs() <= longest).any(|j| {
                 let (a, b) = (date(run, i).min(date(run, j)), date(run, i).max(date(run, j)));
                 run.bills[j].amount == run.bills[i].amount && follows(a, b, run.every)
             })
         };
-        let (mut last, mut price) = (first, [self.bills[first].amount; 2]);
+        let (mut last, mut price, mut so_far) = (first, [self.bills[first].amount; 2], 1);
         for (i, next) in following.into_iter().enumerate().skip(first + 1) {
             if !self.taken[i] {
                 let room = apart(date(self, last), date(self, i), self.every)
                     && next.is_none_or(|next| apart(date(self, i), date(self, next), self.every));
                 // Up to three first charges may be a starting price, however low, once the one after
                 // them repeats.
-                let started = new_prices && self.every <= 3 && self.bills[i].amount > price[0] && follows(date(self, last), date(self, i), self.every)
-                    && self.taken[..i].iter().filter(|t| **t).count() <= 3 && repeats(self, i, i + 1..n);
+                let started = new_prices && so_far <= 3 && self.every <= 3 && self.bills[i].amount > price[0] && follows(date(self, last), date(self, i), self.every)
+                    && repeats(self, i, &mut (i + 1..n));
                 let fit = self.fit(last, i, price, pauses, reach).or(started.then_some((Reach::NewPrice, 0, 0)));
                 let Some(fit) = fit.filter(|_| room) else { continue };
+                if fit.0 > Reach::SamePrice && busy && !repeats(self, i, &mut (i + 1..n)) {
+                    continue;
+                }
                 let better = (i + 1..n).take_while(|j| !apart(date(self, i), date(self, *j), self.every))
                     .any(|j| self.fit(last, j, price, pauses, reach).is_some_and(|f| f < fit));
-                if better || (fit.0 > Reach::SamePrice && busy && !repeats(self, i, i + 1..n)) {
+                if better {
                     continue;
                 }
                 self.taken[i] = true;
             }
             price = [self.bills[i].amount, price[0]];
             last = i;
+            so_far += 1;
         }
         let (mut next, mut price) = (first, [self.bills[first].amount; 2]);
         for i in (0..first).rev() {
@@ -172,9 +177,12 @@ impl<'a> Run<'a> {
                 && follows(date(self, 0), date(self, next), self.every);
             let fit = self.fit(next, i, price, &[], reach);
             let Some(fit) = fit.or(intro.then_some((Reach::NewPrice, 0, 0))) else { continue };
+            if fit.0 > Reach::SamePrice && busy && !repeats(self, i, &mut (0..i).rev()) {
+                continue;
+            }
             let better = (0..i).rev().take_while(|j| !apart(date(self, *j), date(self, i), self.every))
                 .any(|j| self.fit(next, j, price, &[], reach).is_some_and(|f| f < fit));
-            if better || (fit.0 > Reach::SamePrice && busy && !repeats(self, i, 0..i)) {
+            if better {
                 continue;
             }
             self.taken[i] = true;
@@ -201,7 +209,14 @@ pub(super) fn find<'a>(bills: &[&'a Bill], as_of: Option<Date>) -> Vec<Run<'a>> 
         if seed.iter().any(|i| free.binary_search(i).is_err()) {
             continue;
         }
-        let mut run = Run { bills: free.iter().map(|i| bills[*i]).collect(), taken: free.iter().map(|i| seed.contains(i)).collect(), every };
+        // A repeat longer than a month can't have this many bills beside it ([`Run::recurs`]), so
+        // it isn't grown: at a shop with thousands of bills that is most of the work.
+        let most = 2 + bills[0].date.months_until(bills[bills.len() - 1].date) as usize / usize::from(every);
+        let since = free.len() - free.partition_point(|i| *i < seed[0]);
+        if every > 1 && since * 3 > most * 4 {
+            continue;
+        }
+        let mut run = Run { bills: free.iter().map(|i| bills[*i]).collect(), taken: free.iter().map(|i| seed.binary_search(i).is_ok()).collect(), every };
         run.grow(&[], Reach::NewPrice);
         if !run.recurs(as_of) {
             continue;

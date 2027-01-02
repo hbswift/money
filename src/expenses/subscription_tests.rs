@@ -337,6 +337,18 @@ fn a_reminder_given_another_payee_leaves_the_pause() {
 }
 
 #[test]
+fn a_reminder_leaving_with_a_date_of_its_own_is_due_then() {
+    let mut app = scene("expenses-subscriptions-edit-reminder");
+    app.today = day(2027, 3, 10);
+    if let Some(f) = &mut app.expenses.reminder_form {
+        (f.payee, f.first) = (crate::ui::TextDraft::new("Gigawire"), crate::ui::DateDraft::new(day(2027, 2, 1)));
+    }
+    let r = app.expenses.reminder_form.as_ref().and_then(|f| f.editing).unwrap_or_else(|| panic!());
+    app.save_reminder();
+    assert_eq!(app.data.reminder(r).map(|r| app.data.reminder_next(r).1), Some(day(2027, 2, 1)), "though the pause covered it");
+}
+
+#[test]
 fn an_end_date_is_a_day_it_could_have_ended() {
     let mut rt = open("expenses-subscriptions-archive");
     let fiber = id(&rt, "Fiberlink");

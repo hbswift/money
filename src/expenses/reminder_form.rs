@@ -147,7 +147,9 @@ impl App {
             Some(id) => {
                 let resume = self.data.reminder(id).is_some_and(|r| r.paused) && !paused;
                 self.edit(|d| {
-                    if let Some(id) = leaves { d.unlink_reminder(id, first.max(today)); }
+                    // A new date starts the schedule again there, whatever a pause covered after it.
+                    let same = d.reminder(id).is_some_and(|r| d.reminder_next(r).1 == first);
+                    if let Some(id) = leaves { d.unlink_reminder(id, if same { first.max(today) } else { first }); }
                     let Some((next, proposed)) = d.reminder(id).map(|r| (d.reminder_next(r).1, d.reminder_resumes(r, today))) else { return };
                     let Some(r) = d.reminder_mut(id) else { return };
                     r.payee = payee;
