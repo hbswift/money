@@ -129,7 +129,7 @@ impl Plot {
         self.marks.hash(&mut h);
         self.events_width.to_bits().hash(&mut h);
         for e in &self.events {
-            (e.at, e.number, &e.name, color_bits(e.color)).hash(&mut h);
+            (e.at, e.past.to_bits(), e.number, &e.name, color_bits(e.color)).hash(&mut h);
         }
         self.band.hash(&mut h);
         self.forecast.as_ref().map(|f| (f.series, f.crossing)).hash(&mut h);
@@ -274,8 +274,9 @@ impl Plot {
             out.push(' ');
             out.push_str(&l.words(i, self.fmt.as_fmt()));
         }
-        for e in self.events.iter().filter(|e| e.at == i) {
-            let _ = write!(out, ", event {} {}", e.number, e.name);
+        let what = self.event_press.as_ref().map_or_else(|| "event".to_owned(), |(what, _)| what.to_lowercase());
+        for e in self.events.iter().filter(|e| e.at == i && e.past == 0.0) {
+            let _ = write!(out, ", {what} {} {}", e.number, e.name);
         }
         out
     }
