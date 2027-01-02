@@ -143,7 +143,7 @@ fn a_number_or_a_save_brings_its_row_into_view_from_another_tab() {
             app.data.add_milestone(&MilestoneInput { name: format!("Day {i}"), date: Some(on(2026, 10, 2).add_days(i / 2)), note: String::new() });
         }
         let last = app.data.milestones_in_order().last().unwrap().id;
-        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        let mut rt = crate::testutil::boxed_runtime_at(app, size);
         rt.frame(0.0);
         frames(&mut rt, 3);
         assert_eq!(rt.state.networth.tab, Tab::Overview);
@@ -330,7 +330,7 @@ fn a_crowd_of_numbers_never_overlaps_and_stands_for_every_one() {
             app.data.add_milestone(&MilestoneInput { name: format!("Day {i}"), date: Some(first.add_days(i * i / 7)), note: String::new() });
         }
         app.networth.tab = Tab::Snapshots;
-        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        let mut rt = crate::testutil::boxed_runtime_at(app, size);
         rt.frame(0.0);
         frames(&mut rt, 3);
         rt.settle_all();
@@ -351,7 +351,7 @@ fn a_word_as_long_as_a_name_or_a_link_stays_inside_the_list_and_the_confirmation
         let mut app = App::scene(household(), Route::NetWorth);
         app.data.add_milestone(&MilestoneInput { name: "W".repeat(60), date: Some(on(2026, 6, 12)), note: "m".repeat(200) });
         (app.networth.tab, app.networth.history_view) = (Tab::Snapshots, HistoryView::Milestones);
-        let mut rt = crate::rune_app().init(move || app).headless_runtime(size, rune::Env::new(false, 1.0));
+        let mut rt = crate::testutil::boxed_runtime_at(app, size);
         rt.frame(0.0);
         frames(&mut rt, 3);
         rt.settle_all();
