@@ -132,7 +132,8 @@ impl Worker {
         let listed = self.files_listed(path).ok_or("Money couldn\u{2019}t read which receipts the book lists")?;
         receipt_change::settle(&self.root, path, Some(&listed), &self.files.fresh, self.local_now());
         // What was put back under a duplicate's name is given to the backups that list it first.
-        crate::backups::receipts::hold_strays(&self.root, &name_of(path), &receipts::dir_of(path), self.local_now());
+        crate::backups::receipts::hold_strays(&self.root, &name_of(path), &receipts::dir_of(path), self.local_now())
+            .map_err(|e| format!("Money couldn\u{2019}t keep a receipt in the folder with the book\u{2019}s backups ({e})"))?;
         let change = receipt_change::prepare(path, data, lock.is_some(), &listed, &self.files.coming)?;
         let mut data = data.clone();
         data.refile(&change.refiled);

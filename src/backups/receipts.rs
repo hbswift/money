@@ -326,21 +326,22 @@ fn send_late(root: &Path, c: &mut Catalog, folder: &str, newest: Option<NaiveDat
 
 /// Gives the history of the book `name` the receipts in its folder `live` that are another copy of
 /// a stored file (a duplicate Finder made, say), under the name its copies may list: the file by
-/// that name can be gone, or damaged.
-pub fn hold_strays(root: &Path, name: &str, live: &Path, now: NaiveDateTime) {
-    let strays: Vec<(PathBuf, String)> = strays::list(live).into_iter().flatten().filter_map(|s| Some((s.path, s.name?))).collect();
+/// that name can be gone, or damaged. An error when it can't take one.
+pub fn hold_strays(root: &Path, name: &str, live: &Path, now: NaiveDateTime) -> io::Result<()> {
+    let strays: Vec<(PathBuf, String)> = strays::list(live)?.into_iter().filter_map(|s| Some((s.path, s.name?))).collect();
     if strays.is_empty() {
-        return;
+        return Ok(());
     }
-    let Ok(mut c) = Catalog::known(root, name, now.date()) else { return };
-    let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return };
+    let mut c = Catalog::known(root, name, now.date())?;
+    let Some(folder) = c.live(name).map(|e| e.folder.clone()) else { return Ok(()) };
     let book = backups_dir(root).join(&folder);
-    let Ok(Some((newest, _))) = span(&book) else { return };
+    let Some((newest, _)) = span(&book)? else { return Ok(()) };
     let sealed = is_sealed(root, name, &book);
     let here = held(&book);
     let new = strays.iter().filter(|(from, name)| !here.iter().any(|h| is_it(h, name, from)));
-    let late = new.filter_map(|(from, name)| put_file(from, name, &book, sealed).ok()).collect();
+    let late = new.map(|(from, name)| put_file(from, name, &book, sealed)).collect::<io::Result<Vec<String>>>()?;
     send_late(root, &mut c, &folder, Some(newest), late);
+    Ok(())
 }
 
 /// Before the book `name` goes to the Trash: everything in its folder is held, since a book
@@ -372,10 +373,11 @@ pub fn prune(book: &Path) {
         return;
     }
     let Ok(copies) = span(book) else { return };
-    for h in files {
-        if h.removed.is_some_and(|t| copies.is_none_or(|(_, oldest)| oldest > t)) {
-            std::fs::remove_file(&h.path).ok();
-        }
+    let due: Vec<Held> = files.into_iter().filter(|h| h.removed.is_some_and(|t| copies.is_none_or(|(_, oldest)| oldest > t))).collect();
+    if !due.is_empty() {
+        // A copy made since can list one again, if that couldn't be noted here as it was made.
+        let listed: BTreeSet<String> = history::copies_in(book).iter().filter_map(|(_, copy)| listed_by(&std::fs::read(copy).ok()?)).flatten().collect();
+        due.iter().filter(|h| !listed.contains(&h.name)).for_each(|h| { std::fs::remove_file(&h.path).ok(); });
     }
     std::fs::remove_dir(book.join(DIR)).ok();
 }

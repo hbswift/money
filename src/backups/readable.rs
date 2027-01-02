@@ -59,8 +59,9 @@ pub fn count(root: &Path, name: &str, today: NaiveDate) -> io::Result<Left> {
 
 /// Removes the book `name`'s readable copies and receipts on this Mac (never an encrypted one,
 /// never one elsewhere): what went, and what couldn't be removed. A copy that stays keeps its
-/// receipts.
-pub fn remove(root: &Path, name: &str, today: NaiveDate) -> io::Result<(Left, Left)> {
+/// receipts. `lost`: receipts the book lists whose files aren't in its folder, which may be only
+/// here (`None`: any may be): they stay encrypted.
+pub fn remove(root: &Path, name: &str, lost: Option<&BTreeSet<String>>, today: NaiveDate) -> io::Result<(Left, Left)> {
     // Complete the scan before removing anything. A failed inspection can
     // then be retried without losing track of a partial removal.
     let (book, copies, files) = files(root, name, today)?;
@@ -75,7 +76,7 @@ pub fn remove(root: &Path, name: &str, today: NaiveDate) -> io::Result<(Left, Le
         }
     }
     for h in files {
-        if !needed.contains(&h.name) && receipts::stop_reading(&book, &h, false).is_ok() { gone.receipts += 1 } else { left.receipts += 1 }
+        if !needed.contains(&h.name) && receipts::stop_reading(&book, &h, lost.is_none_or(|l| l.contains(&h.name))).is_ok() { gone.receipts += 1 } else { left.receipts += 1 }
     }
     Ok((gone, left))
 }
@@ -90,6 +91,6 @@ pub mod for_tests {
     }
 
     pub fn remove_readable(root: &Path, name: &str, today: NaiveDate) -> io::Result<(usize, usize)> {
-        remove(root, name, today).map(|(gone, left)| (gone.copies, left.copies))
+        remove(root, name, Some(&BTreeSet::new()), today).map(|(gone, left)| (gone.copies, left.copies))
     }
 }

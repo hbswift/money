@@ -265,3 +265,93 @@ fn a_late_receipt_reaches_the_encrypted_copy_outside_though_newer_ones_are_reada
         assert_eq!(brings(&TempDir::new("rk-outside-other").0, &from.join(copy), Some("one")), 5, "{}", from.display());
     }
 }
+
+#[test]
+fn a_backup_keeps_a_receipt_listed_again_though_that_couldnt_be_noted() {
+    let mut b = Bench::new("rl-unmark");
+    b.edit_on(2);
+    let path = book_path(b.root(), "Home");
+    let old = std::fs::read(&path).unwrap();
+    let a = b.data.attachments().next().unwrap().1.clone();
+    b.data.remove_attachment(a.id);
+    b.edit_on(3);
+    b.store = None;
+    std::fs::write(&path, old).unwrap();
+    b.reopen(None);
+    mode(&b.kept(), 0o500);
+    b.edit_on(20);
+    mode(&b.kept(), 0o700);
+    let source = b.kept().parent().unwrap().join("2027-01-20 090000/Home.json");
+    assert_eq!(brings(&TempDir::new("rl-before").0, &source, None), 4);
+    b.at(75,9);
+    b.ask(Job::Backups);
+    assert!(source.exists());
+    assert_eq!(brings(&TempDir::new("rl-after").0, &source, None), 4);
+}
+
+#[test]
+fn removing_readable_backups_keeps_the_only_copy_of_a_listed_receipt() {
+    let mut b = Bench::new("rl-only");
+    b.edit_on(2);
+    let file = b.data.attachments().next().unwrap().1.stored_name().unwrap();
+    std::fs::remove_file(b.live().join(&file)).unwrap();
+    b.password(None,Some("one")).unwrap();
+    let path = book_path(b.root(),"Home");
+    let count = || {
+        let data = folder::read_with(&path,folder::Access::Password("one")).unwrap().0;
+        let found = receipts::Found::near(b.root(), &path);
+        data.attachments().filter(|(_,a)|found.read(a).is_some()).count()
+    };
+    assert_eq!(count(),4);
+    b.ask(Job::RemoveReadable{name:"Home".into()});
+    assert_eq!(count(),4);
+}
+
+
+#[test]
+fn a_duplicate_the_history_cant_take_stays_what_its_backups_find() {
+    let mut b = returned("rl-dup");
+    let a = b.data.attachments().next().unwrap().1.clone();
+    let path = b.live().join(a.stored_name().unwrap());
+    std::fs::rename(&path,b.live().join(format!("{} copy.pdf",a.file))).unwrap();
+    std::fs::write(&path,b"bad").unwrap();
+    b.edit_on(2);
+    b.data.remove_attachment(a.id);
+    b.save();
+    let src=b.kept().parent().unwrap().join("2027-01-02 090000/Home.json");
+    assert_eq!(brings(b.root(),&src,Some("one")),4);
+    mode(&b.kept(),0o500);
+    let replies = b.ask(Job::ProtectReceipts { name: "Home".into(), data: Box::new(b.data.clone()) });
+    assert!(matches!(&replies[0], Reply::ReceiptsProtected { result: Err(why), .. } if why.contains("backups")), "{replies:?}");
+    mode(&b.kept(),0o700);
+    b.edit_on(3);
+    protect(&mut b);
+    assert_eq!(brings(b.root(),&src,Some("one")),4);
+}
+
+#[test]
+fn a_first_password_cut_short_leaves_no_readable_receipt_in_a_new_history() {
+    use rustix::fs::{CWD,RenameFlags,renameat_with};
+    let b=Bench::new("rl-source");
+    let other=TempDir::new("rl-clean");
+    let root=&other.0;
+    let (_,path,mut d,..)=folder::import_with(root,"Home",&book_path(b.root(),"Home"),None).unwrap();
+    let old=std::fs::read(&path).unwrap();
+    let files=d.stored_files();
+    let change=receipt_change::prepare(&path,&d,true,&files,&BTreeSet::new()).unwrap();
+    d.refile(&change.refiled);
+    let lock=Lock::with_cost("one",crate::books::crypt::Cost::TEST).unwrap();
+    let new=folder::file_bytes(&d,Some(&lock)).unwrap();
+    let tmp=write::write_tmp(&path,&new).unwrap();
+    let now=chrono::Local::now().naive_local();
+    let pending=history::stage(root,"Home",&old,Some(&files),&d,None,now).unwrap().unwrap();
+    change.note(&old,&new).unwrap();
+    let exchange=tmp.with_extension("exchange");
+    std::fs::rename(&tmp,&exchange).unwrap();
+    renameat_with(CWD,&exchange,CWD,&path,RenameFlags::EXCHANGE).unwrap();
+    std::mem::forget(pending);
+    crate::books::migrate::startup(root,None);
+    assert_eq!(brings(&TempDir::new("rl-ref").0,&path,Some("one")),4);
+    let count=crate::backups::readable::count(root,"Home",now.date()).unwrap();
+    assert_eq!(holds_readable(&history::backups_dir(root)),Vec::<PathBuf>::new(),"count={count:?}");
+}
