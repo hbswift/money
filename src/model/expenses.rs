@@ -456,7 +456,7 @@ impl Data {
 
     /// Replaces bill `id`'s fields. False when there is no such bill.
     pub fn update_bill(&mut self, id: BillId, input: BillInput) -> bool {
-        if self.bill(id).is_some_and(|b| b.payee != input.payee || b.debt != input.debt || b.amount.is_positive() != input.amount.is_positive()) { self.keep_subscription_bills(id, Some(&input.payee)); }
+        if self.bill(id).is_some_and(|b| b.payee != input.payee || b.debt != input.debt || b.amount.is_positive() != input.amount.is_positive()) { self.keep_subscription_bills(id, (input.debt.is_none() && input.amount.is_positive()).then_some(&*input.payee)); }
         let tags = self.tag_spellings(input.tags);
         let Some(b) = self.bills.iter_mut().find(|b| b.id == id) else { return false };
         *b = Bill { id, date: input.date, category: input.category, amount: input.amount, payee: input.payee, note: input.note, tags, debt: input.debt, splits: input.splits, files: std::mem::take(&mut b.files) };

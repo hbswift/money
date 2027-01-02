@@ -196,8 +196,9 @@ impl Data {
         let book = Book::new(self, Some(today));
         let (runs, owner, names) = book.runs(&self.subscriptions);
         let mut out = Report::default();
-        for ((s, run), name) in self.subscriptions.iter().zip(&runs).zip(&names) {
-            let entry = self.subscription_entry(s, run, name, today);
+        for (i, (s, run)) in self.subscriptions.iter().zip(&runs).enumerate() {
+            let shared = self.subscriptions.iter().zip(&names).any(|(o, name)| o.id != s.id && o.stage != Stage::Dismissed && *name == names[i]);
+            let entry = self.subscription_entry(s, run, &names[i], shared, today);
             match s.stage {
                 Stage::Active => out.current.push(entry),
                 Stage::Archived { .. } => out.archived.push(entry),
@@ -217,7 +218,8 @@ impl Data {
         out
     }
 
-    fn subscription_entry(&self, s: &Subscription, run: &Run<'_>, name: &str, today: Date) -> Entry {
+    /// `name`: its payee's key; `shared`: another subscription goes by it too.
+    fn subscription_entry(&self, s: &Subscription, run: &Run<'_>, name: &str, shared: bool, today: Date) -> Entry {
         let phase = s.phase(today);
         let charges: Vec<&Bill> = run.charges();
         let since = charges.first().map(|b| b.date);
@@ -231,7 +233,7 @@ impl Data {
         let ahead = || expected(&dates, s.every).skip_while(|d| *d < today).take_while(|_| running);
         let count = ahead().take(12 / usize::from(s.every.clamp(1, 12))).filter(|d| !skipped(d)).count();
         // A bill of the payee counts as its own unless the payee sells other things too.
-        let sole = !run.busy() && !self.subscriptions.iter().any(|o| o.id != s.id && o.stage != Stage::Dismissed && payees::key(&o.payee) == payees::key(&s.payee));
+        let sole = !run.busy() && !shared;
         let in_window = |from: Date, until: Option<Date>| -> Vec<BillId> {
             run.bills.iter().zip(&run.taken)
                 .filter(|(b, t)| b.date > from && until.is_none_or(|u| b.date < u) && (**t || sole))
@@ -276,7 +278,7 @@ impl Data {
         if !part_way {
             bills.extend(runs[i].charges().iter().map(|b| b.id).filter(|b| !self.subscriptions[i].bills.contains(b)));
         }
-        let mut named = bills.iter().filter(|b| owner.get(b) == Some(&i)).filter_map(|b| book.by_id.get(b))
+        let mut named = bills.iter().filter(|b| owner.get(b) == Some(&i) && (renamed.is_some() || **b != bill)).filter_map(|b| book.by_id.get(b))
             .map(|b| payees::tidy(renamed.filter(|_| b.id == bill).unwrap_or(&b.payee)));
         let name = named.next().filter(|name| named.all(|n| payees::key(&n) == payees::key(name)));
         let s = &mut self.subscriptions[i];
@@ -322,17 +324,24 @@ impl<'a> Book<'a> {
             }
             names.push(name);
         }
-        // New prices once more at the end: bills taken on another date no longer look like
-        // purchases.
-        for reach in [Reach::SamePrice, Reach::NewPrice, Reach::AnyDate, Reach::NewPrice] {
-            let mut last: Vec<Option<Date>> = vec![None; subscriptions.len()];
-            owner.iter().filter_map(|(id, i)| Some((self.by_id.get(id)?.date, *i))).for_each(|(d, i)| last[i] = last[i].max(Some(d)));
-            // One that goes on has the first choice: the active, then the latest charged.
-            let mut order: Vec<usize> = (0..subscriptions.len()).collect();
-            order.sort_by_key(|i| (subscriptions[*i].stage != Stage::Active, std::cmp::Reverse(last[*i])));
-            for i in order.iter().copied() {
-                let s = &subscriptions[i];
-                let run = self.run(s, &names[i], i, &owner, reach);
+        let passes = [(None, Reach::SamePrice)].into_iter()
+            // One that goes on has the first choice of everything else. New prices once more at
+            // the end: bills taken on another date no longer look like purchases.
+            .chain([true, false].into_iter().flat_map(|active| [Reach::NewPrice, Reach::AnyDate, Reach::NewPrice].map(|reach| (Some(active), reach))));
+        for (active, reach) in passes {
+            let mut order: Vec<usize> = (0..subscriptions.len()).filter(|i| active.is_none_or(|a| a == (subscriptions[*i].stage == Stage::Active))).collect();
+            // Of two plans at one payee, the one that would have to stretch less.
+            if reach != Reach::SamePrice {
+                order.sort_by_cached_key(|i| {
+                    if names.iter().filter(|n| **n == names[*i]).count() < 2 {
+                        return (0, 0);
+                    }
+                    let (own, grown) = (self.own(&subscriptions[*i], &names[*i], *i, &owner).strain(), self.run(&subscriptions[*i], &names[*i], *i, &owner, reach).strain());
+                    (grown.0 - own.0, grown.1 - own.1)
+                });
+            }
+            for i in order {
+                let run = self.run(&subscriptions[i], &names[i], i, &owner, reach);
                 run.charges().iter().for_each(|b| { owner.entry(b.id).or_insert(i); });
             }
         }
