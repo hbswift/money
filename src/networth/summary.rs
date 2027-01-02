@@ -9,7 +9,7 @@ use super::table::picked;
 use crate::instant::PickNow;
 use crate::app::App;
 use crate::model::tiers::{OverviewReport, Tier};
-use crate::model::{Date, Money};
+use crate::model::{Date, Money, SnapshotId};
 use crate::ui::plot::{self, Plot};
 use crate::ui::theme::{self, book_ink};
 use crate::ui::{ChangeText, EmptyState, MoneyText, headline, icons};
@@ -153,12 +153,13 @@ pub fn block(s: &App, k: &Kit, layout: crate::ui::Layout, overview_rep: Option<&
             .child(rune::el().w(1.0).h(40.0).fill(k.c.border_weak).a11y_hidden())
             .child(part("Liabilities", now.liabilities, true, "networth/headline-liabilities")));
     let narrow = if beside { left_w < 409.0 } else { !stacked && width - left_w - gap < 409.0 };
+    let chart_w = if beside { left_w } else if stacked { width } else { width - left_w - gap };
     let height = layout.size(88.0, if beside { 335.0 } else { 242.0 });
     let right = if layout.wide() && d.snapshots.len() == 1 {
         text(FIRST_CHART).font(k.ty.ui).color(k.c.text_muted).wrap()
     } else {
         col().min_w(0.0).gap(4.0).children((d.snapshots.len() > 1).then(|| chart_head(s, k, narrow)))
-            .child(chart(s, k, &history, from, to, narrow, height))
+            .child(chart(s, k, &history, (from, to), narrow, chart_w, height))
     };
     let block = if layout.wide() && d.snapshots.len() == 1 {
         // No empty plot on the right. Keep the explanation with the balance.
@@ -183,6 +184,7 @@ const FIRST_CHART: &str = "The chart starts with your second snapshot.";
 fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
     let snaps = &s.data.snapshots;
     let mut head = row().w_full().gap(8.0).items_center().justify_end().min_h(32.0);
+    let add = super::milestones::chart_action(s, k, narrow);
     if !narrow && let (Some(first), Some(last)) = (snaps.first(), snaps.last()) {
         let title = plot::period(first.date, last.date);
         head = head.child(text(title).font(theme::TOOLBAR_SUBTITLE).color(k.c.text_muted).grow(1.0).shrink().min_w(0.0).single_line().truncate());
@@ -194,10 +196,10 @@ fn chart_head(s: &App, k: &Kit, narrow: bool) -> El {
         .on_pick_now(|s: &mut App, i: usize, _: &mut Tx| s.networth.breakdown = i == 1)
         .build(&theme::segments(k))
         .key("networth/chart-lines");
-    head.child(toggle)
+    head.children(add).child(toggle)
 }
 
-fn chart(s: &App, k: &Kit, history: &[crate::model::accounts::HistoryEntry], from: Option<crate::model::SnapshotId>, to: crate::model::SnapshotId, narrow: bool, height: f32) -> El {
+fn chart(s: &App, k: &Kit, history: &[crate::model::accounts::HistoryEntry], (from, to): (Option<SnapshotId>, SnapshotId), narrow: bool, width: f32, height: f32) -> El {
     if history.len() < 2 {
         return col()
             .w_full()
@@ -221,6 +223,13 @@ fn chart(s: &App, k: &Kit, history: &[crate::model::accounts::HistoryEntry], fro
             .line("Assets", history.iter().map(|h| h.totals.assets).collect(), assets)
             .line("Liabilities", history.iter().map(|h| h.totals.liabilities).collect(), liabilities)
             .owed();
+    }
+    // A book with milestones keeps the room for their numbers, so hiding them moves nothing.
+    if !s.data.milestones.is_empty() {
+        let (events, ids) = super::milestones::marked(s, k);
+        p = p.events(events, width).on_event("Milestone", move |s: &mut App, numbers: &[usize], tx: &mut Tx| {
+            s.show_milestones(numbers.iter().filter_map(|n| ids.get(n - 1)).copied().collect(), tx);
+        });
     }
     p.history()
         .readout_below(at(to))

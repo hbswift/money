@@ -122,7 +122,7 @@ fn differential_pair() -> (Data, Data) {
         data.retire.people.push(Retiree { name: "Alex".into(), born: 1974, retire_age: 52 });
         data.retire.monthly_spend = Money::from_cents(if adverse { 1_200_000 } else { 300_000 });
         data.retire.incomes.push(RetireIncome { id: 1, name: "Pension".into(), monthly: Money::from_cents(100_000), from_age: 65, to_age: None, person: 0, taxed: true });
-        data
+        crate::model::household::with_milestones(data)
     };
     (build(false), build(true))
 }
@@ -192,6 +192,7 @@ fn differential_books_produce_identical_text_colors_and_flow_geometry_while_hidd
         capture(&mut rt, "networth-saved-open");
         rt.update(|s, tx| { s.networth.change_open.clear(); s.networth.tab = crate::networth::Tab::Holdings; s.land_switch(tx); });
         capture(&mut rt, "networth-holdings");
+        rt.update(|s, tx| s.show_milestones(s.data.milestones.iter().map(|m| m.id).collect(), tx)); capture(&mut rt, "networth-milestones");
         rt.update(|s, tx| { s.navigate(Route::Expenses); s.set_expenses_view(crate::expenses::View::Spending); s.set_expenses_flow(true); s.land_switch(tx); });
         capture(&mut rt, "expenses-flow");
         let mut flow_ys: Vec<(String, i32)> = rt.elements().into_iter()

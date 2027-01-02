@@ -18,7 +18,7 @@ use rune::{Cx, El, Key, KeyEvent, Mods, ScrollSpec, TextEdit, Tx, col, el, icon,
 use rune_kit::{Kit, TextInput};
 
 use crate::app::{App, Route, Scene};
-use crate::networth::Tab;
+use crate::networth::{HistoryView, Tab};
 use crate::ui::{icons, theme};
 use crate::{cashflow, expenses, projections};
 
@@ -51,7 +51,8 @@ pub const PLACES: &[Place] = &[
     NET_WORTH,
     tab("networth-overview", "Overview", &NET_WORTH, |s, tx| networth(s, Tab::Overview, tx)),
     tab("networth-accounts", "Accounts", &NET_WORTH, |s, tx| networth(s, Tab::Accounts, tx)),
-    tab("networth-snapshots", "Snapshots", &NET_WORTH, |s, tx| networth(s, Tab::Snapshots, tx)),
+    tab("networth-snapshots", "Snapshots", &NET_WORTH, |s, tx| snapshots(s, HistoryView::Snapshots, tx)),
+    tab("networth-milestones", "Milestones", &NET_WORTH, |s, tx| snapshots(s, HistoryView::Milestones, tx)),
     tab("networth-saved", "Saved vs grew", &NET_WORTH, |s, tx| networth(s, Tab::Saved, tx)),
     tab("networth-holdings", "Holdings", &NET_WORTH, |s, tx| networth(s, Tab::Holdings, tx)),
     EXPENSES,
@@ -110,6 +111,11 @@ fn networth(s: &mut App, tab: Tab, tx: &mut Tx) {
     s.navigate(Route::NetWorth);
     // Before the first snapshot Net worth has no tabs to choose from.
     s.set_networth_tab(if s.data.snapshots.is_empty() { Tab::Overview } else { tab }, tx);
+}
+
+fn snapshots(s: &mut App, view: HistoryView, tx: &mut Tx) {
+    networth(s, Tab::Snapshots, tx);
+    s.networth.history_view = view;
 }
 
 /// Spending from its top, on whichever tab under its charts was last chosen: from further

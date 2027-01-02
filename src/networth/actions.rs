@@ -21,6 +21,7 @@ impl App {
         self.networth.overview_tip = None;
         self.networth.change_open.clear();
         self.networth.change_hover = None;
+        self.networth.milestones.chosen.clear();
         self.reset_networth_scroll(tx);
     }
 

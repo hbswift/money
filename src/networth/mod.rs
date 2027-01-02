@@ -12,7 +12,8 @@
 //!   (default: the latest and the one before) and every account shows both balances, the
 //!   change and a year's trend, with assets, liabilities and net worth as total rows. A row
 //!   opens the account, its chart and any holdings.
-//! - **Snapshots** (`history.rs`): every snapshot, with edit and delete.
+//! - **Snapshots** (`history.rs`): every snapshot, with edit and delete; or the **Milestones**
+//!   (`milestones.rs`), the dates marked on the chart.
 //! - **Saved vs grew** (`saved.rs`): net paid in against growth and costs between two snapshots.
 //! - **Holdings** (`portfolio.rs`): every holding across the book's accounts.
 //!
@@ -52,6 +53,9 @@ mod freshness_more_tests;
 mod freshness_review_tests;
 #[cfg(test)]
 mod link_question_tests;
+pub(crate) mod milestones;
+#[cfg(test)]
+mod milestones_tests;
 mod overview;
 mod overview_breakdown;
 mod overview_class;
@@ -74,6 +78,7 @@ pub mod scenes_change;
 pub mod scenes_saved;
 pub mod scenes_holdings;
 pub mod scenes_credit;
+pub mod scenes_milestones;
 mod summary;
 mod table;
 #[cfg(test)]
@@ -98,6 +103,7 @@ pub use change::SavedView;
 pub use edit_account::EditAccount;
 pub use freshness::{AccountsView, FreshnessFilter};
 pub use holding_form::HoldingForm;
+pub use milestones::HistoryView;
 pub use scenes::SCENES;
 pub use update::UpdateBalances;
 
@@ -207,6 +213,9 @@ pub struct Ui {
     pub freshness_snap_menu: SelectState,
     /// The snapshot list's selection and cursor.
     pub snapshots: TableState,
+    /// Which list Snapshots shows.
+    pub history_view: HistoryView,
+    pub milestones: milestones::State,
     /// A snapshot waiting for "Delete snapshot?" to be confirmed.
     pub delete_snapshot: Option<SnapshotId>,
     /// The history chart also draws assets and liabilities.
@@ -250,6 +259,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
     choices::dialog(s, k, layer);
     update::dialog(s, k, layer);
     history::confirm_delete(s, k, layer);
+    milestones::dialogs(s, k, layer);
     holding_form::dialogs(s, k, layer);
     saved_form::dialogs(s, k, layer);
     portfolio::choose_dialog(s, k, layer);
@@ -285,7 +295,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         .icon(&icons::NET_WORTH)
         .action("networth/empty-add", "Add account", |s: &mut App, _: &mut Tx| s.open_add_account())
         .build(k);
-        return header.over(page(k, layout, "networth", [empty]));
+        return header.over(page(k, layout, "networth", [empty].into_iter().chain(milestones::unrecorded(s, k, layout))));
     }
     if d.snapshots.is_empty() {
         // Only archived accounts left (the last snapshot was deleted): nothing to record until
@@ -293,7 +303,7 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
         let prompt = d.active_accounts().next().is_some().then(|| summary::first_snapshot(k));
         // A refresh can have repriced holdings here too: its banner (and Undo) shows.
         let banner = crate::prices::banner(s, k);
-        return header.over(page(k, layout, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)])));
+        return header.over(page(k, layout, "networth", banner.into_iter().chain(prompt).chain([unrecorded(s, k)]).chain(milestones::unrecorded(s, k, layout))));
     }
     let width = layout.width;
     let is_change_breakdown = s.networth.tab == Tab::Saved
@@ -323,7 +333,10 @@ pub fn view(s: &App, cx: &mut Cx<App>, k: &Kit, layer: &mut Vec<El>) -> Screen {
             }
             AccountsView::Freshness => freshness::view(s, k, layer, table_width, layout),
         },
-        Tab::Snapshots => history::view(s, cx, k, crate::ui::Layout { width: table_width, ..layout }),
+        Tab::Snapshots => match s.networth.history_view {
+            HistoryView::Snapshots => history::view(s, cx, k, crate::ui::Layout { width: table_width, ..layout }),
+            HistoryView::Milestones => milestones::view(s, k, table_width),
+        },
         Tab::Saved => match s.networth.saved_view {
             SavedView::Breakdown => change::view(s, k, layer, table_width, layout),
             SavedView::ByAccount => {
@@ -431,6 +444,8 @@ pub(super) fn view_row(s: &App, k: &Kit) -> El {
         Some(freshness::mode_switch(s, k))
     } else if s.networth.tab == Tab::Saved {
         Some(change::mode_switch(s, k))
+    } else if s.networth.tab == Tab::Snapshots {
+        Some(milestones::mode_switch(s, k))
     } else {
         None
     };
@@ -457,6 +472,6 @@ impl Ui {
     pub fn dialog_open(&self) -> bool {
         self.add.is_some() || self.edit.is_some() || self.choices.is_some() || self.update.is_some() || self.delete_account.is_some() || self.delete_snapshot.is_some()
             || self.holding.is_some() || self.delete_holding.is_some() || self.saved.is_some() || self.choose.is_some() || self.link_question.is_some()
-            || self.portfolio.review || self.portfolio.choose.is_some()
+            || self.portfolio.review || self.portfolio.choose.is_some() || self.milestones.form.is_some()
     }
 }

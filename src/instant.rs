@@ -58,6 +58,8 @@ struct Plain {
     networth_tab: crate::networth::Tab,
     accounts_view: crate::networth::AccountsView,
     saved_view: crate::networth::SavedView,
+    history_view: crate::networth::HistoryView,
+    milestones_hidden: bool,
     overview_page: Option<crate::networth::OverviewPage>,
     holding_kind: Option<crate::model::portfolio::KindKey>,
     holdings_by: crate::model::portfolio::By,
@@ -111,6 +113,8 @@ impl App {
             } else {
                 Default::default()
             },
+            history_view: if self.networth.tab == crate::networth::Tab::Snapshots { self.networth.history_view } else { Default::default() },
+            milestones_hidden: self.networth.milestones.hidden,
             overview_page: self.networth.overview_page,
             holding_kind: self.networth.portfolio.kind.filter(|_| {
                 self.route == Route::NetWorth
