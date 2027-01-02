@@ -90,9 +90,9 @@ Dated deposits and withdrawals tried on top of a scenario. The rules and a worke
   under the pointer and a second press would switch another event.
 - **Pressing an event opens it**, with Delete inside, as a goal's form has. There is no Edit button in
   the row.
-- **The tabs say "Investment"** for Regular investment where the page is too narrow for four tabs and
+- **The tabs say "Investment"** for Regular investment where the page is too narrow for the tabs and
   the horizon on one line, in every view, so the tabs don't change between views. The horizon is
-  narrower there too.
+  narrower there too, and then a list.
 - **The heading is "Net worth in Nov 2036"**, not the mockup's "in 10 years", because the projection
   starts at the latest snapshot.
 - **While amounts are hidden**, the difference has no sign or colour and never reads "Same as", and the

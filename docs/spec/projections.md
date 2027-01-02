@@ -20,7 +20,7 @@ difference from the scenario chosen; when it first reaches the amount Goals asks
 sooner or later than the scenario does; a chart of the difference, or of both lines, with each event
 numbered at its first month; and the list: number, month, name, what it does in words, amount, switch.
 Pressing an event edits it, and Delete in the form asks first. The horizon and Today's money are
-shared with the other views. An event on a debt is an extra payment or more borrowed.
+shared with Scenarios and Goals. An event on a debt is an extra payment or more borrowed.
 An event in the latest snapshot's month or before, past the horizon, or on an archived or deleted
 account isn't counted, and its row says why. A withdrawal the account can't cover still counts in
 full, and the page says which account runs short, when and by how much. With every event off, the
@@ -54,3 +54,20 @@ target appears under Progress and the date gives way to the update prompt. A goa
 own page (the accounts that count, every scenario's estimate). Goals are never added
 together and set nothing aside. Add goal / Edit goal (a name, a target, a month, the
 accounts); Delete asks first.
+
+**Saved forecasts** (issue #42). Projections' fifth view: a scenario's projection kept as it was, beside
+the balances recorded since. **Save forecast** asks for an optional name, a scenario and how far ahead.
+What it keeps never changes, whatever is later done to the scenario, its accounts, the snapshots or
+the inflation rate; it can be renamed, and Remove asks first. Life events aren't part of it, and the
+form says so when any are on. The view shows how far net worth is ahead of or behind the forecast on
+a date, in money and as a percentage, with both figures; a chart of the two lines or of the
+difference, from the forecast's start through the last snapshot it covers; and **What made the
+difference**: each account group's forecast, recorded balance and effect on net worth, opening to its
+accounts, and the same in a sentence. It starts on the latest snapshot within the forecast; any other
+is a press on the chart or a choice from the list of dates. Accounts on only one side count as they do on
+Net worth and are named, with why. Notes say when the starting snapshot was changed or deleted, when
+two months or more went by with nothing recorded, and when later snapshots fall after the forecast's
+end. **Saved assumptions** opens a page of what was assumed for each account, to read. With Today's
+money on, every amount is in the latest snapshot's money at the inflation rate saved with the
+forecast. Before there is anything to compare, the view says what it is waiting for. The choices are
+in [saved forecasts](../choices/saved-forecasts.md).

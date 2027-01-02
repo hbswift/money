@@ -62,7 +62,9 @@ The rules themselves are in [AGENTS.md](../AGENTS.md), under "Data rules".
   `Bill::files` (receipts, skipped when empty), `Data::subscriptions` (confirmed, archived and
   dismissed recurring charges: bill ids, pauses, end date, linked reminder; skipped when empty),
   `Data::life_events` (dated deposits and withdrawals for Projections, each with its account, amount,
-  months and switch; skipped when empty) and optional
+  months and switch; skipped when empty), `Data::forecasts` (saved forecasts: the day, the snapshot's
+  date, the scenario's name, the horizon, the inflation rate and each account's name, kind, starting
+  balance, rate and monthly amount; skipped when empty) and optional
   `Bill::splits`—skipped in JSON when empty so unsplit bills serialize unchanged—and
   `UserOutcome::Split` for split rows in a CSV import draft).
   A book whose level is above this build's

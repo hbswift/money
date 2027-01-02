@@ -109,6 +109,10 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   projection_edit.rs   adding, renaming, copying and deleting scenarios          (projections)
   life_events.rs       dated deposits and withdrawals on top of a scenario: when each counts,
                        what an account can't do (the rules in its header)           (projections)
+  projection_saved.rs  saved forecasts: what is kept, its path through the engine, a day between two
+                       months, names                                               (projections)
+  projection_compare.rs  a saved forecast beside a snapshot: rows, groups, accounts on one side
+                       only, what the groups say                                   (projections)
   projection_rates.rs  parsing and formatting annual rates in basis points       (projections)
   overview.rs          the Overview's figures, composition, biggest changes          (overview)
   book.rs              book colour (BookColor) and icon (BookIcon), each one of six and read
@@ -361,7 +365,10 @@ src/projections/       chart + horizon (chart.rs), assumptions, milestones, dial
                        inflation.rs: Today's money and its rate popover; the fourth view, Goals
                        (goals.rs: the question and the list; goal_form.rs: Add/Edit goal, Delete;
                        goal_page.rs: a goal's own page; goals_tests.rs); month_field.rs: a month in
-                       either form; scenes.rs, scenes_inflation.rs, scenes_goals.rs, scenes_life.rs
+                       either form; the fifth view, Saved forecasts (saved.rs: the figures, the chart,
+                       the picker; saved_table.rs: what made the difference; saved_page.rs: Saved
+                       assumptions; saved_form.rs: Save, Rename, Remove; saved_tests.rs); scenes.rs, scenes_inflation.rs, scenes_goals.rs, scenes_life.rs,
+                       scenes_saved.rs
 src/updates/           updating Money (docs/spec/updates.md): mod.rs (Ui, the working threads, the checks
                        before a restart, `poll_updates`), source.rs (the Source seam: GitHub, or a
                        test's stand-in), github.rs (the feed, the signatures, the offer a download is
