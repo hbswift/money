@@ -182,3 +182,14 @@ pub fn add_life_events(d: &mut crate::model::Data, out_of: (crate::model::Accoun
         d.add_life_event(&EventInput { name: name.into(), account: Some(account), flow, amount: Some(crate::model::Money::from_cents(cents)), when });
     }
 }
+
+/// Expected's forecast from the book's first snapshot, beside the later ones, its groups open.
+pub fn add_saved_forecast(s: &mut App) {
+    let d = &mut s.data;
+    let later = d.snapshots.split_off(1);
+    if let (Some(first), Some(sc)) = (d.latest_snapshot().map(|x| x.date), d.expected_scenario().map(|sc| sc.id)) {
+        d.save_forecast(sc, 10, "", first);
+    }
+    d.snapshots.extend(later);
+    s.projections.saved.open = crate::model::projection_compare::Group::ALL.to_vec();
+}

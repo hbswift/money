@@ -95,6 +95,19 @@ fn tab_follows_the_visual_order() {
         keys.map(|k| at(&paths, &k)).collect::<Vec<_>>()
     };
     assert!(life.is_sorted(), "Life events' toolbar, tabs, figures, chart and rows come in the order they are seen: {life:?}");
+    let saved = {
+        let mut app = App::scene(crate::model::household::with_saved_forecast(demo::data()), Route::Projections);
+        app.projections.view = crate::projections::View::Saved;
+        let mut rt = boxed_runtime(app);
+        rt.frame(0.0);
+        let paths: Vec<String> = (0..26).map(|_| {
+            press(&mut rt, Key::Tab);
+            rt.elements().into_iter().find(|e| e.focused).map(|e| e.path).unwrap_or_default()
+        }).collect();
+        ["add-top", "view/segment4", "picker-trigger", "menu-trigger/#0", "date-trigger", "shows/segment0", "todays-money", "assumptions", "group-cash", "group-liabilities"]
+            .map(|k| at(&paths, &if k.starts_with("view") { format!("projections/{k}") } else { format!("projections/saved/{k}") }))
+    };
+    assert!(saved.is_sorted(), "Saved forecasts' toolbar, tabs, picker, date, chart and groups come in the order they are seen: {saved:?}");
     let mut rt = open(Route::Projections);
     rt.click("projections/horizon-presets/segment6"); // Custom reveals the stepper.
     frames(&mut rt, 3);

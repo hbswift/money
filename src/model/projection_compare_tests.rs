@@ -247,8 +247,10 @@ fn the_rows_add_up_to_the_difference_in_any_book() {
             d.set_assumption(d.scenarios[0].id, assumption);
         }
         let snapshot = |d: &mut Data, dice: &mut Dice, date| {
-            let balances = d.accounts.clone().iter()
-                .filter_map(|a| (dice.roll(4) > 0).then(|| Balance { account: a.id, amount: cents(dice), by: Default::default() })).collect();
+            let mut balances = Vec::new();
+            for a in &d.accounts {
+                if dice.roll(4) > 0 { balances.push(Balance { account: a.id, amount: cents(dice), by: Default::default() }); }
+            }
             d.upsert_snapshot(date, "", balances);
         };
         let from = on(2025, 1, 1 + dice.roll(31) as u32);
@@ -277,7 +279,9 @@ fn the_rows_add_up_to_the_difference_in_any_book() {
         for s in &d.snapshots {
             let own = d.compare_forecast(f, &path, s, None);
             assert_eq!(own.recorded(), s.totals(&d.accounts).net_worth, "seed {seed}, {}: as Net worth has it", s.date);
-            for c in [own, d.compare_forecast(f, &path, s, Some(last))] {
+            for money in [None, Some(last)] {
+                let c = d.compare_forecast(f, &path, s, money);
+                assert_eq!(c.forecast(), f.net_worth(&path, months_between(f.from, s.date), money), "the line is drawn through the same figure");
                 assert_eq!(c.rows.iter().map(Row::effect).sum::<Money>(), c.difference(), "seed {seed}, {}", s.date);
                 assert_eq!(c.parts().iter().map(Part::effect).sum::<Money>(), c.difference());
                 let alone: Money = c.one_sided().map(Row::effect).sum();

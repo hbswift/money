@@ -77,6 +77,10 @@ struct Plain {
     cashflow_schedules_drill: bool,
     projections: crate::projections::View,
     life_shows: crate::projections::life::Shows,
+    forecast: Option<crate::model::SavedForecastId>,
+    forecast_date: Option<crate::model::SnapshotId>,
+    forecast_difference: bool,
+    forecast_assumptions: bool,
     by_year: bool,
     scenario: Option<ScenarioId>,
     goal: Option<GoalId>,
@@ -149,6 +153,10 @@ impl App {
             cashflow_schedules_drill: self.cashflow.schedules_drill.is_some(),
             projections: self.projections.view,
             life_shows: self.projections.life.shows,
+            forecast: self.shown_forecast().map(|f| f.id),
+            forecast_date: self.projections.saved.picked,
+            forecast_difference: self.projections.saved.difference,
+            forecast_assumptions: self.projections.saved.assumptions,
             by_year: self.projections.by_year,
             // The scenario whose assumptions are shown, not the stored choice: with none chosen
             // the Expected one shows, and choosing or renaming that same one switches nothing.

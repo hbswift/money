@@ -320,7 +320,7 @@ impl App {
         }
         self.set_cashflow_view(crate::cashflow::View::Months);
         self.networth.portfolio.group = None;
-        self.projections.goals.open = None;
+        self.projections.close_pages();
         // Settings from the sidebar or the menu is its own page, not the Backups page left
         // open.
         self.backups.close_page();

@@ -20,7 +20,7 @@ const SCENES: &[&str] = &[
     "expenses-what-changed", "expenses-what-changed-percent", "expenses-what-changed-utilities",
     "expenses-trends", "expenses-trends-payee", "expenses-trends-utilities",
     "expenses-subscriptions", "expenses-subscriptions-mixed", "expenses-subscriptions-archived",
-    "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "projections-life", "projections-life-not-counted", "pay", "retirement-couple",
+    "expenses-grid-cents", "expenses-grid-rolling", "cashflow", "cashflow-ahead", "projections-places", "projections-life", "projections-life-not-counted", "projections-saved", "projections-saved-one-sided", "projections-saved-assumptions", "pay", "retirement-couple",
 ];
 
 /// The original layout where it is `roomy`, at its narrowest and its widest; where each tier

@@ -20,7 +20,7 @@
 //!    its own chip or back button ends it and puts back what it set aside. Whatever a drill
 //!    itself chose (a budget's category, linked loan bills only) goes with it;
 //! 3. a page over a tab, by its own back button: an account, a holding, a page under Net
-//!    worth › Overview, a goal, Backups. (A filter behind such a page waits until it is seen.)
+//!    worth › Overview, a goal, what a saved forecast assumed, Backups. (A filter behind such a page waits until it is seen.)
 //!
 //! With none of those it does nothing. It never changes the screen, tab, view, period, scope or
 //! horizon (except back to where a drill started, as the drill's own button does), and never
@@ -66,6 +66,8 @@ pub enum Step {
     OverviewPage,
     HoldingKind,
     Goal,
+    ForecastAssumptions,
+    ForecastGroups,
     Backups,
 }
 
@@ -94,6 +96,10 @@ impl App {
             Route::CashFlow => self.cashflow_step(),
             Route::Projections => {
                 let ui = &self.projections;
+                if ui.view == crate::projections::View::Saved {
+                    let page = ui.saved.assumptions && self.shown_forecast().is_some();
+                    return if page { Some(Step::ForecastAssumptions) } else { self.forecast_groups_open().then_some(Step::ForecastGroups) };
+                }
                 let goal = ui.goals.open.filter(|_| ui.view == crate::projections::View::Goals);
                 goal.and_then(|id| self.data.goal(id)).map(|_| Step::Goal)
             }
@@ -265,6 +271,8 @@ impl App {
             Step::OverviewPage => self.close_overview_page(),
             Step::HoldingKind => self.clear_holding_kind(),
             Step::Goal => self.close_goal(),
+            Step::ForecastAssumptions => self.close_forecast_assumptions(),
+            Step::ForecastGroups => self.projections.saved.open.clear(),
             Step::Backups => self.close_backups(),
         }
     }

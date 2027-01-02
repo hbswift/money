@@ -404,3 +404,45 @@ fn life_events_switch_at_once() {
     assert_eq!(rt.state.projections.view, View::Goals);
     assert_lands(&mut rt, "the milestone card");
 }
+
+#[test]
+fn saved_forecasts_switch_at_once() {
+    use crate::projections::View;
+    let mut d = crate::model::household::with_saved_forecast(crate::model::household::household());
+    let scenario = d.scenarios[0].id;
+    let second = d.save_forecast(scenario, 5, "Another", Date::new(2025, 10, 1).unwrap()).unwrap();
+    if let Some(f) = d.forecasts.last_mut() { f.from = Date::new(2026, 1, 1).unwrap(); }
+    let first = d.forecasts[0].id;
+    let mut rt = start_with(App::scene(d, Route::Projections));
+    click_then_release(&mut rt, "projections/view/segment4");
+    assert_eq!(rt.state.projections.view, View::Saved);
+    assert_lands(&mut rt, "the Saved forecasts tab");
+    for (segment, difference) in [(1, true), (0, false)] {
+        let key = format!("projections/saved/shows/segment{segment}");
+        click_then_release(&mut rt, &key);
+        assert_eq!(rt.state.projections.saved.difference, difference);
+        assert_lands(&mut rt, &key);
+    }
+    click_then_release(&mut rt, "projections/saved/chart-band-4");
+    assert_eq!(rt.state.projections.saved.picked, rt.state.data.snapshot_on(Date::new(2026, 3, 1).unwrap()).map(|s| s.id));
+    assert_lands(&mut rt, "a date pressed on the chart");
+    click_then_release(&mut rt, "projections/saved/picker-trigger");
+    frames(&mut rt, 30);
+    click_then_release(&mut rt, &format!("projections/saved/picker-option-{second}"));
+    assert_eq!(rt.state.shown_forecast().map(|f| f.id), Some(second), "was {first}");
+    assert_lands(&mut rt, "another forecast");
+    click_then_release(&mut rt, "projections/saved/date-trigger");
+    frames(&mut rt, 30);
+    let day = rt.state.data.snapshot_on(Date::new(2026, 9, 1).unwrap()).map(|s| s.id).unwrap();
+    click_then_release(&mut rt, &format!("projections/saved/date-option-{day}"));
+    assert_eq!(rt.state.projections.saved.picked, Some(day));
+    assert_lands(&mut rt, "another date");
+    rt.update(|_, tx| tx.scroll_center_in_instant("projections-saved/page", "projections/saved/assumptions"));
+    frames(&mut rt, 3);
+    click_then_release(&mut rt, "projections/saved/assumptions");
+    assert!(rt.state.projections.saved.assumptions);
+    assert_lands(&mut rt, "Saved assumptions");
+    click_then_release(&mut rt, "projections/saved/back");
+    assert!(!rt.state.projections.saved.assumptions);
+    assert_lands(&mut rt, "back to Saved forecasts");
+}
