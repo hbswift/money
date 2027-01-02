@@ -57,6 +57,13 @@ fn a_screens_own_shortcut_ends_the_review_it_was_opened_from() {
         assert!(!rt.state.review_waits() && rt.find("review/return").is_none(), "{row:?}");
         assert!(rt.state.expenses.drill.is_none() && rt.state.cashflow.drill.is_none() && rt.state.back_step().is_none(), "{row:?}");
     }
+    // So does Manage books in the sidebar's menu.
+    let mut rt = start(full());
+    show(&mut rt, Row::CashFlow.key());
+    click(&mut rt, Row::CashFlow.key());
+    click(&mut rt, "books/switcher-trigger");
+    click(&mut rt, "books/menu/manage");
+    assert!(rt.state.route == Route::Settings && !rt.state.review_waits() && rt.state.back_step().is_none());
     // One that only opens something over the screen leaves the way back.
     let mut rt = start(full());
     show(&mut rt, Row::CashFlow.key());

@@ -295,6 +295,9 @@ impl Data {
         let unlinked = self.unlinked_loans(today);
         let logged_only = !notes.is_empty() || !unlinked.is_empty();
         if !gaps.is_empty() || !notes.is_empty() || paid > 0 {
+            // (A loan first recorded after the month says nothing about it.)
+            let known = whole.to.add_days(NEAR_DAYS);
+            let unlinked = unlinked.into_iter().filter(|id| snapshots.iter().any(|s| s.date <= known && s.balance(*id).is_some())).collect();
             items.push(Item::Loans { gaps: gaps.clone(), paid, notes, unlinked });
         }
         items.extend(self.income_item(period, &calendar));

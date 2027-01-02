@@ -265,6 +265,9 @@ fn a_missing_loan_payment_is_one_row_and_withholds_what_was_kept() {
     let r = beside.month_review(october(), today);
     let row = r.items.iter().find(|i| matches!(i, Item::Loans { .. })).unwrap();
     assert_eq!((row, row.standing()), (&Item::Loans { gaps: Vec::new(), paid: 3, notes: Vec::new(), unlinked: vec![car] }, Standing::Look));
+    let september = beside.month_review(on(2026, 9, 1), today);
+    let row = september.items.iter().find(|i| matches!(i, Item::Loans { .. })).unwrap();
+    assert_eq!(row.standing(), Standing::Settled, "it wasn't owed then, as far as the book knows");
     // Skipped, or paid by another month's bill, nothing is missing.
     let mut skipped = d.clone();
     let (id, i) = skipped.reminders.iter().find(|r| r.debt == Some(student)).map(|r| (r.id, 22)).unwrap();

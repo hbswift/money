@@ -350,7 +350,11 @@ impl App {
         match self.overview.review.aside.take() {
             Some(Aside::Compared(from, to)) => (self.networth.compare.from, self.networth.compare.to) = (from, to),
             Some(Aside::Reminders(filter)) => self.expenses.reminder_filter = filter,
-            Some(Aside::Schedules { month, source }) => (self.cashflow.schedules_month, self.cashflow.schedules_source) = (month, source),
+            Some(Aside::Schedules { month, source }) => {
+                // (A month opened there since has its own way back to the filters, which are none.)
+                self.cashflow.schedules_drill = None;
+                (self.cashflow.schedules_month, self.cashflow.schedules_source) = (month, source);
+            }
             None => {}
         }
     }

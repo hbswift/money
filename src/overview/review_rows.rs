@@ -97,7 +97,8 @@ fn words(s: &App, r: &MonthReview, item: &Item) -> (&'static str, &'static rune:
                 ([], _) => match (*answered, *skipped) {
                     (0, n) => format!("{} skipped", plural(n, "reminder")),
                     (1, 0) => "1 reminder answered".to_owned(),
-                    (n, 0) => format!("All {n} reminders answered"),
+                    (n, 0) if r.over => format!("All {n} reminders answered"),
+                    (n, 0) => format!("{n} reminders answered"),
                     (n, m) => format!("{} answered, {m} skipped", plural(n, "reminder")),
                 },
                 (many, _) => {
