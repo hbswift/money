@@ -160,6 +160,11 @@ src/model/             pure domain code, no Rune imports, fully unit-tested
   budgets.rs           budget targets per category and year (carried forward), a month's and
                        the year's lines                                                   (expenses)
   reminders.rs         recurring bills (B3): occurrences, pending, matches, resolutions (expenses)
+  subscriptions.rs     subscriptions (issue #36): what is saved, pause/archive/restore steps, and the
+                       one rule for a reminder paused with its subscription (`reminder_state`,
+                       `reminder_next`, `reminder_skips`)
+  subscription_charges.rs  which of a payee's bills are one charge, and what to suggest
+  subscription_report.rs   the Subscriptions page: charges, prices, next dates, totals, suggestions
   loans.rs             which debts a bill may pay, loan gaps, unlinked loans          (cash flow)
   income.rs            receipts (with optional `scheduled_origin`), Flow (income, spent,
                        linked), the savings rate, duplicate checks and source suggestions (cash flow)
@@ -269,7 +274,7 @@ src/networth/          summary block + chart (summary.rs), Overview tab (overvie
                        tests.rs, overview_tests.rs, overview_more_tests.rs, update_tests.rs,
                        places_tests.rs, holdings_tests.rs, saved_tests.rs
 src/expenses/          five views under a fixed row (mod.rs: View, the switch, the scope):
-                       Spending: the period (period.rs: the picker with Month submenu, Choose
+                       Spending (spending.rs): the period (period.rs: the picker with Month submenu, Choose
                        dates, the date line and "Which dates are compared?"), stat strip +
                        monthly bars (summary.rs), by category + grid (tables.rs), Flow view
                        (flow/mod.rs: diagram layout and interactions; flow/canvas.rs: Bezier
@@ -278,7 +283,11 @@ src/expenses/          five views under a fixed row (mod.rs: View, the switch, t
                        CSV, the payee and budget drills), Payees (payees.rs); Budgets
                        (budgets.rs, budget_grid.rs, budget_editor.rs); Recurring bills
                        (recurring.rs: the well, the reminders, suggestions; reminder_form.rs:
-                       the reminder form, the match review, delete); What changed? (change.rs:
+                       the reminder form, the match review, delete) with its Subscriptions page
+                       (subscriptions.rs: the switch, headline, table, suggestions, empty states;
+                       subscription_detail.rs: the price history card; subscription_dialogs.rs:
+                       Review, bills, Pause, Archive; subscription_actions.rs: state and handlers;
+                       scenes_subscriptions.rs; subscription_tests.rs); What changed? (change.rs:
                        headline, period/tag filters, no-prior/empty states; change_actions.rs:
                        selection pinning, stacked-layout reveal and stale-state pruning;
                        change_chart.rs: diverging bar chart and Amount/Percent toggle;

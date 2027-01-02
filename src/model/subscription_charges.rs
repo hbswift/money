@@ -129,10 +129,10 @@ impl<'a> Run<'a> {
             })
         };
         let (mut last, mut price) = (first, [self.bills[first].amount; 2]);
-        for i in first + 1..n {
+        for (i, next) in following.into_iter().enumerate().skip(first + 1) {
             if !self.taken[i] {
                 let room = apart(date(self, last), date(self, i), self.every)
-                    && following[i].is_none_or(|next| apart(date(self, i), date(self, next), self.every));
+                    && next.is_none_or(|next| apart(date(self, i), date(self, next), self.every));
                 let Some(fit) = self.fit(last, i, price, pauses, new_prices).filter(|_| room) else { continue };
                 let better = (i + 1..n).take_while(|j| !apart(date(self, i), date(self, *j), self.every))
                     .any(|j| self.fit(last, j, price, pauses, new_prices).is_some_and(|f| f < fit));

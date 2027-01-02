@@ -44,7 +44,7 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
     assert_eq!(screens, ["Overview", "Net worth", "Expenses", "Cash flow", "Projections", "Pay", "Retirement", "Settings"]);
     let of = |page: &str| PLACES.iter().filter(|p| p.page == Some(page)).map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(of("Net worth"), ["Overview", "Accounts", "Snapshots", "Saved vs grew", "Holdings"]);
-    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Receipts", "Budgets", "Recurring bills", "What changed?", "Trends", "Import transactions"]);
+    assert_eq!(of("Expenses"), ["Spending", "Bills", "Month by category", "Payees", "Receipts", "Budgets", "Recurring bills", "Subscriptions", "What changed?", "Trends", "Import transactions"]);
     assert_eq!(of("Cash flow"), ["By month", "Income", "Schedules", "Calendar", "Next 12 months"]);
     assert_eq!(of("Projections"), ["Scenarios", "Regular investment", "Goals"]);
     assert_eq!(of("Settings"), ["Backups"]);
@@ -59,7 +59,8 @@ fn it_lists_every_screen_and_every_tab_in_sidebar_order() {
         frames(&mut rt, 3);
         let tree = rt.accessibility_json();
         for name in of(page) {
-            if name == "Import transactions" {
+            // (A page of its own, and a page of Recurring bills.)
+            if name == "Import transactions" || name == "Subscriptions" {
                 continue;
             }
             assert!(crate::testutil::find(&tree, &|n| n["role"] == "tab" && n["name"] == name).is_some(), "{page} has a tab named {name}");
@@ -347,6 +348,7 @@ const MENUS: &[OnPage] = &[
         ("expenses/budget-month-trigger", |s| s.expenses.budget_month_menu.is_open()),
     ]),
     ("Recurring bills", || scene("expenses-recurring"), &[("expenses/reminder-filter-trigger", |s| s.expenses.reminder_filter_menu.is_open())]),
+    ("Subscriptions", || scene("expenses-subscriptions"), &[("expenses/subscriptions/list-trigger", |s| s.expenses.subscriptions.listed_menu.is_open())]),
     ("Income", || scene("cashflow-income"), &[
         ("cashflow/period-button", |s| s.cashflow.period_menu),
         ("cashflow/source-trigger", |s| s.cashflow.source_menu.is_open()),

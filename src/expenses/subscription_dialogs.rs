@@ -13,7 +13,7 @@ use crate::model::book::plural;
 use crate::model::reminders::every_choice;
 use crate::model::subscription_report::{Charge, Entry, Kind, Report, Track, per_year};
 use crate::model::subscriptions::{Pause, Phase, ReminderState, Stage};
-use crate::model::{BillId, Date, Money};
+use crate::model::BillId;
 use crate::ui::edits::OffWhenLocked;
 use crate::ui::{ConfirmDialog, DateDraft, DateInput, FormDialog, MoneyText, badges, buttons, privacy, theme};
 
@@ -76,21 +76,20 @@ fn charge_note(s: &App, charges: &[Charge], i: usize, phase: Option<(Phase, &[Pa
 
 /// The original bills, newest first; each opens its form (with Space: Return is the dialog's).
 fn bill_rows(s: &App, k: &Kit, t: &Track, phase: Option<(Phase, &[Pause])>, rows: usize) -> El {
-    let lines: std::rc::Rc<Vec<(BillId, Date, Money, Option<String>)>> = std::rc::Rc::new(
-        (0..t.charges.len()).rev().map(|i| (t.charges[i].bill, t.charges[i].date, t.charges[i].amount, charge_note(s, &t.charges, i, phase))).collect());
+    let lines: Vec<(Charge, Option<String>)> = (0..t.charges.len()).rev().map(|i| (t.charges[i], charge_note(s, &t.charges, i, phase))).collect();
+    let lines = std::rc::Rc::new(lines);
     let (keys, kit, n) = (lines.clone(), k.clone(), lines.len());
     let locked = s.read_only();
     let list = col().key("expenses/subscriptions/bills").w_full().growth(rune::GrowthSpec::default())
         .virtual_rows(n, ROW_H,
-            move |_: &App, i| std::borrow::Cow::Owned(format!("expenses/subscriptions/bill-{}", keys[i].0)),
+            move |_: &App, i| std::borrow::Cow::Owned(format!("expenses/subscriptions/bill-{}", keys[i].0.bill)),
             move |s: &App, i| {
-                let (id, date, amount, note) = &lines[i];
-                let id = *id;
+                let (Charge { bill: id, date, amount, .. }, note) = lines[i].clone();
                 let mut line = row().key(format!("expenses/subscriptions/bill-{id}")).w_full().h(ROW_H).px(8.0).gap(12.0).items_center()
                     .label(format!("{}{}", if locked { "" } else { "Edit bill on " }, date.short()))
                     .child(text(date.short()).font(theme::tabular(kit.ty.ui)).color(kit.c.text_base).single_line().w(96.0))
-                    .child(text(note.clone().unwrap_or_default()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
-                    .child(MoneyText::new(*amount, s.money_fmt()).compact_if_huge().style(kit.ty.ui_medium).build(&kit));
+                    .child(text(note.unwrap_or_default()).font(kit.ty.small).color(kit.c.text_muted).single_line().truncate().grow(1.0).w(0.0).min_w(0.0))
+                    .child(MoneyText::new(amount, s.money_fmt()).compact_if_huge().style(kit.ty.ui_medium).build(&kit));
                 if !locked {
                     line = line.role("button").focusable(true).cursor(rune::Cursor::Pointer).hover_fill(kit.c.hover).press_fill(kit.c.pressed)
                         .on_press(move |s: &mut App, tx: &mut Tx| {
