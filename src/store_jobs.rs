@@ -29,7 +29,7 @@ impl Worker {
             if let Err(e) = crate::backups::receipts::hold_strays(&self.root, name, &dir, self.local_now()) {
                 self.log().line("receipts", format!("one or more duplicate receipts of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups ({e}); they are in the Trash"));
             }
-            let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
+            let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, &Default::default(), self.local_now());
             if unheld > 0 {
                 self.log().line("receipts", format!("{unheld} receipt(s) of \u{201c}{name}\u{201d} couldn\u{2019}t be kept with its backups; they are in the Trash"));
             }

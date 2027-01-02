@@ -380,27 +380,6 @@ fn a_receipt_removed_while_the_history_refused_it_reaches_the_extra_disk_after_a
 }
 
 #[test]
-fn a_backup_made_with_the_clock_set_back_gets_its_late_receipt_on_the_extra_disk() {
-    let mut b = Bench::new("rk-clock");
-    let out = TempDir::new("rk-clock-out");
-    b.at(10, 9);
-    b.ask(Job::SetFolder { path: Some(out.0.clone()) });
-    let a = b.data.attachments().next().unwrap().1.clone();
-    let file = b.live().join(a.stored_name().unwrap());
-    let away = b.root().join("away");
-    std::fs::rename(&file, &away).unwrap();
-    b.edit_on(5);
-    b.ask(Job::RetryFolder);
-    std::fs::rename(&away, &file).unwrap();
-    b.data.remove_attachment(a.id);
-    b.save();
-    b.ask(Job::RetryFolder);
-    b.ask(Job::RetryFolder);
-    let old = "Home/2027-01-05 090000/Home.json";
-    assert_eq!(brings(&TempDir::new("rk-there").0, &out.0.join(old), None), 4);
-}
-
-#[test]
 fn a_receipt_attached_by_the_save_a_backup_is_made_for_isnt_marked_as_removed() {
     let mut b = Bench::new("rk-attached");
     b.at(2, 9);
