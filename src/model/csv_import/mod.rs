@@ -74,8 +74,9 @@ pub use filename::FileNameHints;
 pub use layout::{
     DateOrderSuggestion, MIN_TRANSACTION_YEAR, MappingError, SuggestedMapping, detect_layout,
 };
+pub use matching::MATCH_WINDOW_DAYS;
 #[cfg(test)]
-pub use matching::{MATCH_WINDOW_DAYS, MAX_DUPLICATE_CANDIDATES};
+pub use matching::MAX_DUPLICATE_CANDIDATES;
 #[cfg(test)]
 pub use reader::{CsvRow, MAX_ROWS, read_csv_with_limit};
 pub use state::UserOutcome;
