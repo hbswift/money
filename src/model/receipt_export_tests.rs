@@ -66,3 +66,15 @@ fn a_currency_symbol_with_a_slash_makes_no_folder() {
     let list = d.receipt_list(Period::year(2026), Default::default(), None, &Default::default(), |_| true);
     assert!(rows(&d, &list.all(&d)).iter().all(|r| !r.stem.contains(['/', ':'])));
 }
+
+#[test]
+fn no_payee_makes_a_name_longer_than_a_disk_takes() {
+    for payee in ["\u{1f3e5}".repeat(80), "\u{533b}".repeat(80), "a".repeat(200)] {
+        let (mut d, _) = example();
+        d.bills.iter_mut().for_each(|b| b.payee.clone_from(&payee));
+        let list = d.receipt_list(Period::year(2026), Default::default(), None, &Default::default(), |_| true);
+        for r in rows(&d, &list.all(&d)) {
+            assert!(numbered(&r.stem, "heic", 9_999).len() <= 255 && r.stem.contains('$'), "{}", r.stem);
+        }
+    }
+}

@@ -200,8 +200,8 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
             }
             let (mut done, mut refused) = (Vec::new(), Vec::new());
             let mut failure = None;
-            let needs: Vec<(String, u64)> = items.iter().flat_map(|i| i.needs.iter().cloned()).collect();
-            for Item { rel, book, bytes, .. } in items {
+            let mut needs: Vec<(String, Vec<(String, u64)>)> = Vec::new();
+            for Item { rel, book, bytes, needs: its } in items {
                 // The folder was stopped (or another chosen) meanwhile: nothing more goes there.
                 if current.now() != era {
                     break;
@@ -216,7 +216,10 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
                     }).map_err(std::io::Error::other)
                 }));
                 match written {
-                    Ok(()) => done.push(rel),
+                    Ok(()) => {
+                        needs.push((rel.clone(), its));
+                        done.push(rel);
+                    }
                     // The folder went: nothing more can go there now.
                     Err(_) if !dest.is_dir() => {
                         failure = Some("unavailable".to_owned());
@@ -232,9 +235,11 @@ pub fn run(ask: Ask, current: &Generation) -> Answer {
             }
             // (Two files can wait under one name: it waits until both are there.)
             done.retain(|r| !refused.contains(r));
-            let there = if needs.is_empty() || failure.is_some() { Default::default() } else { receipts::all_there(&dest) };
+            // Of every copy that is there now, whatever became of the others.
+            let needs: Vec<(String, u64)> = needs.into_iter().filter(|(rel, _)| done.contains(rel)).flat_map(|(_, its)| its).collect();
+            let there = if needs.is_empty() { Default::default() } else { receipts::all_there(&dest) };
             let is_there = |rel: &str, size: u64| receipts::parts(rel).is_some_and(|(_, name)| there.contains(&(name.to_owned(), size)));
-            let lacking = needs.into_iter().filter(|(rel, size)| failure.is_none() && !is_there(rel, *size)).map(|(rel, _)| rel).collect();
+            let lacking = needs.into_iter().filter(|(rel, size)| !is_there(rel, *size)).map(|(rel, _)| rel).collect();
             Answer::Copied { dest, tried, done, lacking, failure, now, era }
         }
     }
@@ -271,15 +276,14 @@ pub fn prepare(root: &Path, now: NaiveDateTime, busy: &[String], era: u64) -> st
             continue;
         }
         let book = receipt.and_then(|r| folders.iter().find(|(f, _)| f == r)).map(|(_, name)| name.clone()).unwrap_or_default();
-        for path in paths {
-            match std::fs::read(path) {
-                Ok(bytes) => {
-                    let needs = copy_needs(root, rel, &bytes);
-                    items.push(Item { rel: rel.clone(), book: book.clone(), bytes, needs });
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone.push(rel.clone()),
-                Err(_) => {}
-            }
+        // (Of two files under one name both go, or neither yet.)
+        match paths.iter().map(std::fs::read).collect::<std::io::Result<Vec<_>>>() {
+            Ok(files) => items.extend(files.into_iter().map(|bytes| {
+                let needs = copy_needs(root, rel, &bytes);
+                Item { rel: rel.clone(), book: book.clone(), bytes, needs }
+            })),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && paths.len() == 1 => gone.push(rel.clone()),
+            Err(_) => {}
         }
     }
     let dest = extra.path.clone();

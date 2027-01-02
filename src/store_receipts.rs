@@ -141,7 +141,7 @@ impl Worker {
         if !receipts::any_readable(&receipts::dir_of(path)) {
             return;
         }
-        let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| self.save_in_form(path, &d, Some(&lock), false));
+        let done = folder::read_keyed(path, &self.keys).map_err(|e| e.to_string()).and_then(|d| if d.is_newer() { Ok(Refile::default()) } else { self.save_in_form(path, &d, Some(&lock), false) });
         let said = match &done {
             Ok(r) => format!("encrypted {} receipt(s) that had come back; {} readable file(s) still in the folder", r.changes.len(), r.left),
             Err(why) => format!("couldn\u{2019}t encrypt receipts that had come back: {why}"),
@@ -222,7 +222,7 @@ impl Worker {
                 if !unlisted.is_empty() {
                     self.log().line("receipts", format!("{} file(s) in the receipts folder of \u{201c}{book}\u{201d} are on no bill", unlisted.len()));
                 }
-                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n)) || receipts::any_odd(&dir);
+                let in_the_open = files.iter().any(|(n, _)| is_readable_name(n) && lost.get(n) != Some(&Lost::Missing)) || unlisted.iter().any(|n| is_readable_name(n) && !self.files.coming.contains(n)) || !receipts::odd(&dir).is_empty();
                 let readable = self.keys.get(&path).is_some() && self.owns_folder && in_the_open;
                 vec![Reply::ReceiptsLooked { book, lost, readable }]
             }

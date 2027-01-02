@@ -110,7 +110,7 @@ fn disguised(dir: &Path) -> Vec<PathBuf> {
 /// Gives a readable receipt under a name that isn't a readable stored file's one of its own, so
 /// that it is looked after like any other.
 pub fn take_odd(dir: &Path) -> io::Result<()> {
-    for path in [numbered(dir), disguised(dir)].concat() {
+    for path in odd(dir) {
         let file = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let named = holds(&file).map(str::to_owned).or_else(|| finder_made(&file)).unwrap_or_default();
         let ending = in_disguise(&path).map_or(named.split_once('.').map_or("", |(_, e)| e), |k| k.ending());
@@ -122,12 +122,12 @@ pub fn take_odd(dir: &Path) -> io::Result<()> {
 
 /// Whether anyone can read a receipt in `dir`.
 pub fn any_readable(dir: &Path) -> bool {
-    stored_in(dir).iter().any(|n| is_readable_name(n)) || any_odd(dir)
+    stored_in(dir).iter().any(|n| is_readable_name(n)) || !odd(dir).is_empty()
 }
 
-/// Whether one of them has a name that doesn't say so.
-pub fn any_odd(dir: &Path) -> bool {
-    !numbered(dir).is_empty() || !disguised(dir).is_empty()
+/// The readable receipts in `dir` whose names don't say so.
+pub fn odd(dir: &Path) -> Vec<PathBuf> {
+    [numbered(dir), disguised(dir)].concat()
 }
 
 /// SHA-256 in hex, as the book keeps it.
