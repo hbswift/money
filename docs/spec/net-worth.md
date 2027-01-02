@@ -59,6 +59,22 @@ An account's own page uses its last meaningful balance date in the balance headi
 latest balance was obtained (omitting a redundant `$0.00` change line when carried forward or
 kept unchanged).
 
+**Milestones** (issue #43). Snapshots has a second view, by a **Snapshots / Milestones** switch at the
+trailing edge of the view row: the dates the person has marked on their history, each with a name and an
+optional note. **Add milestone** is beside the chart on every view that has it, and in the list. The date
+starts at today and can't be later ("For a target still ahead, add a goal in Projections."). Money never adds
+one itself, and they never change a snapshot, a balance or an account.
+The chart marks each with a dashed line and its number, and a dot on the net worth line on a day with a
+snapshot; between snapshots there is no dot, as nothing was recorded there. Close numbers share a label.
+Pressing a number goes to the list with its milestones chosen; Escape lets them go.
+The list goes by date with the chart's numbers. A row has the date, the name, the note and the net worth
+recorded that day, or "Nothing recorded that day" and the nearest snapshot's figure with its date. One
+before the first snapshot or after the latest has no marker, and its row says so. Pressing a row
+opens it to edit or remove (after asking). **Show on chart** hides the markers until it is switched back, another
+book is opened or Money quits.
+Before the first snapshot, a book's milestones are listed under the prompt to record balances. CSV files
+don't have them. The choices are in [milestones](../choices/milestones.md).
+
 **Credit limits.** A credit card may have a **Credit limit**, typed in Add account (beside
 Current balance) or Edit account; no other category has the field. Blank is none, anything else
 must be above zero, and changing the category to something else drops it on Save.

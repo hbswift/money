@@ -14,7 +14,8 @@
   and `Edit amounts`, `By holding / By kind` and `Add holding`). An account's page and a
   holding's page keep the row with the tab they were opened from selected; an account's back
   link names its return tab (`‹ Accounts` or `‹ Holdings`, and opening an account from a
-  goal selects `Accounts`).
+  goal selects `Accounts`). Since January 2027 Snapshots has **Snapshots / Milestones** at the row's
+  trailing edge ([milestones](milestones.md)).
 - Cash flow moves **By month / Income** out of the toolbar into the fixed row.
 - Projections (which has had **Life events** after Scenarios since January 2027, and says
   "Investment" in a narrow page, and **Saved forecasts** last) moves **Scenarios / Regular investment / Goals** out of the toolbar into the
