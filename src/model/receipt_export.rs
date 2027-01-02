@@ -14,8 +14,11 @@ use super::Money;
 use super::attachments::ReceiptRow;
 use super::csv;
 
-/// The longest a payee is in a file's name.
+/// The longest a payee is in a file's name, in characters, and in bytes with the amount beside
+/// it: a name can have 255 of those.
 const PAYEE_MAX: usize = 80;
+const PAYEE_BYTES: usize = 150;
+const AMOUNT_BYTES: usize = 60;
 
 /// One bill to export.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,10 +45,10 @@ pub enum Outcome {
     Unusable,
 }
 
-/// `payee` as part of a file's name on a Mac.
-fn clean(payee: &str) -> String {
+/// `payee` as part of a file's name on a Mac, at most `bytes` long.
+fn clean(payee: &str, bytes: usize) -> String {
     let text: String = payee.chars().map(|c| if c.is_control() || matches!(c, '/' | ':' | '\\') { ' ' } else { c }).collect();
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(PAYEE_MAX).collect::<String>().trim_end().to_owned()
+    text.split_whitespace().collect::<Vec<_>>().join(" ").char_indices().take(PAYEE_MAX).take_while(|(at, c)| at + c.len_utf8() <= bytes).map(|(_, c)| c).collect::<String>().trim_end().to_owned()
 }
 
 /// `name`, or with a number before its ending from the second try on.
@@ -58,11 +61,11 @@ pub fn rows(d: &Data, rows: &[ReceiptRow]) -> Vec<Row> {
     rows.iter()
         .filter_map(|r| d.bills.get(r.at).map(|b| (r, b)))
         .map(|(r, b)| {
-            let payee = clean(&b.payee);
+            let payee = clean(&b.payee, PAYEE_BYTES);
             let who = if payee.is_empty() { "No payee" } else { &payee };
             let sign = if r.counted.is_negative() { "-" } else { "" };
             // (The symbol is the person's own, and can hold a slash.)
-            let amount = clean(&Money::from_cents(r.counted.cents().saturating_abs()).format_unmasked(d.symbol()));
+            let amount = clean(&Money::from_cents(r.counted.cents().saturating_abs()).format_unmasked(d.symbol()), AMOUNT_BYTES);
             let category = b.parts().map(|(c, _)| d.category(c).map_or("Unknown category", |c| &c.name)).collect::<Vec<_>>().join(", ");
             Row {
                 date: b.date,

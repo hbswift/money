@@ -21,7 +21,8 @@ impl Worker {
             self.protect_returned(path);
             if folder::is_encrypted(path) && receipts::any_readable(&dir) {
                 let inside = dir.file_name().unwrap_or_default().to_string_lossy();
-                return Err(format!("a receipt in its folder can be read without its password. Unlock the book first, and Money encrypts it, or take the file out of \u{201c}{inside}\u{201d}"));
+                let first = if self.keys.get(path).is_some() { "Money couldn\u{2019}t encrypt it or take it away. Try again, or" } else { "Unlock the book first, and Money encrypts it, or" };
+                return Err(format!("a receipt in its folder can be read without its password. {first} take the file out of \u{201c}{inside}\u{201d}"));
             }
             let unheld = crate::backups::receipts::hold_all(&self.root, name, &dir, self.local_now());
             if unheld > 0 {

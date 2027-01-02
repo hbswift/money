@@ -129,6 +129,9 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     // What an earlier change couldn't take away is carried over, and a book with a password
     // leaves no readable file behind, listed or not.
     if sealed {
+        for path in receipts::odd(&dir) {
+            receipts::raw(&path).map_err(|why| refused(why, &path.file_name().unwrap_or_default().to_string_lossy()))?;
+        }
         receipts::take_odd(&dir).map_err(|_| unread())?;
     }
     let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();

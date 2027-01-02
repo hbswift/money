@@ -24,6 +24,7 @@ fn a_first_backup_cut_short_leaves_no_readable_receipt_behind() {
     let result = b.ask(Job::RemoveReadable { name: "Home".into() });
     b.check(4);
     assert!(b.readable().is_empty(), "{:?} {:?}", b.readable(), result[0]);
+    assert!(!history::backups_dir(b.root()).join("Home 2").exists(), "and the book's history has its own name");
 }
 
 
@@ -309,4 +310,96 @@ fn receipts_whose_backups_were_moved_away_stay_when_no_book_has_them() {
     b.store = None;
     crate::books::migrate::startup(b.root(), None);
     assert_eq!(brings(b.root(), &away.join("2027-01-02 090000/Home.json"), None), 4);
+}
+
+#[test]
+fn a_delete_stops_while_a_returned_receipt_cant_be_encrypted_or_taken_away() {
+    for how in ["no room", "history closed"] {
+        let mut b = returned(&format!("rg-trash-{}", how.len()));
+        if how == "no room" {
+            std::fs::write(b.live().join(".room"), "0").unwrap();
+        } else {
+            b.edit_on(2);
+            std::fs::remove_dir_all(b.kept()).ok();
+            std::fs::write(b.kept(), "in the way").unwrap();
+        }
+        let replies = b.ask(Job::Trash { name: "Home".into() });
+        assert!(replies.iter().any(|r| matches!(r, Reply::Trashed { result: Err(why), .. } if why.contains("can be read without its password"))), "{how}: {replies:?}");
+        assert!(holds_readable(&b.root().join("Trash")).is_empty() && book_path(b.root(), "Home").exists());
+    }
+}
+
+#[test]
+fn one_books_failed_copy_doesnt_forget_what_anothers_lacks() {
+    let mut b = Bench::new("rg-lacking");
+    let out = TempDir::new("rg-lacking-out");
+    let (extra, away) = (out.0.join("Drive"), out.0.join("away"));
+    std::fs::create_dir(&extra).unwrap();
+    b.ask(Job::SetFolder { path: Some(extra.clone()) });
+    b.edit_on(2);
+    b.ask(Job::RetryFolder);
+    let mut other = Data::new_file();
+    other.bills.push(b.data.bills[3].clone());
+    b.ask(Job::Create { name: "Bad".into(), data: Box::new(other.clone()), password: None });
+    // A fresh disk, with something in the way of the other book's copies.
+    std::fs::rename(&extra, out.0.join("disk A")).unwrap();
+    std::fs::create_dir(&away).unwrap();
+    std::fs::write(away.join("Bad"), b"in the way").unwrap();
+    b.edit_on(3);
+    other.bills[0].note = "day 3".into();
+    let store = b.store.as_ref().unwrap();
+    store.save(book_path(b.root(), "Bad"), other);
+    assert!(store.flush(Duration::from_secs(10)));
+    std::fs::rename(&away, &extra).unwrap();
+    b.ask(Job::RetryFolder);
+    std::fs::remove_file(extra.join("Bad")).unwrap();
+    b.ask(Job::RetryFolder);
+    b.ask(Job::RetryFolder);
+    assert_eq!(brings(&TempDir::new("rg-lacking-other").0, &extra.join("Home/2027-01-03 090000/Home.json"), None), 4);
+}
+
+#[test]
+fn a_file_the_history_cant_read_just_now_still_waits_beside_one_it_can() {
+    let mut b = Bench::new("rg-variant");
+    b.edit_on(2);
+    let name = b.data.attachments().next().unwrap().1.stored_name().unwrap();
+    let live = b.live().join(&name);
+    std::fs::remove_file(&live).unwrap();
+    std::fs::write(&live, b"%PDF").unwrap();
+    let out = TempDir::new("rg-variant-out");
+    let extra = out.0.join("Drive");
+    b.ask(Job::SetFolder { path: Some(extra.clone()) });
+    std::fs::create_dir(&extra).unwrap();
+    b.ask(Job::SetFolder { path: Some(extra.clone()) });
+    std::fs::rename(&extra, out.0.join("away")).unwrap();
+    b.edit_on(3);
+    std::fs::rename(out.0.join("away"), &extra).unwrap();
+    mode(&b.kept().join(&name), 0);
+    b.ask(Job::RetryFolder);
+    mode(&b.kept().join(&name), 0o600);
+    b.ask(Job::RetryFolder);
+    assert_eq!(brings(&TempDir::new("rg-variant-other").0, &extra.join("Home/2027-01-03 090000/Home.json"), None), 4);
+}
+
+#[test]
+fn a_newer_moneys_book_and_a_refused_password_leave_every_name_as_it_was() {
+    let mut b = returned("rg-newer");
+    let numbered = b.live().join(format!("{}.pdf 2", "e".repeat(32)));
+    std::fs::write(&numbered, &*pdf(99)).unwrap();
+    let path = book_path(b.root(), "Home");
+    let (mut d, lock) = folder::read_with(&path, folder::Access::Password("one")).unwrap();
+    b.store = None;
+    std::fs::write(&numbered, &*pdf(99)).unwrap();
+    d.level = 99;
+    std::fs::write(&path, crate::books::crypt::seal(&serde_json::to_vec_pretty(&d).unwrap(), lock.as_ref().unwrap(), d.settings.color, d.settings.icon).unwrap()).unwrap();
+    b.reopen(Some("one"));
+    assert!(b.data.is_newer());
+    b.ask(Job::Lock { name: "Home".into() });
+    assert!(numbered.exists());
+    let mut b = Bench::new("rg-refused");
+    let numbered = b.live().join(format!("{}.pdf 2", "e".repeat(32)));
+    std::fs::write(&numbered, b"%PDF").unwrap();
+    std::fs::File::options().write(true).open(&numbered).unwrap().set_len(MAX_BYTES * 2).unwrap();
+    let Err(Some(why)) = b.password(None, Some("one")) else { panic!("a readable file would have stayed") };
+    assert!(numbered.exists() && why.contains(&format!("{}.pdf 2", "e".repeat(32))), "{why}");
 }
