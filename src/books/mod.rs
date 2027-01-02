@@ -29,6 +29,7 @@ pub mod forms;
 pub mod guard;
 pub mod receipt_change;
 pub mod receipts;
+pub mod strays;
 pub mod recover;
 pub mod single;
 pub mod import_dialog;

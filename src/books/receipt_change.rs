@@ -21,7 +21,7 @@ use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
 use super::receipts::{self, Lost};
-use super::{crypt, folder, write};
+use super::{crypt, folder, strays, write};
 use crate::model::AttachmentId;
 use crate::model::Data;
 use crate::model::attachments::{Attachment, Refiled, is_readable_name, is_stored_name};
@@ -129,10 +129,10 @@ pub fn prepare(path: &Path, data: &Data, sealed: bool, listed: &BTreeSet<String>
     // What an earlier change couldn't take away is carried over, and a book with a password
     // leaves no readable file behind, listed or not.
     if sealed {
-        for path in receipts::odd(&dir) {
-            receipts::raw(&path).map_err(|why| refused(why, &path.file_name().unwrap_or_default().to_string_lossy()))?;
+        for s in strays::list(&dir).map_err(|_| unread())? {
+            receipts::raw(&s.path).map_err(|why| refused(why, &s.path.file_name().unwrap_or_default().to_string_lossy()))?;
         }
-        receipts::take_odd(&dir).map_err(|_| unread())?;
+        strays::take(&dir).map_err(|_| unread())?;
     }
     let there: BTreeSet<String> = receipts::stored(&dir).map_err(|_| unread())?.into_iter().collect();
     let before: BTreeSet<String> = Note::of(&dir).map(|n| [n.old, n.new, n.neither, n.earlier].concat().into_iter().collect()).unwrap_or_default();

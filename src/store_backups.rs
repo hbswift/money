@@ -19,7 +19,7 @@ use crate::model::attachments::is_readable_name;
 /// have the readable receipts of an earlier one beside it: counted, to be said.
 pub(super) fn exported(dest: std::path::PathBuf, result: Result<usize, String>) -> Reply {
     let beside = crate::books::receipts::dir_of(&dest);
-    let count = || crate::books::receipts::stored_in(&beside).iter().filter(|n| is_readable_name(n)).count() + crate::books::receipts::numbered(&beside).len();
+    let count = || crate::books::receipts::stored_in(&beside).iter().filter(|n| is_readable_name(n)).count() + crate::books::strays::list(&beside).map_or(0, |s| s.len());
     let readable = if result.is_ok() && folder::is_encrypted(&dest) { count() } else { 0 };
     Reply::Exported { dest, result, readable }
 }

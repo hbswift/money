@@ -425,3 +425,5 @@ mod safety;
 mod sealed;
 #[path = "store_receipts_found_tests.rs"]
 mod found_again;
+#[path = "store_receipts_odd_tests.rs"]
+mod odd;
