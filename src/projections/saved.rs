@@ -134,7 +134,8 @@ impl App {
 
     /// Whether a group's accounts are listed on the page as it is shown.
     pub(crate) fn forecast_groups_open(&self) -> bool {
-        self.projections.view == View::Saved && !self.projections.saved.open.is_empty() && self.shown_forecast().is_some()
+        self.projections.view == View::Saved && !self.projections.saved.open.is_empty()
+            && self.shown_forecast().is_some_and(|f| self.data.forecast_snapshots(f).last().is_some_and(|s| s.date > f.from))
     }
 }
 
@@ -169,7 +170,7 @@ fn picker(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, room: f32) -
             s.projections.saved.menu_open = false;
             s.projections.saved.removing = Some(id);
         }));
-    row().h(32.0).items_center().child(select).child(menu.build(k, layer))
+    row().key("projections/saved/scope").h(32.0).items_center().child(select).child(menu.build(k, layer))
 }
 
 /// `0.9% above the Expected forecast saved on Nov 1, 2025`.
@@ -208,7 +209,7 @@ fn top(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, report: &Report
     let beside = width >= 560.0;
     let room = if beside { width - 316.0 } else { width };
     let change = MoneyText::new(by, sym).change();
-    let words = if by.reads_zero_whole() { change.shown() } else { change.whole().shown() };
+    let words = if by.reads_zero_whole() && !by.is_zero() { change.shown() } else { change.whole().shown() };
     let ink = if sym.is_hidden() || by.is_zero() { k.c.text_base } else if by.is_positive() { crate::ui::gain(k) } else { crate::ui::loss(k) };
     let compact = MoneyText::new(by, sym).change().compact().shown();
     let stat = col().min_w(0.0)
@@ -374,7 +375,7 @@ pub fn view(s: &App, k: &Kit, layer: &mut Vec<El>, f: &SavedForecast, layout: La
     }
     let mut header = TopBar::new("Projections").subtitle(format!("{}, {}", f.scenario, years_word(f.horizon())))
         .fixed_row(super::view_row(s, k, layout.width, |room| Some(picker(s, k, layer, f, room))));
-    if s.data.latest_snapshot().is_some() && !s.data.scenarios.is_empty() {
+    if s.data.latest_snapshot().is_some() && !s.data.scenarios.is_empty() && s.data.active_accounts().next().is_some() {
         header = header.action(buttons::primary("Save forecast").icon(&icons::PLUS).on_press(|s: &mut App, _: &mut Tx| s.open_forecast_form()).build(k).key("projections/saved/add-top"));
     }
     let report = s.forecast_report();

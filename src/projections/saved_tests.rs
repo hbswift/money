@@ -120,6 +120,13 @@ fn the_figures_the_chart_and_the_table_are_of_the_date_chosen() {
         assert!(shows_text(node(&tree, key).unwrap(), text), "{key}: {text}");
     }
     assert!(shows_text(node(&tree, "projections/saved/total").unwrap(), &forecast) && shows(&rt, "\u{2212}$17,600"));
+    // The first day is level: whole, like the figures beside it.
+    let first = rt.state.data.snapshot_on(on(2025, 11, 1)).unwrap().id;
+    rt.update(move |s, _| s.projections.saved.picked = Some(first));
+    frames(&mut rt, 2);
+    assert_eq!((name_of(&rt, "projections/saved/state").as_str(), name_of(&rt, "projections/saved/difference").as_str()), ("Level with forecast on", "$0"));
+    rt.click("projections/saved/chart-band-7");
+    frames(&mut rt, 3);
     // A group opens to its accounts, and Escape closes it.
     click(&mut rt, "projections/saved/group-cash");
     assert!(shows(&rt, "High-Yield Savings") && shows(&rt, "Archived, no balance recorded"));
